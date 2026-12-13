@@ -1,0 +1,4 @@
+initial_worker_cpus 4 0 1 2
+threads=4 context=92 setup_s=2.8616 backend=lossless body_bytes=4238377216 vocab_bytes=470685168
+passes=25 logits_passes=23 ms_per_pass qkv=12.3605 rope_attention=2.9991 out=9.2467 gate_up=93.5476 down=52.3431 vocab=15.3821
+command=build/qwen models/q30/bf16.gguf --threads 4 --profile --input /tmp/smoke-q30.ids --steps 64 --draft models/q05/bf16.gguf --speculate 5 --margin 2 --branches 2 --confidence 0.4 --shortlist 65536
