@@ -1,26 +1,70 @@
 # llmcpu
 
-CPU inference for Qwen2.5 Instruct 0.5B, 1.5B and 3B, TinyLlama 1.1B Chat and TinyStories on Linux x86-64. The [BF16 kernel](src/qwen/bf16.S) and [INT8 and Q4 kernels](src/dot.S) are handwritten assembly. C++ and OpenMP handle scheduling, attention and greedy decoding. The standalone engine runs without a GPU or llama.cpp.
+CPU inference for Qwen2.5 Instruct 0.5B, 1.5B and 3B, TinyLlama 1.1B Chat and TinyStories on Linux x86-64. The [AVX2](src/qwen/avx2.S), [AVX-512 BF16](src/qwen/bf16.S) and [INT8 and Q4](src/dot.S) kernels are handwritten assembly. C++ and OpenMP handle scheduling, attention and greedy decoding. The standalone engine runs without a GPU or llama.cpp.
+
+## Windows 11 and Intel desktop quick start
+
+Use Ubuntu inside WSL2. The Core i9-13900K can run the 256-bit AVX2 build. The launcher checks which instructions the guest sees and uses AVX-VNNI for draft tokens when available. The benchmarks below were measured on a separate AMD machine.
+
+If needed, install [WSL2](https://learn.microsoft.com/windows/wsl/install) from administrator PowerShell with `wsl --install -d Ubuntu-24.04`, restart if prompted and launch Ubuntu. In the Ubuntu terminal, clone into the Linux home directory so model reads stay on the Linux filesystem. Use `gh auth login` once for a private repository.
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake git gh curl python3 python3-venv
+gh auth login
+gh repo clone simonsickle/llmcpu ~/llmcpu
+cd ~/llmcpu
+python3 scripts/desktop.py --check
+python3 scripts/desktop.py q05
+.venv/bin/python scripts/chat.py --model q05 'Why is the sky blue?'
+```
+
+For a larger model and a same-machine CPU baseline, run the following from that directory. An existing checkout can update with `git pull --ff-only` first.
+
+```bash
+python3 scripts/desktop.py q15 --compare
+.venv/bin/python scripts/chat.py --model q15 'Write a Python function to compute a moving average.'
+```
+
+The launcher builds and tests the kernel, downloads pinned weights from Qwen, then sweeps worker counts. It uses the fastest direct setting from that sweep for all methods. Each method generates 64 tokens on each of eight prompts and reports how many sequences match direct decoding. Use `--threads 8` to skip tuning, or pass the winning count to chat with `--threads N`. WSL2 may expose a different core count from Windows. Using every logical CPU can be slower, especially with a mix of performance and efficiency cores.
+
+Results stay in `local-runs/<model>-<timestamp>/`. See `summary.json` for rates and agreement, `workers.csv` for the sweep and `machine.json` for the CPU features and limits. Model weights stay in `models/`. The first run needs Internet access. Use `--offline` to rerun with local dependencies. To update the benchmark table from the reference suite, run `python3 scripts/report.py`. Desktop runs leave it untouched.
 
 ## Benchmark tracker
 
 <!-- begin measurements -->
-First checkpoint, December 13, 2026. Warm single-stream decode in generated tokens per second on an [AMD EPYC 9V74 VM](results/bf16/machine.json), four threads and no GPU. Each row is one preliminary run. Workloads differ across rows.
+Warm single-stream CPU inference on an [AMD EPYC 9V74 VM](results/bf16/machine.json) with four workers, a four-CPU quota and 16 GiB RAM. All engines used the same BF16 GGUF, FP16 KV cache, input IDs and greedy selector. The baseline is [llama.cpp v1.1.1](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.1) in native Release mode with zero GPU layers.
 
-| BF16 target | Workload | llama.cpp v1.1.1 | Direct | Verified | Exact output |
-|---|---|---:|---:|---:|---:|
-| Qwen2.5 0.5B | 8 chat prompts, 64 tokens each | 30.32 | 42.29 | 63.81 | 512/512 |
-| Qwen2.5 1.5B | One input, 2,048 tokens, repetitive, with lookup | 10.13 | 13.13 | 57.68 | 2,048/2,048 |
-| Qwen2.5 3B | One development prompt, 64 tokens | 7.98 | 8.87 | 13.53 | 64/64 |
+### Chat decode
 
-[First measurements](results/bf16/pilot/) include raw timings and output IDs. The 1.5B output used only 56 distinct tokens. Its lookup rate is specific to repetition. Verified decoding uses a Q4 proposal model and a full BF16 target. Direct decoding measures the target alone. Rates exclude setup and prompt processing. All three Qwen sizes matched every single-token reference logit on 416 held-out positions per model. TinyLlama matched on 532.
+Each trial generates 64 tokens for each of [eight prompts](tests/qwen/prompts.txt). Rates are median generated tokens/s. Direct uses the assembly target alone. Verified adds Q4 draft proposals and full BF16 verification. Gain is the median of paired verified-to-llama.cpp ratios. The last column includes prompt processing for both engines. Setup and tokenization are excluded.
+
+| Model | Trials | llama.cpp | Direct | Verified | Gain | With prompt, llama.cpp → verified |
+|---|---:|---:|---:|---:|---:|---:|
+| [Qwen2.5 0.5B](results/bf16/q05-chat.csv) | 3 | 30.87 | 42.37 | 62.79 | 2.07× | 29.55 → 57.79 |
+| [Qwen2.5 1.5B](results/bf16/q15-chat.csv) | 3 | 13.09 | 20.11 | 32.57 | 2.49× | 12.48 → 28.80 |
+| [Qwen2.5 3B](results/bf16/q30-chat.csv) | 3 | 7.61 | 10.40 | 16.92 | 2.22× | 7.24 → 14.93 |
+| [TinyLlama 1.1B](results/bf16/tiny-chat.csv) | 3 | 23.70 | 30.11 | 40.35 | 1.62× | 22.15 → 35.81 |
+
+All 512 generated IDs matched llama.cpp in every listed trial. Each run uses the same prompts. The speed gain includes both the kernel and the verification algorithm. The VM is shared and timing varies. See the [pilot runs](results/bf16/pilot/) for earlier measurements on different workloads.
+
+### Accuracy checks
+
+Each test compares every FP32 logit from the uncompressed target, the losslessly packed target and llama.cpp on identical [held-out passages](tests/qwen/validation.txt). The SHA-256 digests match within each model. These short, teacher-forced checks measure numerical agreement. They cannot establish general task accuracy.
+
+| Model | Next-token positions | Correct top choices | Perplexity | Max logit error |
+|---|---:|---:|---:|---:|
+| [Qwen2.5 0.5B](results/bf16/q05-quality.json) | 416 | 183 | 16.4777 | 0 |
+| [Qwen2.5 1.5B](results/bf16/q15-quality.json) | 416 | 200 | 11.3985 | 0 |
+| [Qwen2.5 3B](results/bf16/q30-quality.json) | 416 | 210 | 10.7710 | 0 |
+| [TinyLlama 1.1B](results/bf16/tiny-quality.json) | 532 | 237 | 12.8317 | 0 |
 <!-- end measurements -->
 
 [Method, options and reproducibility](BF16.md) · [Raw BF16 results](results/bf16/) · [Earlier INT8 and Q4 benchmarks](RESULTS.md) · [Published Qwen GPU figures](https://qwen.readthedocs.io/en/v2.5/benchmark/speed_benchmark.html)
 
 ## Run Qwen2.5
 
-Use a Linux x86-64 CPU with AVX-512 BF16, BW, DQ and VL. Speculative decoding also uses VNNI. The commands below use GCC and G++ 14, Make, curl, tar and Python 3.11 or newer. Allow about 8.2 GB for the two checkpoints and their converted copies. The pinned llama.cpp archive supplies the Python GGUF writer. Building llama.cpp itself is optional.
+The manual build below targets Linux x86-64 with AVX-512 BF16, BW, DQ and VL. This build uses AVX-512 VNNI for the draft. On AVX2, FMA and F16C machines substitute `make -j4 qwen-avx2 check-avx2` for the first command or use the desktop launcher above. The commands below use GCC and G++ 14, Make, curl, tar and Python 3.11 or newer. Allow about 8.2 GB for the two checkpoints and their converted copies. The pinned llama.cpp archive supplies the Python GGUF writer. Building llama.cpp itself is optional.
 
 ```bash
 make -j4 qwen check-bf

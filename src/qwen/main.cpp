@@ -1,7 +1,9 @@
 #ifdef WITH_LLAMA
 #include "llama_reference.hpp"
+using Target=qw::Reference;
 #else
 #include "engine.hpp"
+using Target=qw::Engine;
 #endif
 #include <fstream>
 #include <iostream>
@@ -118,6 +120,16 @@ static vector<vector<int>> prompts(const Options &o) {
 }
 
 static int argmax(const float *x,int n){
+#ifdef QW_AVX2
+    auto m=_mm256_set1_ps(-INFINITY);
+    for(int i=0;i<n;i+=8) m=_mm256_max_ps(m,_mm256_loadu_ps(x+i));
+    alignas(32) float values[8]; _mm256_store_ps(values,m);
+    auto top=_mm256_set1_ps(*std::max_element(values,values+8));
+    for(int i=0;i<n;i+=8) {
+        int mask=_mm256_movemask_ps(_mm256_cmp_ps(_mm256_loadu_ps(x+i),top,_CMP_EQ_OQ));
+        if(mask) return i+__builtin_ctz(mask);
+    }
+#else
     __m512 m=_mm512_set1_ps(-INFINITY);
     for(int i=0;i<n;i+=16) m=_mm512_max_ps(m,_mm512_loadu_ps(x+i));
     float top=_mm512_reduce_max_ps(m);
@@ -125,6 +137,7 @@ static int argmax(const float *x,int n){
         auto mask=_mm512_cmpeq_ps_mask(_mm512_loadu_ps(x+i),_mm512_set1_ps(top));
         if(mask) return i+__builtin_ctz(mask);
     }
+#endif
     throw std::runtime_error("Nonfinite logits");
 }
 static void ids_json(const vector<int> &ids) {
@@ -186,9 +199,15 @@ static int suggest(Engine &draft,const vector<int>& ids,Request *r,int max_new,
             // lanes on alternative leaves. Each attends only to its own path.
             struct Candidate {float score=-INFINITY; int id=-1;};
             Candidate next[3];
+#ifdef QW_AVX2
+            auto threshold=_mm256_set1_ps(y[id]-margin);
+            for(int i=0;i<draft.vocab;i+=8){
+                unsigned mask=_mm256_movemask_ps(_mm256_cmp_ps(threshold,_mm256_loadu_ps(y+i),_CMP_LT_OQ));
+#else
             __m512 threshold=_mm512_set1_ps(y[id]-margin);
             for(int i=0;i<draft.vocab;i+=16){
                 unsigned mask=_mm512_cmplt_ps_mask(threshold,_mm512_loadu_ps(y+i));
+#endif
                 while(mask) {
                     int k=i+__builtin_ctz(mask); mask&=mask-1;
                     if(k==id) continue;
@@ -217,13 +236,11 @@ static int suggest(Engine &draft,const vector<int>& ids,Request *r,int max_new,
     return depth;
 }
 
-static void generate(Engine &e,const Options &o,vector<vector<int>> ids,int trial,Engine *draft) {
+static void generate(Target &e,const Options &o,vector<vector<int>> ids,int trial,Engine *draft) {
     int cursor=0,draft_steps=0,leaves=0,hits=0;
     if(draft) {
         draft->clear();
-#ifndef WITH_LLAMA
         draft->start_draft(o.shortlist,ids[0]);
-#endif
     }
     e.clear();
     int prefix=ids[0].size();
@@ -257,7 +274,13 @@ static void generate(Engine &e,const Options &o,vector<vector<int>> ids,int tria
             n=1+suggest(*draft,ids[0],r,std::min(o.steps-emitted-1,o.speculate),cursor,o.margin,o.branches,side,o.confidence);
             draft_steps+=n-1;
         }
+#ifdef CHECK_BATCH_VERIFIER
+        // Test only. llama.cpp batches candidates with GEMM. Independently
+        // reproduce that arithmetic to validate its alternate-sequence adapter.
+        e.evaluate(r,n+side,true,n+side);
+#else
         e.evaluate(r,n+side);
+#endif
         leaves+=side;
         passes++;
         if(o.streams>1){
@@ -308,7 +331,7 @@ static void generate(Engine &e,const Options &o,vector<vector<int>> ids,int tria
 #endif
 }
 
-static void score(Engine &e,const Options &o,const vector<int>& ids,std::ofstream &dump){
+static void score(Target &e,const Options &o,const vector<int>& ids,std::ofstream &dump){
     e.clear();
     require(ids.size()>1,"Need targets for scoring");
     int correct=0, n=ids.size()-1;
@@ -347,10 +370,16 @@ int main(int argc,char **argv) try {
     int cap=0;
     for(auto &p:sequences) cap=std::max(cap,int(p.size())+(o.score?0:o.steps-1));
     require(cap<=32768 && cap*o.streams<=65536,"Exceeded context capacity");
+#ifdef QW_AVX2
+    require(__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") &&
+            __builtin_cpu_supports("f16c"),"This build needs AVX2, FMA and F16C");
+    std::fprintf(stderr,"simd=avx2 draft=%s\n",has_avx_vnni()?"avx-vnni":"avx2");
+#else
     require(__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&
             __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512dq") &&
             __builtin_cpu_supports("avx512bf16"),"This build needs AVX-512 BF16, DQ, VL and BW");
     require(o.draft.empty() || __builtin_cpu_supports("avx512vnni"),"INT4 drafts need VNNI");
+#endif
     omp_set_dynamic(0);
     omp_set_num_threads(o.threads);
     vector<int> worker(o.threads,-1);
@@ -363,15 +392,15 @@ int main(int argc,char **argv) try {
         std::cerr<<"\n";
     }
     double start=omp_get_wtime();
-    Engine e(o.model.c_str(),cap,o.streams,!o.raw,o.huge);
+#ifdef WITH_LLAMA
+    Target e(o.model.c_str(),cap,o.streams,o.branches>0);
+#else
+    Target e(o.model.c_str(),cap,o.streams,!o.raw,o.huge);
+#endif
     std::unique_ptr<Engine> draft;
     if (!o.draft.empty()){
-#ifdef WITH_LLAMA
-        throw std::runtime_error("Use --lookup or plain decoding with the llama.cpp adapter");
-#else
         draft=std::make_unique<Engine>(o.draft.c_str(),cap,1,false,o.huge,true);
         require(draft->vocab==e.vocab,"Expected identical token vocabularies");
-#endif
     }
     require(e.vocab==151936 || e.vocab==32000,"Unexpected vocabulary size");
     if(o.input.empty() && e.vocab==32000) sequences.front()[0]=1;

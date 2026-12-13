@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 def package(output):
     project=Path(__file__).resolve().parent.parent
     directories=('src','tests','scripts','results')
-    top=('.gitignore','Makefile','README.md','RESULTS.md','BF16.md','LICENSE','LICENSE.ggml','LICENSE.llama2.c')
+    top=('.gitignore','.gitattributes','Makefile','README.md','RESULTS.md','BF16.md','LICENSE','LICENSE.ggml','LICENSE.llama2.c')
     files=[project/name for name in top]
     for root in directories:
         files.extend(p for p in sorted((project/root).rglob('*')) if p.is_file()

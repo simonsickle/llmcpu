@@ -133,6 +133,16 @@ struct ModelFile {
 };
 
 using Kernel=void(float *,const uint8_t *,const uint32_t *,size_t,const uint8_t *,const uint8_t *);
+#ifdef QW_AVX2
+extern "C" { Kernel bf2_raw,bf2_dict,bf2_prompt_raw,bf2_prompt_dict; }
+inline Kernel *kernels2[2][2]={{bf2_raw,bf2_dict},{bf2_prompt_raw,bf2_prompt_dict}};
+// Split a vector of 16 packed BF16 values into odd and even FP32 vectors.
+inline void expand_pairs(uint32_t *x,__m256i packed) {
+    auto hi=_mm256_and_si256(packed,_mm256_set1_epi32(int(0xffff0000u)));
+    _mm256_storeu_si256((__m256i *)x,hi);
+    _mm256_storeu_si256((__m256i *)(x+8),_mm256_slli_epi32(packed,16));
+}
+#else
 extern "C" {
     Kernel bf_prompt_raw_1,bf_prompt_raw_2,bf_prompt_raw_3,bf_prompt_raw_4,bf_prompt_raw_5,bf_prompt_raw_6,bf_prompt_raw_7,bf_prompt_raw_8,bf_prompt_raw_9,bf_prompt_raw_10,bf_prompt_raw_11,bf_prompt_raw_12;
     Kernel bf_prompt_dict_1,bf_prompt_dict_2,bf_prompt_dict_3,bf_prompt_dict_4,bf_prompt_dict_5,bf_prompt_dict_6,bf_prompt_dict_7,bf_prompt_dict_8,bf_prompt_dict_9,bf_prompt_dict_10,bf_prompt_dict_11,bf_prompt_dict_12;
@@ -148,6 +158,7 @@ inline Kernel *kernels[2][lanes]={
     {bf_dict_1,bf_dict_2,bf_dict_3,bf_dict_4,bf_dict_5,bf_dict_6}
 };
 
+#endif
 struct WeightSource { const uint16_t *w; int rows; };
 
 // Pack two adjacent rows directly from the source. AVX-512 VBMI uses the
@@ -277,17 +288,29 @@ struct Matrix {
         bytes=total+offsets.size()*sizeof(size_t)+flags.size();
     }
 
+#ifndef QW_AVX2
     void run_tile(int tile,int batch,const uint32_t *x,float *y,bool prompt) const {
         auto kernel=prompt?prompt_kernels[compact][batch-1]:kernels[compact][batch-1];
         kernel(y,data.p+offsets[tile],x,cols/2,
             flags.data()+(compact?size_t(tile)*(cols/2):0),dictionary.data());
     }
+#endif
     // All members of the same OpenMP team enter this method together.
     void run(int batch,const uint32_t *x,float *out,const DraftInput *a=nullptr,bool prompt=false) const {
         if (draft) {
             project_draft(data.p,batch,rows,cols,*a,out);
             return;
         }
+#ifdef QW_AVX2
+        auto kernel=kernels2[prompt][compact];
+        #pragma omp for schedule(static)
+        for(int t=0;t<rows/64;t++) {
+            auto f=flags.data()+(compact?size_t(t)*(cols/2):0);
+            for(int b=0;b<batch;b++) {
+                kernel(out+size_t(b)*rows+64*t,data.p+offsets[t],x+b*cols,cols/2,f,dictionary.data());
+            }
+        }
+#else
         const int step=prompt?prompt_lanes:lanes;
         #pragma omp for schedule(static)
         for (int t=0;t<rows/64;t++) {
@@ -305,6 +328,7 @@ struct Matrix {
                 }
             }
         }
+#endif
     }
 };
 } // namespace qw

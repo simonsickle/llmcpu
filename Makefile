@@ -17,7 +17,7 @@ sanitize:
 	$(MAKE) clean
 	$(MAKE) CFLAGS='-O1 -g -Wall -Wextra -fopenmp -fsanitize=address,undefined -no-pie' check all
 clean:
-	$(RM) build/llm build/check build/bench build/check-bf build/qwen build/draft.o build/llama-reference build/check-compat build/draft-san.o build/qwen-san build/check-bf-san build/check-bf-generic
+	$(RM) build/llm build/check build/bench build/check-bf build/qwen build/draft.o build/llama-reference build/check-compat build/draft-san.o build/qwen-san build/check-bf-san build/check-bf-generic build/check-verifier build/draft-avx2.o build/qwen-avx2 build/check-avx2 build/check-avx2-native build/llama-reference-avx2
 
 build/bench: tests/bench.c $(COMMON) | build
 	$(CC) $(CFLAGS) $(ARCH) -Isrc $(filter-out %.h,$^) $(LDLIBS) -o $@
@@ -43,8 +43,8 @@ check-bf: build/check-bf
 	build/check-bf
 
 LLAMA ?= .deps/llama.cpp-v1.1.1
-build/llama-reference: src/qwen/main.cpp src/qwen/llama_reference.hpp src/qwen/weights.hpp src/qwen/draft.hpp | build
-	$(CXX) $(QWFLAGS) -DWITH_LLAMA -Wno-deprecated-declarations -I$(LLAMA)/include -I$(LLAMA)/ggml/include $< -L$(LLAMA)/build/bin -Wl,-rpath,$(abspath $(LLAMA)/build/bin) -lllama -o $@
+build/llama-reference: src/qwen/main.cpp src/qwen/llama_reference.hpp src/qwen/engine.hpp src/qwen/compat.hpp $(BF) | build
+	$(CXX) $(QWFLAGS) -DWITH_LLAMA -Wno-deprecated-declarations -I$(LLAMA)/include -I$(LLAMA)/ggml/include $(filter-out %.hpp,$^) -L$(LLAMA)/build/bin -Wl,-rpath,$(abspath $(LLAMA)/build/bin) -lllama -o $@
 
 build/check-compat: tests/bf16.cpp $(BF) | build
 	$(CXX) $(QWFLAGS) -DCOMPARE_GGML $(filter-out %.hpp,$^) -L$(LLAMA)/build/bin -Wl,-rpath,$(abspath $(LLAMA)/build/bin) -lggml-cpu -o $@
@@ -68,3 +68,31 @@ build/qwen-san: src/qwen/main.cpp src/qwen/engine.hpp src/qwen/compat.hpp $(subs
 sanitize-bf: build/check-bf-san build/qwen-san
 	build/check-bf-san
 	BF16_PROGRAM=build/qwen-san python3 tests/qwen_integration.py
+
+build/check-verifier: src/qwen/main.cpp src/qwen/engine.hpp src/qwen/compat.hpp $(BF) | build
+	$(CXX) $(QWFLAGS) -DCHECK_BATCH_VERIFIER $(filter-out %.hpp,$^) -o $@
+
+# Intel desktop CPUs often expose AVX2 and AVX-VNNI without AVX-512.
+ARCH2 = -march=x86-64 -mavx2 -mfma -mf16c -mprefer-vector-width=256
+FLAGS2 = $(filter-out -march=native -mprefer-vector-width=512,$(QWFLAGS)) $(ARCH2) -DQW_AVX2
+BF2 = src/qwen/avx2.S src/qwen/weights.hpp src/qwen/draft.hpp build/draft-avx2.o
+build/draft-avx2.o: src/kernel.c src/kernel.h | build
+	$(CC) $(CFLAGS) $(ARCH2) -ffunction-sections -fdata-sections -c $< -o $@
+build/qwen-avx2: src/qwen/main.cpp src/qwen/engine.hpp src/qwen/compat_avx2.hpp $(BF2) | build
+	$(CXX) $(FLAGS2) -Wl,--gc-sections $(filter-out %.hpp,$^) -o $@
+.PHONY: qwen-avx2 integration-avx2
+qwen-avx2: build/qwen-avx2
+integration-avx2: build/qwen-avx2
+	BF16_PROGRAM=build/qwen-avx2 python3 tests/qwen_integration.py
+
+.PHONY: check-avx2 check-avx2-native
+build/check-avx2: tests/avx2.cpp src/qwen/engine.hpp src/qwen/compat_avx2.hpp $(BF2) | build
+	$(CXX) $(FLAGS2) -Wl,--gc-sections $(filter-out %.hpp,$^) -o $@
+build/check-avx2-native: tests/avx2.cpp src/qwen/engine.hpp src/qwen/compat_avx2.hpp $(BF2) src/dot.S | build
+	$(CXX) $(QWFLAGS) -DQW_AVX2 -DTEST_EVEX $(filter-out %.hpp,$^) -o $@
+check-avx2: build/check-avx2
+	build/check-avx2
+check-avx2-native: build/check-avx2-native
+	build/check-avx2-native
+build/llama-reference-avx2: src/qwen/main.cpp src/qwen/llama_reference.hpp src/qwen/engine.hpp src/qwen/compat_avx2.hpp $(BF2) | build
+	$(CXX) $(FLAGS2) -Wl,--gc-sections -DWITH_LLAMA -I$(LLAMA)/include -I$(LLAMA)/ggml/include $(filter-out %.hpp,$^) -L$(LLAMA)/build/bin -Wl,-rpath,$(abspath $(LLAMA)/build/bin) -lllama -o $@

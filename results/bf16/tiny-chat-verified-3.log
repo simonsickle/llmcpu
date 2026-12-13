@@ -1,0 +1,11 @@
+initial_worker_cpus 3 4 0 1
+threads=4 context=117 setup_s=4.4087 backend=lossless body_bytes=1470024960 vocab_bytes=99941728
+passes=24 logits_passes=22 ms_per_pass qkv=6.7323 rope_attention=1.4774 out=4.9397 gate_up=27.7769 down=14.6970 vocab=2.7133
+passes=24 logits_passes=22 ms_per_pass qkv=6.3358 rope_attention=1.6938 out=5.0096 gate_up=24.6263 down=14.2741 vocab=2.2795
+passes=25 logits_passes=23 ms_per_pass qkv=6.1680 rope_attention=1.4554 out=4.5513 gate_up=22.5562 down=13.4533 vocab=2.5711
+passes=23 logits_passes=21 ms_per_pass qkv=5.0043 rope_attention=1.4070 out=3.8220 gate_up=20.3882 down=12.7775 vocab=1.8088
+passes=26 logits_passes=23 ms_per_pass qkv=5.6124 rope_attention=1.5300 out=4.2612 gate_up=21.5785 down=13.2641 vocab=1.8305
+passes=25 logits_passes=23 ms_per_pass qkv=5.7082 rope_attention=1.8337 out=4.5308 gate_up=21.9979 down=13.1233 vocab=2.1564
+passes=24 logits_passes=21 ms_per_pass qkv=6.9771 rope_attention=1.8259 out=5.1632 gate_up=28.5109 down=15.3817 vocab=2.7404
+passes=25 logits_passes=23 ms_per_pass qkv=6.1144 rope_attention=1.5387 out=4.6927 gate_up=23.4515 down=13.9400 vocab=2.3840
+command=build/qwen models/tiny/bf16.gguf --threads 4 --profile --input tests/tiny/prompts.ids --steps 64 --draft models/tiny/bf16.gguf --speculate 3 --margin 1.5 --branches 2 --confidence 0 --shortlist 0

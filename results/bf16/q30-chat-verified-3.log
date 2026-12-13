@@ -1,0 +1,11 @@
+initial_worker_cpus 0 1 2 3
+threads=4 context=120 setup_s=2.3634 backend=lossless body_bytes=4238377216 vocab_bytes=470685168
+passes=28 logits_passes=26 ms_per_pass qkv=10.1095 rope_attention=2.5817 out=7.7793 gate_up=73.4711 down=40.7749 vocab=11.3731
+passes=34 logits_passes=32 ms_per_pass qkv=8.2427 rope_attention=2.1678 out=6.5143 gate_up=57.4046 down=33.1218 vocab=9.0554
+passes=20 logits_passes=18 ms_per_pass qkv=10.1164 rope_attention=2.8867 out=7.7771 gate_up=72.3893 down=41.0174 vocab=10.7842
+passes=25 logits_passes=23 ms_per_pass qkv=9.2538 rope_attention=2.4847 out=6.5386 gate_up=64.8028 down=36.6213 vocab=9.7923
+passes=42 logits_passes=40 ms_per_pass qkv=8.1844 rope_attention=1.9931 out=6.1571 gate_up=59.0711 down=33.3247 vocab=9.6310
+passes=28 logits_passes=26 ms_per_pass qkv=8.6867 rope_attention=2.2698 out=6.4773 gate_up=61.7080 down=36.0059 vocab=9.9184
+passes=20 logits_passes=17 ms_per_pass qkv=10.1431 rope_attention=2.5724 out=7.7702 gate_up=75.1749 down=42.1711 vocab=9.5423
+passes=26 logits_passes=24 ms_per_pass qkv=9.7225 rope_attention=2.5060 out=7.4636 gate_up=72.7360 down=40.7304 vocab=11.7668
+command=build/qwen models/q30/bf16.gguf --threads 4 --profile --input tests/qwen/prompts.ids --steps 64 --draft models/q05/bf16.gguf --speculate 5 --margin 2 --branches 2 --confidence 0.4 --shortlist 65536

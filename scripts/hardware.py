@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import os
 import platform
+import shutil
 import subprocess
 
 
@@ -25,7 +26,7 @@ def hardware():
         'simd_flags':features,
         'cpu0_caches':[{k:read(d/k) for k in ('level','type','size','shared_cpu_list')}
                        for d in sorted(caches.glob('index*'))],
-        'cxx':subprocess.check_output(['g++','--version'],text=True).splitlines()[0],
+        'cxx':subprocess.check_output(['g++','--version'],text=True).splitlines()[0] if shutil.which('g++') else None,
         'python':platform.python_version(),
         'omp':{k:v for k,v in os.environ.items() if k in ('OMP_NUM_THREADS','OMP_PLACES',
               'OMP_PROC_BIND','OMP_WAIT_POLICY','GOMP_CPU_AFFINITY')},

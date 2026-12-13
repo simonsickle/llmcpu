@@ -1,7 +1,11 @@
 #pragma once
 #include "weights.hpp"
 #include <cstdio>
+#ifdef QW_AVX2
+#include "compat_avx2.hpp"
+#else
 #include "compat.hpp"
+#endif
 namespace qw {
 struct Layer {
     Matrix qkv, attn_out, gate_up, down;
@@ -30,6 +34,23 @@ struct Request {
 // x is converted once, with the hardware's round-to-nearest-even conversion.
 // Interleaving by 64-column chunk lets the assembly advance one pointer.
 inline void interleave(const float *x,int width,int n,uint32_t *pairs,int step) {
+#ifdef QW_AVX2
+    (void)step;
+    // Emulate round-to-nearest-even BF16 conversion without changing MXCSR.
+    // Each 32-bit word holds the high 16 bits of two consecutive rounded lanes.
+    const auto bf=[](__m256 y) {
+        auto a=_mm256_castps_si256(y);
+        auto lsb=_mm256_and_si256(_mm256_srli_epi32(a,16),_mm256_set1_epi32(1));
+        auto rounded=_mm256_add_epi32(a,_mm256_add_epi32(_mm256_set1_epi32(0x7fff),lsb));
+        auto tiny=_mm256_cmpeq_epi32(_mm256_and_si256(a,_mm256_set1_epi32(0x7f800000)),_mm256_setzero_si256());
+        return _mm256_blendv_epi8(rounded,_mm256_and_si256(a,_mm256_set1_epi32(INT32_MIN)),tiny);
+    };
+    for(int j=0;j<n*width;j+=16) {
+        auto a=bf(_mm256_loadu_ps(x+j)),b=bf(_mm256_loadu_ps(x+j+8));
+        auto words=_mm256_packus_epi32(_mm256_srli_epi32(a,16),_mm256_srli_epi32(b,16));
+        expand_pairs(pairs+j,_mm256_permute4x64_epi64(words,0xd8));
+    }
+#else
     for(int b=0;b<n;b++) for(int j=0;j<width;j+=32) {
         int base=b/step*step, group=std::min(step,n-base);
         auto a=_mm512_loadu_ps(x+size_t(b)*width+j);
@@ -37,6 +58,7 @@ inline void interleave(const float *x,int width,int n,uint32_t *pairs,int step) 
         auto y=_mm512_cvtne2ps_pbh(c,a);
         _mm512_storeu_si512(pairs+base*(width/2)+(j/64*group+b-base)*32+(j%64)/2,(__m512i)y);
     }
+#endif
 }
 
 struct Engine {
@@ -140,7 +162,11 @@ struct Engine {
         x.resize(d*max_batch); norm.resize(x.size()); attn.resize(x.size()); tmp.resize(x.size());
         gu.resize(2*h*max_batch); hidden.resize(h*max_batch);
         qkv.resize((d+2*kv)*max_batch); logits.resize(vocab*(draft?1:max_batch));
+#ifdef QW_AVX2
+        pairs.resize(std::max(h,d)*max_batch);
+#else
         pairs.resize(std::max(h,d)*max_batch/2);
+#endif
     }
 
     void clear() {
@@ -199,12 +225,21 @@ struct Engine {
         }
         for(int a=0;a<kv_heads;a++) {
             size_t offset=cache_index(i,r.stream,a,r.side<0?r.pos:capacity+r.side);
+#ifdef QW_AVX2
+            for(int j=0;j<hs;j+=8) {
+                auto k=_mm256_loadu_ps(v+d+a*hs+j);
+                auto value=_mm256_loadu_ps(v+d+kv+a*hs+j);
+                _mm_storeu_si128((__m128i *)(keys.data()+offset+j),_mm256_cvtps_ph(k,0));
+                _mm_storeu_si128((__m128i *)(values.data()+offset+j),_mm256_cvtps_ph(value,0));
+            }
+#else
             for(int j=0;j<hs;j+=16) {
                 auto k=_mm512_loadu_ps(v+d+a*hs+j);
                 auto value=_mm512_loadu_ps(v+d+kv+a*hs+j);
                 _mm256_storeu_si256((__m256i *)(keys.data()+offset+j),_mm512_cvtps_ph(k,0));
                 _mm256_storeu_si256((__m256i *)(values.data()+offset+j),_mm512_cvtps_ph(value,0));
             }
+#endif
         }
     }
 
