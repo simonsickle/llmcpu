@@ -120,6 +120,9 @@ Use `--draft extrapolate` for a table or program with repeating rows and changin
 **Verify longer passages.** For copying or sparse edits, try `--draft edit --draft-tokens 127`. The largest supported verification group contains one anchor and 511 proposals. The [two-page comparison](results/desktop/verification-512.md) checks the complete vocabulary at every position on all three models. A short match starts with a smaller proposal. Wrong guesses require additional work. The [worker measurements](results/desktop/verification-pools.md) and [long verification tests](results/desktop/verification-long.md) compare every target score with a sequential reference at a fixed history. Those times omit prompt processing, drafting, rejected guesses and delivery to the client. Use the rewrite benchmark to measure time to a complete answer. Its `--wide` workload checks the full delivered CPU token stream on a survey edit and an 80-line CSV continuation. It records the largest batch the target evaluated, including batches that rejected proposals.
 
 ```powershell
+# Alternate two warm Qwen4 servers, without prompt reuse.
+python scripts\bench_ranges.py --rounds 4 --out local-runs/ranges-direct.json
+python scripts\bench_ranges.py --rounds 2 --cuda-mtp --out local-runs/ranges-mtp.json
 python scripts\bench_rewrite.py qwen4 --wide --steps 1536 --engines cpu cpu-splice-255 cpu-splice-511 cpu-extrapolate-511 cuda --out local-runs/wide
 ```
 

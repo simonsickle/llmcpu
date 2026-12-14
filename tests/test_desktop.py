@@ -24,6 +24,7 @@ import bench_projection
 import bench_spark
 import bench_startup
 import bench_rewrite
+import bench_ranges
 import bench_switch
 import check_desktop
 import check_lossless
@@ -2872,6 +2873,68 @@ class Documents(unittest.TestCase):
         schema = local.read_schema(path)
         request = local.chat_template(self.client, [], False, schema)
         self.assertEqual(request["response_format"]["schema"], schema)
+
+
+class PairedRangeTests(unittest.TestCase):
+    def fixture(self):
+        m = bench_ranges
+        cases = ["bins", "sensors"]
+        rows = []
+        for trial, case, pair in m.order(2, cases):
+            prompt, expected = m.workload(case)
+            for engine in pair:
+                row = dict(trial=trial, case=case, engine=engine, passed=True, text=expected, finish="stop",
+                           prompt_sha256=m.digest(prompt), wall_s=1 if engine=="cpu" else 2,
+                           ttft_s=.2, visible_s=.2, chunk_gap_max_ms=50., output_chunks=3,
+                           timings=dict(cache_n=0, prompt_n=123, predicted_n=877, predicted_per_second=900.))
+                if engine=="cpu":
+                    row.update(output_sha256="b"*64, verified_batches=[32,512])
+                    row["timings"].update(draft_n=542,draft_n_accepted=500)
+                rows.append(row)
+        return dict(rounds=2, cases=cases, requests=rows, steps=1536, settings=m.check_lossless.kernel_env(m.PLAN),
+                    model=local.MODELS["qwen4"], window=511, cuda_mtp=False,
+                    evidence=dict(cpu=["llmcpu Q4_K AVX-VNNI","llmcpu sequence drafter"],
+                                  cuda=["offloaded 41/41 layers to GPU"]))
+
+    def test_held_out_cases_and_balanced_order(self):
+        for case in bench_ranges.CASES:
+            prompt, answer = bench_ranges.workload(case)
+            self.assertNotIn(answer, prompt)
+            self.assertTrue(bench_ranges.answer_matches(dict(text=answer,finish="stop"), answer))
+            self.assertFalse(bench_ranges.answer_matches(dict(text=answer,finish="length"), answer))
+        pairs = list(bench_ranges.order(4, bench_ranges.CASES))
+        for case in bench_ranges.CASES:
+            leading = [ab[0] for _, key, ab in pairs if case==key]
+            self.assertEqual(leading.count("cpu"), 2)
+            self.assertEqual(leading[0], leading[2])
+            self.assertNotEqual(leading[0], leading[1])
+
+    def test_failed_answers_count_for_latency_only(self):
+        data = self.fixture()
+        with patch.object(bench_ranges.check_lossless, "layout_dispatch"):
+            self.assertIn("2/2 | 2.000×", bench_ranges.render(data))
+            data["requests"][0].update(passed=False,text="missing",wall_s=8)
+            text = bench_ranges.render(data)
+            self.assertIn("| bins | 1/2 | 2/2 | 1/2 | 1/1 | 2.000× |", text)
+            self.assertIn("| 4.500 |", text)
+
+    def test_reject_bad_pairing_and_evidence(self):
+        with patch.object(bench_ranges.check_lossless, "layout_dispatch"):
+            for bad in (dict(passed=False),dict(prompt_sha256="a"*64),dict(trial=3),dict(verified_batches=[513]),
+                        dict(output_sha256=None),dict(chunk_gap_max_ms=1000),dict(wall_s=.1)):
+                data=self.fixture()
+                data["requests"][0].update(bad)
+                with self.assertRaises(ValueError):
+                    bench_ranges.render(data)
+            for bad in (dict(cache_n=20),dict(prompt_n=13),dict(draft_n_accepted=600)):
+                data=self.fixture()
+                data["requests"][0]["timings"].update(bad)
+                with self.assertRaises(ValueError):
+                    bench_ranges.render(data)
+            data=self.fixture()
+            data["cuda_mtp"]=True
+            with self.assertRaisesRegex(ValueError,"CUDA MTP"):
+                bench_ranges.render(data)
 
 
 if __name__ == "__main__":

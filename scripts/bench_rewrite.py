@@ -189,16 +189,24 @@ def describe(records):
            "\n".join(row(i) for i in range(1, 8)), "\n".join(row(i) for i in range(8, 18)))
 
 
+def check_lines(result, expected):
+    """Require the full line sequence, allowing one outer Markdown fence."""
+    return result["finish"] == "stop" and unfenced(result["text"]).splitlines() == expected.strip().splitlines()
+
+
+def unfenced(text):
+    text = text.strip()
+    fenced = re.fullmatch(r"\x60{3}(?:python|py|text|csv)?\s*\n(.*?)\n\x60{3}", text, re.DOTALL | re.I)
+    return fenced[1].strip() if fenced else text
+
+
 def check(case, result, expected):
     """Never run model-generated code. Compare its syntax tree with the reference."""
-    text = result["text"].strip()
+    if case in ("replace", "schedule", "revision", "late", "labels", "squares", "exception", "return-visit", "port-map"):
+        return check_lines(result, expected)
     if result["finish"] != "stop":
         return False
-    fenced = re.fullmatch(r"\x60{3}(?:python|py|text|csv)?\s*\n(.*?)\n\x60{3}", text, re.DOTALL | re.I)
-    if fenced:
-        text = fenced[1].strip()
-    if case in ("replace", "schedule", "revision", "late", "labels", "squares", "exception", "return-visit", "port-map"):
-        return text.splitlines() == expected.strip().splitlines()
+    text = unfenced(result["text"])
     try:
         return ast.dump(ast.parse(text)) == ast.dump(ast.parse(expected))
     except (SyntaxError, ValueError, RecursionError):
