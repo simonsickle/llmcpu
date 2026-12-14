@@ -172,7 +172,7 @@ The experimental `--draft hybrid --draft-extend` searches again after the neural
 .\llmcpu.ps1 qwen4 "Explain a merge join." --screen-vocab-subspace
 ```
 
-**Balance the remaining exact work.** Add `--screen-balance` to a calibrated subspace, fit, mixed or sign search. A short AVX2 pass lists the survivors in ascending order. The next pass divides those rows evenly across workers. Each verification column has its own list. Compare this additional pass with `scripts/bench_layouts.py qwen4 inkling2 --vocabulary fit --rounds 6`.
+**Balance the remaining exact work.** The [balance checks](results/desktop/screen-balanced.md) cover independent requests and speculative edits. Add `--screen-balance` to a calibrated subspace, fit, mixed or sign search. A short AVX2 pass lists the survivors in ascending order. The next pass divides those rows evenly across workers. Each verification column has its own list. Compare this additional pass with `scripts/bench_layouts.py qwen4 inkling2 --vocabulary fit --rounds 6`.
 
 **Share parity bits in the two-bit search.** An experimental `--screen-vocab-lattice` uses the rank-one correction and gives each octet a choice between two grids. Negating both factors of a product makes it possible to store the grid choices in the scale without extra weight bytes. The original rows remain available for rescoring. See the [equations and bounds](results/desktop/matrix-methods.md#sharing-a-parity-bit-among-eight-weights).
 
