@@ -516,7 +516,7 @@ replace_once(DRAFT_TEXT "impl->draft(dparams);" [=[
             const bool neural = impl->type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP ||
                                 impl->type == COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK;
             if (neural && dparams.size() == 1 && dparams[0].drafting && !dparams[0].result_q &&
-                dparams[0].temp == 0 && llmcpu::window().skip()) continue;
+                dparams[0].temp == 0 && llmcpu::window().skip(llmcpu_recent_gap())) continue;
             if (impl->type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP && dparams.size() == 1) {
                 const auto & dp = dparams[0];
                 llmcpu_recent_publish(dp.prompt,dp.id_last,dp.drafting && dp.temp == 0 && !dp.result_q);

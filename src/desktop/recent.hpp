@@ -8,6 +8,8 @@
 
 struct llama_context;
 extern "C" void llmcpu_recent_pages(int, int32_t *, const float *);
+extern "C" float llmcpu_score_gap(int, const float *);
+float llmcpu_recent_gap();
 void llmcpu_recent_begin(llama_context * target);
 void llmcpu_recent_observe(llama_context * ctx, int index);
 void llmcpu_recent_publish(const std::vector<int32_t> * prompt, int32_t last, bool eligible);

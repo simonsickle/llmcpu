@@ -1,4 +1,54 @@
+static void check_score_gap() {
+    std::mt19937 rng(17731);
+    auto check=[](int n,const float * scores) {
+        float best=-INFINITY, next=-INFINITY;
+        bool invalid=false;
+        for (int j=0;j<n;++j) {
+            invalid |= std::isnan(scores[j]);
+            if (scores[j]>best) {
+                next=best;
+                best=scores[j];
+            } else next=std::max(next,scores[j]);
+        }
+        const float want=!invalid && std::isfinite(best) && std::isfinite(next) ? best-next : -1.f;
+        GGML_ASSERT(llmcpu_score_gap(n,scores)==want);
+    };
+    for (int n=0;n<=257;++n) {
+        std::vector<float> values(n+2,-INFINITY);
+        auto * data=values.data()+1;
+        check(n,data);
+        if (!n) continue;
+        data[n-1]=-3.f;
+        check(n,data);
+        for (int t=0;t<8;++t) {
+            for (int i=0;i<n;++i) data[i]=int(rng()%1201)-600.f;
+            check(n,data);
+        }
+        for (int j=0;j<n;++j) {
+            const auto saved=data[j];
+            data[j]=std::numeric_limits<float>::quiet_NaN();
+            check(n,data);
+            data[j]=INFINITY;
+            check(n,data);
+            data[j]=saved;
+        }
+    }
+    for (int n : {200058,201024,248320}) {
+        std::vector<float> data(n,-INFINITY);
+        data[1]=4.5f;
+        for (int index : {33,64,4096,n-1}) {
+            data[index]=5.f;
+            check(n,data.data());
+            data[index]=4.5f;
+            check(n,data.data());
+            data[index]=-INFINITY;
+        }
+    }
+    std::puts("Target score margins match scalar scans, ties, masks, NaNs and partial vectors.");
+}
+
 static void check_recent_pages() {
+    check_score_gap();
     using Recent=llmcpu::RecentHistory;
     std::mt19937 r(711);
     Recent history;

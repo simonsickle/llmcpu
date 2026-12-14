@@ -192,6 +192,26 @@ static void check_draft_window() {
     if (w.skip() || w.cost.backoff != 0) std::exit(2);
     w.reset();
     if (!w.skip() || w.cost.direct || w.cost.debt) std::exit(2);
+    // A bad probe can trigger a pause. Only a fresh streak of three
+    // direct high-margin steps may end it early, never a single spike.
+    w.margin=true;
+    w.cost.observe_direct(100.);
+    w.cost.observe_direct(100.);
+    w.cost.observe_draft(220.,0,true);
+    if (w.cost.pause!=8 || !w.skip(3.f) || !w.skip(3.f) || !w.skip(-1.f) ||
+        !w.skip(2.f) || !w.skip(2.f) || w.skip(2.f) || w.cost.streak || w.cost.pause) std::exit(2);
+    for (int round=0; round<5; ++round) {
+        w.cost.observe_draft(220.,0,true);
+        const int expected=std::min(16<<round,64);
+        if (w.cost.pause!=expected) std::exit(2);
+        for (int j=0;j<expected;++j) if (!w.skip(.05f)) std::exit(2);
+        if (w.skip(0.f)) std::exit(2);
+    }
+    w.cost.observe_draft(180.,4,true);
+    if (w.cost.backoff || w.skip()) std::exit(2);
+    w.reset();
+    if (w.cost.samples || w.cost.streak || w.cost.debt || w.cost.pause || !w.skip(4.f)) std::exit(2);
+    w.margin=false;
     using Budget=llmcpu::DraftBudget;
     // Enumerate MTP prefixes using a single paid drafting interval.
     // No proposal beyond the first disagreement may supply a label.

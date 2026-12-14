@@ -29,7 +29,7 @@ inline float top_mass(const llama_token_data_array & top) {
 // A pause still feeds each committed state to the drafter's KV cache.
 struct DraftCost {
     double direct = 0, debt = 0;
-    int samples = 0, attempts = 0, pause = 0, backoff = 0;
+    int samples = 0, attempts = 0, pause = 0, backoff = 0, streak = 0;
 
     void observe_direct(double us) {
         if (!(us > 0)) return;
@@ -37,22 +37,34 @@ struct DraftCost {
         else direct += .2*(std::clamp(us, direct*.65, direct*1.35)-direct);
         ++samples;
     }
-    void observe_draft(double us, int accepted) {
+    void observe_draft(double us, int accepted, bool margin=false) {
         if (direct <= 0 || !(us > 0) || accepted < 0) return;
         const double loss = std::clamp(us/direct - (1+accepted), -3., 2.);
         debt = std::max(-2., .8*debt + loss);
         if (loss < -.5) backoff = 0;
-        if (++attempts >= 3 && debt >= 1.25) {
-            pause = 5 << backoff;
-            backoff = std::min(backoff+1, 2);
+        ++attempts;
+        // Stop a losing run sooner if the direct target can tell us
+        // when to try again. Debit the whole interval in direct tokens.
+        if (margin ? (debt>=1. || (attempts>=2 && debt>=.5)) : (attempts>=3 && debt>=1.25)) {
+            pause = (margin ? 8 : 5) << backoff;
+            backoff = std::min(backoff+1, margin ? 3 : 2);
             attempts = 0;
             debt = 0;
         }
     }
-    bool skip() {
+    bool skip(bool margin=false, float gap=-1.f) {
         if (samples < 2) return true;
         if (!pause) return false;
-        --pause;
+        // Three consecutive decisive direct steps can end a pause
+        // early. Never use a gap as evidence of an accepted guess.
+        if (margin) {
+            streak=gap>=2.f && std::isfinite(gap) ? streak+1 : 0;
+            if (streak>=3) {
+                streak=pause=0;
+                return false;
+            }
+        }
+        if (!--pause) streak=0;
         return true;
     }
 };
@@ -61,7 +73,7 @@ struct DraftWindow {
     using Clock = std::chrono::steady_clock;
     using Us = std::chrono::duration<double, std::micro>;
     float threshold = 0.f;
-    bool trace = false, adaptive = false, block = false, trim = false, abstained = false;
+    bool trace = false, adaptive = false, margin = false, block = false, trim = false, abstained = false;
     float mass = 1.f;
     int proposed = 0, accepted = -1;
     enum class Step { none, direct, neural };
@@ -97,9 +109,9 @@ struct DraftWindow {
             if (previous != Step::none) {
                 const auto elapsed = Us(now-start).count();
                 if (previous == Step::direct) cost.observe_direct(elapsed);
-                else if (proposed) cost.observe_draft(elapsed, accepted);
+                else if (proposed) cost.observe_draft(elapsed, accepted, margin);
                 else if (abstained) {
-                    cost.observe_draft(elapsed,0);
+                    cost.observe_draft(elapsed,0,margin);
                     if (trim) budget.observe_time(0,budget.used,Us(ready-start).count(),Us(now-ready).count());
                 }
             }
@@ -111,12 +123,14 @@ struct DraftWindow {
         proposed = 0;
         accepted = -1;
     }
-    bool skip() {
+    bool skip(float gap=-1.f) {
         if (!adaptive) {
             if (budget.model) previous=Step::neural;
             return false;
         }
-        const bool defer = cost.skip();
+        const bool defer = cost.skip(margin,gap);
+        if (margin && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu draft margin %d %d %d\n",int(defer),cost.pause,cost.streak);
         previous = defer ? Step::direct : Step::neural;
         if (trace) std::fprintf(stderr, "llmcpu adaptive %d %.0f %.3f %d\n",
                                 int(defer), cost.direct, cost.debt, cost.pause);
@@ -186,7 +200,9 @@ inline DraftWindow & window() {
     static thread_local DraftWindow w = [] {
         DraftWindow state;
         state.trace = std::getenv("LLMCPU_TRACE_DRAFT") != nullptr;
-        state.adaptive = std::getenv("LLMCPU_DRAFT_ADAPTIVE") != nullptr;
+        const auto * adaptive=std::getenv("LLMCPU_DRAFT_ADAPTIVE");
+        state.adaptive = adaptive!=nullptr;
+        state.margin = adaptive && adaptive[0]=='2' && !adaptive[1] && std::getenv("LLMCPU_DRAFT_RECENT");
         if (const auto * value=std::getenv("LLMCPU_DRAFT_BUDGET")) {
             if (state.configure_budget(std::atoi(value))) {
                 if (state.max_guesses>7 && std::getenv("LLMCPU_TRACE"))

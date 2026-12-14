@@ -399,6 +399,100 @@ entry llmcpu_unique_max,0,0
 .Lmax_end:
 finish llmcpu_unique_max,0
 
+// Return the difference between the two largest logits, including
+// ties. Only a scheduling hint for the next draft. Every lane maintains
+// an ordered pair, so merging two lanes needs the larger runner-up and
+// the smaller winner. Masked -inf entries contribute no finite evidence.
+// (count, scores) -> gap, or -1 for an unavailable/invalid statistic.
+.macro gap_lane best,second,off
+    vmovups ymm8,[rdx+4*r8+\off]
+    vcmpps ymm9,ymm8,ymm8,3
+    vorps ymm15,ymm15,ymm9
+    vminps ymm10,ymm\best,ymm8
+    vmaxps ymm\best,ymm\best,ymm8
+    vmaxps ymm\second,ymm\second,ymm10
+.endm
+.macro gap_merge a,b,c,d
+    vminps ymm8,ymm\a,ymm\c
+    vmaxps ymm\a,ymm\a,ymm\c
+    vmaxps ymm\b,ymm\b,ymm\d
+    vmaxps ymm\b,ymm\b,ymm8
+.endm
+entry llmcpu_score_gap,0
+    cmp ecx,2
+    jl .Lgap_none
+    mov eax,0xff800000
+    vmovd xmm0,eax
+    vbroadcastss ymm0,xmm0
+    vmovaps ymm1,ymm0
+    xor r8d,r8d
+    mov r9d,ecx
+    and r9d,-32
+    jz .Lgap_tail
+    vmovaps ymm2,ymm0
+    vmovaps ymm3,ymm0
+    vmovaps ymm4,ymm0
+    vmovaps ymm5,ymm0
+    vmovaps ymm6,ymm0
+    vmovaps ymm7,ymm0
+    vxorps ymm15,ymm15,ymm15
+.p2align 5
+.Lgap_scan:
+    gap_lane 0,1,0
+    gap_lane 2,3,32
+    gap_lane 4,5,64
+    gap_lane 6,7,96
+    add r8d,32
+    cmp r8d,r9d
+    jb .Lgap_scan
+    vtestps ymm15,ymm15
+    jnz .Lgap_none
+    gap_merge 0,1,2,3
+    gap_merge 4,5,6,7
+    gap_merge 0,1,4,5
+    vperm2f128 ymm2,ymm0,ymm0,1
+    vperm2f128 ymm3,ymm1,ymm1,1
+    gap_merge 0,1,2,3
+    .irp mask,0x4e,0xb1
+        vpshufd ymm2,ymm0,\mask
+        vpshufd ymm3,ymm1,\mask
+        gap_merge 0,1,2,3
+    .endr
+    cmp r8d,ecx
+    je .Lgap_result
+.Lgap_tail:
+    vmovss xmm2,[rdx+4*r8]
+    vucomiss xmm2,xmm2
+    jp .Lgap_none
+    vminss xmm3,xmm0,xmm2
+    vmaxss xmm0,xmm0,xmm2
+    vmaxss xmm1,xmm1,xmm3
+    inc r8d
+    cmp r8d,ecx
+    jb .Lgap_tail
+.Lgap_result:
+    // Avoid subtracting infinities for empty or singleton shortlists.
+    vmovd eax,xmm0
+    and eax,0x7fffffff
+    cmp eax,0x7f800000
+    jae .Lgap_none
+    vmovd eax,xmm1
+    and eax,0x7fffffff
+    cmp eax,0x7f800000
+    jae .Lgap_none
+    vsubss xmm0,xmm0,xmm1
+    vmovd eax,xmm0
+    and eax,0x7fffffff
+    cmp eax,0x7f800000
+    jb .Lgap_done
+.Lgap_none:
+    mov eax,0xbf800000
+    vmovd xmm0,eax
+.Lgap_done:
+finish llmcpu_score_gap
+.purgem gap_lane
+.purgem gap_merge
+
 // Compact eight decisions into consecutive relative row numbers. Four
 // nonnegative radii per row, ordered as two independent norms, residual
 // and projection. Transpose only after a packed multiply by the norms.

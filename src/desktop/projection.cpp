@@ -98,6 +98,7 @@ struct Observer {
     llama_context * target=nullptr;
     llmcpu::RecentHistory history;
     float floor=-std::numeric_limits<float>::infinity();
+    float gap=-1.f;
 };
 thread_local Observer observer;
 std::shared_ptr<const llmcpu::RecentRows> current;
@@ -442,6 +443,7 @@ void llmcpu_recent_begin(llama_context * target) {
     if (prefix<0) return;
     std::atomic_store(&current,std::shared_ptr<const llmcpu::RecentRows>{});
     observer.target=nullptr;
+    observer.gap=-1.f;
     if (target && observer.history.reset(llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(target))),prefix,
                                          std::getenv("LLMCPU_DSPARK_RECENT")!=nullptr)) {
         observer.target=target;
@@ -455,10 +457,28 @@ void llmcpu_recent_begin(llama_context * target) {
     }
 }
 
+float llmcpu_recent_gap() {
+    return observer.gap;
+}
+
 void llmcpu_recent_observe(llama_context * ctx, int index) {
     if (!ctx || ctx!=observer.target) return;
     const float * scores=llama_get_logits_ith(ctx,index);
     observer.history.observe(scores,observer.floor);
+    // The score margin concerns the last committed step only. A
+    // screen can hide a runner-up, so this can only guide scheduling.
+    static const bool margin=[] {
+        const auto * flag=std::getenv("LLMCPU_DRAFT_ADAPTIVE");
+        return flag && !std::strcmp(flag,"2");
+    }();
+    if (margin && scores) {
+        observer.gap=llmcpu_score_gap(observer.history.vocab,scores);
+        static const bool logged=[] {
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu target margin AVX2\n");
+            return true;
+        }();
+        (void)logged;
+    } else observer.gap=-1.f;
     // The trace must demonstrate that the draft actually saw a mask,
     // even when the screen fell back to a full row on another step.
     static const bool trace=std::getenv("LLMCPU_SCREEN") && std::getenv("LLMCPU_TRACE");
