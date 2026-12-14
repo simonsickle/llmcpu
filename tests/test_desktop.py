@@ -30,6 +30,7 @@ import bench_replay
 import bench_switch
 import check_desktop
 import check_draft_state as fresh_state
+import profile_codes
 import check_lossless
 import prepare_dense as dense
 import prepare_palette as palette
@@ -1855,6 +1856,42 @@ class ReversibleWeights(unittest.TestCase):
                     bench_layouts.draft_evidence(method, "cpu", wrong)
             with self.assertRaises(ValueError):
                 bench_layouts.draft_evidence(method, "cpu-q40", base)
+
+    def test_symbol_costs_include_fixed_block_headers(self):
+        uniform = profile_codes.estimate("Q4_K", [16]*16)
+        self.assertEqual(uniform["entropy"], 4.)
+        self.assertEqual(uniform["huffman_saving"], 0.)
+        binary = profile_codes.estimate("Q4_K", [64,192]+[0]*14)
+        self.assertLess(binary["entropy"], binary["huffman"])
+        self.assertAlmostEqual(binary["huffman_saving"], 2/3)
+        for bad in ([1]*16, [16]*15, [1.]*16, [-1,257]+[0]*14):
+            with self.assertRaises(ValueError):
+                profile_codes.estimate("Q4_K", bad)
+
+    @unittest.skipUnless(importlib.util.find_spec("gguf"), "GGUF reference requires gguf and NumPy")
+    def test_symbol_unpacking_matches_gguf_at_unit_scale(self):
+        import gguf
+        import numpy as np
+        rng = np.random.default_rng(117)
+        for kind, (size, n, bits) in profile_codes.FORMATS.items():
+            data = rng.integers(0, 256, (113, size), dtype=np.uint8)
+            if kind == "Q6_K":
+                data[:, -2:] = [0,60]
+                data[:, -18:-2] = 1
+            else:
+                data[:, :2] = [0,60]
+                if kind == "Q4_K":
+                    data[:, 2:16] = [0,0]+[1]*4+[0]*4+[1]*4
+            symbols = profile_codes.symbols(kind, data)
+            self.assertEqual(symbols.shape, (113, n))
+            self.assertLess(int(symbols.max()), 1<<bits)
+            values = symbols.view("i1") if kind == "Q8_0" else symbols.astype("i2")
+            if kind in ("Q5_0", "Q6_K"):
+                values -= 1 << (bits-1)
+            reference = getattr(gguf.quants,kind).dequantize_blocks(data)
+            np.testing.assert_array_equal(values,reference)
+            with self.assertRaises(ValueError):
+                profile_codes.symbols(kind, data[:, :-1])
 
     def test_mtp_request_boundaries_match_window_by_window(self):
         sample = dict(inputs=256, outputs=8, prompt_sha256="f"*64, output_sha256="a"*64,

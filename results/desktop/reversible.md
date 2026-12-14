@@ -6,6 +6,12 @@ Two distinct checks matter. The decoder must recover every weight, and the arith
 
 [Matrix methods and guarantees](matrix-methods.md) covers score bounds, vector corrections, grouped attention, fused recurrence, row selection and which operations can change a result.
 
+## How much room is left in the codes
+
+[MINE](https://arxiv.org/abs/2611.09424) studies entropy decoding in the inference kernel. [ZipServ](https://arxiv.org/abs/2603.17435) uses fixed layouts to keep decompression parallel. Both motivate measuring the actual symbol distribution before paying the cost of a decoder.
+
+In [samples from the local files](entropy-codes.md), independent coding of Qwen4 expert weights leaves about 3.1% of total block bytes available for compression at the ideal entropy rate. An optimal binary prefix code would save about 2.3% before overhead. Inkling’s eight-bit expert samples have more room at 17.2%. The local tables below exploit a stronger property. Each small block uses its own subset of values. This can save more than one distribution over a whole projection type. The estimates are for bytes, and actual timing must include table reads and decompression.
+
 ## Removing zero bits
 
 For each candidate FP32 matrix, interpret the binary words as unsigned integers `b`. Compute a bitwise OR of all the words. When the low half of the OR is zero, the identity
