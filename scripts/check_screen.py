@@ -180,10 +180,11 @@ def recent_coverage(result):
         raise ValueError("Unexpected direct reference")
     for r in result["records"]:
         lines = r["evidence"]
-        if (("llmcpu recent screened target AVX2" in lines)!=recent
-                or ("llmcpu masked reference candidates" in lines)!=(recent and r["mode"]=="shadow")
-                or ("llmcpu recent target logits AVX2" in lines)!=recent):
-            raise ValueError("Missing or unexpected screened history")
+        for marker, needed in (("llmcpu recent screened target AVX2", recent),
+                               ("llmcpu masked reference candidates", recent and r["mode"]=="shadow"),
+                               ("llmcpu recent target logits AVX2", recent)):
+            if (marker in lines)!=needed:
+                raise ValueError(f"Missing or unexpected screened history in {r['mode']}: {marker}")
         if recent:
             head = "llmcpu DSpark recent AVX2 " if result["name"]=="inkling2" else "llmcpu recent MTP AVX2 "
             if not any(s.startswith(head) for s in lines):

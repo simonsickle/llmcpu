@@ -4,6 +4,7 @@
 #include "repack.h"
 #include "ggml-cpu.h"
 #include "llama-mmap.h"
+#include "llama-model.h"
 #include "llama.h"
 #include "recent.hpp"
 #include "rows.h"
@@ -96,6 +97,7 @@ struct Candidate {
 struct Observer {
     llama_context * target=nullptr;
     llmcpu::RecentHistory history;
+    float floor=-std::numeric_limits<float>::infinity();
 };
 thread_local Observer observer;
 std::shared_ptr<const llmcpu::RecentRows> current;
@@ -441,21 +443,26 @@ void llmcpu_recent_begin(llama_context * target) {
     std::atomic_store(&current,std::shared_ptr<const llmcpu::RecentRows>{});
     observer.target=nullptr;
     if (target && observer.history.reset(llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(target))),prefix,
-                                         std::getenv("LLMCPU_DSPARK_RECENT")!=nullptr))
+                                         std::getenv("LLMCPU_DSPARK_RECENT")!=nullptr)) {
         observer.target=target;
+        // Inkling applies cap*tanh(z/cap) after the output matrix.
+        // A screened -infinity therefore arrives as exactly -cap.
+        const float cap=llama_get_model(target)->hparams.f_final_logit_softcapping;
+        observer.floor=std::getenv("LLMCPU_SCREEN") && cap>0 ? -cap : -std::numeric_limits<float>::infinity();
+    }
 }
 
 void llmcpu_recent_observe(llama_context * ctx, int index) {
     if (!ctx || ctx!=observer.target) return;
     const float * scores=llama_get_logits_ith(ctx,index);
-    observer.history.observe(scores);
+    observer.history.observe(scores,observer.floor);
     // The trace must demonstrate that the draft actually saw a mask,
     // even when the screen fell back to a full row on another step.
     static const bool trace=std::getenv("LLMCPU_SCREEN") && std::getenv("LLMCPU_TRACE");
     static thread_local bool seen=false;
     if (trace && scores && !seen) {
         const auto end=scores+observer.history.vocab;
-        if (std::find(scores,end,-std::numeric_limits<float>::infinity())!=end) {
+        if (std::find(scores,end,observer.floor)!=end) {
             std::fprintf(stderr,"llmcpu recent screened target AVX2\n");
             seen=true;
         }

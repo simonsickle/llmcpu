@@ -69,10 +69,22 @@ struct RecentHistory {
         }
     }
 
-    void observe(const float * scores) {
+    void observe(const float * scores, float floor=-std::numeric_limits<float>::infinity()) {
         if (!vocab || !scores) return;
         alignas(64) Page winners;
         collect(scores,winners);
+        // A soft cap can fall inside a key bucket. Resolve its ties
+        // before the top-k selection, so empty columns cannot crowd
+        // out a surviving winner. Exactly aligned caps (and -inf)
+        // are already at the upper boundary of their bucket.
+        const auto lower=key(floor,cols-1);
+        int32_t bits;
+        std::memcpy(&bits,&floor,4);
+        if (bits&(cols-1)) for (int i=0; i<cols; ++i) {
+            auto & winner=winners[i];
+            if ((winner|(cols-1))==lower && !(scores[keep+i+(winner&(cols-1))*cols]>floor))
+                winner=INT32_MIN;
+        }
         // Include the column in the low half of the ordering key to
         // break all ties deterministically across C++ implementations.
         std::array<uint64_t,cols> ordered;
@@ -81,14 +93,13 @@ struct RecentHistory {
         std::nth_element(ordered.begin(),ordered.begin()+picks,ordered.end(),
                          [](auto a, auto b){return a>b;});
         // A column with no retained scores still picks a page. Reject
-        // those IDs using the keys already in cache. Both infinity
-        // boundaries fall exactly between buckets, even after truncation.
-        const auto lower=key(-std::numeric_limits<float>::infinity(),cols-1);
+        // those IDs using the keys already in cache.
+        const auto exclude=(bits&(cols-1)) ? key(floor,0)-1 : lower;
         const auto upper=key( std::numeric_limits<float>::infinity(),0);
         for (int i=0; i<picks; ++i) {
             const auto winner=winners[ordered[i]&(cols-1)];
             const int id=keep+int(ordered[i]&(cols*cols-1));
-            history[cursor][i]=winner>lower && winner<upper ? id : -1;
+            history[cursor][i]=winner>exclude && winner<upper ? id : -1;
         }
         used=std::min(used+1,rounds);
         cursor=(cursor+1)%rounds;

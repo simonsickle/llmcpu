@@ -70,6 +70,17 @@ static void check_recent_pages() {
         history.observe(pruned.data());
     }
     if (!history.build({},-1).single.empty()) std::exit(2);
+    // A capped target applies tanh after the projection. The mask
+    // becomes a finite floor, including on a partial Inkling page.
+    if (!history.reset(8197,512,true)) std::exit(2);
+    const float floor=-30.12531f;
+    pruned.assign(8197,floor);
+    history.observe(pruned.data(),floor);
+    if (!history.build({},-1).single.empty()) std::exit(2);
+    pruned[7684]=0.f;
+    pruned[7319]=std::nextafter(floor,0.f);
+    history.observe(pruned.data(),floor);
+    if (history.build({},-1).single!=std::vector<int>({7319,7684})) std::exit(2);
     history.reset(8192,0);
     std::vector<float> scores(8192,-10.f);
     for (int i=0; i<=Recent::rounds; ++i) {
