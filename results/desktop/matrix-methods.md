@@ -217,6 +217,8 @@ The [Qwen4 head comparison](projection-q40.md) checked 13,355,400 selected score
 
 The [six-round full-head comparison](layouts-draft-full.md) held the draft method fixed and changed only the Q4_0 kernel. Every pair agreed on proposed count, accepted count and all target IDs. At 32 → 128 and 512 → 128, the median paired reductions in total time were 0.97% and 1.24%. At 16 output tokens both paired medians favored the original routine by about 1%. These are small differences relative to the trial spread. The faster dot by itself is a small part of a full request.
 
+In [six more rounds with recent candidates](layouts-draft-recent.md), Q4_0 assembly finished first in five of six 32 → 128 pairs and one of six 512 → 128 pairs. The 32 → 128 medians were 4.474 s and 4.423 s. The two 16-token cases split three wins each. The effect of the smaller vocabulary is larger than the difference between dot products on this machine. Both implementations remain available.
+
 ### Reusing the list inside a block predictor
 
 Inkling 2 DSpark projects 2,304 features against 201,024 physical rows, then adds a 256-feature correction at each of the proposed positions. The correction depends on the preceding token and has only 200,058 rows. Both matrices use Q6_K. Their common logical IDs form one sorted list. The AVX2 page selector handles the final partial page. The base projection also scores the anchor. Workers mask the unused rows including physical padding and use the original quantized dot for each selected ID.
