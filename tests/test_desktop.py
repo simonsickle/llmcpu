@@ -1734,6 +1734,45 @@ class ReversibleWeights(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.layout_evidence("cpu-joint",lines[:i]+lines[i+1:])
 
+    def test_isolate_mtp_dot_at_fixed_acceptance(self):
+        for opts in (dict(model="inkling2"), dict(draft_q40="partial"), dict(operators=["rms"]),
+                     dict(vocabulary="fit"), dict(prefetch=True)):
+            data = dict(model="qwen4", draft_q40="full")
+            data.update(opts)
+            with self.assertRaises(ValueError):
+                bench_layouts.data_modes(data)
+        for method in ("full", "recent"):
+            shortlist = method == "recent"
+            logs = ["llmcpu Q4_K AVX-VNNI"]
+            kernel = ["llmcpu Q4_0 AVX-VNNI", "llmcpu Q4_0 matrix AVX-VNNI"]
+            if shortlist:
+                logs += ["llmcpu recent target logits AVX2", "llmcpu recent MTP AVX2 4096 prefix, 8 per tile"]
+                kernel.append("llmcpu Q4_0 shortlist AVX-VNNI")
+            base = dict(batch={}, threads=8, mask=None, checkpoints_disabled=True, weights="adaptive", evidence=logs,
+                        draft_tokens=3, projection=dict(recent=True, keep=4096) if shortlist else None)
+            sessions = {"cpu": base, "cpu-q40": dict(base, evidence=logs+kernel)}
+            data = dict(model="qwen4", draft_q40=method, rounds=2, sessions=sessions)
+            variants = bench_layouts.data_modes(data)
+            stats = dict(predicted_n=7, prompt_n=32, predicted_per_second=20, prompt_ms=149.,
+                         draft_n=6, draft_n_accepted=4)
+            trial = dict(input_sha256="0"*64, output_sha256="a"*64, ttft_s=.15, wall_s=.45, visible_s=.16,
+                         itl_median_ms=50., itl_p95_ms=52.)
+            trials = [[dict(trial, variant=k, timings=stats.copy()) for k in bench_layouts.order(variants, i)]
+                      for i in range(2)]
+            data["cases"] = [dict(input_tokens=32, output_tokens=7, input_sha256=trial["input_sha256"], trials=trials)]
+            bench_layouts.validate(data)
+            for key, value in (("draft_n", 0), ("draft_n_accepted", 3)):
+                trials[1][0]["timings"][key] = value
+                with self.assertRaisesRegex(ValueError, "draft work"):
+                    bench_layouts.validate(data)
+                trials[1][0]["timings"] = stats.copy()
+            for wrong in (dict(base, draft_tokens=2), dict(base, evidence=logs+kernel),
+                          dict(base, evidence=logs+["llmcpu projection check 2 3 4"])):
+                with self.assertRaises(ValueError):
+                    bench_layouts.draft_evidence(method, "cpu", wrong)
+            with self.assertRaises(ValueError):
+                bench_layouts.draft_evidence(method, "cpu-q40", base)
+
     def test_balanced_layout_order_and_identical_outputs(self):
         from collections import Counter
         for n in range(2,12):

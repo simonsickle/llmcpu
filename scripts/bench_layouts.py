@@ -38,6 +38,12 @@ VOCABULARY = ("subspace", "fit", "sign", "mixed", "sign-mixed", "affine", "affin
 
 def data_modes(data):
     method = data.get("vocabulary")
+    if data.get("draft_q40"):
+        if (data["draft_q40"] not in ("full", "recent") or data.get("model") != "qwen4" or
+                any(data.get(key) for key in ("q5", "dense", "combined", "tiles", "routed", "diagonal",
+                    "core_groups", "panels", "operators", "vocabulary", "prefetch"))):
+            raise ValueError("Compare Qwen4 draft dots separately from target changes")
+        return ["cpu", "cpu-q40"]
     if data.get("prefetch") and (data.get("model")!="qwen4" or not method):
         raise ValueError("Q8_0 prefetch requires a Qwen4 vocabulary method")
     if not method:
@@ -77,6 +83,22 @@ def vocabulary_evidence(method, kind, lines):
         evidence("cpu-"+method, lines)
 
 
+def draft_evidence(method, kind, item):
+    from bench_projection import check_q40, check_recent
+    recent = method == "recent"
+    record = dict(item, name="qwen4", rank=-2 if recent else 0, q40=kind=="cpu-q40", shadow=False)
+    lines = record["evidence"]
+    layout_dispatch("cpu", lines)
+    check_q40(record)
+    if (item.get("draft_tokens") != 3 or item.get("projection") != (dict(recent=True, keep=4096) if recent else None)
+            or any(s.startswith(("llmcpu projection check ", "llmcpu MTP shortlist ",
+                                 "llmcpu MTP projection rank ")) for s in lines)
+            or ("llmcpu recent target logits AVX2" in lines) != recent):
+        raise ValueError("Incorrect Qwen4 draft settings")
+    if recent:
+        check_recent(record)
+
+
 def validate(data):
     variants = data_modes(data)
     settings = data["sessions"]
@@ -86,7 +108,9 @@ def validate(data):
     for kind in variants:
         item = settings[kind]
         lines = item["evidence"]
-        if data.get("vocabulary"):
+        if data.get("draft_q40"):
+            draft_evidence(data["draft_q40"], kind, item)
+        elif data.get("vocabulary"):
             vocabulary_evidence(data["vocabulary"],kind,lines)
             layout_dispatch("cpu",lines)
         else:
@@ -106,11 +130,18 @@ def validate(data):
             raise ValueError("Incomplete or duplicated comparison")
         seen.add(key)
         token_hash = case["trials"][0][0]["output_sha256"]
+        draft_counts = None
         for i, trials in enumerate(case["trials"]):
             if [t["variant"] for t in trials] != order(variants, i):
                 raise ValueError("Unbalanced launch order")
             for t in trials:
                 raw = t["timings"]
+                if data.get("draft_q40"):
+                    counts = raw.get("draft_n", 0), raw.get("draft_n_accepted", 0)
+                    if (counts[0] <= 0 or not 0 <= counts[1] <= min(counts[0], key[1])
+                            or (draft_counts is not None and counts != draft_counts)):
+                        raise ValueError(f"Missing or changed draft work for {key}")
+                    draft_counts = counts
                 if (not re.fullmatch("[a-f0-9]{64}", t["output_sha256"]) or t["output_sha256"] != token_hash
                         or t["input_sha256"] != case["input_sha256"] or raw.get("cache_n", 0)
                         or raw["prompt_n"] != key[0] or raw["predicted_n"] != key[1]
@@ -130,6 +161,9 @@ def run(name, args):
                 core_groups=args.core_groups, panels=args.panels, operators=args.operators,
                 tiled_prompt=args.dense and max(args.inputs) > 1,
                 vocabulary=args.vocabulary, prefetch=args.prefetch, sessions={}, cases=[])
+    draft = getattr(args, "draft_q40", None)
+    if draft:
+        data["draft_q40"] = draft
     variants = data_modes(data)
     cycle = cycle_length(variants)
     if args.rounds < cycle or args.rounds % cycle:
@@ -138,7 +172,14 @@ def run(name, args):
         clients = {}
         for kind in variants:
             upper, palette, dense = LAYOUTS.get(storage(kind), ORIGINAL_LAYOUT)
-            os.environ.update(kernel_env("cpu" if args.vocabulary else kind, args.tiles, args.panels))
+            os.environ.update(kernel_env("cpu" if args.vocabulary or draft else kind, args.tiles, args.panels))
+            options = {}
+            if draft:
+                for key in ("LLMCPU_PROJECTION_CHECK", "LLMCPU_MTP_VOCAB", "LLMCPU_DRAFT_RECENT",
+                            "LLMCPU_DRAFT_PROJECTION"):
+                    os.environ.pop(key, None)
+                os.environ["LLMCPU_Q40"] = "1" if kind == "cpu-q40" else "0"
+                options = dict(draft="mtp", draft_tokens=3, draft_recent=draft=="recent", extra=["-lv", "4"])
             screen = args.vocabulary if kind != "cpu" and args.vocabulary else False
             if isinstance(screen,list):
                 screen = kind[4:]
@@ -146,9 +187,11 @@ def run(name, args):
                 model, "cpu", threads, 4096, bench=True, mask=mask, grouped=True,
                 screen_vocab=screen,
                 screen_balance="prefetch" if kind.endswith("-prefetch") else kind.endswith("-balanced"),
-                lossless_floats=upper, palette_experts=palette, dense_layout=dense))
+                lossless_floats=upper, palette_experts=palette, dense_layout=dense, **options))
             data["sessions"][kind] = dict(weights=c.weights, threads=threads, mask=mask, batch=c.batch,
                                           checkpoints_disabled=c.checkpoints_disabled)
+            if draft:
+                data["sessions"][kind].update(draft_tokens=3, projection=c.projection)
             print(f"{name} {kind} loaded", flush=True)
         prompts = {}
         for k in args.inputs:
@@ -200,6 +243,16 @@ def render(files):
                 "The timed servers do not run shadow scoring.")
     if any(data.get("prefetch") for data in records):
         note += " Prefetch adds a Q8_0 loop that issues memory hints two surviving rows in advance."
+    draft = records[0].get("draft_q40")
+    if any(d.get("draft_q40") != draft for d in records):
+        raise ValueError("Keep each draft configuration separate")
+    if draft:
+        title = f"Qwen4 {draft} MTP with and without Q4_0 assembly"
+        note = ("Both servers use the three-token MTP predictor with " +
+                ("all vocabulary rows" if draft == "full" else "recent candidates and a fixed 4,096-token prefix") +
+                ". The cpu-q40 server uses the signed-nibble AVX-VNNI projection. "
+                "The cpu control uses the original dot products. All trials of each case must agree on "
+                "the proposed and accepted counts and on every output token. Neither runs shadow scoring.")
     lines = [f"# Interleaved measurements of {title}", "",
              "Each layout has a warm server. They share the original memory-mapped files and use the same "
              "worker placement. Only one runs a request at a time. Every round uses the same text, "
@@ -209,7 +262,7 @@ def render(files):
              note, "",
              "Timing columns are medians. The gap columns are the median and 95th percentile of client "
              "token intervals within a request. Savings are the median of paired reductions in total time "
-             "relative to the uncompressed CPU layout in the same round. Wins count strictly faster finishes. "
+             "relative to the cpu baseline in the same round. Wins count strictly faster finishes. "
              "The trial range shows how much total time varied. Small differences may be noise.", ""]
     for data in records:
         validate(data)
@@ -260,6 +313,7 @@ if __name__ == "__main__":
     schedule_options(p)
     p.add_argument("--prefetch", action="store_true", help="Add sparse Q8_0 prefetch to the Qwen4 vocabulary comparison")
     vocab = p.add_mutually_exclusive_group()
+    vocab.add_argument("--draft-q40", choices=["full", "recent"], help="Isolate Q4_0 projection in Qwen4 MTP")
     vocab.add_argument("--vocabulary", choices=VOCABULARY, help="Compare original, screened and balanced greedy searches")
     vocab.add_argument("--compare-vocab", dest="vocabulary", nargs="+", choices=VOCABULARY,
                        help="Compare the complete head directly with several different calibrated estimates")
