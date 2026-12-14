@@ -146,6 +146,21 @@ struct Splice {
                std::equal(ids.begin()+prefix,ids.end(),candidate.begin());
     }
 
+    // A bounded forecast can end at an explicit exception. The generic
+    // suffix still sees four regular rows there and would extrapolate a
+    // whole new page across the change. Use short drafts until the next
+    // reliable alignment or refit. The sampled ID is not yet in committed.
+    size_t fallback_limit(size_t committed, size_t limit) const {
+        if (instruction.empty() || candidate.empty() || committed<prefix) return limit;
+        const size_t offset=committed-prefix;
+        if (offset>=candidate.size()-1) {
+            // The first words after an endpoint can also be the end of
+            // the answer. Limit the cost of one last failed prediction.
+            return std::min<size_t>(limit,offset-(candidate.size()-1)<4 ? 7 : 31);
+        }
+        return std::min({limit,size_t(31),candidate.size()-1-offset});
+    }
+
     // Use committed output as an alignment anchor. An exact start can
     // grow quickly. After a disagreement require a unique match of at
     // least six tokens. The model may include a fence or a preamble.

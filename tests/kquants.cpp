@@ -2007,6 +2007,23 @@ static void check_splice() {
     for (int i=0; i<500; ++i) plan.candidate.push_back(i);
     Plan::Tokens committed(plan.prefix, 7);
     if (!plan.propose(committed,0,6,255).empty()) std::exit(1);
+    if (plan.fallback_limit(plan.prefix+499,511)!=511) std::exit(1);
+    auto bounded=plan;
+    bounded.instruction="Continue items 5 through 100, but skip item 37.";
+    for (size_t limit : {0,1,7,15,31,127,511}) {
+        if (bounded.fallback_limit(0,limit)!=limit) std::exit(1);
+        for (size_t offset=0; offset<1024; ++offset) {
+            const size_t allowed=offset<499 ? std::min<size_t>(31,499-offset) : offset<503 ? 7 : 31;
+            if (bounded.fallback_limit(bounded.prefix+offset,limit)!=std::min(limit,allowed))
+                std::exit(1);
+        }
+    }
+    // A newly aligned continuation can still receive the full budget.
+    bounded.candidate.resize(900,23);
+    auto past=committed;
+    past.insert(past.end(),bounded.candidate.begin(),bounded.candidate.begin()+32);
+    const auto resumed=bounded.propose(past,32,6,511);
+    if (resumed.size()!=511 || resumed.front()!=33 || resumed.back()!=23) std::exit(1);
     for (size_t i=0; i<500; ++i) {
         if (i) {
             const auto proposal = plan.propose(committed,int(i),6,255);

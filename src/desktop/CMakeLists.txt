@@ -419,6 +419,14 @@ replace_once(DRAFT_TEXT "*dp.result = common_ngram_simple_draft(config, *dp.prom
                 if (!splice.instruction.empty()) splice.refit(splice_ctx,*dp.prompt,dp.id_last);
                 *dp.result = splice.propose(*dp.prompt,dp.id_last,config.size_ngram,config.size_mgram);
                 if (!dp.result->empty()) continue;
+                const auto cap=splice.fallback_limit(dp.prompt->size(),config.size_mgram);
+                if (cap<config.size_mgram) {
+                    auto limited=config;
+                    limited.size_mgram=uint16_t(cap);
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu bounded fallback %u\n",unsigned(cap));
+                    *dp.result=common_ngram_simple_draft(limited,*dp.prompt,dp.id_last);
+                    continue;
+                }
             }
             *dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);
 ]=])
