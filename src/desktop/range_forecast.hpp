@@ -50,12 +50,25 @@ struct RangeForecast {
 
     // Only an index that advances by one, matches the first requested
     // number and continues in the same direction can set the length.
-    // A later mention of a row inside the requested range can signal an
-    // exception. Stop the large speculative block just before it. Let
-    // the model choose the row, including whether to skip it altogether.
+    // Only treat a number as an exception after an explicit cue. A
+    // request can also repeat its row count or specify column widths,
+    // strides and other quantities that fall inside the numeric range.
     static int boundary(View tail,int first,int step,int count) {
+        bool exceptional=false;
         for (size_t i=0; i<tail.size(); ++i) {
-            if (!digit(tail[i]) || (i && Splice::word(tail[i-1]))) continue;
+            if (tail[i]=='.' || tail[i]==';' || tail[i]=='\n') exceptional=false;
+            if (i && Splice::word(tail[i-1])) continue;
+            if (!digit(tail[i])) {
+                if (!exceptional && Splice::word(tail[i])) {
+                    View word=tail.substr(i);
+                    for (const char * cue : {"omit","skip","except","exclude","excluding","change",
+                                             "override","replace","revise","remove","note","but"}) {
+                        if (Splice::take(word,cue)) { exceptional=true; break; }
+                    }
+                }
+                continue;
+            }
+            if (!exceptional) continue;
             View after=tail.substr(i);
             const int value=decimal(after);
             if (value<0 || (!after.empty() && Splice::word(after.front()))) continue;

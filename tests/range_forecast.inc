@@ -26,7 +26,7 @@ static void check_range_forecast() {
             if (next<0 || next>999999) expected=false;
             if (ok && next!=out[1+(j-1)*8+k]) std::exit(1);
         }
-        if (ok!=expected || out.front()!=-9 || out.back()!=-9) std::exit(1);
+        if (ok!=int(expected) || out.front()!=-9 || out.back()!=-9) std::exit(1);
         ok ? ++valid : ++rejected;
     }
     using F=llmcpu::RangeForecast;
@@ -55,6 +55,9 @@ static void check_range_forecast() {
     forecast("Rows 6 to 1, note 3 and 4.\n\n10\n9\n8\n7","6\n5");
     forecast("Rows 5 to 9, skip 5.\n\n1\n2\n3\n4","");
     forecast("Rows 5 to 9, use v6a.\n\n1\n2\n3\n4","5\n6\n7\n8\n9");
+    forecast("Generate 5 through 9. Return the 5 new rows with 7 columns.\n\n1\n2\n3\n4","5\n6\n7\n8\n9");
+    forecast("Range 10..16. Use 12 columns. EXCLUDE number 14.\n\n6\n7\n8\n9","10\n11\n12\n13");
+    forecast("Range 10..16. Change the style. Give 12 columns.\n\n6\n7\n8\n9","10\n11\n12\n13\n14\n15\n16");
     auto refit=[](std::string_view request,std::string_view generated,std::string_view wanted) {
         if (F::remaining(request,generated)!=wanted) {
             std::fprintf(stderr,"Committed sequence refit failed\n");
