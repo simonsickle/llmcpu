@@ -86,6 +86,34 @@ extern "C" bool llmcpu_vnni() {
 #endif
 }
 
+// Core type is only a tuning hint. CPUID.1A reports the current logical
+// processor, so query it on the worker after the pool sets its affinity.
+// Migration can change the preferred layout but never the reduction order.
+llmcpu::WorkerCore llmcpu::worker_core() {
+    static thread_local const WorkerCore core=[] {
+        unsigned leaf;
+#ifdef _MSC_VER
+        int regs[4];
+        __cpuidex(regs,0,0);
+        if (regs[0]<0x1a) return WorkerCore::unknown;
+        __cpuidex(regs,7,0);
+        if (!(regs[3] & (1<<15))) return WorkerCore::unknown;
+        __cpuidex(regs,0x1a,0);
+        leaf=static_cast<unsigned>(regs[0]);
+#else
+        unsigned b,c,d;
+        if (!__get_cpuid_count(7,0,&leaf,&b,&c,&d) || !(d & (1u<<15)) ||
+                !__get_cpuid_count(0x1a,0,&leaf,&b,&c,&d)) return WorkerCore::unknown;
+#endif
+        switch (leaf>>24) {
+            case 0x40: return WorkerCore::performance;
+            case 0x20: return WorkerCore::efficiency;
+            default: return WorkerCore::unknown;
+        }
+    }();
+    return core;
+}
+
 static bool enabled(const char * kernel, bool needs_vnni = true) {
     const auto stock = std::getenv("LLMCPU_STOCK");
     const bool use = !(stock && std::strcmp(stock, "1") == 0) && (!needs_vnni || llmcpu_vnni());
@@ -414,9 +442,8 @@ extern "C" uint32_t llmcpu_prepare_q8_transpose(int blocks, void * packed, const
     }
 }
 
-static bool transpose_product(int blocks, const char * weights, size_t stride, int rows,
-                              const llmcpu_row * vectors, int count, unsigned char * panel) {
-    if (llmcpu_prepare_q8_transpose(blocks,panel,vectors,count)) return false;
+extern "C" void llmcpu_q8_prepared(int blocks, const char * weights, size_t stride, int rows,
+                                    const llmcpu_row * vectors, int count, const unsigned char * panel) {
     const auto & kernel=llmcpu_transpose_kernels[count];
     const int front=std::max(0,rows-int((1600+stride-1)/stride));
     float * ends[8];
@@ -431,7 +458,6 @@ static bool transpose_product(int blocks, const char * weights, size_t stride, i
     if (!(seen.load(std::memory_order_relaxed)&bit) && !(seen.fetch_or(bit,std::memory_order_relaxed)&bit)
             && std::getenv("LLMCPU_TRACE"))
         std::fprintf(stderr,"llmcpu Q8_0_transpose%d AVX-VNNI\n",count);
-    return true;
 }
 
 extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
@@ -494,7 +520,10 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     // the exceptional -128 code before writing any result.
     if (q8 && grouped && use_offsets && llmcpu_transpose_enabled(count) &&
             blocks<=max_blocks && rows>=16 && rows<=INT32_MAX && stride==size_t(blocks)*34 &&
-            transpose_product(blocks,weights,stride,int(rows),vectors,count,packed)) return;
+            !llmcpu_prepare_q8_transpose(blocks,packed,vectors,count)) {
+        llmcpu_q8_prepared(blocks,weights,stride,int(rows),vectors,count,packed);
+        return;
+    }
     // For one column, streaming adjacent rows in memory order helps
     // prefetch. Prepare the offsets once for the whole output strip.
     // The Q8 activation code -128 needs the original vpsignb behavior.

@@ -138,14 +138,42 @@ static bool ordered_panel(ggml_type type, int64_t width, int64_t rows, int count
     if ((type != GGML_TYPE_Q5_0 && type != GGML_TYPE_Q8_0) || width < 32 ||
         width > max_panel_blocks*32 || width%32 || rows < 8 || rows%8 || rows > INT32_MAX ||
         count < 1 || count > 64 || stride < size_t(width/32)*ggml_type_size(type)) return false;
+    static const int split=[] {
+        const auto * s=std::getenv("LLMCPU_Q8_CORES");
+        return s && !std::strcmp(s,"1") ? 1 : s && !std::strcmp(s,"2") ? 2 : 0;
+    }();
+    auto layout=llmcpu::PanelLayout::original;
+    if (split && type==GGML_TYPE_Q8_0) {
+        const int blocks=int(width/32);
+        layout=llmcpu::panel_layout(llmcpu::worker_core(),split,int(width),int(rows),count,
+                                    stride==size_t(blocks)*34);
+        if (layout==llmcpu::PanelLayout::inputs) {
+            auto * inputs=prompt_scratch().inputs;
+            // Two four-column panels use 576 bytes per block. Validate
+            // the last group as well before the first user-visible store.
+            for (int first=0; first<count; first+=8)
+                if (llmcpu_prepare_q8_transpose(blocks,inputs+first*72*blocks,vectors+first,8)) return false;
+            for (int first=0; first<count; first+=8)
+                llmcpu_q8_prepared(blocks,w,stride,int(rows),vectors+first,8,inputs+first*72*blocks);
+        }
+        if (layout!=llmcpu::PanelLayout::original) {
+            static const bool traced=[] {
+                if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu Q8 per-core panels mode %d\n",split);
+                return true;
+            }();
+            (void)traced;
+            if (layout==llmcpu::PanelLayout::inputs) return true;
+        }
+    }
     static const int diagonal = [] {
         const char * value = std::getenv("LLMCPU_DIAGONAL");
         return value ? std::atoi(value) : 0;
     }();
     // A packed panel holds at most 64 inputs. The whole graph width
     // determines the amortization across prompt splits, including tails.
-    if (width >= 1024 && (diagonal & (type == GGML_TYPE_Q5_0 ? 2 : 1)) &&
-            (!(diagonal & 4) || tokens >= 256)) {
+    if (layout==llmcpu::PanelLayout::diagonal ||
+            (width >= 1024 && (diagonal & (type == GGML_TYPE_Q5_0 ? 2 : 1)) &&
+             (!(diagonal & 4) || tokens >= 256))) {
         const auto pack = type == GGML_TYPE_Q5_0 ? llmcpu_diagonal_w5 : llmcpu_diagonal_w8;
         return ordered_product<true>(int(width/32),rows,count,vectors,[&](void * out, int64_t i) {
             pack(int(width/32),out,w+i*stride,stride);

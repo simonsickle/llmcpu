@@ -37,6 +37,22 @@ struct MatrixPlan {
         return {row,col,std::min(step,m-row),std::min(cols,n-col)};
     }
 };
+enum class WorkerCore { unknown, performance, efficiency };
+enum class PanelLayout { original, diagonal, inputs };
+WorkerCore worker_core();
+
+// The input panel for eight tokens fits in 36 KiB at width 2,048.
+// On E-cores, amortizing the alternative weight packing takes more
+// tokens. Don't split a partial group or apply this to padded rows.
+inline PanelLayout panel_layout(WorkerCore core, int mode, int width, int rows, int count, bool contiguous) {
+    if (!mode || core==WorkerCore::unknown || width<1024 || width>8192 || width%32 ||
+            count<8 || count>64 || rows<8 || rows%8) return PanelLayout::original;
+    const bool p=core==WorkerCore::performance;
+    const bool inputs=p ? count==8 && width<=2304 : count<=(mode==2 ? 32 : 16);
+    if (inputs && contiguous && rows>=16 && count%8==0) return PanelLayout::inputs;
+    return p ? PanelLayout::diagonal : PanelLayout::original;
+}
+
 struct Schedule {
     int rows, tokens, tail;
 };

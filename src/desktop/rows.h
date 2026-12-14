@@ -17,6 +17,9 @@ uint32_t llmcpu_prepare_q8_transpose2(int, void *, const struct llmcpu_row *);
 uint32_t llmcpu_prepare_q8_transpose4(int, void *, const struct llmcpu_row *);
 uint32_t llmcpu_prepare_q8_transpose(int, void *, const struct llmcpu_row *, int count);
 bool llmcpu_transpose_enabled(int count);
+// Contiguous Q8_0 weights and 2-8 already validated K-major inputs.
+void llmcpu_q8_prepared(int blocks, const char * weights, size_t stride, int rows,
+                        const struct llmcpu_row * vectors, int count, const unsigned char * panel);
 
 // Pass the exclusive end of each output and a positive row count.
 typedef void llmcpu_transpose_fn(int, float * const *, const void *, const void *, int);

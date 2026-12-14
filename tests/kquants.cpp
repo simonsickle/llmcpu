@@ -1292,9 +1292,9 @@ static int weight_code(const block_q5_0 & w, int j) {
     return lo + (((w.qh[j/8] >> (j%8)) & 1) << 4) - 16;
 }
 
-template<class W> static void check_prompt_routes(int blocks, int rows, int n, bool bench) {
+template<class W> static void check_prompt_routes(int blocks, int rows, int n, bool bench, int pad=1) {
     const auto type = sizeof(W) == 22 ? GGML_TYPE_Q5_0 : GGML_TYPE_Q8_0;
-    const int lda = blocks+1, ldb = blocks+2, ldc=rows+9;
+    const int lda = blocks+pad, ldb = blocks+2, ldc=rows+9;
     std::vector<W> weights(rows*lda);
     std::vector<block_q8_0> x(n*ldb);
     std::vector<float> ref(n*ldc+2, 127.5f), observed=ref;
@@ -1401,8 +1401,39 @@ template<class W> static void check_prompt_routes(int blocks, int rows, int n, b
         std::printf("K=%d %s diagonal %dx%d %.3f -> %.3f ms (%.2fx)\n",
                     blocks*32,ggml_type_name(type),rows,n,exact,paired,exact/paired);
     }
-    x[blocks-1].qs[31] = -128;
-    if (grouped() || ordered() || diagonal()) std::exit(2);
+    // Put the exceptional activation in the last group. A rejected
+    // panel must not leave a partially computed output behind.
+    x[((n-1)*5+3)%n*ldb+blocks-1].qs[31] = -128;
+    std::fill(observed.begin(),observed.end(),127.5f);
+    if (ordered() || !std::all_of(observed.begin(),observed.end(),[](float v){ return v==127.5f; }) ||
+            grouped() || diagonal()) std::exit(2);
+}
+
+static int check_panel_worker(int argc, char ** argv) {
+    if (argc!=3 || !pin_record_worker(argv[2]) || !llmcpu_vnni()) return 2;
+    using namespace llmcpu;
+    const auto core=worker_core();
+    if (core==WorkerCore::unknown) return 2;
+    using P=PanelLayout;
+    using C=WorkerCore;
+    if (panel_layout(C::unknown,2,2048,64,8,true)!=P::original ||
+        panel_layout(C::performance,0,2048,64,8,true)!=P::original ||
+        panel_layout(C::performance,1,2048,64,8,true)!=P::inputs ||
+        panel_layout(C::performance,1,2048,64,8,false)!=P::diagonal ||
+        panel_layout(C::performance,1,4096,64,8,true)!=P::diagonal ||
+        panel_layout(C::performance,2,2048,64,16,true)!=P::diagonal ||
+        panel_layout(C::efficiency,1,4096,64,16,true)!=P::inputs ||
+        panel_layout(C::efficiency,1,4096,64,32,true)!=P::original ||
+        panel_layout(C::efficiency,2,4096,64,32,true)!=P::inputs ||
+        panel_layout(C::efficiency,2,4096,64,23,true)!=P::original ||
+        panel_layout(C::efficiency,2,4096,8,16,true)!=P::original ||
+        panel_layout(C::efficiency,2,4096,64,16,false)!=P::original) return 2;
+    ggml_cpu_init();
+    for (int blocks:{16,36,64,72,128,256}) for (int n:{8,16,24,32,64})
+        for (int pad:{0,1}) check_prompt_routes<block_q8_0>(blocks,16,n,false,pad);
+    std::printf("Q8 panel outputs match on %s worker %s, including padding, guards and signed fallback.\n",
+                core==C::performance ? "P" : "E",argv[2]);
+    return 0;
 }
 
 static void check_palette(bool bench, bool five) {
@@ -2731,6 +2762,7 @@ int main(int argc, char ** argv) {
         check_delta_replay();
         return 0;
     }
+    if (argc > 1 && !std::strcmp(argv[1], "--panel-worker")) return check_panel_worker(argc,argv);
     if (argc > 1 && !std::strcmp(argv[1], "--bench-panels")) return bench_panel_cost(argc,argv);
     if (argc > 1 && !std::strcmp(argv[1], "--bench-records")) return bench_record_layouts(argc,argv);
     if (argc == 2 && !std::strcmp(argv[1], "--transpose")) {
