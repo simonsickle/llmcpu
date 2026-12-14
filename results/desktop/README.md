@@ -37,6 +37,8 @@ The [same planner on four more continuations](records-same.md) also gave the sam
 
 For less predictable text, the [neural verification tests](latency-neural.md) include short generation, code completion and copying. The best CPU settings varied by workload. CUDA finished sooner in all six cases.
 
+[Inkling's adaptive seven-token predictor](latency-block.md) with recent candidates brought the code task from 5.427 to 3.123 s and copying from 3.424 to 2.182 s. Its 64-token ordinary generation took 4.173 s versus 3.833 s for direct CPU. It remains optional.
+
 The [longer Qwen forecasts](latency-mtp.md) tested five CPU settings on both Qwen models. All 90 output token sequences matched the [direct CPU controls](latency-budget.md) for the same inputs. With a rolling draft vocabulary and adaptive stopping on Qwen3.8, lifting the cap from seven to 15 shortened copying from 3.548 s to 3.197 s, but lengthened code completion from 8.497 s to 8.993 s. Always proposing 15 took 17.101 s on that code task. Rejected guesses still cost time.
 
 ## Which changes preserve the result?
