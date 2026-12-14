@@ -445,9 +445,12 @@ void llmcpu_recent_begin(llama_context * target) {
     if (target && observer.history.reset(llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(target))),prefix,
                                          std::getenv("LLMCPU_DSPARK_RECENT")!=nullptr)) {
         observer.target=target;
-        // Inkling applies cap*tanh(z/cap) after the output matrix.
-        // A screened -infinity therefore arrives as exactly -cap.
-        const float cap=llama_get_model(target)->hparams.f_final_logit_softcapping;
+        // Only Inkling applies cap*tanh(z/cap) after the output matrix.
+        // Qwen's unused hparam defaults to 30 but its graph passes raw
+        // scores, including the -infinity mask, to the sampler.
+        const auto * model=llama_get_model(target);
+        const bool capped=model->arch==LLM_ARCH_INKLING2 || model->arch==LLM_ARCH_INKLING2_LOOP;
+        const float cap=capped ? model->hparams.f_final_logit_softcapping : 0.0f;
         observer.floor=std::getenv("LLMCPU_SCREEN") && cap>0 ? -cap : -std::numeric_limits<float>::infinity();
     }
 }
