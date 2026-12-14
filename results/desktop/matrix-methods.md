@@ -154,6 +154,14 @@ Narrowing a normal binary64 value to binary32 drops 29 bits. Center those bits o
 
 **Native Q4_K scale headers.** Both 12-byte records fit in a single 32-byte load that starts four bytes earlier, within the current block. The first record then lies in the low 128-bit lane and the second in the high one. Separate shuffle masks place the six-bit scales, four-bit pairs and two-bit high fields, then duplicate the scales and interleave the minima in the lane order of the packed dot products. [All 36 output comparisons](kernel-fields.md) matched. The individual dot products ran faster in isolation but the whole-request differences varied with the prompt.
 
+### Keeping an expert on one core
+
+A selected Qwen4 expert uses two 2,048 × 512 matrices and a 512 × 2,048 down projection. Its three Q4_K matrices total 1.6875 MiB. The [joined path](../../src/desktop/expert_pipe.cpp) takes one quantized input through both initial products. The same worker computes SwiGLU, quantizes the intermediate once and writes the final row at the router's original slot. On a single token with eight workers, each worker handles one expert and needs about 9 KiB of private intermediate space. The model still applies the router weights and combines the results in its original order.
+
+At widths two through eight, each worker reads the same immutable assignment list. Repeated IDs can share one matrix stream across up to four vectors. Jobs are assigned largest first. A job costs one unit for the weight stream plus one per vector in this heuristic. A poor assignment can delay the last worker. The original graph remains the default. To test this path, set `LLMCPU_Q4_PIPE` to the largest enabled width from one to eight. Only the Qwen4 architecture, exact matrix dimensions, AVX-VNNI and the original CPU repack format qualify. LoRA, external scales, precision overrides, callbacks, training and cache slot remapping keep the original operators.
+
+The [native test](../../tests/expert_pipe.inc) compares 2,359,296 intermediate FP32 outputs using padded strides, masked experts, one through eight tokens and four worker counts. The [decode comparisons](lossless-pipe.md) covered 47,677,440 model scores. The [grouped comparisons](verification-pipe.md) added 190,709,760 paired scores over two prompt histories at widths 2, 3, 4, 5, 7 and 8. Every compared bit matched. These products still move the selected weights through the cache. Reducing the number of barriers cannot remove that cost.
+
 ### Qwen4 sparse attention
 
 [Qwen4's row-list builder](https://github.com/ggml-org/llama.cpp/blob/88405c1afe4557e6e90e078650d94d61a3a568aa/src/models/qwen4exp.cpp) collects pools of keys selected by a group of queries. Its downstream operations depend on the set of pool IDs and which entries are visible. This gives two useful bounds.
