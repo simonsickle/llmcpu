@@ -407,6 +407,10 @@ The optional CUDA reference uses the [Windows CUDA 13.5 release](https://github.
 & $py scripts\cpu_cache.py
 .\build\desktop\bin\check-kquants.exe --cache 0x4 131072
 .\build\desktop\bin\check-kquants.exe --kernel-cache 0x5555 131072
+foreach ($mask in '0x4','0x10000') {
+    .\build\desktop\bin\check-kquants.exe --bench-records $mask > "local-runs\records-$mask.json"
+    .\build\desktop\bin\check-kquants.exe --bench-panels $mask > "local-runs\panels-$mask.json"
+}
 .\build\desktop\bin\check-kquants.exe --bench
 .\build\desktop\bin\check-kquants.exe --bandwidth 0x5555 2048
 & $py scripts\bench_desktop.py inkling2 qwen4 qwen38 --engines stock stock-tuned cpu cuda --copy --out local-runs\matrix-new

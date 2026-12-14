@@ -429,6 +429,7 @@ static void check_panel(int width, int tokens, int rows, bool bench) {
 }
 
 #include "records.inc"
+#include "panel_cost.inc"
 
 static void exercise(int blocks, int tiles, int pattern, bool bench) {
     std::vector<block_q4_Kx8> q4(blocks * tiles);
@@ -2730,6 +2731,7 @@ int main(int argc, char ** argv) {
         check_delta_replay();
         return 0;
     }
+    if (argc > 1 && !std::strcmp(argv[1], "--bench-panels")) return bench_panel_cost(argc,argv);
     if (argc > 1 && !std::strcmp(argv[1], "--bench-records")) return bench_record_layouts(argc,argv);
     if (argc == 2 && !std::strcmp(argv[1], "--transpose")) {
         if (!llmcpu_vnni()) return 2;
