@@ -481,6 +481,20 @@ replace_once(DRAFT_TEXT "        pimpl->context.reset(ctx_dft);\n    }\n}" [=[
     }
 }
 ]=])
+# process() shifts target states by one row and runs before begin().
+# The first token of a fresh sequence has no predecessor. Reset here
+# for host and device rows, preserving restored prefixes and ubatches.
+replace_once(DRAFT_TEXT [=[                    if (i_batch_beg[seq_id] < 0) {
+                        i_batch_beg[seq_id] = k;
+                    }]=] [=[                    if (i_batch_beg[seq_id] < 0) {
+                        i_batch_beg[seq_id] = k;
+                        if (!is_mem_shared && batch_in.tokens[k].pos[0] == 0) {
+                            auto & predecessor = pending_h[seq_id];
+                            std::fill(predecessor.begin(), predecessor.end(), 0.0f);
+                            if (std::getenv("LLMCPU_TRACE"))
+                                std::fprintf(stderr,"llmcpu MTP fresh predecessor\n");
+                        }
+                    }]=])
 # Context-local candidates are visible only to the single greedy MTP
 # drafter. Reset before sampling the prompt and release at shutdown.
 replace_once(DRAFT_TEXT "    ~common_speculative_impl_draft_mtp() override {" [=[
