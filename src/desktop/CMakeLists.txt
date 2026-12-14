@@ -394,7 +394,7 @@ replace_once(DRAFT_TEXT "        , params(params.ngram_simple)
         , config(config)
     {
         const char * mode = std::getenv("LLMCPU_SUFFIX");
-        if (n_seq == 1 && mode && !std::strcmp(mode,"splice")) splice_ctx = params.draft.ctx_tgt;
+        if (n_seq == 1 && mode && (!std::strcmp(mode,"splice") || !std::strcmp(mode,"extrapolate"))) splice_ctx = params.draft.ctx_tgt;
 ]=])
 replace_once(DRAFT_TEXT [=[                this->params.size_n, this->params.size_m, this->params.min_hits);
     }
@@ -840,7 +840,7 @@ replace_once(SERVER_TEXT "spec.reset(common_speculative_init(params_base.specula
                 // Supply the target tokenizer to the opt-in text drafter.
                 // No other server configuration needs this context pointer.
                 const auto * mode = std::getenv("LLMCPU_SUFFIX");
-                if (params_base.n_parallel == 1 && mode && !std::strcmp(mode,"splice"))
+                if (params_base.n_parallel == 1 && mode && (!std::strcmp(mode,"splice") || !std::strcmp(mode,"extrapolate")))
                     params_base.speculative.draft.ctx_tgt = ctx_tgt;
                 spec.reset(common_speculative_init(params_base.speculative, params_base.n_parallel));
 ]=])

@@ -5488,6 +5488,41 @@ llmcpu_chase:
 #endif
 
 // Four consecutive rows of p fields. Numeric fields are 0..999999.
+// Extend eight columns of degree <= 2 from their last three records.
+// The first difference increases by the second difference each step.
+// A negative or seven-digit value makes the unsigned maximum too large.
+// The three input rows contain 0..999999, so even an invalid first step
+// cannot wrap before we record the invalid value. Never consume a failed
+// forecast. (positive count, 8*count destinations, three rows of eight).
+entry llmcpu_advance8,0,0
+    xor eax,eax
+    test ecx,ecx
+    jle .Ladvance_done
+    vmovdqu ymm0,[r8+64]
+    vmovdqu ymm1,[r8+32]
+    vpsubd ymm2,ymm1,[r8]
+    vpsubd ymm1,ymm0,ymm1
+    vpsubd ymm2,ymm1,ymm2
+    vpxor ymm3,ymm3,ymm3
+.p2align 4
+.Ladvance_loop:
+    vpaddd ymm1,ymm1,ymm2
+    vpaddd ymm0,ymm0,ymm1
+    vpmaxud ymm3,ymm3,ymm0
+    vmovdqu [rdx],ymm0
+    add rdx,32
+    dec ecx
+    jne .Ladvance_loop
+    mov ecx,999999
+    vmovd xmm4,ecx
+    vpbroadcastd ymm4,xmm4
+    vpminud ymm4,ymm4,ymm3
+    vpxor ymm4,ymm4,ymm3
+    vptest ymm4,ymm4
+    sete al
+.Ladvance_done:
+finish llmcpu_advance8,0
+
 // Ordinary token IDs are complemented, so the sign bit identifies them.
 // Validate the third finite difference on numbers and exact equality
 // wherever any row contains text. Return 1 for an arithmetic progression,

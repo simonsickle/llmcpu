@@ -215,6 +215,14 @@ A repeated table can change in several columns at once. The [encoder](../../src/
 
 For the three most recent field values `b, c, d`, define `u = d − c` and `v = d − 2c + b`. The prediction `j` rows ahead is `d + j u + j(j+1) v / 2`. The triangular factor is integral, so the recurrence needs no float rounding. The encoder uses 64-bit arithmetic for this step. It preserves leading zeros and stops before an unsupported negative or seven-digit field. A grammar, a changed instruction or a model error can all break the pattern. The ordinary target checks every proposed ID and handles the first disagreement.
 
+### Bounding an explicit range
+
+In the [long continuation pilot](wide-pilot.md), an overlong guess resulted in a 315-position replay. The [range detector](../../src/desktop/range_forecast.hpp) looks for a stated start and end before a blank line and four rows of examples at the end. The literal segments must match. A column must advance by one in the requested direction and its next value must be the specified start. Conflicting lengths disable the shortcut.
+
+For a matching request, the [AVX2 recurrence](../../src/desktop/kquants.S) advances eight columns in parallel. Each step adds the constant second difference to the first, then adds that first difference to the current row. An unsigned maximum detects negative or seven-digit values. The routine discards the entire forecast on any overflow of the permitted range. The [tests](../../tests/range_forecast.inc) compare the assembly with an independent 64-bit formula and cover descending rows, ambiguous requests, padding, changing text and interrupted progressions.
+
+The complete candidate is tokenized with the target vocabulary. Its endpoint limits how far to speculate. It cannot end generation or override a model decision, including a requested exception that breaks the progression.
+
 ## When to stop proposing tokens
 
 [SpecDec++](https://arxiv.org/abs/2405.19715) treats the length as a sequential decision. [SMART](https://arxiv.org/abs/2604.09731) considers the cost of expanding a speculative tree. [Hybrid Spark](https://arxiv.org/abs/2611.05611) considers a choice between generated drafts and an existing sequence. This [desktop controller](../../src/desktop/draft_budget.hpp) uses a single path with at most seven guesses and no trained auxiliary classifier.

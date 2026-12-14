@@ -1,6 +1,7 @@
 #include "ngram-map.h"
 #include "suffix.hpp"
 #include "series.hpp"
+#include "range_forecast.hpp"
 #include "consensus.hpp"
 #include "splice.hpp"
 #include <cstdio>
@@ -16,6 +17,13 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
     candidate.clear();
     prefix = prompt.size();
     if (!ctx || prefix > (1u<<18)) return;
+    const auto * kind=std::getenv("LLMCPU_SUFFIX");
+    const bool series=kind && !std::strcmp(kind,"extrapolate");
+    if (series) {
+        const char * use=std::getenv("LLMCPU_SEQUENCE_RANGE");
+        const char * period=std::getenv("LLMCPU_PERIOD");
+        if ((use && !std::strcmp(use,"0")) || (period && !std::strcmp(period,"0"))) return;
+    }
     const auto * vocab = llama_model_get_vocab(llama_get_model(ctx));
     // Work backwards over sections delimited by control tokens. Ignore
     // the assistant header. Never interpret a predicted control token.
@@ -35,7 +43,7 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
         if (request.size() >= 48) break;
         end = start;
     }
-    auto text = edit(request);
+    auto text = series ? RangeForecast::predict(request) : edit(request);
     if (text.empty()) return;
     const int needed = llama_tokenize(vocab,text.data(),int(text.size()),nullptr,0,false,false);
     if (needed >= -2 || needed < -(1<<18)) return;

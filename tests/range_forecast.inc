@@ -1,0 +1,56 @@
+// Independent scalar recurrence, including the upper and lower exits.
+static void check_range_forecast() {
+    if (llmcpu_advance8(0,nullptr,nullptr)) std::exit(1);
+    std::mt19937 rng(198453);
+    unsigned valid=0, rejected=0;
+    for (int t=0; t<4000; ++t) {
+        const int n=1+rng()%120;
+        int32_t seeds[24];
+        for (int k=0; k<8; ++k) {
+            const int a=1000+rng()%998000, d=int(rng()%1001)-500, s=int(rng()%51)-25;
+            seeds[k]=a;
+            seeds[8+k]=std::clamp(a+d,0,999999);
+            seeds[16+k]=std::clamp(a+2*d+s,0,999999);
+        }
+        if (t%7==0) {
+            const int end=t%2 ? 999999 : 0;
+            seeds[0]=seeds[8]=end+(end ? -1 : 1);
+            seeds[16]=end;
+        }
+        std::vector<int32_t> out(n*8+2,-9);
+        const int ok=llmcpu_advance8(n,out.data()+1,seeds);
+        bool expected=true;
+        for (int j=1; j<=n; ++j) for (int k=0; k<8; ++k) {
+            const int64_t a=seeds[k],b=seeds[k+8],c=seeds[k+16];
+            const int64_t next=c+j*(c-b)+j*(j+1)/2*(c-2*b+a);
+            if (next<0 || next>999999) expected=false;
+            if (ok && next!=out[1+(j-1)*8+k]) std::exit(1);
+        }
+        if (ok!=expected || out.front()!=-9 || out.back()!=-9) std::exit(1);
+        ok ? ++valid : ++rejected;
+    }
+    using F=llmcpu::RangeForecast;
+    auto forecast=[](const std::string & input, const std::string & expected) {
+        const auto output=F::predict(input);
+        if (output!=expected) {
+            std::fprintf(stderr,"Forecast mismatch for %s, got [%s], expected [%s]\n",
+                         input.c_str(),output.c_str(),expected.c_str());
+            std::exit(1);
+        }
+    };
+    forecast("Add rows 5 through 7.\n\np01:19\np02:22\np03:25\np04:28","p05:31\np06:34\np07:37");
+    forecast("Continue 8 TO 10\r\n\r\n4,16\r\n5,25\r\n6,36\r\n7,49\r\n","8,64\r\n9,81\r\n10,100");
+    forecast("Count 4-2\n\n8\n7\n6\n5","4\n3\n2");
+    forecast("Continue the column 99..101\n\n095\n096\n097\n098","099\n100\n101");
+    forecast("Continue 5 through 6\n\n1,2\n2,4\n3,6\n4,12","");
+    forecast("Continue 5 through 6\n\n1,2\n2,4\nb3,6\n4,8","");
+    forecast("Continue 5 through 6\n\n2,4\n3,6\n4,8","");
+    forecast("Continue 7 through 8\n\n1,2\n2,4\n3,6\n4,8","");
+    forecast("Continue 5 through 6\n\n1,2\n2,4\n3,6\n4,1000000","");
+    forecast("Continue 5 to 8 or 5 to 99\n\n1\n2\n3\n4","");
+    forecast("Continue 5 to 999999\n\n1\n2\n3\n4","");
+    forecast("Continue 5 to 9\n\n1,4\n2,3\n3,2\n4,1","");
+    forecast("Continue 5 through 6\n\n1,2,3,4,5,6,7,8,9\n2,2,3,4,5,6,7,8,9\n3,2,3,4,5,6,7,8,9\n4,2,3,4,5,6,7,8,9","");
+    if (!valid || !rejected) std::exit(1);
+    std::printf("AVX2 range forecasts passed, %u within range and %u rejected.\n",valid,rejected);
+}

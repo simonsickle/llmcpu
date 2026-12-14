@@ -14,6 +14,7 @@
 #include "draft.hpp"
 #include "recent.hpp"
 #include "series.hpp"
+#include "range_forecast.hpp"
 #include "routes.hpp"
 #include "tiles.hpp"
 #include "rows.h"
@@ -1755,8 +1756,11 @@ static void check_periods() {
     std::printf("%u AVX2 finite difference checks passed\n",tests);
 }
 
+#include "range_forecast.inc"
+
 static void check_series() {
     check_periods();
+    check_range_forecast();
     using Tokens = std::vector<int32_t>;
     // Test against two synthetic vocabularies, one with separate digits
     // and one with an atomic encoding for each number up to three digits.
