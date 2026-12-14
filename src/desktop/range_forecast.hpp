@@ -107,26 +107,15 @@ struct RangeForecast {
         return std::min(count,safe);
     }
 
-    static std::string predict(View request,bool resume=false) {
-        if (request.size()>(1u<<20)) return {};
-        request=Splice::trim(request);
-        const auto split=std::min(request.find("\n\n"),request.find("\r\n\r\n"));
-        if (split==View::npos || split>4096) return {};
-        const View instruction=request.substr(0,split);
-        View body=Splice::trim(request.substr(split));
-        const View newline=body.find("\r\n")==View::npos ? "\n" : "\r\n";
+    static constexpr int max_lines = 8;
+
+    // A record can include several lines (for example a declaration and
+    // its indented body). Keep separators separate from the text we fit.
+    static std::string fit(View instruction, const View * records, View separator, bool resume) {
         Line rows[4];
         int32_t sample[4*lanes]{};
-        for (int j=3; j>=0; --j) {
-            const auto br=body.rfind('\n');
-            if (br==View::npos && j>0) return {};
-            const View line=br==View::npos ? body : body.substr(br+1);
-            if (!parse(line,rows[j],sample+lanes*j)) return {};
-            if (br!=View::npos) {
-                body=body.substr(0,br);
-                if (!body.empty() && body.back()=='\r') body.remove_suffix(1);
-            }
-        }
+        for (int j=0; j<4; ++j)
+            if (!parse(records[j],rows[j],sample+lanes*j)) return {};
         const auto & shape=rows[3];
         int padded[lanes]{};
         for (int j=0; j<4; ++j) {
@@ -148,7 +137,7 @@ struct RangeForecast {
         if (!llmcpu_advance8(n,forecast.data(),sample+lanes)) return {};
         std::string out;
         for (int j=0; j<n; ++j) {
-            if (j) out+=newline;
+            if (j || resume) out+=separator;
             for (int k=0; k<shape.fields; ++k) {
                 out+=shape.fixed[k];
                 char digits[8];
@@ -166,17 +155,78 @@ struct RangeForecast {
         return out;
     }
 
-    // Re-estimate all column recurrences from complete committed lines.
-    // A partially emitted line must agree byte for byte before resuming.
+    static std::string predict(View request,bool resume=false) {
+        if (request.size()>(1u<<20)) return {};
+        request=Splice::trim(request);
+        const auto split=std::min(request.find("\n\n"),request.find("\r\n\r\n"));
+        if (split==View::npos || split>4096) return {};
+        const auto instruction=request.substr(0,split);
+        View body=request.substr(split+(request[split]=='\r' ? 4 : 2));
+        // Number the last 32 lines backwards. Every candidate uses exactly
+        // four complete records. No repeated search over a long prompt.
+        const auto total=resume ? 1+std::count(body.begin(),body.end(),'\n') : 0;
+        View lines[4*max_lines];
+        int count=0;
+        while (count<4*max_lines && !body.empty()) {
+            const auto br=body.rfind('\n');
+            const View line=br==View::npos ? body : body.substr(br+1);
+            if (line.size()>1024) break;
+            lines[count++]=line;
+            if (br==View::npos) break;
+            body=body.substr(0,br);
+            if (!body.empty() && body.back()=='\r') body.remove_suffix(1);
+        }
+        if (count<4) return {};
+        auto end=[](View v) { return v.data()+v.size(); };
+        for (int stride=1; stride<=max_lines && 3*stride<count; ++stride) {
+            int width=stride;
+            while (width>1 && lines[width-1].empty()) --width;
+            // Avoid a rotated fit after only the first line of the next
+            // record. A rotation would end the final prediction mid-record.
+            if (3*stride+width>count || (resume && (total-width)%stride)) continue;
+            View records[4], separator;
+            bool match=true;
+            for (int j=0; j<4; ++j) {
+                const int last=(3-j)*stride;
+                const auto first=lines[last+width-1].data();
+                records[j]=View(first,size_t(end(lines[last])-first));
+                if (!j) continue;
+                const auto after=end(records[j-1]);
+                const View between(after,size_t(first-after));
+                if (j==1) separator=between;
+                else if (between!=separator) { match=false; break; }
+            }
+            if (!match) continue;
+            auto result=fit(instruction,records,separator,resume);
+            if (!result.empty()) {
+                if (stride>1 && std::getenv("LLMCPU_TRACE"))
+                    std::fprintf(stderr,"llmcpu record span %d %d\n",width,stride);
+                return result;
+            }
+        }
+        return {};
+    }
+
+    // Try only complete record boundaries. A partial record, including
+    // the exact line breaks and indentation, must match the prediction.
     static std::string remaining(View instruction,View emitted) {
-        const auto lf=emitted.rfind('\n');
-        if (lf==View::npos || instruction.empty() || instruction.size()>4096 || emitted.size()>16384) return {};
-        auto full=predict(std::string(instruction)+"\n\n"+std::string(emitted.substr(0,lf)),true);
-        const auto partial=emitted.substr(lf+1);
-        if (partial.empty()) return full;
-        if (full.size()<=partial.size() || full.compare(0,partial.size(),partial)!=0) return {};
-        full.erase(0,partial.size());
-        return full;
+        if (instruction.empty() || instruction.size()>4096 || emitted.size()>16384) return {};
+        auto lf=emitted.rfind('\n');
+        for (int attempt=0; lf!=View::npos && attempt<max_lines; ++attempt) {
+            // predict trims its input. Charge every trimmed byte to the
+            // committed prefix, especially the first LF of a blank line.
+            auto cut=lf;
+            while (cut && Splice::space(emitted[cut-1])) --cut;
+            if (!cut) break;
+            auto full=predict(std::string(instruction)+"\n\n"+std::string(emitted.substr(0,cut)),true);
+            const auto partial=emitted.substr(cut);
+            if (full.size()>partial.size() && full.compare(0,partial.size(),partial)==0) {
+                full.erase(0,partial.size());
+                return full;
+            }
+            lf=emitted.rfind('\n',cut-1);
+        }
+        return {};
     }
 };
 } // namespace llmcpu

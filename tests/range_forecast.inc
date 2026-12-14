@@ -59,8 +59,10 @@ static void check_range_forecast() {
     forecast("Range 10..16. Use 12 columns. EXCLUDE number 14.\n\n6\n7\n8\n9","10\n11\n12\n13");
     forecast("Range 10..16. Change the style. Give 12 columns.\n\n6\n7\n8\n9","10\n11\n12\n13\n14\n15\n16");
     auto refit=[](std::string_view request,std::string_view generated,std::string_view wanted) {
-        if (F::remaining(request,generated)!=wanted) {
-            std::fprintf(stderr,"Committed sequence refit failed\n");
+        const auto actual=F::remaining(request,generated);
+        if (actual!=wanted) {
+            std::fprintf(stderr,"Refit for [%s] got [%s], expected [%s]\n",std::string(generated).c_str(),
+                         actual.c_str(),std::string(wanted).c_str());
             std::exit(1);
         }
     };
@@ -72,6 +74,43 @@ static void check_range_forecast() {
     refit("Rows 9 to 1. Change 7.","006\r\n005\r\n004\r\n003\r\n","002\r\n001");
     refit("Rows 5 through 21.","1\n2\n3\n4\n5\n6\n","7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21");
     refit("Rows 5 to 13.","1,2\n2,4\n3,6\n","");
+    forecast("Next from 5 to 6.\n\ndef item_1():\n    return 2\n\ndef item_2():\n    return 4\n\n"
+             "def item_3():\n    return 6\n\ndef item_4():\n    return 8\n",
+             "def item_5():\n    return 10\n\ndef item_6():\n    return 12");
+    forecast("Append records 5 through 7, but change number 7.\r\n\r\n"
+             "[01]\r\nvalue=1\r\n[02]\r\nvalue=4\r\n[03]\r\nvalue=9\r\n[04]\r\nvalue=16",
+             "[05]\r\nvalue=25\r\n[06]\r\nvalue=36");
+    forecast("Items 5 through 6.\n\n  - id: 1\n    ok: true\n  - id: 2\n    ok: true\n"
+             "  - id: 3\n    ok: true\n  - id: 4\n    ok: true",
+             "  - id: 5\n    ok: true\n  - id: 6\n    ok: true");
+    forecast("Items 5 through 6.\n\ni1\nf\n\ni2\nf\ni3\nf\n\ni4\nf","");
+    forecast("Items 5 through 6.\n\ni1\nf\ni2\nf\ni3\nf\ni4\nx","");
+    forecast("Items 5 through 6.\n\ni1\nf\ni2\nf\ni3\nf\ni4","");
+    forecast("Items 5 through 6.\n\ni1\nf\n\ni2\nf\n\ni3\nf\n\ni4\nf","i5\nf\n\ni6\nf");
+    const std::string records="i1\nf\n\ni2\nf\n\ni3\nf\n\ni4\nf";
+    const std::string continuation="\n\ni5\nf\n\ni6\nf";
+    for (size_t n=1; n<continuation.size(); ++n) {
+        refit("Items 5 through 6.",records+continuation.substr(0,n),continuation.substr(n));
+        refit("Items 5 through 6.",records+continuation.substr(0,n)+"!", "");
+    }
+    refit("Items 5 through 6.","i1\r\nv2\r\ni2\r\nv4\r\ni3\r\nv6\r\ni4\r\nv8\r\ni5\r\nv1","0\r\ni6\r\nv12");
+    for (int stride=1; stride<=F::max_lines; ++stride) {
+        for (int width=1; width<=stride; ++width) {
+            const std::string gap(stride-width+1,'\n');
+            std::string sample,expected;
+            for (int i=1; i<=10; ++i) {
+                std::string record="key-"+std::to_string(i);
+                for (int j=1; j<width; ++j) record+="\n  value";
+                std::string & dest=i<=4 ? sample : expected;
+                if (!dest.empty()) dest+=gap;
+                dest+=record;
+            }
+            forecast("Items 5 through 10.\n\n"+sample,expected);
+            const auto next=gap+expected;
+            for (size_t n=1; n<next.size(); ++n)
+                refit("Items 5 through 10.",sample+next.substr(0,n),next.substr(n));
+        }
+    }
     if (!valid || !rejected) std::exit(1);
     std::printf("AVX2 range forecasts passed, %u within range and %u rejected.\n",valid,rejected);
 }
