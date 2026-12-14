@@ -18,6 +18,8 @@ For faster launches, prepare the weights once on a local SSD. The launcher autom
 .\.venv-win\Scripts\python.exe scripts\prepare_weights.py inkling2 qwen4
 ```
 
+For repeated requests, try `.\llmcpu.ps1 qwen4 --low-latency`. The launcher uses any local tables and prediction head it finds. The target verifies each guess. The [CPU and 4090 timings](results/desktop/README.md#warm-requests-with-the-low-latency-preset) cover time to first token, generation speed and the whole request. On this desktop a Qwen4 variable rename took 2.28 seconds with the preset, 6.39 seconds with direct CPU generation and 0.81 seconds on CUDA.
+
 ## Standalone Qwen2.5 on Intel desktops with WSL2
 
 Use Ubuntu inside WSL2. The Core i9-13900K can run the 256-bit AVX2 build. The launcher checks which instructions the guest sees and uses AVX-VNNI for draft tokens when available. The benchmarks below were measured on a separate AMD machine.

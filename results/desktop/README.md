@@ -4,6 +4,35 @@ The objective is elapsed time until the **complete answer** reaches the client. 
 
 The [offline guide](../../DESKTOP.md) covers installation, model hashes, setup costs, available modes and commands for reproducing the measurements. The following results come from one Windows desktop with 8 performance cores, 16 efficiency cores, 96 GB of DDR5-6600, a WD Black SN850X and an RTX 4090 with 24 GB of VRAM. Both backends use the same GGUF files and llama.cpp revision [88405c1](https://github.com/ggml-org/llama.cpp/commit/88405c1afe4557e6e90e078650d94d61a3a568aa). CUDA uses the release binary. The CPU build includes the assembly and scheduling changes in this repository. The stock comparison disables these changes in the same CPU build.
 
+## Warm requests with the low-latency preset
+
+Run `.\llmcpu.ps1 qwen4 --low-latency` to keep the CPU model ready for follow-up requests. The [local setup](../../DESKTOP.md) describes which files to prepare. The table uses each preset's kernel and proposal settings with all optional files available. It reports two trials per size, fixed output lengths and no prompt reuse. The direct CPU control uses the same tuned operators. CUDA uses ordinary greedy generation. Loading and preparation are separate.
+
+First token and decode rate list **CPU preset / RTX 4090**. The three end times cover the entire request in seconds. CPU gain divides the direct time by the preset time. The last column counts matches of every generated token between the CPU preset and CUDA.
+
+| Model | In → out | First ms | Decode tok/s | CPU direct s | CPU preset s | RTX 4090 s | CPU gain | GPU IDs |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| [qwen4](latency-tuned-qwen4.md) | 1 → 64 | 133 / 20 | 39.86 / 145.65 | 3.206 | 1.727 | 0.453 | 1.86× | 0/2 |
+| [qwen4](latency-tuned-qwen4.md) | 32 → 64 | 348 / 34 | 32.94 / 145.97 | 3.174 | 2.269 | 0.466 | 1.40× | 0/2 |
+| [qwen4](latency-tuned-qwen4.md) | 256 → 64 | 1215 / 56 | 30.49 / 146.23 | 3.969 | 3.282 | 0.487 | 1.21× | 0/2 |
+| [qwen4](latency-tuned-qwen4.md) | 21 code → 96 | 193 / 31 | 51.71 / 146.75 | 4.457 | 2.034 | 0.678 | 2.19× | 0/2 |
+| [qwen4](latency-tuned-qwen4.md) | 88 copy → 48 | 500 / 43 | 102.87 / 144.59 | 2.592 | 0.958 | 0.368 | 2.71× | 2/2 |
+| [qwen4](latency-tuned-qwen4.md) | 323 edit → 112 | 1391 / 51 | 125.88 / 147.20 | 6.391 | 2.278 | 0.805 | 2.81× | 2/2 |
+| [inkling2](latency-tuned-inkling2.md) | 32 → 64 | 443 / 55 | 17.78 / 124.01 | 3.576 | 3.987 | 0.563 | 0.90× | 0/2 |
+| [inkling2](latency-tuned-inkling2.md) | 256 → 64 | 1446 / 103 | 16.71 / 124.40 | 4.701 | 5.217 | 0.609 | 0.90× | 0/2 |
+| [inkling2](latency-tuned-inkling2.md) | 26 code → 96 | 355 / 50 | 34.41 / 125.36 | 5.135 | 3.117 | 0.808 | 1.65× | 2/2 |
+| [inkling2](latency-tuned-inkling2.md) | 92 copy → 48 | 797 / 69 | 70.27 / 122.52 | 3.075 | 1.467 | 0.453 | 2.10× | 2/2 |
+| [inkling2](latency-tuned-inkling2.md) | 379 edit → 112 | 2041 / 102 | 88.17 / 125.92 | 7.637 | 3.305 | 0.984 | 2.31× | 2/2 |
+| [qwen38](latency-tuned-qwen38.md) | 32 → 64 | 694 / 44 | 9.88 / 51.57 | 14.111 | 7.092 | 1.266 | 1.99× | 0/2 |
+| [qwen38](latency-tuned-qwen38.md) | 256 → 64 | 3896 / 87 | 8.43 / 51.57 | 16.896 | 11.382 | 1.309 | 1.48× | 0/2 |
+| [qwen38](latency-tuned-qwen38.md) | 21 code → 96 | 565 / 36 | 12.17 / 51.59 | 19.849 | 8.374 | 1.875 | 2.37× | 0/2 |
+| [qwen38](latency-tuned-qwen38.md) | 88 copy → 48 | 1507 / 47 | 36.74 / 51.59 | 11.051 | 2.787 | 0.958 | 3.97× | 2/2 |
+| [qwen38](latency-tuned-qwen38.md) | 323 edit → 112 | 5247 / 112 | 41.03 / 51.65 | 28.148 | 7.957 | 2.261 | 3.54× | 2/2 |
+
+Every preset output matched its direct CPU control, 32 of 32. The GPU returned identical IDs on 14. A different continuation can change the difficulty of subsequent tokens. Each linked report also shows time to visible text, delivery gaps and run-to-run variation.
+
+**Choose by task.** The preset cut the 323-token edit from 6.391 to 2.278 s on Qwen4 and from 28.148 to 7.957 s on Qwen3.8. On Inkling, direct packing with fitted vocabulary search took 3.382 s at 32 → 64, faster than the block predictions at 3.987 s. For Qwen4 at 32 → 64, a 1,000× win against a 0.466 s GPU result would require an end time near 466 microseconds. The measured preset would still need about a 4,870× improvement.
+
 ## One request on a warm server
 
 The [four-trial comparison](latency-fit.md) below combines reversible packing with a fitted three-bit search for the winning token. The CPU runs use `--exact-pack --screen-vocab-fit`. The GPU uses full offload. Each side starts from a full, uncached prompt and generates exactly the indicated number of tokens. Times are medians, including tokenization, sampling and local streaming. Decode rate excludes prefill. The [full tables](latency-fit.md) include time to visible text, median and tail gaps, variation, and token agreement.
