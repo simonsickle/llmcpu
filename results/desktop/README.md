@@ -29,6 +29,8 @@ Qwen4 continued an 80-row port map from eight examples in **5.248 s on the CPU a
 
 For less predictable text, the [neural verification tests](latency-neural.md) include short generation, code completion and copying. The best CPU settings varied by workload. CUDA finished sooner in all six cases.
 
+The [longer Qwen forecasts](latency-mtp.md) tested five CPU settings on both Qwen models. All 90 output token sequences matched the [direct CPU controls](latency-budget.md) for the same inputs. With a rolling draft vocabulary and adaptive stopping on Qwen3.8, lifting the cap from seven to 15 shortened copying from 3.548 s to 3.197 s, but lengthened code completion from 8.497 s to 8.993 s. Always proposing 15 took 17.101 s on that code task. Rejected guesses still cost time.
+
 ## Which changes preserve the result?
 
 * **All scores.** [CPU numerical checks](checks.md) compare the float32 vocabulary scores with the original CPU kernels at every tested position. [Reversible formats](reversible.md) preserve information already in the GGUF. They cannot restore information lost when the original model was quantized to Q4_K_M.
