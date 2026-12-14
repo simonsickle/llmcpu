@@ -9,9 +9,9 @@ import statistics
 import time
 
 from bench_answers import normalized
-from bench_desktop import PROPOSALS, QUESTION, SPANS, delivered
+from bench_desktop import (LOOKUP_MIN, PROPOSALS, QUESTION, SCREENS, SPANS, TARGET_SCANS, delivered,
+                           evidence, layout, operator_description, operator_evidence, pause_mode, validate_proposals)
 from local import LOOKUP_DRAFTS, MODELS, ROOT, SUFFIX_MIN, SUFFIX_TOKENS, chat, cpu_options, default_proposals, resolve_model, running
-from report_scenarios import evidence
 
 
 LONG_LIMITS = (63,127,255,511)
@@ -19,15 +19,30 @@ QUAD_ENGINES = {f"cpu-{kind}-quad-{limit}" for kind in ("splice","extrapolate") 
 LONG_ENGINES = [f"cpu-{kind}-{limit}" for kind in LOOKUP_DRAFTS if kind != "schema" for limit in LONG_LIMITS] + sorted(QUAD_ENGINES)
 
 
-def check_engine(engine, lines):
-    evidence(engine,lines)
+def check_engine(engine, lines, model=None, operators=None):
+    evidence(engine,lines,model)
+    operator_evidence(engine,model,operators,lines)
     blocked="llmcpu vocabulary cache block 16" in lines
     if engine in QUAD_ENGINES:
         evidence("cpu-splice-quad",lines)
         if not blocked or "llmcpu balanced vocabulary AVX2" not in lines:
             raise ValueError("Missing cache-blocked verification or balanced rescoring")
-    elif blocked or "llmcpu bounded greedy AVX-VNNI" in lines:
+    elif blocked or (engine not in SCREENS and "llmcpu bounded greedy AVX-VNNI" in lines):
         raise ValueError("Unexpected vocabulary screen")
+
+
+def span_options(model, engine):
+    """Use the same neural limits and target layout as fixed-length generation."""
+    if engine not in SPANS:
+        return {}
+    recent, budget, cap = PROPOSALS[engine]
+    upper, palette, dense = layout(engine,model)
+    return dict(draft_tokens=cap or default_proposals(model,"hybrid"), draft_span=SPANS[engine],
+                draft_recent=recent, draft_budget=budget, draft_adaptive=pause_mode(engine),
+                draft_lookup_min=LOOKUP_MIN.get(engine), draft_block=engine.startswith("cpu-block"),
+                draft_trim=engine.startswith("cpu-trim"), draft_scan=engine in TARGET_SCANS,
+                screen_vocab=SCREENS.get(engine,False), lossless_floats=upper,
+                palette_experts=palette, dense_layout=dense)
 
 
 def long_tasks():
@@ -227,16 +242,17 @@ def run(name, variant, args):
         draft = "hybrid"
     if draft == "auto":
         draft = "dspark" if name == "inkling2" else "mtp"
+    options = span_options(model,variant)
     count = int(variant.rsplit("-",1)[1]) if variant in LONG_ENGINES else default_proposals(model, draft)
     threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
     data = []
     quad=variant in QUAD_ENGINES
+    settings = options or dict(draft_tokens=count, screen_vocab="fit" if quad else False)
     with running(model, backend, threads, args.ctx, mask=mask, draft=draft or None, bench=True,
-                 screen_vocab="fit" if quad else False, screen_quad=quad, screen_balance=quad,
-                 screen_batch=count+1 if quad else None,
-                 record_ids=(wide or sequences) and backend=="cpu", draft_tokens=count, draft_min=SUFFIX_MIN,
-                 draft_span=SPANS.get(variant), draft_recent=variant in SPANS and PROPOSALS[variant][0],
-                 draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"]) as c:
+                 screen_quad=quad, screen_balance=quad, screen_batch=count+1 if quad else None,
+                 record_ids=(wide or sequences) and backend=="cpu", draft_min=SUFFIX_MIN,
+                 tuned_ops=getattr(args,"tuned_ops",False) and backend=="cpu",
+                 draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"], **settings) as c:
         warm = chat(c, [dict(role="user", content=QUESTION)], 512, display=False, cache=False)
         if warm["finish"] != "stop" or normalized(warm["text"]) != "paris":
             raise ValueError("Warm-up failed")
@@ -255,11 +271,12 @@ def run(name, variant, args):
         capture_widths(data,c.evidence,warm["timings"]["predicted_n"])
     if (wide or sequences) and backend=="cpu":
         c.evidence=delivered(dict(trials=data),c.evidence,warm["timings"]["predicted_n"])
-    check_engine(variant,c.evidence)
+    check_engine(variant,c.evidence,model.name,c.operators)
     return dict(model=model.name, variant=variant, ctx=args.ctx, steps=args.steps, long_spans=args.long_spans,
                 answer_only=answer_only, sequences=sequences, wide=wide, threads=threads,
                 mask=mask, batch=c.batch, weights=c.weights, evidence=c.evidence,
-                draft_tokens=count if draft else None, draft_min=SUFFIX_MIN if draft else None, draft_span=SPANS.get(variant),
+                draft_tokens=settings["draft_tokens"] if draft else None, draft_min=SUFFIX_MIN if draft else None,
+                draft_span=SPANS.get(variant), span_options=options, operators=c.operators,
                 trials=data)
 
 
@@ -298,9 +315,9 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
              "| Model | Task | Engine | Passed | Matches | Prompt tokens | Output tokens | First s | Visible s | End s | Tokens/s | Accepted / offered |",
              "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     if SPANS.keys() & set(engines):
-        lines[2:2]=["Hybrid-span can use up to 511 copy, edit or sequence guesses. "
-                    "The fallback prediction head gets three proposals for Qwen or four for Inkling. "
-                    "Recent restricts vocabulary rows in that head only.", ""]
+        lines[2:2]=["Hybrid-span can use up to 511 copy, edit or sequence guesses. The fallback head "
+                    "gets three Qwen or four Inkling guesses by default. Block raises the cap to seven "
+                    "and long trim to fifteen. Pack uses reversible layouts and fitted vocabulary screening.", ""]
     if QUAD_ENGINES.intersection(engines):
         lines[2:2]=["Quad uses fitted three-bit vocabulary estimates and exact rescoring. The AVX-VNNI "
                     "kernel consumes four positions at once. Groups above 32 positions reuse a strip "
@@ -309,16 +326,22 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
         lines[-2] += " Largest batch |"
         lines[-1] += "---:|"
     pauses=[]
+    settings=[]
     for name in models:
         runs = {}
         for engine in engines:
             r = json.loads((folder / f"{name}-{engine}.json").read_text(encoding="utf-8"))
-            check_engine(engine,r["evidence"])
+            check_engine(engine,r["evidence"],r["model"],r.get("operators"))
+            options=span_options(Path(MODELS[name]),engine)
+            # Before named packed configurations the only span settings
+            # were the two default caps, with or without a recent list.
+            legacy=engine in ("cpu-hybrid-span","cpu-hybrid-span-recent") and "span_options" not in r
             if (r["model"] != MODELS[name] or r["variant"] != engine or
                     r.get("long_spans",False) != long_spans or r.get("answer_only",False) != answer_only or
                     r.get("sequences",False) != sequences or r.get("wide",False) != wide or
                     r.get("draft_span") != SPANS.get(engine) or
-                    (engine in SPANS and r["draft_tokens"] != default_proposals(Path(MODELS[name]),"hybrid")) or
+                    (not legacy and r.get("span_options",{}) != options) or
+                    (engine in SPANS and r["draft_tokens"] != options["draft_tokens"]) or
                     (engine in LONG_ENGINES and r["draft_tokens"] != int(engine.rsplit("-",1)[1]))):
                 raise ValueError("Wrong model, engine, task set or draft limit")
             if {t["case"] for t in r["trials"]} != {c for c,_,_ in tasks(long_spans,sequences,wide)}:
@@ -329,6 +352,9 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                                      not 2<=int(p.split()[-1])<=128 for p in probes):
                     raise ValueError("Missing numerical proposal evidence")
             runs[engine] = r
+        description=operator_description([dict(engine=e,operators=r.get("operators")) for e,r in runs.items()])
+        if description:
+            settings += [f"**{name}** "+description[0],""]
         for case, prompt, expected in tasks(long_spans,sequences,wide):
             control = [t for t in runs.get("cpu",{}).get("trials",[]) if t["case"] == case]
             baseline = None
@@ -355,7 +381,7 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                         raise ValueError("Invalid rewrite evidence")
                 if wide and engine.startswith("cpu"):
                     limit = record["draft_tokens"] or 0
-                    if engine.startswith("cpu-hybrid"):
+                    if engine in SPANS or engine.startswith("cpu-hybrid"):
                         limit = SPANS.get(engine, SUFFIX_TOKENS)
                     for t in trials:
                         runsizes=t["verified_batches"]
@@ -401,6 +427,8 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                 if wide:
                     largest=max((n for t in trials for n in t.get("verified_batches",[])),default=0)
                     lines[-1]+=f" {largest or '—'} |"
+    if settings:
+        lines[2:2]=settings
     if pauses:
         lines += ["", "## Pauses during streaming", "",
                   "A chat event can contain more than one token. These medians include nonempty reasoning "
@@ -420,12 +448,14 @@ def main():
     group.add_argument("--wide", action="store_true", help="Check a two-page copy and an 80-line continuation")
     group.add_argument("--long-spans", action="store_true", help="Compare a long copy with a late second edit")
     parser.add_argument("--answer-only", action="store_true", help="Use Inkling's visible answer continuation")
+    parser.add_argument("--tuned-ops", action="store_true", help="Apply the same measured kernels to all CPU variants")
     parser.add_argument("--ctx", type=int, default=4096)
     parser.add_argument("--steps", type=int, default=1024)
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--out", type=Path, default=ROOT / "local-runs" / time.strftime("rewrite-%Y%m%d-%H%M%S"))
     parser.add_argument("--report", type=Path, help="Validate a completed --out folder and render Markdown only")
     args = parser.parse_args()
+    validate_proposals(parser,args)
     if args.answer_only and args.models != ["inkling2"]:
         parser.error("--answer-only requires a separate Inkling 2 comparison.")
     if args.report:

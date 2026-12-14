@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import time
 
-from bench_desktop import QUESTION, QUAD_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence, operator_evidence, layout, validate_proposals
+from bench_desktop import LOOKUP_MIN, pause_mode, QUESTION, QUAD_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence, operator_evidence, layout, validate_proposals
 from local import ROOT, chat, cpu_options, default_proposals, resolve_model, running
 
 
@@ -72,14 +72,13 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
     elif engine in PROPOSALS or draft == "auto":
         draft = "dspark" if model_name == "inkling2" else "mtp"
     block = engine.startswith("cpu-block")
-    adaptive = engine == "cpu-hybrid-adaptive" or (block and engine.endswith("-adaptive"))
-    if engine.endswith("-margin"):
-        adaptive="margin"
+    adaptive = pause_mode(engine)
     count = cap or default_proposals(model, draft)
     threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
     with running(model, backend, threads, ctx, mask=mask, bench=True, extra=["-lv", "4"],
                  draft=draft or None, draft_tokens=count, draft_recent=recent, draft_budget=budget,
-                 draft_span=SPANS.get(engine), draft_block=block, draft_trim=engine.startswith("cpu-trim"), draft_scan=engine in TARGET_SCANS,
+                 draft_span=SPANS.get(engine), draft_lookup_min=LOOKUP_MIN.get(engine),
+                 draft_block=block, draft_trim=engine.startswith("cpu-trim"), draft_scan=engine in TARGET_SCANS,
                  fast_prefill=engine in ("cpu-fast", "cpu-fast-screen"),
                  screen_vocab=SCREENS.get(engine,False),screen_quad=engine in QUAD_SCREENS,
                  lossless_floats=upper, palette_experts=palette, dense_layout=dense,
@@ -116,6 +115,7 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
     return dict(model=model.name, engine=engine, operators=c.operators, weights=c.weights, answer_only=answer_only, structured=structured,
                 extended=extended, draft=draft or None, draft_tokens=count if draft else None,
                 draft_budget=budget, draft_block=block, draft_trim=engine.startswith("cpu-trim"), draft_adaptive=adaptive, draft_span=SPANS.get(engine),
+                draft_lookup_min=LOOKUP_MIN.get(engine),
                 projection=c.projection, draft_scan=engine in TARGET_SCANS,
                 steps=steps, ctx=ctx, threads=threads, mask=mask, batch=c.batch,
                 checkpoints_disabled=c.checkpoints_disabled, setup_s=c.setup,

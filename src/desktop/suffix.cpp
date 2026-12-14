@@ -179,6 +179,11 @@ llama_tokens common_ngram_simple_draft(const common_ngram_simple_config & config
         // block in place of a one- or two-token coincidence.
         if (const auto * value = std::getenv("LLMCPU_LOOKUP_MIN")) {
             const int minimum = std::atoi(value);
+            static const bool traced=[minimum] {
+                if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu lookup minimum %d\n",minimum);
+                return true;
+            }();
+            (void)traced;
             if (minimum > 0 && match.count < size_t(minimum)) return {};
         }
         auto proposed=llmcpu::edit_proposals(tokens.data(),tokens.size(),match,config.size_mgram);

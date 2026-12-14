@@ -861,6 +861,28 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             bench_rewrite.check_engine("cpu-extrapolate-511",lines)
 
+    def test_rewrites_use_the_named_neural_head_and_target_settings(self):
+        for engine in bench.SPANS:
+            name="inkling2" if engine.startswith("cpu-block") else "qwen4"
+            model=Path(local.MODELS[name])
+            args=SimpleNamespace(ctx=4096,wide=True,tuned_ops=True)
+            with self.subTest(engine=engine), patch.object(bench_rewrite,"resolve_model",return_value=model), \
+                    patch.object(bench_rewrite,"cpu_options",return_value=(8,None)), \
+                    patch.object(bench_rewrite,"running",side_effect=InterruptedError) as launch, \
+                    patch.object(bench_answers,"resolve_model",return_value=model), \
+                    patch.object(bench_answers,"cpu_options",return_value=(8,None)), \
+                    patch.object(bench_answers,"running",side_effect=InterruptedError) as control:
+                with self.assertRaises(InterruptedError):
+                    bench_rewrite.run(name,engine,args)
+                with self.assertRaises(InterruptedError):
+                    bench_answers.test(name,engine,4096,1536,False,False,tuned_ops=True)
+                options=launch.call_args.kwargs
+                self.assertTrue(options["record_ids"])
+                for key in ("draft","draft_tokens","draft_span","draft_block","draft_recent","draft_scan",
+                            "draft_trim","draft_budget","draft_adaptive","draft_lookup_min","tuned_ops",
+                            "lossless_floats","palette_experts","dense_layout","screen_vocab"):
+                    self.assertEqual(options[key],control.call_args.kwargs[key],key)
+
     def test_wide_verification_is_attributed_to_the_actual_request(self):
         trials = [dict(timings=dict(predicted_n=n)) for n in (2,3)]
         token = "llmcpu delivered 1"
@@ -1214,6 +1236,9 @@ class ChatSession(unittest.TestCase):
                  ("inkling2", "cpu-block-pack-span-fit", "hybrid", 7, True, True, False, 511),
                  ("inkling2", "cpu-block-pack-span-fit-adaptive", "hybrid", 7, True, True, True, 511),
                  ("inkling2", "cpu-block-pack-span-fit-margin", "hybrid", 7, True, True, "margin", 511),
+                 ("inkling2", "cpu-block-pack-span-fit-strict", "hybrid", 7, True, True, False, 511),
+                 ("inkling2", "cpu-block-pack-span-fit-strict-odds", "hybrid", 7, True, True, "odds", 511),
+                 ("inkling2", "cpu-block-pack-span-fit-odds", "hybrid", 7, True, True, "odds", 511),
                  ("qwen4", "cpu-trim-pack-span-long-fit-margin", "hybrid", 15, True, False, "margin", 511),
                  ("inkling2", "cpu-pack-recent-fit", "dspark", 4, True, False, False, None)]
         for name, engine, draft, count, recent, block, adaptive, span in cases:
@@ -1229,6 +1254,7 @@ class ChatSession(unittest.TestCase):
                                  (draft, count, recent, block, adaptive, span))
                 self.assertEqual(opts["draft_budget"], block or count==15 or engine.startswith("cpu-trim"))
                 self.assertEqual(opts["draft_trim"],engine.startswith("cpu-trim"))
+                self.assertEqual(opts["draft_lookup_min"],16 if "-strict" in engine else None)
                 if engine in bench.PACKED_DRAFTS:
                     self.assertEqual(opts["screen_vocab"],"fit")
                     self.assertTrue(opts["draft_scan"])
@@ -3051,6 +3077,28 @@ class Screen(unittest.TestCase):
         with self.assertRaises(ValueError):
             bench.evidence("cpu-screen3",projected)
 
+    def test_draft_pause_and_lookup_options(self):
+        for mode,flag in ((True,"1"),("margin","2"),("odds","3")):
+            env={}
+            local.pause_options(env,True,mode,True,True)
+            self.assertEqual(env,{"LLMCPU_DRAFT_ADAPTIVE":flag})
+            with self.assertRaisesRegex(ValueError,"CPU neural"):
+                local.pause_options({},False,mode,True,True)
+        with self.assertRaisesRegex(ValueError,"draft-block"):
+            local.pause_options({},True,"odds",True,False)
+        with self.assertRaisesRegex(ValueError,"draft-recent"):
+            local.pause_options({},True,"margin",False,True)
+        env={}
+        local.lookup_options(env,"hybrid",7,511,None)
+        self.assertEqual(env,{"LLMCPU_LOOKUP_MIN":"8"})
+        for n in (0,16,511):
+            local.lookup_options(env,"hybrid",7,511,n)
+            self.assertEqual(env,{"LLMCPU_LOOKUP_MIN":str(n)})
+        for kind,span,n in (("mtp",511,16),("hybrid",511,-1),("hybrid",511,512),
+                            ("hybrid",None,32),("hybrid",31,True)):
+            with self.assertRaisesRegex(ValueError,"draft-lookup-min"):
+                local.lookup_options({},kind,7,span,n)
+
     def test_proposal_budget_only_tracks_neural_windows(self):
         for name,draft,code in (("qwen4","mtp","17"),("qwen38","hybrid","27"),("inkling2","dspark","37")):
             env = {"LLMCPU_DRAFT_FAST":"1","LLMCPU_DRAFT_JOINT":"450"}
@@ -3181,6 +3229,8 @@ class Screen(unittest.TestCase):
                 read(**dict(wide, engine="cpu-hybrid-span", projection=None,
                             evidence=[headtrace[0], "llmcpu sequence drafter"]))
                 for bad in (dict(draft_span=31), dict(draft_span=None), dict(draft_tokens=511),
+                            dict(draft_lookup_min=16), dict(draft_adaptive="odds"),
+                            dict(evidence=wide["evidence"]+["llmcpu lookup minimum 16"]),
                             dict(evidence=wide["evidence"][:-1]), dict(draft="mtp"), dict(projection=None)):
                     with self.assertRaises(ValueError):
                         read(**dict(wide, **bad))
@@ -3347,6 +3397,19 @@ class Screen(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"candidate history"):
                     bench.evidence(engine,lines,model)
                 lines += ["llmcpu recent screened target AVX2"]
+                if engine.endswith("-odds"):
+                    lines+=["llmcpu adaptive neural draft"]
+                if "-strict" in engine:
+                    with self.assertRaisesRegex(ValueError,"lookup minimum"):
+                        bench.evidence(engine,lines,model)
+                    lines+=["llmcpu lookup minimum 16"]
+                if engine.endswith("-odds"):
+                    with self.assertRaisesRegex(ValueError,"draft odds"):
+                        bench.evidence(engine,lines,model)
+                    lines+=["llmcpu draft odds 0 0","llmcpu draft odds 1 127"]
+                    for bad in ("0 1","1 128","2 1","1"):
+                        with self.assertRaisesRegex(ValueError,"draft odds"):
+                            bench.evidence(engine,lines+["llmcpu draft odds "+bad],model)
                 if engine.endswith("-adaptive"):
                     with self.assertRaisesRegex(ValueError,"adaptive draft"):
                         bench.evidence(engine,lines,model)

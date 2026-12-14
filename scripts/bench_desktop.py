@@ -8,7 +8,7 @@ import statistics
 import time
 
 import weight_cache
-from local import (HEAD_DRAFTS, LOOKUP_DRAFTS, ROOT, SUFFIX_LIMIT, SUFFIX_MIN, chat, cpu_options,
+from local import (HEAD_DRAFTS, LOOKUP_DRAFTS, MODELS, ROOT, SUFFIX_LIMIT, SUFFIX_MIN, chat, cpu_options,
                    default_proposals, exact_layout, measure, operator_profile, resolve_model, running)
 
 
@@ -16,7 +16,9 @@ QUESTION = "What is the capital of France? Reply with the city name only."
 EXPERT_ENGINES = {"cuda-host": None, "cuda-upload": 0, "cuda-mixed": 0.5, "cuda-compute": 1}
 PACKED_SPANS = {"cpu-trim-pack-span-fit": 7, "cpu-trim-pack-span-long-fit": 15, "cpu-block-pack-span-fit": 7,
                 "cpu-trim-pack-span-long-fit-margin": 15, "cpu-block-pack-span-fit-margin": 7,
-                "cpu-block-pack-span-fit-adaptive": 7}
+                "cpu-block-pack-span-fit-adaptive": 7, "cpu-block-pack-span-fit-strict": 7,
+                "cpu-block-pack-span-fit-odds": 7, "cpu-block-pack-span-fit-strict-odds": 7}
+LOOKUP_MIN = {key:16 for key in PACKED_SPANS if "-strict" in key}
 SPANS = dict.fromkeys(("cpu-hybrid-span", "cpu-hybrid-span-recent", "cpu-pack-hybrid-fit",
                        "cpu-trim-span-long-recent", *PACKED_SPANS), 511)
 PACKED_DRAFTS = {*PACKED_SPANS, "cpu-pack-recent-fit", "cpu-pack-hybrid-fit", "cpu-trim-pack-long-fit", "cpu-block-pack-fit",
@@ -121,6 +123,13 @@ def layout_evidence(engine, lines, model=None):
              "llmcpu tiled Q8_0 AVX-VNNI")):
         if bool(re.search(pattern, data)) != required or (dispatch in lines) != required:
             raise ValueError(f"Unexpected weight layout for {engine}, expected {dispatch} active={required}")
+
+
+def pause_mode(engine):
+    for mode in ("margin","odds"):
+        if engine.endswith("-"+mode):
+            return mode
+    return engine.endswith("-adaptive")
 
 
 def validate_proposals(p, args):
@@ -244,8 +253,20 @@ def evidence(engine, lines, model=None):
             pair=re.fullmatch(r"llmcpu block prefix ([1-7]) ([0-7])",line)
             if not pair or int(pair[2])>int(pair[1]):
                 raise ValueError("Invalid DSpark block prefix")
-        if ("llmcpu adaptive neural draft" in lines)!=engine.endswith(("-adaptive","-margin")):
+        if ("llmcpu adaptive neural draft" in lines)!=bool(pause_mode(engine)):
             raise ValueError("Unexpected adaptive draft dispatch")
+        minimum=[s for s in lines if s.startswith("llmcpu lookup minimum ")]
+        if (engine in LOOKUP_MIN or minimum) and engine in SPANS:
+            expected=LOOKUP_MIN.get(engine,(cap or (4 if model and Path(model).name==MODELS["inkling2"] else 3))+1)
+            if minimum!=[f"llmcpu lookup minimum {expected}"]:
+                raise ValueError("Unexpected hybrid lookup minimum")
+        odds=[s for s in lines if s.startswith("llmcpu draft odds ")]
+        if bool(odds)!=engine.endswith("-odds"):
+            raise ValueError("Unexpected draft odds dispatch")
+        for line in odds:
+            match=re.fullmatch(r"llmcpu draft odds ([01]) (\d+)",line)
+            if not match or int(match[2])>127 or (match[1]=="0" and match[2]!="0"):
+                raise ValueError("Invalid draft odds decision")
         margin=engine.endswith("-margin")
         decisions=[s for s in lines if s.startswith("llmcpu draft margin ")]
         if (("llmcpu target margin AVX2" in lines)!=margin or bool(decisions)!=margin or
@@ -370,9 +391,7 @@ def run(model_name, variant, args):
     draft = "hybrid" if variant == "cpu-hybrid-extend" else TARGET_SCANS.get(variant,draft)
     recent, budget, cap = PROPOSALS.get(variant,(False,False,None))
     block=variant.startswith("cpu-block")
-    adaptive=(args.draft_adaptive or block and variant.endswith("-adaptive")) and backend=="cpu"
-    if variant.endswith("-margin"):
-        adaptive="margin"
+    adaptive=(pause_mode(variant) or args.draft_adaptive) if backend=="cpu" else False
     if variant in SPANS:
         draft = "hybrid"
     elif variant in PROPOSALS or draft == "auto":
@@ -389,6 +408,7 @@ def run(model_name, variant, args):
                  ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min if draft in HEAD_DRAFTS else None,
                  draft_joint=args.draft_joint if backend == "cpu" and draft in HEAD_DRAFTS else None,
                  draft_adaptive=adaptive if draft in HEAD_DRAFTS else False,
+                 draft_lookup_min=LOOKUP_MIN.get(variant),
                  draft_recent=recent, draft_budget=budget, draft_block=block, draft_trim=variant.startswith("cpu-trim"), draft_span=SPANS.get(variant), draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
                  draft_rank=args.draft_rank if draft in ("mtp", "hybrid") else None,
                  draft_candidates=args.draft_candidates if draft in ("mtp", "hybrid") else None,
@@ -412,6 +432,7 @@ def run(model_name, variant, args):
                       draft_min=args.draft_min if draft in (*LOOKUP_DRAFTS, "hybrid") else None,
                       draft_p_min=args.draft_p_min if draft in HEAD_DRAFTS else None,
                       draft_adaptive=adaptive if draft in HEAD_DRAFTS else False,
+                      draft_lookup_min=LOOKUP_MIN.get(variant),
                       draft_joint=args.draft_joint if backend == "cpu" and draft in HEAD_DRAFTS else None,
                       ubatch_size=c.ubatch_size, setup_s=c.setup, weights=c.weights, first_chat=first, cells=[])
         cases = [(str(n), steps) for n in args.inputs for steps in args.outputs]

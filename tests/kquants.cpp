@@ -165,7 +165,58 @@ static void check_mantissa() {
     std::puts("Mantissa offset dots match 65,280 signed byte pairs and reject the exceptional activation.");
 }
 
+static void check_draft_odds() {
+    llmcpu::DraftOdds a,b;
+    // Neither the rejected tail nor an abstention has an accuracy label.
+    a.observe(7,2,200.,100.);
+    b.observe(3,2,200.,100.);
+    if (!(a.evidence>0 && a.evidence==b.evidence) || a.debt!=-1 || a.skip()) std::exit(2);
+    const double vote=a.evidence;
+    a.observe(0,0,150.,100.);
+    if (a.evidence!=vote || a.debt!=-.25 || a.skip()) std::exit(2);
+    for (int i=0;i<7;++i) {
+        auto invalid=a;
+        switch (i) {
+            case 0: invalid.observe(8,0,180.,100.); break;
+            case 1: invalid.observe(3,-1,180.,100.); break;
+            case 2: invalid.observe(1,2,180.,100.); break;
+            case 3: invalid.observe(3,0,INFINITY,100.); break;
+            case 4: invalid.observe(3,0,180.,NAN); break;
+            case 5: invalid.observe(3,0,180.,0.); break;
+            case 6: invalid.observe(3,0,0.,100.); break;
+        }
+        if (invalid.evidence!=vote || invalid.debt!=a.debt || invalid.skip()) std::exit(2);
+    }
+    a={};
+    for (int round=0;round<5;++round) {
+        a.observe(7,0,200.,100.);
+        const int expected=std::min(16<<round,128);
+        if (a.pause!=expected || a.debt || a.evidence) std::exit(2);
+        for (int j=0;j<expected;++j) if (!a.skip()) std::exit(2);
+        if (a.skip()) std::exit(2);
+    }
+    a.observe(7,7,330.,100.);
+    if (a.backoff || a.evidence!=3. || a.skip()) std::exit(2);
+    a.observe(3,2,200.,100.);
+    if (a.skip()) std::exit(2);
+    // Sustained losses alone can pause even without observed failures.
+    a={};
+    a.observe(0,0,300.,100.);
+    if (a.skip()) std::exit(2);
+    a.observe(0,0,300.,100.);
+    if (a.pause!=16) std::exit(2);
+    llmcpu::DraftWindow w;
+    w.adaptive=w.block=w.use_odds=true;
+    if (!w.configure_budget(37) || w.skip()) std::exit(2);
+    w.odds.observe(2,0,200.,100.);
+    if (!w.skip() || w.previous!=llmcpu::DraftWindow::Step::direct) std::exit(2);
+    w.reset();
+    if (w.odds.pause || w.odds.backoff || w.skip() ||
+        w.previous!=llmcpu::DraftWindow::Step::neural) std::exit(2);
+}
+
 static void check_draft_window() {
+    check_draft_odds();
     llmcpu::DraftWindow w;
     llama_token_data scores[] = {{9, 4000.f, 0}, {8, 4000.f, 0}, {1, -INFINITY, 0}};
     llama_token_data_array top{scores, 3, 0, true};

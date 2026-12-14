@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from bench_desktop import EXPERT_ENGINES, QUAD_SCREENS, QUESTION, PACKED, RECENT_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence as check_backend, operator_description, operator_evidence, summary
+from bench_desktop import LOOKUP_MIN, pause_mode, EXPERT_ENGINES, QUAD_SCREENS, QUESTION, PACKED, RECENT_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence as check_backend, operator_description, operator_evidence, summary
 from local import MODELS
 from weight_cache import PREPARED
 
@@ -44,6 +44,8 @@ def validate_draft(record, path):
         if not record.get("draft_scan") or record.get("draft") not in heads:
             raise ValueError(f"Inconsistent neural target scan in {path}")
     inkling = record.get("model") == MODELS["inkling2"]
+    if record.get("draft_lookup_min") != LOOKUP_MIN.get(engine):
+        raise ValueError(f"Wrong hybrid lookup minimum in {path}")
     if record.get("draft_span") != SPANS.get(engine):
         raise ValueError(f"Wrong sequence forecast limit in {path}")
     if bool(record.get("draft_trim"))!=engine.startswith("cpu-trim") or (record.get("draft_trim") and inkling):
@@ -53,7 +55,7 @@ def validate_draft(record, path):
         expected_kind = "hybrid" if engine in SPANS else ("dspark" if inkling else "mtp")
         if (record.get("draft_budget")!=budget or record.get("draft") != expected_kind or
                 bool(record.get("draft_block"))!=engine.startswith("cpu-block") or
-                record.get("draft_adaptive",False)!=("margin" if engine.endswith("-margin") else engine.endswith("-adaptive")) or
+                record.get("draft_adaptive",False)!=pause_mode(engine) or
                 (engine.startswith("cpu-block") and not inkling) or
                 (cap and cap>7 and inkling) or
                 bool((record.get("projection") or {}).get("recent"))!=recent or
@@ -227,6 +229,12 @@ def render(folder, models, engines, target=None):
                   "Recent limits only the draft vocabulary. The main model checks every proposal. "
                   "The code task completes a Python merge function without an input implementation. "
                   "See the [cost model](matrix-methods.md#when-to-stop-proposing-tokens).", ""]
+    if LOOKUP_MIN.keys() & set(engines):
+        lines += ["Strict requires at least 16 available tokens for a plain text continuation. "
+                  "Explicit edit plans and table predictions can still offer shorter blocks.", ""]
+    if any(e.endswith("-odds") for e in engines):
+        lines += ["Odds uses the cost and verified prefix of each Inkling block to decide when to pause. "
+                  "It tries the first block immediately. An abstention still pays for the graph.", ""]
     if any(e.endswith("-margin") for e in engines):
         lines += ["Margin times two direct steps, then pauses drafts when their cost exceeds the "
                   "time saved on accepted tokens. Three consecutive target score gaps of at least "

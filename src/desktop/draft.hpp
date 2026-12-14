@@ -69,6 +69,40 @@ struct DraftCost {
     }
 };
 
+// A whole DSpark block is paid for before any confidence is available.
+// Estimate which stretches are worth probing with that fixed charge.
+// Only accepted tokens and the first actual rejection have labels.
+struct DraftOdds {
+    double evidence=0, debt=0;
+    int pause=0, backoff=0;
+
+    void observe(int offered,int kept,double us,double direct) {
+        if (offered<0 || offered>DraftBudget::block_limit || kept<0 || kept>offered ||
+            !(us>0 && direct>0) || !std::isfinite(us) || !std::isfinite(direct)) return;
+        if (offered) {
+            // log2 likelihood ratio of 80% and 40% conditional accuracy.
+            // An accepted guess contributes log2(2), a rejection log2(1/3).
+            // Forget stale successes when the writing style changes.
+            const double vote=kept-(kept<offered ? 1.584962500721156 : 0.);
+            evidence=std::clamp(.75*evidence+vote,-4.,3.);
+        }
+        // Abstentions still cost a graph and produce one target token.
+        const double loss=std::clamp(us/direct-(1+kept),-2.,2.);
+        debt=std::clamp(.75*debt+loss,-1.,4.);
+        if (loss<-.4 && kept>=2) backoff=0;
+        if ((evidence<=-1.25 && debt>.3) || (evidence<0 && debt>=1.) || debt>=2.5) {
+            pause=16<<backoff;
+            backoff=std::min(backoff+1,3);
+            evidence=debt=0;
+        }
+    }
+    bool skip() {
+        if (!pause) return false;
+        --pause;
+        return true;
+    }
+};
+
 struct DraftWindow {
     using Clock = std::chrono::steady_clock;
     using Us = std::chrono::duration<double, std::micro>;
@@ -79,6 +113,8 @@ struct DraftWindow {
     enum class Step { none, direct, neural };
     Step previous = Step::none;
     DraftCost cost;
+    bool use_odds=false;
+    DraftOdds odds;
     DraftBudget budget;
     int max_guesses=DraftBudget::limit;
     Clock::time_point start, ready;
@@ -98,6 +134,7 @@ struct DraftWindow {
         previous = Step::none;
         abstained = false;
         cost = {};
+        odds = {};
         budget.reset(budget.model);
         accepted = -1;
         proposed = 0;
@@ -109,6 +146,17 @@ struct DraftWindow {
             if (previous != Step::none) {
                 const auto elapsed = Us(now-start).count();
                 if (previous == Step::direct) cost.observe_direct(elapsed);
+                else if (use_odds && (proposed || abstained)) {
+                    if (abstained) {
+                        // The target ran alone after the drafter abstained.
+                        // Its time gives us a direct sample without an extra probe.
+                        const double target=Us(now-ready).count();
+                        cost.observe_direct(target);
+                        budget.observe_time(0,budget.used,Us(ready-start).count(),target);
+                    }
+                    const double direct=cost.samples ? cost.direct : budget.scale*budget.verification(0);
+                    odds.observe(proposed,abstained ? 0 : accepted,elapsed,direct);
+                }
                 else if (proposed) cost.observe_draft(elapsed, accepted, margin);
                 else if (abstained) {
                     cost.observe_draft(elapsed,0,margin);
@@ -128,12 +176,15 @@ struct DraftWindow {
             if (budget.model) previous=Step::neural;
             return false;
         }
-        const bool defer = cost.skip(margin,gap);
+        const bool defer = use_odds ? odds.skip() : cost.skip(margin,gap);
+        if (use_odds && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu draft odds %d %d\n",int(defer),odds.pause);
         if (margin && std::getenv("LLMCPU_TRACE"))
             std::fprintf(stderr,"llmcpu draft margin %d %d %d\n",int(defer),cost.pause,cost.streak);
         previous = defer ? Step::direct : Step::neural;
         if (trace) std::fprintf(stderr, "llmcpu adaptive %d %.0f %.3f %d\n",
-                                int(defer), cost.direct, cost.debt, cost.pause);
+                                int(defer), cost.direct, use_odds ? odds.debt : cost.debt,
+                                use_odds ? odds.pause : cost.pause);
         return defer;
     }
     bool done(const llama_token_data_array & top, int count, int minimum, int limit) {
@@ -173,6 +224,7 @@ struct DraftWindow {
         if (!block || previous!=Step::neural || !count || budget.used!=count) return count;
         const int keep=budget.best_prefix(count,minimum);
         abstained=keep==0;
+        if (use_odds && abstained) ready=Clock::now();
         if (std::getenv("LLMCPU_TRACE"))
             std::fprintf(stderr,"llmcpu block prefix %d %d\n",count,keep);
         return keep;
@@ -211,6 +263,7 @@ inline DraftWindow & window() {
                 state.trim=state.budget.model!=DraftBudget::inkling && trim && trim[0]=='1' && !trim[1];
                 const char * block=std::getenv("LLMCPU_DRAFT_BLOCK");
                 state.block=state.budget.model==DraftBudget::inkling && block && block[0]=='1' && !block[1];
+                state.use_odds=state.block && adaptive && adaptive[0]=='3' && !adaptive[1];
             }
         }
         if (state.adaptive && std::getenv("LLMCPU_TRACE"))
