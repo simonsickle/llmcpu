@@ -645,6 +645,52 @@ class Evidence(unittest.TestCase):
         self.assertEqual(len({(m, k) for m, k, _, _ in items}), 9)
         self.assertTrue(all(a[0] != b[0] for a, b in zip(items, items[1:])))
 
+    def test_wide_verification_is_attributed_to_the_actual_request(self):
+        trials = [dict(timings=dict(predicted_n=n)) for n in (2,3)]
+        token = "llmcpu delivered 1"
+        trace = [token,token,"llmcpu verified batch 512",token,token,
+                 "llmcpu verified batch 256","llmcpu verified batch 3",token,token]
+        bench_rewrite.capture_widths(trials,trace,1)
+        self.assertEqual([t["verified_batches"] for t in trials],[[512],[256,3]])
+        for bad in (trace[:-1],trace+["llmcpu verified batch 22"],
+                    trace[:2]+["llmcpu verified batch 513"]+trace[3:]):
+            with self.assertRaises(ValueError):
+                bench_rewrite.capture_widths(trials,bad,1)
+
+    def test_wide_answers_must_match_the_complete_cpu_output(self):
+        tasks = list(bench_rewrite.tasks(wide=True))
+        self.assertEqual(len(tasks),2)
+        self.assertIn("revision B",tasks[0][2])
+        self.assertEqual(len(tasks[1][2].splitlines()),80)
+        self.assertTrue(tasks[1][2].endswith("Port_088,4448"))
+        with self.assertRaises(ValueError):
+            list(bench_rewrite.tasks(sequences=True,wide=True))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            engines=["cpu","cpu-splice-511"]
+            for variant in engines:
+                rows=[]
+                for case,prompt,expected in tasks:
+                    self.assertNotIn(expected,prompt)
+                    self.assertFalse(bench_rewrite.check(case,dict(text=expected[:-1],finish="stop"),expected))
+                    rows.append(dict(case=case,trial=1,passed=True,text=expected,finish="stop",
+                        prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),output_sha256="2"*64,
+                        timings=dict(prompt_n=721,predicted_n=830,predicted_per_second=30),
+                        verified_batches=[512] if variant!="cpu" else [],
+                        ttft_s=0.4,visible_s=0.42,wall_s=31))
+                record=dict(model=local.MODELS["qwen4"],variant=variant,steps=1536,ctx=4096,
+                            draft_tokens=511 if variant!="cpu" else None,wide=True,
+                            trials=rows,evidence=["llmcpu Q4_K AVX-VNNI"])
+                path=folder/("qwen4-"+variant+".json")
+                path.write_text(json.dumps(record))
+            def read():
+                return bench_rewrite.report(folder,["qwen4"],engines,wide=True)
+            self.assertIn("| 512 |",read())
+            rows[-1]["verified_batches"]=[513]
+            path.write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError,"target verification batches"):
+                read()
+
     def test_sequence_output_and_delivered_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp)
@@ -802,9 +848,9 @@ class ChatSession(unittest.TestCase):
                                    (1, ["four"]), (2, ["two", "2", "five"])])
 
     def test_lookup_options(self):
-        self.assertEqual(local.SUFFIX_LIMIT, 255)
+        self.assertEqual(local.SUFFIX_LIMIT, 511)
         for mode in local.LOOKUP_DRAFTS:
-            self.assertEqual(local.draft_options(Path("model.gguf"), mode, local.SUFFIX_LIMIT)[-1], "255")
+            self.assertEqual(local.draft_options(Path("model.gguf"), mode, local.SUFFIX_LIMIT)[-1], "511")
             options = local.draft_options(Path("model.gguf"), mode, 31)
             self.assertEqual(options, ["--spec-type", "ngram-simple",
                                        "--spec-ngram-simple-size-n", "6", "--spec-ngram-simple-size-m", "31"])
@@ -815,7 +861,9 @@ class ChatSession(unittest.TestCase):
             self.assertEqual(local.default_proposals(model, "splice"), 127)
             self.assertEqual(local.default_proposals(model, "extrapolate"), 127)
             self.assertEqual(local.default_proposals(model, "edit"), 31)
-            self.assertEqual(local.draft_replay(model, 255, {}), 31)
+            self.assertEqual(local.draft_replay(model, 511, {}), 31)
+            self.assertEqual(local.draft_replay(model, 511, {"LLMCPU_EDIT_REPLAY":"255"}),
+                             31 if name == "inkling2" else 255)
             self.assertEqual(local.draft_replay(model, 255, {"LLMCPU_EDIT_REPLAY": "255"}),
                              31 if name == "inkling2" else 255)
             self.assertEqual(local.draft_replay(model, 16, {"LLMCPU_EDIT_REPLAY": "63"}), 16)

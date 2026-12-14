@@ -14,7 +14,7 @@ from local import LOOKUP_DRAFTS, MODELS, ROOT, SUFFIX_MIN, chat, cpu_options, de
 from report_scenarios import evidence
 
 
-LONG_LIMITS = (63,127,255)
+LONG_LIMITS = (63,127,255,511)
 LONG_ENGINES = [f"cpu-{kind}-{limit}" for kind in LOOKUP_DRAFTS if kind != "schema" for limit in LONG_LIMITS]
 
 
@@ -39,6 +39,57 @@ Before leaving we returned the gate key, signed the register and put the copies 
         yield case,prompt,expected
 
 
+def wide_tasks():
+    # More than one verification page remains after the initial anchor.
+    # No reference output or computed continuation goes to a drafter.
+    _, _, survey = next(long_tasks())
+    survey = survey.replace("revision B", "revision A")
+    appendix = """Notes from the return visit
+Rain overnight had softened the path between the orchard and the towpath. We walked the first section and carried the cases down by hand. The marks on the bridge rail were still easy to read.
+The west gate was open when we arrived. A mason was working on the stone wall below the gate. We left a card with the office number and arranged to collect the spare key in the afternoon.
+At the crossing we compared the staff reading with the measurement taken on the first visit. One of the two fallen branches had been removed. We took another photograph from the same spot and numbered both prints in pencil.
+The water at the bend was clear enough to see the shallow ridge in the bed. We set the pole on the north side of the ridge and repeated the measurement from the previous week. A flock of geese passed upstream during the second reading.
+At the dry station we collected the flag and noted the position of the old water line. The paper label was damp but still legible. No sample was taken. The empty bottle went back into the padded case.
+In the afternoon we checked the field book against the sample labels. Two of the photographs showed the same bank from different angles. We kept both and drew a small arrow on the map to mark the direction of each view.
+The office received the cooler at four. The duty clerk signed for the bottles and gave us a copy of the receipt. The crew returned all borrowed equipment, including the extra case and the two folding rulers.
+The next survey will begin at the footbridge. Bring the shorter pole and the spare labels. The station by the mill should be visited before noon, when the sun is still above the trees on the far bank."""
+    source = survey + "\n\n" + appendix
+    yield ("return-visit", 'Change "revision A" to "revision B" in this survey. Return only the complete '
+           'report, including the notes. Keep every other word and line break unchanged.\n\n' + source,
+           source.replace("revision A", "revision B"))
+
+    def ports(start, end):
+        return "\n".join(f"Port_{i:03d},{4096+4*i}" for i in range(start,end+1))
+
+    yield ("port-map", "Continue the CSV port map for ports 9 through 88 inclusive. Increase the register "
+           "address by four per row. Return only the 80 new lines with no header. Keep the leading zeros.\n\n"
+           + ports(1,8), ports(9,88))
+
+
+def capture_widths(trials, lines, warm):
+    """Attribute executed checks to requests, even across rejected/replayed drafts."""
+    ends = []
+    total = warm
+    for t in trials:
+        t["verified_batches"] = []
+        total += t["timings"]["predicted_n"]
+        ends.append(total)
+    sent = index = 0
+    for line in lines:
+        if line.startswith("llmcpu delivered "):
+            sent += 1
+        if not line.startswith("llmcpu verified batch ") or sent < warm:
+            continue
+        while index < len(ends) and sent >= ends[index]:
+            index += 1
+        match = re.fullmatch(r"llmcpu verified batch ([1-9]\d*)",line)
+        if index >= len(ends) or not match or not 2 <= int(match[1]) <= 512:
+            raise ValueError("Invalid target batch trace")
+        trials[index]["verified_batches"].append(int(match[1]))
+    if sent != total:
+        raise ValueError("Incomplete target batch trace")
+
+
 def sequence_tasks():
     def rows(prompt, row, numbers):
         source="\n".join(row(i) for i in range(1,9))
@@ -60,10 +111,13 @@ def sequence_tasks():
         [i for i in range(9,31) if i!=17]))
 
 
-def tasks(long_spans=False,sequences=False):
+def tasks(long_spans=False,sequences=False,wide=False):
+    if sum((long_spans,sequences,wide)) > 1:
+        raise ValueError("Use a single task set")
+    if wide:
+        yield from wide_tasks()
+        return
     if sequences:
-        if long_spans:
-            raise ValueError("Use a single task set")
         yield from sequence_tasks()
         return
     if long_spans:
@@ -131,7 +185,7 @@ def check(case, result, expected):
     fenced = re.fullmatch(r"\x60{3}(?:python|py|text|csv)?\s*\n(.*?)\n\x60{3}", text, re.DOTALL | re.I)
     if fenced:
         text = fenced[1].strip()
-    if case in ("replace", "schedule", "revision", "late", "labels", "squares", "exception"):
+    if case in ("replace", "schedule", "revision", "late", "labels", "squares", "exception", "return-visit", "port-map"):
         return text.splitlines() == expected.strip().splitlines()
     try:
         return ast.dump(ast.parse(text)) == ast.dump(ast.parse(expected))
@@ -142,6 +196,7 @@ def check(case, result, expected):
 def run(name, variant, args):
     answer_only = getattr(args, "answer_only", False)
     sequences = getattr(args, "sequences", False)
+    wide = getattr(args, "wide", False)
     if answer_only and name != "inkling2":
         raise ValueError("Visible answer continuation requires Inkling 2.")
     model = resolve_model(name)
@@ -156,12 +211,13 @@ def run(name, variant, args):
     threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
     data = []
     with running(model, backend, threads, args.ctx, mask=mask, draft=draft or None, bench=True,
-                 record_ids=sequences and backend=="cpu", draft_tokens=count, draft_min=SUFFIX_MIN, draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"]) as c:
+                 record_ids=(wide or sequences) and backend=="cpu", draft_tokens=count, draft_min=SUFFIX_MIN,
+                 draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"]) as c:
         warm = chat(c, [dict(role="user", content=QUESTION)], 512, display=False, cache=False)
         if warm["finish"] != "stop" or normalized(warm["text"]) != "paris":
             raise ValueError("Warm-up failed")
         for rep in range(args.trials):
-            for case, prompt, expected in tasks(args.long_spans,sequences):
+            for case, prompt, expected in tasks(args.long_spans,sequences,wide):
                 result = chat(c, [dict(role="user", content=prompt)], args.steps, display=False,
                               cache=False, answer_only=answer_only, record_limit=True)
                 if result["timings"].get("cache_n", 0):
@@ -171,17 +227,19 @@ def run(name, variant, args):
                                  prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(), **result))
                 print(f"{name} {variant} {case} first {result['ttft_s']:.3f}s "
                       f"end {result['wall_s']:.3f}s {'pass' if passed else 'FAIL'}", flush=True)
-    if sequences and backend=="cpu":
+    if wide and backend=="cpu":
+        capture_widths(data,c.evidence,warm["timings"]["predicted_n"])
+    if (wide or sequences) and backend=="cpu":
         c.evidence=delivered(dict(trials=data),c.evidence,warm["timings"]["predicted_n"])
     evidence(variant, c.evidence)
     return dict(model=model.name, variant=variant, ctx=args.ctx, steps=args.steps, long_spans=args.long_spans,
-                answer_only=answer_only, sequences=sequences, threads=threads,
+                answer_only=answer_only, sequences=sequences, wide=wide, threads=threads,
                 mask=mask, batch=c.batch, weights=c.weights, evidence=c.evidence,
                 draft_tokens=count if draft else None, draft_min=SUFFIX_MIN if draft else None,
                 trials=data)
 
 
-def report(folder, models, engines, long_spans=False, answer_only=False,sequences=False):
+def report(folder, models, engines, long_spans=False, answer_only=False,sequences=False,wide=False):
     if answer_only and list(models) != ["inkling2"]:
         raise ValueError("Visible answer continuation requires Inkling 2.")
     description = ("These tasks use one survey report. Both change a revision letter in the title. "
@@ -196,6 +254,10 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                        "Only the prompts are sent to the model. The reference outputs stay in the checker. "
                        "The extrapolate drafter tests four rows for constant first or second differences. "
                        "The target model checks every suggested token. ")
+    if wide:
+        description = ("The survey needs a one-letter edit. The port map needs 80 new rows from eight examples. "
+                       "The largest executed verification batch includes its sampled anchor. An engine suffix "
+                       "sets a limit on proposals. A large limit does not guarantee that a group of that size ran. ")
     if answer_only:
         description += ("In every run Inkling starts in a visible answer block containing one space. "
                         "This can change the answer and the amount of computation the model does. ")
@@ -207,10 +269,13 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
              "Matches count identical visible text and stop reason against the corresponding CPU trial. "
              "Hidden tokens are excluded from that comparison and included in time to completion. " +
              ("For each CPU proposal method the complete delivered token IDs, including hidden tokens, "
-              "must also match direct CPU decoding. " if sequences else "") +
+              "must also match direct CPU decoding. " if sequences or wide else "") +
              "A response with no visible text at the output cap fails and leaves the visible median blank.", "",
              "| Model | Task | Engine | Passed | Matches | Prompt tokens | Output tokens | First s | Visible s | End s | Tokens/s | Accepted / offered |",
              "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    if wide:
+        lines[-2] += " Largest batch |"
+        lines[-1] += "---:|"
     for name in models:
         runs = {}
         for engine in engines:
@@ -218,10 +283,10 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
             evidence(engine, r["evidence"])
             if (r["model"] != MODELS[name] or r["variant"] != engine or
                     r.get("long_spans",False) != long_spans or r.get("answer_only",False) != answer_only or
-                    r.get("sequences",False) != sequences or
+                    r.get("sequences",False) != sequences or r.get("wide",False) != wide or
                     (engine in LONG_ENGINES and r["draft_tokens"] != int(engine.rsplit("-",1)[1]))):
                 raise ValueError("Wrong model, engine, task set or draft limit")
-            if {t["case"] for t in r["trials"]} != {c for c,_,_ in tasks(long_spans,sequences)}:
+            if {t["case"] for t in r["trials"]} != {c for c,_,_ in tasks(long_spans,sequences,wide)}:
                 raise ValueError("Incomplete or mixed rewrite cases")
             if sequences and engine.startswith("cpu-extrapolate"):
                 probes=[line for line in r["evidence"] if line.startswith("llmcpu finite differences AVX2 ")]
@@ -229,7 +294,7 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                                      not 2<=int(p.split()[-1])<=128 for p in probes):
                     raise ValueError("Missing numerical proposal evidence")
             runs[engine] = r
-        for case, prompt, expected in tasks(long_spans,sequences):
+        for case, prompt, expected in tasks(long_spans,sequences,wide):
             control = [t for t in runs.get("cpu",{}).get("trials",[]) if t["case"] == case]
             baseline = None
             for engine, record in runs.items():
@@ -253,7 +318,14 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                                 not t["ttft_s"] <= t["visible_s"] <= t["wall_s"])) or
                             not 0 <= times.get("draft_n_accepted", 0) <= times.get("draft_n", 0)):
                         raise ValueError("Invalid rewrite evidence")
-                if sequences and engine.startswith("cpu"):
+                if wide and engine.startswith("cpu"):
+                    for t in trials:
+                        runsizes=t["verified_batches"]
+                        if (not isinstance(runsizes,list) or any(type(n) is not int or
+                            not 2<=n<=1+(record["draft_tokens"] or 0) for n in runsizes) or
+                            (t["timings"].get("draft_n",0)>0 and not runsizes)):
+                            raise ValueError("Missing or out-of-range target verification batches")
+                if (sequences or wide) and engine.startswith("cpu"):
                     if not control or any(not re.fullmatch("[0-9a-f]{64}",v.get("output_sha256","")) or
                                           v["output_sha256"]!=base.get("output_sha256") or
                                           v["finish"]!=base["finish"] or v["text"]!=base["text"]
@@ -276,6 +348,9 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                 ratio = f"{accepted}/{total}" if total else "—"
                 lines.append(f"| {name} | {case} | {engine} | {passed}/{len(trials)} | {same} | {first} | "
                              f"{outputs:g} | {seconds} | {rate} | {ratio} |")
+                if wide:
+                    largest=max((n for t in trials for n in t.get("verified_batches",[])),default=0)
+                    lines[-1]+=f" {largest or '—'} |"
     return "\n".join(lines)+"\n"
 
 
@@ -286,6 +361,7 @@ def main():
                         choices=["stock", "cpu", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-extrapolate", "cpu-hybrid-extend", "cpu-auto", "cpu-hybrid", "cuda", "cuda-auto", *LONG_ENGINES])
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--sequences", action="store_true", help="Check linear and quadratic tables with a held-out exception")
+    group.add_argument("--wide", action="store_true", help="Check a two-page copy and an 80-line continuation")
     group.add_argument("--long-spans", action="store_true", help="Compare a long copy with a late second edit")
     parser.add_argument("--answer-only", action="store_true", help="Use Inkling's visible answer continuation")
     parser.add_argument("--ctx", type=int, default=4096)
@@ -297,7 +373,7 @@ def main():
     if args.answer_only and args.models != ["inkling2"]:
         parser.error("--answer-only requires a separate Inkling 2 comparison.")
     if args.report:
-        args.report.write_text(report(args.out, args.models, args.engines, args.long_spans, args.answer_only, args.sequences), encoding="utf-8")
+        args.report.write_text(report(args.out, args.models, args.engines, args.long_spans, args.answer_only, args.sequences, args.wide), encoding="utf-8")
         return
     if not 0 < args.steps <= args.ctx-768 or args.trials < 1:
         parser.error("Use a positive trial count and leave at least 768 tokens for prompts.")

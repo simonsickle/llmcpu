@@ -58,7 +58,7 @@ class DecimalTokens {
             static const bool trace = std::getenv("LLMCPU_TRACE")!=nullptr;
             if (trace) std::fprintf(stderr,"llmcpu finite differences AVX2 %d %zu\n",degree,p);
             std::vector<int32_t> out;
-            out.reserve(std::min<size_t>(limit,255));
+            out.reserve(std::min<size_t>(limit,511));
             // Bound speculative work even for callers outside the launcher.
             for (int64_t j=1; j<=128 && out.size()<limit; ++j) {
                 for (size_t i=size-p; i<size && out.size()<limit; ++i) {

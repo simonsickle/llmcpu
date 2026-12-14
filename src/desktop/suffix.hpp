@@ -21,8 +21,8 @@ inline Match continuation(const int32_t * ids, size_t n, int32_t last,
     // One more matching ID licenses two more proposed IDs. A fixed
     // 32-token search silently capped long drafts at 53 with minimum=6.
     // Compare only as far as the proposal can grow, up to the largest
-    // single-page verification group supported by the launcher.
-    const size_t reach = limit > 31 ? std::min<size_t>(limit,255)/2 : 0;
+    // two-page verification group supported by the launcher.
+    const size_t reach = limit > 31 ? std::min<size_t>(limit,511)/2 : 0;
     const size_t cap = std::max<size_t>(minimum + reach, 32);
     size_t best = minimum - 1;
     Match result;

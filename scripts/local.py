@@ -32,7 +32,8 @@ LOOKUP_DRAFTS = ("suffix", "edit", "splice", "consensus", "extrapolate", "schema
 HEAD_DRAFTS = ("mtp", "dspark", "hybrid")
 SUFFIX_MIN = 6
 SUFFIX_TOKENS = 31
-SUFFIX_LIMIT = 255
+SUFFIX_LIMIT = 511
+REPLAY_LIMIT = 255
 ONE_SHOT_ARGS = ("--ctx-checkpoints", "0", "--cache-ram", "0")
 MODELS = {
     "inkling2": "Inkling-2-Mini-Q4_K_M.gguf",
@@ -212,10 +213,10 @@ def read_schema(path):
 
 def draft_replay(model, tokens, env):
     """Only delta replay on these two targets keeps one state for a long draft."""
-    limit = SUFFIX_LIMIT if model.name in (MODELS["qwen4"], MODELS["qwen38"]) else 31
+    limit = REPLAY_LIMIT if model.name in (MODELS["qwen4"], MODELS["qwen38"]) else 31
     requested = int(env.get("LLMCPU_EDIT_REPLAY", "31"))
-    if not 0 <= requested <= SUFFIX_LIMIT:
-        raise ValueError(f"Use a replay window of 0-{SUFFIX_LIMIT}.")
+    if not 0 <= requested <= REPLAY_LIMIT:
+        raise ValueError(f"Use a replay window of 0-{REPLAY_LIMIT}.")
     return min(tokens, requested, limit)
 
 

@@ -1010,6 +1010,8 @@ replace_once(CONTEXT_TEXT "const auto status = graph_compute(res->get_gf(), ubat
     const bool batch_pool = stable ? verify.kv_splits != 0 : ubatch.n_tokens >= (uint32_t)llmcpu_batch_min();
     const auto status = graph_compute(res->get_gf(), batch_pool);
     llmcpu_set_verify(saved);
+    if (verify.flags==15 && status==GGML_STATUS_SUCCESS && std::getenv("LLMCPU_TEST_IDS"))
+        std::fprintf(stderr,"llmcpu verified batch %d\n",verify.tokens);
 ]=])
 set(PRIVATE_CONTEXT "${CMAKE_CURRENT_BINARY_DIR}/desktop-context.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_CONTEXT}" CONTENT "#include <cstdlib>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/structured.hpp\"\n@CONTEXT_TEXT@" @ONLY)

@@ -1906,6 +1906,14 @@ static void check_splice() {
         }
         committed.push_back(int(i));
     }
+    // Check a complete two-page proposal at several offsets in the source.
+    auto longer=plan;
+    for (int i=500; i<1400; ++i) longer.candidate.push_back(i);
+    for (int end : {16,63,488}) {
+        const auto cut=committed.begin()+plan.prefix+end;
+        const auto full=longer.propose({committed.begin(),cut},end,6,511);
+        if (full.size()!=511 || full.front()!=end+1 || full.back()!=end+511) std::exit(1);
+    }
     // Resynchronize after unexpected text only on an unambiguous suffix.
     committed.resize(plan.prefix);
     committed.push_back(-100);
@@ -1935,7 +1943,7 @@ static void check_suffix() {
                     std::exit(1);
                 }
                 for (size_t minimum : {1, 4, 8, 36}) {
-                    const size_t limit = random() % (n%2 ? 256 : 32);
+                    const size_t limit = random() % (n%2 ? 512 : 32);
                     size_t best = 0, start = 0, count = 0;
                     for (size_t j = 0; limit && j+1 < n; ++j) {
                         if (ids[j] != last) continue;
@@ -1967,13 +1975,13 @@ static void check_suffix() {
             }
         }
     }
-    // The previous 32-token cap made 63, 127 and 255 equivalent for
+    // The previous 32-token cap made all longer limits equivalent for
     // exact copies. Check the whole proposal and the short-match ramp.
-    for (size_t limit : {31u,63u,127u,255u}) {
+    for (size_t limit : {31u,63u,127u,255u,511u}) {
         std::vector<int32_t> ids(640);
         for (size_t i=0; i<ids.size(); ++i) ids[i] = int32_t(i);
         for (int i=0; i<5; ++i) ids.push_back(i);
-        for (int last=5; last<=160; ++last) {
+        for (int last=5; last<=300; ++last) {
             const auto match = llmcpu::continuation(ids.data(),ids.size(),last,6,limit);
             const size_t expected = std::min(limit,size_t(1+2*(last-5)));
             if (match.start != size_t(last+1) || match.count != expected) std::exit(1);
