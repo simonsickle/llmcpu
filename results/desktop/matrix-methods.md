@@ -205,6 +205,20 @@ Instead of splitting a vector between positions, place corresponding four-byte s
 
 **Handling partial groups.** For three positions, the kernel shares a weight between an interleaved pair and one ordinary vector. At length five or six, a panel of four shares the weight with a single vector or pair. Two groups of four reuse every shuffled weight stripe at lengths seven and eight. At seven the code duplicates an input pointer and omits the eighth output entirely. A signed −128 in either panel selects the original operations before any results are stored. [All 333,742,080 scores matched](verification-join.md) across widths two through eight, with prefixes of 1, 248 and 509 tokens. The one-token prefix requires the new kernel to run on the continuation itself.
 
+The transposed kernels won **81 of 84 paired requests**. One position in each group holds the committed token. The remaining positions hold guesses. Each row compares two layouts at the same proposal limit. We measured the rows in separate sessions, so differences between rows also include run-to-run variation. Savings are the median of six paired reductions in time to the last token. Counts and token hashes match within each case.
+
+| Positions | Input panels | 32 → 64 end s | Saved | Wins | 256 → 64 end s | Saved | Wins |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| [2](layouts-transpose1.md) | 2 | 2.423 | 8.02% | 6/6 | 3.716 | 5.50% | 5/6 |
+| [3](layouts-join2.md) | 2 + 1 | 2.266 | 7.93% | 6/6 | 3.539 | 4.65% | 6/6 |
+| [4](layouts-transpose3.md) | 4 | 2.194 | 9.62% | 6/6 | 3.591 | 7.79% | 6/6 |
+| [5](layouts-join4.md) | 4 + 1 | 2.342 | 12.95% | 6/6 | 3.947 | 7.73% | 6/6 |
+| [6](layouts-join5.md) | 4 + 2 | 2.631 | 10.62% | 6/6 | 4.012 | 5.72% | 5/6 |
+| [7](layouts-join6.md) | 4 + 3 | 2.724 | 8.99% | 6/6 | 4.256 | 7.94% | 6/6 |
+| [8](layouts-join7.md) | 4 + 4 | 2.869 | 9.47% | 6/6 | 4.632 | 6.64% | 5/6 |
+
+Packing the input helped even when asking for more guesses slowed the whole request. A short prompt with four positions completed in 2.194 seconds. Eight positions took 2.869 seconds despite beating the corresponding eight-position control. To measure a time-dependent choice, use `scripts/bench_layouts.py qwen4 --trim-mtp 7 --inputs 32 256 --outputs 64 --rounds 8`. Its controller can change the guess count as costs change. Output hashes must still match.
+
 ### Sequential Q5 and Q8 rows
 
 For a block of signed weights `w` and signed byte activations `x`, use `Σ wx = Σ (w+z)x − z Σ x` with `z=16` for Q5_0 or `128` for Q8_0. Each lane sums four consecutive products. Compute eight activation corrections once for the whole strip of rows. The correction starts at the FP32 bit pattern of 12,582,912 minus the signed offset. AVX-VNNI adds the integer dot directly to these bits. A four-byte signed dot stays within ±65,536. Around 12,582,912 the FP32 spacing is exactly one, so subtracting that constant recovers the signed integer exactly. The same update runs on every block, preserving the FP32 FMA order across blocks and the final eight-lane reduction.
@@ -319,13 +333,19 @@ On [the revision task before this change](records-same.md) the target checked bl
 
 ## When to stop proposing tokens
 
-[SpecDec++](https://arxiv.org/abs/2405.19715) treats the length as a sequential decision. [SMART](https://arxiv.org/abs/2604.09731) considers the cost of expanding a speculative tree. [Hybrid Spark](https://arxiv.org/abs/2611.05611) considers a choice between generated drafts and an existing sequence. This [desktop controller](../../src/desktop/draft_budget.hpp) uses a single path with at most seven guesses and no trained auxiliary classifier.
+[SpecDec++](https://arxiv.org/abs/2405.19715) treats the length as a sequential decision. [SMART](https://arxiv.org/abs/2604.09731) considers the cost of expanding a speculative tree. [Hybrid Spark](https://arxiv.org/abs/2611.05611) considers a choice between generated drafts and an existing sequence. This [desktop controller](../../src/desktop/draft_budget.hpp) uses a single path with up to seven Inkling guesses or fifteen Qwen guesses and no trained auxiliary classifier.
 
 Let `pᵢ` estimate the chance that guess `i` agrees with the target given that all earlier guesses matched. Up to the remaining token budget, expected progress is `R(n) = 1 + Σⱼ₌₁ⁿ Πᵢ₌₁ʲ pᵢ`. The one is the token supplied by the target. For each longer length `j` we compare `R(j) C(n)` with `R(n) C(j)`. A four-input kernel can make the fourth position cheaper than the third, so the comparison includes every remaining length.
 
 `C(n)` starts with desktop timing estimates for verifying an anchor with zero through seven guesses. It adds one draft step per MTP token or one DSpark block, then updates both costs with bounded moving averages. The current best logit's share among the ten leading draft scores provides a confidence signal. Eight bins update from target matches. The controller also learns match rates by position. After a rejection, later guesses never met the target on the committed history, so they contribute no samples. Each request clears the estimates.
 
 These estimates influence how much to propose. A target verification pass decides what to emit. Compare direct, fixed, and cost-based windows on the same prompts. Timing can affect draft length, so the reports retain complete output hashes and acceptance counts.
+
+### Returning to drafting after a loss
+
+The [time controller](../../src/desktop/draft.hpp) times two direct steps, then measures each attempted draft in units of one direct step. An attempt that takes 3.2 steps and commits two positions loses 1.2 steps. The controller carries 80% of the previous balance into the next update, caps each change and discounts unusually long samples. With `--draft-margin`, one lost step or a half step after at least two attempts triggers a pause. Successive pauses grow from eight to 64 direct steps.
+
+The AVX2 scan retains the two largest observed scores of the last committed position. Three consecutive gaps of at least two logit units can end a pause early. The rule never authorizes an output. It can overestimate confidence when a screen omits the true second choice. The [Inkling comparison](latency-margin-inkling2.md) includes ordinary, timed and margin-based scheduling. The margin helped with the longer ordinary prompt. The speedup on code came mainly from proposing blocks in the first place. All 60 CPU runs with drafts matched the direct CPU token IDs.
 
 ### Measuring the cost on an actual continuation
 
