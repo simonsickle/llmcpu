@@ -234,7 +234,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("models", nargs="+", choices=list(MODELS))
     parser.add_argument("--engines", nargs="+", default=["cpu", "cpu-suffix", "cpu-edit", "cuda"],
-                        choices=["stock", "cpu", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-hybrid-extend", "cpu-auto", "cpu-hybrid", "cuda", "cuda-auto", *LONG_ENGINES])
+                        choices=["stock", "cpu", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-extrapolate", "cpu-hybrid-extend", "cpu-auto", "cpu-hybrid", "cuda", "cuda-auto", *LONG_ENGINES])
     parser.add_argument("--long-spans", action="store_true", help="Compare a long copy with a late second edit")
     parser.add_argument("--answer-only", action="store_true", help="Use Inkling's visible answer continuation")
     parser.add_argument("--ctx", type=int, default=4096)

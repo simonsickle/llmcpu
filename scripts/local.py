@@ -28,7 +28,7 @@ import weight_cache
 ROOT = Path(__file__).resolve().parents[1]
 LM = Path.home() / ".lmstudio"
 EXE = "llama-server.exe" if os.name == "nt" else "llama-server"
-LOOKUP_DRAFTS = ("suffix", "edit", "splice", "consensus", "schema")
+LOOKUP_DRAFTS = ("suffix", "edit", "splice", "consensus", "extrapolate", "schema")
 HEAD_DRAFTS = ("mtp", "dspark", "hybrid")
 SUFFIX_MIN = 6
 SUFFIX_TOKENS = 31
@@ -236,7 +236,7 @@ def proposal_budget(env, model, backend, server, draft, count, joint, enabled):
 def default_proposals(model, kind):
     if kind == "schema":
         return 15
-    if kind == "splice":
+    if kind in ("splice","extrapolate"):
         return 127
     if kind in LOOKUP_DRAFTS:
         return SUFFIX_TOKENS
@@ -497,7 +497,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         env["LLMCPU_SUFFIX"] = "edit" if draft == "hybrid" else draft
         # Rewind a short rejected suffix in the recurrent model state
         # instead of replaying the accepted prefix after each edit.
-        if draft in ("edit","splice","consensus","schema") and model.name in MODELS.values():
+        if draft in ("edit","splice","consensus","extrapolate","schema") and model.name in MODELS.values():
             env["LLMCPU_SUFFIX_REPLAY"] = str(draft_replay(model,draft_tokens,env))
         if draft == "hybrid":
             env.setdefault("LLMCPU_LOOKUP_MIN", str(draft_tokens+1))

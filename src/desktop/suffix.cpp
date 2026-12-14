@@ -53,7 +53,8 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
 
 void llmcpu_prepare_series(llama_context * ctx) {
     const char * mode = std::getenv("LLMCPU_SUFFIX");
-    if (!mode || (std::strcmp(mode,"edit") && std::strcmp(mode,"splice") && std::strcmp(mode,"consensus"))) return;
+    if (!mode || (std::strcmp(mode,"edit") && std::strcmp(mode,"splice") &&
+                  std::strcmp(mode,"consensus") && std::strcmp(mode,"extrapolate"))) return;
     const char * flag = std::getenv("LLMCPU_PERIOD");
     if (flag && !std::strcmp(flag, "0")) return;
     const auto * vocab = llama_model_get_vocab(llama_get_model(ctx));
@@ -90,7 +91,15 @@ llama_tokens common_ngram_simple_draft(const common_ngram_simple_config & config
         return guess;
     }
     const bool vote = !std::strcmp(mode,"consensus");
-    const bool edit = vote || !std::strcmp(mode,"edit") || !std::strcmp(mode,"splice");
+    const bool extrapolate = !std::strcmp(mode,"extrapolate");
+    if (extrapolate) {
+        static const bool traced=[] {
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu sequence drafter\n");
+            return true;
+        }();
+        (void)traced;
+    }
+    const bool edit = vote || extrapolate || !std::strcmp(mode,"edit") || !std::strcmp(mode,"splice");
     if (vote) {
         static const bool traced=[] {
             if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu suffix vote AVX2\n");
@@ -101,7 +110,7 @@ llama_tokens common_ngram_simple_draft(const common_ngram_simple_config & config
     if (edit) {
         if (const auto table = std::atomic_load(&decimals)) {
             auto result = table->propose(tokens.data(), tokens.size(), sampled, config.size_ngram,
-                                         config.size_mgram);
+                                         config.size_mgram, extrapolate);
             if (!result.empty()) return result;
         }
     }

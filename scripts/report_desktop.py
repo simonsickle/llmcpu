@@ -48,6 +48,8 @@ def load_run(path):
         raise ValueError(f"Inconsistent four-column screen in {path}")
     if engine == "cpu-hybrid-extend" and (not record.get("draft_extend") or record.get("draft") != "hybrid"):
         raise ValueError(f"Inconsistent hybrid extension in {path}")
+    if engine == "cpu-extrapolate" and record.get("draft") != "extrapolate":
+        raise ValueError("Missing numerical sequence drafter")
     if engine == "cpu-consensus" and record.get("draft") != "consensus":
         raise ValueError(f"Inconsistent consensus draft in {path}")
     if engine in TARGET_SCANS:
@@ -163,6 +165,10 @@ def render(folder, models, engines, target=None):
              "Launch times include model loading. The server skips its dummy warm-up on all engines. "
              "File caches remain under OS control. "
              "One-time setup and weight preparation are separate.", ""]
+    if "cpu-extrapolate" in engines:
+        lines += ["Extrapolate compares four repetitions across eight fields per AVX2 vector. "
+                  "It predicts numbers with first and second differences and verifies every proposal "
+                  "with the target model. It can fall back to the ordinary edit drafter.", ""]
     if {"cpu-consensus","cpu-hybrid-extend"} & set(engines):
         lines += ["Consensus uses shorter suffixes with a vote on the proposed prefix. "
                   "Hybrid-extend tries another lookup after the neural predictions. "

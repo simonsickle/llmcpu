@@ -758,6 +758,7 @@ class ChatSession(unittest.TestCase):
         for name, file in local.MODELS.items():
             model = Path(file)
             self.assertEqual(local.default_proposals(model, "splice"), 127)
+            self.assertEqual(local.default_proposals(model, "extrapolate"), 127)
             self.assertEqual(local.default_proposals(model, "edit"), 31)
             self.assertEqual(local.draft_replay(model, 255, {}), 31)
             self.assertEqual(local.draft_replay(model, 255, {"LLMCPU_EDIT_REPLAY": "255"}),

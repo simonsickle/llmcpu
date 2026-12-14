@@ -187,6 +187,12 @@ For a set of equally long matches, each step finds a candidate token by pairwise
 
 Hybrid extension concatenates the last sampled token and the neural predictions onto a temporary search key. A prior occurrence must match at least four IDs including all proposed tokens and two committed IDs. The unverified tokens supply no votes. Extensions use at most eight additional IDs within both the remaining context and the lookup speculator's limit. A wrong neural prediction invalidates the rest of the block. Only the main model decides which tokens to emit.
 
+## Continuing a numerical sequence
+
+A repeated table can change in several columns at once. The [encoder](../../src/desktop/series.hpp) combines consecutive decimal tokens into integers up to six digits. Other tokens become negative integers by complementing their IDs. The [AVX2 test](../../src/desktop/kquants.S) examines four aligned periods, eight fields at a time. A negative value anywhere in a lane requires four identical IDs. Nonnegative values must have equal second differences. A constant table does not trigger the numerical proposer.
+
+For the three most recent field values `b, c, d`, define `u = d − c` and `v = d − 2c + b`. The prediction `j` rows ahead is `d + j u + j(j+1) v / 2`. The triangular factor is integral, so the recurrence needs no float rounding. The encoder uses 64-bit arithmetic for this step. It preserves leading zeros and stops before an unsupported negative or seven-digit field. A grammar, a changed instruction or a model error can all break the pattern. The ordinary target checks every proposed ID and handles the first disagreement.
+
 ## When to stop proposing tokens
 
 [SpecDec++](https://arxiv.org/abs/2405.19715) treats the length as a sequential decision. [SMART](https://arxiv.org/abs/2604.09731) considers the cost of expanding a speculative tree. [Hybrid Spark](https://arxiv.org/abs/2611.05611) considers a choice between generated drafts and an existing sequence. This [desktop controller](../../src/desktop/draft_budget.hpp) uses a single path with at most seven guesses and no trained auxiliary classifier.

@@ -157,6 +157,8 @@ def evidence(engine, lines, model=None):
         if ("llmcpu recent target logits AVX2" in lines)!=recent or any(
                 s.startswith("llmcpu recent MTP AVX2 ") for s in lines)!=recent:
             raise ValueError("Unexpected recent draft candidate set")
+    if engine=="cpu-extrapolate" and "llmcpu sequence drafter" not in lines:
+        raise ValueError("No evidence of the sequence drafter")
     if engine == "cpu-consensus" and "llmcpu suffix vote AVX2" not in lines:
         raise ValueError("Missing consensus draft dispatch")
     if engine == "cpu-hybrid-extend" and "llmcpu hybrid suffix vote AVX2" not in lines:
@@ -316,7 +318,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("models", nargs="+", choices=["inkling2", "qwen4", "qwen38"])
     p.add_argument("--engines", nargs="+", default=["stock", "cpu", "cuda"],
-                   choices=["stock", "stock-tuned", "cpu", "cuda", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-hybrid-extend", "cpu-auto", "cuda-auto", "cpu-hybrid",
+                   choices=["stock", "stock-tuned", "cpu", "cuda", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-extrapolate", "cpu-hybrid-extend", "cpu-auto", "cuda-auto", "cpu-hybrid",
                             "cpu-fast", "cpu-exact", "cpu-scan", *SCREENS, *LAYOUTS, *PROPOSALS,
                             "cpu-mapped", "cpu-stream-gguf", "cpu-resident", "cpu-packed", "cpu-repack",
                             "cpu-stream", "cpu-preload", "cpu-adaptive", *EXPERT_ENGINES])
