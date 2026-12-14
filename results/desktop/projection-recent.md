@@ -1,6 +1,6 @@
 # Draft vocabulary search using recent target scores
 
-This exploratory run compared four methods in sequence. A low-priority native build overlapped part of the Qwen3.8 timing sweep. Use the score checks and output hashes for correctness. The wall times are provisional, particularly for that model.
+This exploratory run compared four methods in sequence. A low-priority native build overlapped part of the Qwen3.8 timing sweep. Use the score checks and output hashes for correctness. The wall times are provisional, particularly for that model. The [Qwen3.8 repeat](projection-recent-clean.md) measures the four methods again without a concurrent native build.
 
 Recent includes low-ID and control tokens, the last 2,048 context tokens, and high scores from up to 16 target steps in this request. A 4 KiB array stores 1,024 approximate winners per step. It keeps the top 192 and rounds repacked Q4_0 rows to tiles of eight. Only the draft uses this list. [NanoSpec](https://arxiv.org/abs/2605.26444) motivated testing a context-dependent vocabulary.
 

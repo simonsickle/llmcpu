@@ -201,7 +201,8 @@ def report(folder):
              "to the local head weights without prompts or training. A small projection estimates all "
              "remaining vocabulary scores after reserving a common prefix and the last 512 entries. "
              "The CPU scores selected rows again with the original weights. The target always checks "
-             "the proposal against its complete vocabulary.", "",
+             "the proposal against its complete vocabulary.", ""]
+    shadow_header = [
              "The shadow test computes both versions on the same hidden vector and returns the original "
              "full draft scores. Coverage measures how often the candidate set includes the full head’s "
              "unique winner. Reserved counts wins by the always included IDs. Fixed counts wins that "
@@ -251,6 +252,9 @@ def report(folder):
                                   "The [kernel notes](matrix-methods.md#reusing-the-list-inside-a-block-predictor) "
                                   "explain why the two shapes round in a different order.", ""]
                     continue
+                if shadow_header:
+                    lines.extend(shadow_header)
+                    shadow_header.clear()
                 unique = c["tests"]-c["ambiguous"]
                 rate = f"{c['hits']/unique:.1%}" if unique else "—"
                 label = "Recent" if r["rank"] == -2 else r["rank"]

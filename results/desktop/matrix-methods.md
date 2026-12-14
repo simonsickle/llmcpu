@@ -203,6 +203,8 @@ Inspired by [NanoSpec](https://arxiv.org/abs/2605.26444), this version uses a ro
 
 Q4_0 uses whole eight-row groups. Q6_K can refine a single row. The [draft head](../../src/desktop/projection.cpp) sorts and deduplicates the IDs, splits the work by the number of dot products and fills the gaps with negative infinity. The history is cleared at the start of each request. No candidate list is learned from other users or saved on disk. The approximation can miss a draft winner. The full target checks every proposal, so the cost of a poor list is extra work and fewer accepted tokens. The shadow test measures this separately from time to a complete answer.
 
+In a [three-trial Qwen3.8 repeat](projection-recent-clean.md), a fixed list cut the median for 32 input and 64 output tokens from 7.733 to 7.065 seconds. On the Chinese prompt the model accepted just 57 of 378 fixed-list guesses across three trials and completion slowed from 8.065 to 12.378 seconds. Recent target scores brought that to 8.006 seconds, with 102 of 252 guesses accepted. The rank-256 projection took 13.349 seconds. All 36 shortened-head answers matched their full-head token IDs. This run measured one model at a time and did not run shadow checks while timing.
+
 ### One correction for eight draft rows
 
 The Qwen4 prediction head uses Q4_0. Its CPU layout interleaves eight rows. For each group of 32 weights a signed four-bit value `w` is stored as a two's-complement nibble. Flipping the high bit of each nibble gives the unsigned value `u = w + 8`. All eight rows can share one correction computed from the activation `x`.
