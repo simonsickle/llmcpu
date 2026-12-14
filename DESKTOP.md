@@ -38,6 +38,18 @@ For a missing model, use the optional one-time fetch. Choose only the packages y
 
 Chat and benchmark commands never fetch a model. They start a private `llama-server` with offline mode, a random API key, one slot, a loopback-only listener, no web UI and no automatic multimodal projector. The CPU command passes `-ngl 0 --device none`. Closing the client stops its server. Keep the interactive process open for follow-ups. Use `/clear` to begin a new conversation, or `/quit` to exit.
 
+**A single switch for warm CPU responses.** Use `--low-latency` to combine the extra operators, available local weight tables, fitted vocabulary screening and target-verified proposals. The launcher prints what it found. It never fetches missing files. A missing draft file selects direct generation. A missing optional table leaves the corresponding weights in their original format. A present but invalid manifest still fails validation.
+
+```powershell
+.\llmcpu.ps1 qwen4 --low-latency
+.\llmcpu.ps1 inkling2 --low-latency
+.\llmcpu.ps1 qwen38 --low-latency
+```
+
+This is an opt-in choice for repeated requests. Qwen4 and Qwen3.8 can propose up to 15 neural guesses. Inkling evaluates prefixes of a seven-token block. All three can first look up continuations of up to 511 tokens. The controller can shorten a proposal and the target checks it. Qwen3.8 has its own prediction head. Qwen4 and Inkling look for their optional local heads. No answer-only template, lower-precision prompt accumulation or expert pruning is selected by this flag.
+
+The preset skips automatic drafting when you specify a limit of eight output tokens or less, use a schema, request reasoning, restore a document checkpoint or keep multiple models open. Eight is a conservative startup heuristic. An explicit `--draft` retains its own policy. Reasoning and schema requests skip automatic vocabulary screening. For the original full vocabulary, use `--tuned-ops` alone. The [Qwen4](results/desktop/latency-tuned-qwen4.md) and [Inkling](results/desktop/latency-tuned-inkling2.md) comparisons include launch costs and warm runs. Drafting helped with copying and code. On Inkling, direct packing with screening finished the 32- and 256-token log prompts sooner.
+
 **Use the extra CPU kernels together.** The optional `--tuned-ops` switch works with `scripts/local.py`, `scripts/bench_desktop.py` and `scripts/bench_answers.py`. It selects operators for each model on the bundled CPU runtime. It needs no additional model files. Qwen4 gets the transposed verification inputs and long-prompt diagonal packing. Inkling gets the depth mixer, short controller and four-tap convolution. Both get guarded RMS reductions and sequential row reads. Qwen3.8 uses the pipelined state update and grouped attention. The [full settings](scripts/local.py) are also stored with the timing and answer checks. Stock and CUDA control runs retain their own operators.
 
 ```powershell

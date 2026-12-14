@@ -1109,6 +1109,63 @@ class ChatSession(unittest.TestCase):
                 local.extension_options(env, backend, server, draft, True)
             self.assertFalse(env)
 
+    def test_low_latency_preset_uses_only_present_local_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            with patch.object(local, "ROOT", root), patch.object(local, "LM", root/"lm"):
+                for name,filename in local.MODELS.items():
+                    model=Path(filename)
+                    if name!="qwen38":
+                        self.assertEqual(local.low_latency_draft(model,128),{})
+                        file,_=local.HEAD_FILES[filename]
+                        (root/"models").mkdir(exist_ok=True)
+                        (root/"models"/file).touch()
+                    plan=local.low_latency_draft(model,128)
+                    self.assertEqual(plan["draft"],"hybrid")
+                    self.assertEqual(plan["draft_span"],511)
+                    self.assertEqual(plan["draft_tokens"],7 if name=="inkling2" else 15)
+                    self.assertEqual(plan["draft_block"],name=="inkling2")
+                    self.assertEqual(plan["draft_trim"],name!="inkling2")
+                    self.assertEqual(local.low_latency_draft(model,8),{})
+                second=root/"lm"/"models"
+                second.mkdir(parents=True)
+                (second/local.HEAD_FILES[local.MODELS["qwen4"]][0]).touch()
+                with self.assertRaises(ValueError):
+                    local.low_latency_draft(Path(local.MODELS["qwen4"]),64)
+
+    def test_low_latency_preset_preserves_manual_and_direct_requests(self):
+        model=Path(local.MODELS["qwen38"])
+        base=dict(steps=64,backend="cpu",server=None,think=False,keep_models=[],cache_document=False,
+                  schema=None,draft=None,draft_rank=None,draft_joint=None,draft_candidates=None,
+                  draft_span=None,draft_tokens=None)
+        for option in ("think","cache_document","schema","keep_models","draft"):
+            args=SimpleNamespace(**dict(base,**{option:"explicit"}))
+            local.apply_latency_preset(args,model)
+            self.assertTrue(args.tuned_ops)
+            self.assertEqual(args.draft,"explicit" if option=="draft" else None)
+        for change in (dict(server="external"),dict(backend="cuda"),dict(draft_rank=64)):
+            with self.assertRaises(ValueError):
+                local.apply_latency_preset(SimpleNamespace(**dict(base,**change)),model)
+        args=SimpleNamespace(**dict(base,draft_span=127,draft_tokens=3))
+        local.apply_latency_preset(args,model)
+        self.assertEqual((args.draft,args.draft_span,args.draft_tokens),("hybrid",127,3))
+
+    def test_low_latency_assets_follow_model_and_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            with patch.object(local.prepare_dense,"location",return_value=root), \
+                 patch.object(local.prepare_screen,"location",return_value=root), \
+                 patch.object(local.prepare_palette,"location",return_value=root):
+                for model in ("qwen4","inkling2"):
+                    path=Path(local.MODELS[model])
+                    self.assertEqual(local.latency_assets(path),((True,False,None),False))
+                (root/"manifest.json").touch()
+                for name,filename in local.MODELS.items():
+                    path=Path(filename)
+                    layout,screened=local.latency_assets(path)
+                    self.assertEqual(layout,local.exact_layout(path))
+                    self.assertEqual(screened,"fit" if name!="qwen38" else False)
+
     def test_hybrid_proposes_a_long_match_before_using_the_short_head(self):
         for name in local.MODELS:
             with patch.object(local, "unique_model", return_value=Path("draft.gguf")) as resolve:

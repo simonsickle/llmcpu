@@ -51,9 +51,11 @@ def resolve_model(name):
     return unique_model(MODELS[name], name)
 
 
-def unique_model(filename, name):
+def unique_model(filename, name, *, optional=False):
     matches = {p.resolve() for folder in (ROOT / "models", LM / "models")
                for p in folder.rglob(filename) if p.is_file()}
+    if optional and not matches:
+        return None
     if len(matches) != 1:
         remedy = "Specify the GGUF path explicitly." if name in MODELS else f"Expected exactly one {filename}."
         raise ValueError(f"Found {len(matches)} local files for {name}. {remedy}")
@@ -246,6 +248,56 @@ def draft_replay(model, tokens, env):
     return min(tokens, requested, limit)
 
 
+# Optional draft files are shared by the preset and explicit --draft.
+# Qwen3.8 carries its own MTP head inside the supplied GGUF.
+HEAD_FILES = {
+    MODELS["inkling2"]: ("Inkling-2-Mini-DSpark-333M.gguf", "inkling2-dspark"),
+    MODELS["qwen4"]: ("mtp-Qwen4-35B-A3B-Q4_0.gguf", "qwen4-mtp"),
+}
+
+
+def low_latency_draft(model, steps):
+    if steps <= 8:
+        return {}
+    head = HEAD_FILES.get(model.name)
+    if head is None and model.name != MODELS["qwen38"]:
+        raise ValueError("No low-latency draft configuration for this model.")
+    if head and unique_model(*head, optional=True) is None:
+        return {}
+    inkling = model.name == MODELS["inkling2"]
+    return dict(draft="hybrid", draft_tokens=7 if inkling else 15,
+                draft_span=SUFFIX_LIMIT, draft_recent=True, draft_budget=True,
+                draft_block=inkling, draft_trim=not inkling)
+
+
+def latency_assets(model):
+    """Select local assets only. The normal launch still verifies each manifest."""
+    upper, palette, dense = exact_layout(model)
+    if palette and not (prepare_palette.location(model,joint=True)/"manifest.json").is_file():
+        palette = False
+    if dense and not (prepare_dense.location(model,dense)/"manifest.json").is_file():
+        dense = None
+    screen = (model.name != MODELS["qwen38"] and
+              (prepare_screen.location(model,bits=3,fit=True)/"manifest.json").is_file())
+    return (upper,palette,dense), "fit" if screen else False
+
+
+def apply_latency_preset(args, model):
+    if args.backend != "cpu" or args.server or model.name not in MODELS.values():
+        raise ValueError("Use --low-latency with the bundled CPU runtime and a supported local model.")
+    args.tuned_ops = True
+    # Keep explicit draft choices, templates, grammar and checkpoint
+    # behavior. A group of interactive models cannot share one head.
+    if args.schema or args.think or args.cache_document or args.keep_models or args.draft:
+        return
+    if args.draft_joint is not None or args.draft_rank is not None or args.draft_candidates is not None:
+        raise ValueError("Choose --draft explicitly for custom draft confidence or projection settings.")
+    for name,value in low_latency_draft(model,args.steps).items():
+        if name in ("draft_tokens","draft_span") and getattr(args,name) is not None:
+            continue
+        setattr(args,name,value)
+
+
 def proposal_limit(model, kind):
     if kind in LOOKUP_DRAFTS:
         return SUFFIX_LIMIT
@@ -317,9 +369,9 @@ def draft_options(model, kind, count, minimum=SUFFIX_MIN, span=None):
         return options + ["--spec-ngram-simple-size-n", str(minimum),
                           "--spec-ngram-simple-size-m", str(span or SUFFIX_TOKENS)]
     if kind == "dspark" and model.name == MODELS["inkling2"]:
-        draft = unique_model("Inkling-2-Mini-DSpark-333M.gguf", "inkling2-dspark")
+        draft = unique_model(*HEAD_FILES[model.name])
     elif kind == "mtp" and model.name == MODELS["qwen4"]:
-        draft = unique_model("mtp-Qwen4-35B-A3B-Q4_0.gguf", "qwen4-mtp")
+        draft = unique_model(*HEAD_FILES[model.name])
     elif kind == "mtp" and model.name == MODELS["qwen38"]:
         draft = None  # this GGUF includes its prediction head
     else:
@@ -961,6 +1013,8 @@ def main():
                    help="Use the greedy AVX2 scan only on the target during neural drafting")
     p.add_argument("--draft-min", type=int, default=SUFFIX_MIN, help="Minimum exact match before the optional shorter consensus search")
     p.add_argument("--draft-p-min", type=float, help="Minimum proposal confidence for MTP or DSpark")
+    p.add_argument("--low-latency", action="store_true",
+                   help="Use tuned CPU kernels, prepared local tables and target-verified drafting when available")
     p.add_argument("--tuned-ops", action="store_true",
                    help="Use the additional model-specific CPU kernels for the i9-13900K")
     p.add_argument("--fast-prefill", action="store_true",
@@ -1054,6 +1108,8 @@ def main():
     p.add_argument("--bench", type=int, metavar="TRIALS", help="Benchmark raw completion with the given prompt")
     args = p.parse_args()
     model = resolve_model(args.model)
+    if args.low_latency:
+        apply_latency_preset(args,model)
     if args.exact_pack and (args.backend != "cpu" or args.server or args.lossless_floats or
                             args.palette_experts or args.dense_layout):
         p.error("Use --exact-pack with the bundled CPU engine and no other weight layout flags.")
@@ -1104,6 +1160,13 @@ def main():
         def open_model(path, threads, mask):
             upper, palette, dense = (exact_layout(path) if args.exact_pack else
                                      (args.lossless_floats, args.palette_experts, args.dense_layout))
+            screen = args.screen_vocab
+            if args.low_latency:
+                stored, fitted = latency_assets(path)
+                if not (args.exact_pack or upper or palette or dense):
+                    upper, palette, dense = stored
+                if not (screen or args.think or args.schema or args.grammar_rows or args.grammar_scan):
+                    screen = fitted
             return running(
                 path, args.backend, threads, args.ctx, args.server, mask=mask,
                 extra=("-lv", "4") if report_command else (),
@@ -1112,7 +1175,7 @@ def main():
                 ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min, draft_joint=args.draft_joint,
                 draft_rank=args.draft_rank, draft_candidates=args.draft_candidates, draft_keep=args.draft_keep,
                 draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
-                one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=args.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
+                one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=screen, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
                 grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan,
                 draft_adaptive=args.draft_adaptive, fast_prefill=args.fast_prefill, tuned_ops=args.tuned_ops,
                 lossless_floats=upper, palette_experts=palette, dense_layout=dense,
@@ -1128,6 +1191,13 @@ def main():
             for name, instance in clients.items():
                 prepare_document(instance, models[name], document, args.answer_only, schema=schema)
         client = clients[args.model]
+        if args.low_latency:
+            for name,instance in clients.items():
+                print(f"{name} low latency, {args.draft or 'direct'}"
+                      + (f" up to {args.draft_tokens}" if args.draft else "")
+                      + f", screen {instance.screen_vocab or 'off'}, "
+                      f"expert table {instance.palette_experts or 'off'}, "
+                      f"dense table {instance.dense_layout or 'off'}", file=sys.stderr)
         if args.bench:
             result = benchmark(client, args.prompt, args.steps, args.bench)
             print(json.dumps(dict(model=model.name, backend=args.backend, threads=args.threads,
@@ -1136,7 +1206,7 @@ def main():
                                   draft_p_min=args.draft_p_min, draft_joint=args.draft_joint, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                                   projection=client.projection, ubatch_size=client.ubatch_size,
                                   screen_vocab=client.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad, draft_adaptive=args.draft_adaptive,
-                                  fast_prefill=client.fast_prefill,
+                                  fast_prefill=client.fast_prefill, operators=client.operators, low_latency=args.low_latency,
                                   lossless_floats=client.lossless_floats, palette_experts=client.palette_experts,
                                   dense_layout=client.dense_layout,
                                   ctx=args.ctx, server=client.binary.parent.name, weights=client.weights, **result)))
