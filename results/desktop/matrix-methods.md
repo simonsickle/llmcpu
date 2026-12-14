@@ -219,6 +219,19 @@ The transposed kernels won **81 of 84 paired requests**. One position in each gr
 
 Packing the input helped even when asking for more guesses slowed the whole request. A short prompt with four positions completed in 2.194 seconds. Eight positions took 2.869 seconds despite beating the corresponding eight-position control. To measure a time-dependent choice, use `scripts/bench_layouts.py qwen4 --trim-mtp 7 --inputs 32 256 --outputs 64 --rounds 8`. Its controller can change the guess count as costs change. Output hashes must still match.
 
+**Automatic guess counts.** When the controller can stop early, a cheaper verification can also change how much to propose. At a [seven-guess limit](layouts-rolling7.md) enabling every transposed width won 16 of 16 pairs. At a [fifteen-guess limit](layouts-rolling15.md) it won 15 of 16. The table compares medians with all seven widths off and on. The per-request checks require identical generated token IDs. Proposal counts can differ.
+
+| Limit | Input → output | First token ms | Decode tokens/s | Finish s | Wins |
+|---:|---:|---:|---:|---:|---:|
+| 7 | 32 → 64 | 265.6 → 263.8 | 31.36 → 33.65 | 2.270 → 2.145 | 8/8 |
+| 7 | 256 → 64 | 1,265.7 → 1,274.4 | 25.98 → 28.10 | 3.693 → 3.520 | 8/8 |
+| 15 | 32 → 64 | 259.7 → 271.8 | 30.17 → 33.66 | 2.342 → 2.153 | 8/8 |
+| 15 | 256 → 64 | 1,237.9 → 1,316.9 | 25.72 → 28.24 | 3.701 → 3.546 | 7/8 |
+
+First-token time can increase even as the last token arrives earlier. The verifier does most of its work after the first token. At 32 → 64 the median interval between token IDs is zero because several arrive together. The 95th percentile is still about 80 ms.
+
+**Which core should transpose?** We tried [per-core panel selection](layouts-worker.md) for longer prompts. Both schedules [matched the reference](lossless-worker.md). At 512 → 8 the two schedules finished in 2.484 and 2.476 seconds, compared with 2.466 seconds using one diagonal layout on both kinds of cores. At 2,048 → 8 those medians were 9.944 and 9.992 seconds versus 9.912. The differences are smaller than the run-to-run ranges.
+
 ### Sequential Q5 and Q8 rows
 
 For a block of signed weights `w` and signed byte activations `x`, use `Σ wx = Σ (w+z)x − z Σ x` with `z=16` for Q5_0 or `128` for Q8_0. Each lane sums four consecutive products. Compute eight activation corrections once for the whole strip of rows. The correction starts at the FP32 bit pattern of 12,582,912 minus the signed offset. AVX-VNNI adds the integer dot directly to these bits. A four-byte signed dot stays within ±65,536. Around 12,582,912 the FP32 spacing is exactly one, so subtracting that constant recovers the signed integer exactly. The same update runs on every block, preserving the FP32 FMA order across blocks and the final eight-lane reduction.

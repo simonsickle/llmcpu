@@ -345,6 +345,10 @@ The vector sigmoid and indexed tanh build their checks when first used. Their se
 
 To test a single Qwen4 draft length with identical inputs and accepted guesses, run `scripts/bench_layouts.py qwen4 --transpose-mtp 3 --inputs 32 256 --outputs 64 --rounds 6`. The [assembly comparison](results/desktop/matrix-methods.md#transposing-only-the-small-input) includes the original layout, two half-registers and transposed inputs. `LLMCPU_Q8_TRANSPOSE=1` selects pairs, `2` selects groups of four and `3` selects both. Add `4` for triples, `8` for five, `16` for six, `32` for seven and `64` for eight positions. `127` selects [every verified width](results/desktop/verification-join.md). These settings change the runtime layout of activations, with no extra file preparation.
 
+Use `--trim-mtp 7` or `--trim-mtp 15` in place of `--transpose-mtp 3` to compare the layouts when the controller can [change the proposal length](results/desktop/layouts-rolling15.md). The transposed paths won 31 of 32 pairs at those limits. The [per-core prompt comparison](results/desktop/layouts-worker.md) did not show a clear advantage over diagonal packing on long inputs.
+
+For Q8_0 prompts with at least 192 positions, `LLMCPU_Q8_REUSE=1` schedules successive strips of 64 output rows against the same set of inputs. Modes `2` and `3` let E-cores take smaller strips of 16 or 32 rows. A worker reuses only its own packed inputs from the same product. [All three schedules matched](results/desktop/lossless-reuse.md) at prefixes of 248, 509 and 2,041 tokens. Use `scripts/bench_layouts.py qwen4 --operators reuse reuse16 reuse32 --inputs 256 512 2048 --outputs 8 --rounds 4`.
+
 For separate scheduling tests use `--diagonal` to share activation broadcasts across neighboring rows, `--panels shape` to select Q8 tiles by dimension, or `--panels carry` to retain all partial sums between chunks of a long inner dimension. The BF16 staging options are `--panels weights tokens balanced`. With `--core-groups` each number is a worker count per expert for Q4_K and Q5_0/Q8_0 respectively. Zero keeps the original scheduler for that type.
 
 ## What the assembly changes
