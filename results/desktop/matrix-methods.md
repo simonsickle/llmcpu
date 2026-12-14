@@ -174,6 +174,8 @@ The [native test](../../tests/expert_pipe.inc) compares 2,359,296 intermediate F
 
 In [eight interleaved rounds per case](layouts-pipe.md), keeping an expert on one worker saved 3.82% at 32 → 64, winning all eight pairs. The median first token was 248 ms, the generation rate was 22.18 tokens/s and the request took 3.091 s. At 512 → 64 the median paired saving shrank to 0.36%, with five wins. This mode only changes the one-token graph in that comparison. The different first-token times for prompts longer than one token reflect run-to-run variation.
 
+The verification comparison held proposal counts, acceptance counts and output IDs fixed in all 36 pairs. With [one guess](layouts-pipe-mtp1.md), median paired savings were 0.66% at 32 → 64 and 1.74% at 256 → 64. With [three guesses](layouts-pipe-mtp3.md) they were 1.27% and −0.34%. With [seven guesses](layouts-pipe-mtp7.md) the joined graph lost 0.94% and 1.43%, losing all six longer-prompt pairs. Giving an entire expert to one worker can leave it finishing while other cores wait. Keeping one expert together is most promising for single-token decoding here.
+
 ### Qwen4 sparse attention
 
 [Qwen4's row-list builder](https://github.com/ggml-org/llama.cpp/blob/88405c1afe4557e6e90e078650d94d61a3a568aa/src/models/qwen4exp.cpp) collects pools of keys selected by a group of queries. Its downstream operations depend on the set of pool IDs and which entries are visible. This gives two useful bounds.
