@@ -99,6 +99,32 @@ def cpu_kernel_options(model, backend, env):
         env.setdefault("LLMCPU_UNARY", "1")
 
 
+def operator_profile(filename):
+    """Extra exact kernels. Keep the original CPU, stock and CUDA controls reproducible."""
+    if filename == MODELS["qwen4"]:
+        return dict(LLMCPU_RMS="2", LLMCPU_DELTA_PIPE="1", LLMCPU_HC_PRE="2",
+                    LLMCPU_TOP_K="1", LLMCPU_GROUPED_KV="1", LLMCPU_STREAM_ROWS="5",
+                    LLMCPU_DIAGONAL="5", LLMCPU_K_CHUNK="1", LLMCPU_Q8_TRANSPOSE="127")
+    if filename == MODELS["inkling2"]:
+        return dict(LLMCPU_RMS="2", LLMCPU_DEPTH_MIX="1", LLMCPU_CONV4="1",
+                    LLMCPU_CTRL="3", LLMCPU_TOP_K="1", LLMCPU_GROUPED_KV="1",
+                    LLMCPU_STREAM_ROWS="7")
+    if filename == MODELS["qwen38"]:
+        return dict(LLMCPU_DELTA_PIPE="1", LLMCPU_GROUPED_KV="1")
+    raise ValueError("Use the tuned CPU operators with Qwen4, Inkling 2 Mini or Qwen3.8.")
+
+
+def select_operators(model, backend, server, env):
+    if backend != "cpu" or server:
+        raise ValueError("Tuned operators require the bundled CPU runtime.")
+    profile = operator_profile(model.name)
+    for key, value in profile.items():
+        if env.get(key, value) != value:
+            raise ValueError(f"{key} conflicts with --tuned-ops.")
+    env.update(profile)
+    return profile
+
+
 def verification_options(model, threads, batch_threads, env):
     """Select the larger pool only above its measured crossover for this model."""
     if model.name not in MODELS.values():
@@ -405,7 +431,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             profile=False, trace_matrices=False, trace_zeros=False, one_shot=False, match_workers=False, grouped=False,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
-            lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False):
+            lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False,
+            tuned_ops=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
     cuda_sequence = backend == "cuda" and draft == "extrapolate" and not server
@@ -503,6 +530,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         env["LLMCPU_PACK_TRUNK"] = packs[0].stem
     cpu = backend in ("cpu", "stock")
     cpu_kernel_options(model, backend, env)
+    operators = select_operators(model, backend, server, env) if tuned_ops else None
     env["LLMCPU_TRACE"] = "1"
     env.pop("LLMCPU_SUFFIX", None)
     env.pop("LLMCPU_SUFFIX_REPLAY", None)
@@ -565,6 +593,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     key = secrets.token_hex(24)
     env["LLAMA_API_KEY"] = key
     client = Client(port, key)
+    client.operators = operators
     if match_workers and (server or backend != "stock"):
         raise ValueError("Matching CPU workers is a stock comparison option.")
     scheduling = "external" if server else "cpu" if match_workers else backend
@@ -648,6 +677,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         client.settings = dict(backend=backend, threads=threads, mask=mask, batch=batch,
                                ctx=ctx, weights=mode, think=think, extra=list(extra), ubatch_size=ubatch_size,
                                block_sum=env.get("LLMCPU_BLOCK_SUM", "0"))
+        if operators:
+            client.settings["operators"] = operators
     draft_args = draft_options(model, draft, draft_tokens, draft_min, draft_span)
     client.projection = projection_options(env, model, backend, server, draft, draft_args,
                                            draft_rank, draft_candidates, draft_keep, draft_recent)
@@ -930,6 +961,8 @@ def main():
                    help="Use the greedy AVX2 scan only on the target during neural drafting")
     p.add_argument("--draft-min", type=int, default=SUFFIX_MIN, help="Minimum exact match before the optional shorter consensus search")
     p.add_argument("--draft-p-min", type=float, help="Minimum proposal confidence for MTP or DSpark")
+    p.add_argument("--tuned-ops", action="store_true",
+                   help="Use the additional model-specific CPU kernels for the i9-13900K")
     p.add_argument("--fast-prefill", action="store_true",
                    help="Regroup Q8/Q5 prompt dots for speed. Floating-point rounding may change outputs.")
     screen = p.add_mutually_exclusive_group()
@@ -1081,7 +1114,7 @@ def main():
                 draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                 one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=args.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
                 grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan,
-                draft_adaptive=args.draft_adaptive, fast_prefill=args.fast_prefill,
+                draft_adaptive=args.draft_adaptive, fast_prefill=args.fast_prefill, tuned_ops=args.tuned_ops,
                 lossless_floats=upper, palette_experts=palette, dense_layout=dense,
                 batch_mask=args.batch_mask, batch_min=args.batch_min, expert_rows=args.expert_rows,
                 matrix_rows=args.matrix_rows, expert_strip=args.expert_strip,

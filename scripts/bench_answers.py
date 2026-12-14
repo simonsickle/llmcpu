@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import time
 
-from bench_desktop import QUESTION, QUAD_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence, layout, validate_proposals
+from bench_desktop import QUESTION, QUAD_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence, operator_evidence, layout, validate_proposals
 from local import ROOT, chat, cpu_options, default_proposals, resolve_model, running
 
 
@@ -55,7 +55,7 @@ def normalized(text):
     return re.sub(r"\s", "", text).casefold().rstrip(".")
 
 
-def test(model_name, engine, ctx, steps, answer_only, structured, extended=False):
+def test(model_name, engine, ctx, steps, answer_only, structured, extended=False, tuned_ops=False):
     model = resolve_model(model_name)
     backend, _, draft = engine.partition("-")
     upper, palette, dense = layout(engine,model)
@@ -83,7 +83,7 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
                  fast_prefill=engine in ("cpu-fast", "cpu-fast-screen"),
                  screen_vocab=SCREENS.get(engine,False),screen_quad=engine in QUAD_SCREENS,
                  lossless_floats=upper, palette_experts=palette, dense_layout=dense,
-                 draft_adaptive=adaptive) as c:
+                 tuned_ops=tuned_ops and backend=="cpu", draft_adaptive=adaptive) as c:
         trials = []
         for key, question, expected in examples(extended):
             schema = None
@@ -112,7 +112,8 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
             print(f"{model_name} {engine} {mode} {key} "
                   f"{'pass' if ok else 'FAIL'} {result['wall_s']:.3f}s", flush=True)
     evidence(engine, c.evidence, model)
-    return dict(model=model.name, engine=engine, weights=c.weights, answer_only=answer_only, structured=structured,
+    operator_evidence(engine, model.name, c.operators, c.evidence)
+    return dict(model=model.name, engine=engine, operators=c.operators, weights=c.weights, answer_only=answer_only, structured=structured,
                 extended=extended, draft=draft or None, draft_tokens=count if draft else None,
                 draft_budget=budget, draft_block=block, draft_trim=engine.startswith("cpu-trim"), draft_adaptive=adaptive, draft_span=SPANS.get(engine),
                 projection=c.projection, draft_scan=engine in TARGET_SCANS,
@@ -130,6 +131,7 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--answer-only", action="store_true", help="Use Inkling's visible answer continuation")
     mode.add_argument("--structured", action="store_true", help="Run the two JSON tasks with an integer array grammar")
+    p.add_argument("--tuned-ops", action="store_true", help="Use the extra CPU kernels from local.py")
     p.add_argument("--extended", action="store_true", help="Include multilingual, reasoning and extraction checks")
     p.add_argument("--out", type=Path, default=ROOT / "local-runs" / time.strftime("answers-%Y%m%d-%H%M%S"))
     p.add_argument("--ctx", type=int, default=4096)
@@ -152,7 +154,7 @@ def main():
             path = args.out / f"{name}-{engine}{suffix}.json"
             if path.exists():
                 raise FileExistsError(path)
-            result = test(name, engine, args.ctx, args.steps, args.answer_only, args.structured, args.extended)
+            result = test(name, engine, args.ctx, args.steps, args.answer_only, args.structured, args.extended, args.tuned_ops)
             path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
 

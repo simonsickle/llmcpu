@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import median
 
 from bench_answers import examples, normalized
-from bench_desktop import PROPOSALS, evidence
+from bench_desktop import PROPOSALS, evidence, operator_description, operator_evidence
 from report_desktop import validate_draft
 from local import MODELS
 from report_scenarios import correct_value
@@ -17,6 +17,7 @@ def validate(run, model, engine, answer_only=False):
             or run["structured"] or run["setup_s"] <= 0):
         raise ValueError(f"Wrong run for {model} {engine}")
     evidence(engine, run["evidence"], run["model"])
+    operator_evidence(engine, run["model"], run.get("operators"), run["evidence"])
     if engine in PROPOSALS:
         validate_draft(run, f"{model} {engine}")
     expected = {key: answer for key, _, answer in examples(True)}
@@ -62,6 +63,7 @@ def answer_report(folder, engines):
              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     details = []
     shared = {}
+    records = []
     for engine in engines:
         pair=[]
         settings=None
@@ -71,7 +73,8 @@ def answer_report(folder, engines):
             path = folder / f"{model}-{engine}-extended{suffix}.json"
             run = json.loads(path.read_text(encoding="utf-8"))
             trials = validate(run,model,engine,answer_only)
-            limits = tuple(run.get(k) for k in ("ctx","steps","threads","mask","weights","batch","draft","draft_tokens"))
+            records.append(run)
+            limits = tuple(run.get(k) for k in ("ctx","steps","threads","mask","weights","batch","draft","draft_tokens","operators"))
             if settings is None:
                 settings = limits
             if settings!=limits or shared.setdefault("limits",limits[:2])!=limits[:2]:
@@ -104,7 +107,7 @@ def answer_report(folder, engines):
             lines.append(f"| {engine} | {variant} | {sum(t['passed'] for t in trials)} | {sum(ok)} | "
                          f"{n_visible} | {latency('ttft_s')} | {latency('visible_s')} | "
                          f"{median(t['wall_s'] for t in trials):.3f} | {trials[-1]['elapsed_s']:.2f} | {paired} | {ratio} |")
-    lines += ["", "Strict checks normalized text. Value also accepts a correct final JSON array inside a Markdown block "
+    lines += ["", *operator_description(records), "Strict checks normalized text. Value also accepts a correct final JSON array inside a Markdown block "
               "on the two array questions. This is a small, fixed regression set.", "",
               "| Engine | Question | Normal value | Visible s | End s | Answer-only value | Visible s | End s |",
               "|---|---|---|---:|---:|---|---:|---:|", *details, "",
@@ -126,12 +129,15 @@ def report(folder, models, engines):
              "| Model | Engine | Strict | Value | Same text | Setup s | Median s | Total s | Paired correct | CPU time / engine time |",
              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     details = []
+    notes = []
     for model in models:
+        records = []
         baseline = None
         settings = None
         for engine in engines:
             run = json.loads((folder / f"{model}-{engine}-extended.json").read_text(encoding="utf-8"))
             ts = validate(run, model, engine)
+            records.append(run)
             if baseline is None:
                 baseline = ts
                 settings = (run["ctx"], run["steps"])
@@ -156,6 +162,10 @@ def report(folder, models, engines):
             changed = [a["case"] for a, b in comparisons if value(a) != value(b)]
             if missed or changed:
                 details.append(f"| {model} | {engine} | {', '.join(missed) or '—'} | {', '.join(changed) or '—'} |")
+        settings = operator_description(records)
+        if settings:
+            notes.extend(["", f"### {model}", "", *settings])
+    lines += notes
     if details:
         lines.extend(["", "| Model | Engine | Incorrect or unfinished | Correctness changed from CPU |",
                       "|---|---|---|---|", *details])

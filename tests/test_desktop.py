@@ -1957,6 +1957,39 @@ class ReversibleWeights(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_screen.recent_coverage(dict(data,**bad))
 
+    def test_operator_presets_are_isolated_and_require_the_bundled_runtime(self):
+        for filename in local.MODELS.values():
+            model = Path(filename)
+            env = {"LLMCPU_SYNC":"3"}
+            expected = local.select_operators(model, "cpu", None, env)
+            self.assertEqual(env, dict(LLMCPU_SYNC="3", **expected))
+            self.assertEqual(expected["LLMCPU_GROUPED_KV"], "1")
+            for backend, server in [("cpu", Path("other")), ("cuda", None), ("stock", None)]:
+                with self.assertRaises(ValueError):
+                    local.select_operators(model, backend, server, {})
+            with self.assertRaisesRegex(ValueError, "LLMCPU_GROUPED_KV"):
+                local.select_operators(model, "cpu", None, {"LLMCPU_GROUPED_KV":"0"})
+            expected.clear()
+            self.assertTrue(local.operator_profile(filename))
+        with self.assertRaises(ValueError):
+            local.operator_profile("unrelated.gguf")
+
+    def test_operator_reports_require_matching_dispatch_and_controls(self):
+        name = local.MODELS["qwen38"]
+        ops = local.operator_profile(name)
+        lines = ["llmcpu grouped KV F16C", "llmcpu pipelined delta AVX2-FMA"]
+        bench.operator_evidence("cpu-hybrid", name, ops, lines)
+        for engine, profile, evidence in [
+                ("cpu", ops, lines[1:]), ("cpu", ops, lines * 2), ("cuda", ops, lines),
+                ("cpu", local.operator_profile(local.MODELS["inkling2"]), lines)]:
+            with self.assertRaises(ValueError):
+                bench.operator_evidence(engine, name, profile, evidence)
+        records = [dict(engine=e, operators=ops) for e in ("cpu", "cpu-exact")]
+        self.assertIn("DELTA_PIPE=1", bench.operator_description(records + [dict(engine="cuda")])[0])
+        with self.assertRaises(ValueError):
+            bench.operator_description(records + [dict(engine="cpu-auto")])
+        self.assertEqual(bench.operator_description([dict(engine="cpu")]), [])
+
     def test_four_position_second_row_requires_correct_kernel(self):
         opts = dict(model="qwen4",transpose_mtp=3,twin=True)
         self.assertEqual(bench_layouts.data_modes(opts),["cpu-transpose","cpu-twin","cpu-integer"])

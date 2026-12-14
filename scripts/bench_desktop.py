@@ -9,7 +9,7 @@ import time
 
 import weight_cache
 from local import (HEAD_DRAFTS, LOOKUP_DRAFTS, ROOT, SUFFIX_LIMIT, SUFFIX_MIN, chat, cpu_options,
-                   default_proposals, exact_layout, measure, resolve_model, running)
+                   default_proposals, exact_layout, measure, operator_profile, resolve_model, running)
 
 
 QUESTION = "What is the capital of France? Reply with the city name only."
@@ -130,6 +130,40 @@ def validate_proposals(p, args):
         p.error("The DSpark block policies require Inkling 2.")
     if "inkling2" in args.models and any((PROPOSALS[e][2] or 0)>7 for e in PROPOSALS.keys() & set(args.engines)):
         p.error("The fifteen-token comparisons require a Qwen MTP head.")
+
+
+def operator_evidence(engine, filename, operators, lines):
+    """Check active kernels, including when the output layer uses a different packing."""
+    if operators is None:
+        return
+    if engine.partition("-")[0] != "cpu" or operators != operator_profile(filename):
+        raise ValueError("Unexpected tuned operator settings")
+    required = ["llmcpu grouped KV F16C"]
+    if "LLMCPU_RMS" in operators:
+        required.extend(("llmcpu RMS norm AVX2 mode 2", "llmcpu expert selection AVX2",
+                         "llmcpu row_prefetch AVX-VNNI", "llmcpu Q8_0_stream AVX-VNNI"))
+    if "LLMCPU_DELTA_PIPE" in operators:
+        required.append("llmcpu pipelined delta AVX2-FMA")
+    if "LLMCPU_DEPTH_MIX" in operators:
+        required.extend(("llmcpu depth mix AVX2-FMA", "llmcpu four-tap convolution AVX2",
+                         "llmcpu dynamic taps AVX2", "llmcpu controller AVX2 mode 3",
+                         "llmcpu Q5_0_stream AVX-VNNI"))
+    if "LLMCPU_HC_PRE" in operators:
+        required.extend(("llmcpu four-stream mixer AVX2", "llmcpu guarded sigmoid AVX2"))
+    for trace in required:
+        if lines.count(trace) != 1:
+            raise ValueError(f"Unexpected tuned CPU dispatch for {filename} on {engine} ({trace})")
+
+
+def operator_description(records):
+    cpu = [r.get("operators") for r in records if r["engine"].partition("-")[0] == "cpu"]
+    if not any(cpu):
+        return []
+    if not all(s == cpu[0] for s in cpu):
+        raise ValueError("Cannot mix CPU operator presets for the same model")
+    settings = ", ".join(f"`{k.removeprefix('LLMCPU_')}={v}`" for k,v in sorted(cpu[0].items()))
+    return ["All CPU variants use the same additional kernels from `--tuned-ops` "
+            f"with these `LLMCPU_` settings, {settings}.", ""]
 
 
 def evidence(engine, lines, model=None):
@@ -358,6 +392,7 @@ def run(model_name, variant, args):
                  draft_candidates=args.draft_candidates if draft in ("mtp", "hybrid") else None,
                  draft_keep=args.draft_keep if draft in ("mtp", "hybrid") else None,
                  bench=True, weights=weights, match_workers=match_workers,
+                 tuned_ops=args.tuned_ops and backend == "cpu",
                  fast_prefill=variant in ("cpu-fast", "cpu-fast-screen"),
                  lossless_floats=upper, palette_experts=palette, dense_layout=dense,
                  screen_vocab=SCREENS.get(variant,False),screen_quad=variant in QUAD_SCREENS) as c:
@@ -402,6 +437,9 @@ def run(model_name, variant, args):
                   f"end {medians['wall_s']:.3f}s{rate}", flush=True)
             record["cells"].append(dict(case=size, input_tokens=len(ids), output_tokens=steps,
                                         input_sha256=digest(ids), median=medians, trials=trials))
+    if c.operators:
+        record["operators"] = c.operators
+        operator_evidence(variant, model.name, c.operators, c.evidence)
     record["runtime"] = c.binary.parent.name
     record["evidence"] = c.evidence
     evidence(variant, c.evidence, model)
@@ -424,6 +462,7 @@ def main():
                             "cpu-fast", "cpu-exact", "cpu-scan", *SCREENS, *LAYOUTS, *PROPOSALS,
                             "cpu-mapped", "cpu-stream-gguf", "cpu-resident", "cpu-packed", "cpu-repack",
                             "cpu-stream", "cpu-preload", "cpu-adaptive", *EXPERT_ENGINES])
+    p.add_argument("--tuned-ops", action="store_true", help="Use the extra model-specific kernels on every llmcpu CPU variant")
     p.add_argument("--trials", type=int, default=3)
     p.add_argument("--threads", type=int)
     p.add_argument("--mask")

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from bench_desktop import EXPERT_ENGINES, QUAD_SCREENS, QUESTION, PACKED, RECENT_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence as check_backend, summary
+from bench_desktop import EXPERT_ENGINES, QUAD_SCREENS, QUESTION, PACKED, RECENT_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence as check_backend, operator_description, operator_evidence, summary
 from local import MODELS
 from weight_cache import PREPARED
 
@@ -75,6 +75,7 @@ def load_run(path):
     record = json.loads(path.read_text(encoding="utf-8"))
     engine = record["engine"]
     check_backend(engine, record["evidence"], record.get("model"))
+    operator_evidence(engine, record.get("model"), record.get("operators"), record["evidence"])
     evidence = "\n".join(record["evidence"])
     if engine in EXPERT_ENGINES:
         host = record["host_experts"]
@@ -316,6 +317,7 @@ def render(folder, models, engines, target=None):
                 raise ValueError(f"Worker counts or placement differ for {model}")
         ref, reference = runs[0]
         lines += [f"## {model}", "", f"GGUF \u0060{ref['model']}\u0060, context window of {ref['ctx']:,} tokens.", ""]
+        lines += operator_description([run for run, _ in runs])
         if ref.get("checkpoints_disabled"):
             lines += ["All engines disable reusable prompt checkpoints and the server's RAM prompt cache.", ""]
         if any(e in EXPERT_ENGINES for e in engines):
