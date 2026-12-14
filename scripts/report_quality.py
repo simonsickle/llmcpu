@@ -5,7 +5,8 @@ from pathlib import Path
 from statistics import median
 
 from bench_answers import examples, normalized
-from bench_desktop import evidence
+from bench_desktop import PROPOSALS, evidence
+from report_desktop import validate_draft
 from local import MODELS
 from report_scenarios import correct_value
 
@@ -16,6 +17,8 @@ def validate(run, model, engine, answer_only=False):
             or run["structured"] or run["setup_s"] <= 0):
         raise ValueError(f"Wrong run for {model} {engine}")
     evidence(engine, run["evidence"], run["model"])
+    if engine in PROPOSALS:
+        validate_draft(run, f"{model} {engine}")
     expected = {key: answer for key, _, answer in examples(True)}
     if [t["case"] for t in run["trials"]] != list(expected):
         raise ValueError("Incomplete or reordered question set")

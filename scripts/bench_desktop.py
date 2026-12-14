@@ -14,11 +14,15 @@ from local import (HEAD_DRAFTS, LOOKUP_DRAFTS, ROOT, SUFFIX_LIMIT, SUFFIX_MIN, c
 
 QUESTION = "What is the capital of France? Reply with the city name only."
 EXPERT_ENGINES = {"cuda-host": None, "cuda-upload": 0, "cuda-mixed": 0.5, "cuda-compute": 1}
-SPANS = {"cpu-hybrid-span": 511, "cpu-hybrid-span-recent": 511, "cpu-pack-hybrid-fit": 511}
-PACKED_DRAFTS = {"cpu-pack-recent-fit", "cpu-pack-hybrid-fit", "cpu-trim-pack-long-fit", "cpu-block-pack-fit",
+PACKED_SPANS = {"cpu-trim-pack-span-fit": 7, "cpu-trim-pack-span-long-fit": 15, "cpu-block-pack-span-fit": 7}
+SPANS = dict.fromkeys(("cpu-hybrid-span", "cpu-hybrid-span-recent", "cpu-pack-hybrid-fit",
+                       "cpu-trim-span-long-recent", *PACKED_SPANS), 511)
+PACKED_DRAFTS = {*PACKED_SPANS, "cpu-pack-recent-fit", "cpu-pack-hybrid-fit", "cpu-trim-pack-long-fit", "cpu-block-pack-fit",
                  "cpu-block-pack-fit-margin", "cpu-trim-pack-long-fit-margin"}
 # (request-local vocabulary, timing model, fixed maximum)
 PROPOSALS = {
+    **{key:(True,True,n) for key,n in PACKED_SPANS.items()},
+    "cpu-trim-span-long-recent": (True,True,15),
     "cpu-hybrid-span": (False,False,None), "cpu-hybrid-span-recent": (True,False,None),
     "cpu-block-recent-margin": (True,True,7), "cpu-trim-recent-margin": (True,True,7),
     "cpu-block-pack-fit-margin": (True,True,7), "cpu-trim-pack-long-fit-margin": (True,True,15),

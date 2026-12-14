@@ -1150,6 +1150,10 @@ class ChatSession(unittest.TestCase):
                  ("qwen4", "cpu-trim-pack-long-fit", "mtp", 15, True, False, False, None),
                  ("inkling2", "cpu-block-pack-fit", "dspark", 7, True, True, False, None),
                  ("qwen4", "cpu-pack-hybrid-fit", "hybrid", 3, True, False, False, 511),
+                 ("qwen4", "cpu-trim-pack-span-fit", "hybrid", 7, True, False, False, 511),
+                 ("qwen4", "cpu-trim-pack-span-long-fit", "hybrid", 15, True, False, False, 511),
+                 ("qwen38", "cpu-trim-span-long-recent", "hybrid", 15, True, False, False, 511),
+                 ("inkling2", "cpu-block-pack-span-fit", "hybrid", 7, True, True, False, 511),
                  ("inkling2", "cpu-pack-recent-fit", "dspark", 4, True, False, False, None)]
         for name, engine, draft, count, recent, block, adaptive, span in cases:
             model = Path(local.MODELS[name])
@@ -1162,7 +1166,8 @@ class ChatSession(unittest.TestCase):
                 self.assertEqual((opts["draft"], opts["draft_tokens"], opts["draft_recent"],
                                   opts["draft_block"], opts["draft_adaptive"], opts["draft_span"]),
                                  (draft, count, recent, block, adaptive, span))
-                self.assertEqual(opts["draft_budget"], block or count==15)
+                self.assertEqual(opts["draft_budget"], block or count==15 or engine.startswith("cpu-trim"))
+                self.assertEqual(opts["draft_trim"],engine.startswith("cpu-trim"))
                 if engine in bench.PACKED_DRAFTS:
                     self.assertEqual(opts["screen_vocab"],"fit")
                     self.assertTrue(opts["draft_scan"])
@@ -2957,6 +2962,13 @@ class Screen(unittest.TestCase):
             self.assertEqual(report_desktop.label(cell),"55 code → 96")
             trim=dict(engine="cpu-trim-recent",draft_trim=True,evidence=trace+["llmcpu MTP prefix 7 3"])
             read(**trim)
+            forecast = dict(trim, engine="cpu-trim-span-long-recent",draft="hybrid",draft_tokens=15,
+                            draft_span=511,evidence=trim["evidence"]+["llmcpu MTP cost cap 15","llmcpu sequence drafter"])
+            read(**forecast)
+            for bad in (dict(draft_tokens=7),dict(draft_span=15),dict(draft="mtp"),
+                        dict(draft_trim=False),dict(model=local.MODELS["inkling2"])):
+                with self.assertRaises(ValueError):
+                    read(**dict(forecast,**bad))
             for bad in (dict(draft_trim=False), dict(draft_block=True), dict(draft_budget=False),
                         dict(draft="dspark",model=local.MODELS["inkling2"]),dict(evidence=trace)):
                 with self.assertRaises(ValueError):

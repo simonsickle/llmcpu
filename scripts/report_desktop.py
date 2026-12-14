@@ -36,6 +36,41 @@ def allocations(runs):
     return lines + [""]
 
 
+def validate_draft(record, path):
+    engine = record["engine"]
+    evidence = "\n".join(record["evidence"])
+    if engine in TARGET_SCANS:
+        heads = ("hybrid",) if TARGET_SCANS[engine]=="hybrid" else ("mtp","dspark")
+        if not record.get("draft_scan") or record.get("draft") not in heads:
+            raise ValueError(f"Inconsistent neural target scan in {path}")
+    inkling = record.get("model") == MODELS["inkling2"]
+    if record.get("draft_span") != SPANS.get(engine):
+        raise ValueError(f"Wrong sequence forecast limit in {path}")
+    if bool(record.get("draft_trim"))!=engine.startswith("cpu-trim") or (record.get("draft_trim") and inkling):
+        raise ValueError(f"Inconsistent MTP prefix selection in {path}")
+    if engine in PROPOSALS:
+        recent,budget,cap=PROPOSALS[engine]
+        expected_kind = "hybrid" if engine in SPANS else ("dspark" if inkling else "mtp")
+        if (record.get("draft_budget")!=budget or record.get("draft") != expected_kind or
+                bool(record.get("draft_block"))!=engine.startswith("cpu-block") or
+                record.get("draft_adaptive",False)!=("margin" if engine.endswith("-margin") else engine.endswith("-adaptive")) or
+                (engine.startswith("cpu-block") and not inkling) or
+                (cap and cap>7 and inkling) or
+                bool((record.get("projection") or {}).get("recent"))!=recent or
+                record.get("draft_tokens")!=(cap or (4 if inkling else 3))):
+            raise ValueError(f"Inconsistent neural window or candidate set in {path}")
+    if record.get("projection"):
+        config=record["projection"]
+        if config.get("recent"):
+            expected = ([f"llmcpu DSpark recent AVX2 {config['keep']} {layout}"
+                         for layout in ("2304 201024","256 200058")] if inkling
+                        else [f"recent MTP AVX2 {config['keep']} prefix,"])
+            if engine not in PROPOSALS or any(x not in evidence for x in expected):
+                raise ValueError(f"Missing recent candidate evidence in {path}")
+        elif f"llmcpu MTP projection rank {config['rank']}," not in evidence:
+            raise ValueError(f"Missing low-rank projection evidence in {path}")
+
+
 def load_run(path):
     record = json.loads(path.read_text(encoding="utf-8"))
     engine = record["engine"]
@@ -53,36 +88,7 @@ def load_run(path):
         raise ValueError("Missing numerical sequence drafter")
     if engine == "cpu-consensus" and record.get("draft") != "consensus":
         raise ValueError(f"Inconsistent consensus draft in {path}")
-    if engine in TARGET_SCANS:
-        heads = ("hybrid",) if TARGET_SCANS[engine]=="hybrid" else ("mtp","dspark")
-        if not record.get("draft_scan") or record.get("draft") not in heads:
-            raise ValueError(f"Inconsistent neural target scan in {path}")
-    inkling = record.get("model") == MODELS["inkling2"]
-    if record.get("draft_span") != SPANS.get(engine):
-        raise ValueError(f"Wrong sequence forecast limit in {path}")
-    if bool(record.get("draft_trim"))!=engine.startswith("cpu-trim") or (record.get("draft_trim") and inkling):
-        raise ValueError(f"Inconsistent MTP prefix selection in {path}")
-    if engine in PROPOSALS:
-        recent,budget,cap=PROPOSALS[engine]
-        expected_kind = "hybrid" if engine in SPANS else ("dspark" if inkling else "mtp")
-        if (record.get("draft_budget")!=budget or record.get("draft") != expected_kind or
-                bool(record.get("draft_block"))!=engine.startswith("cpu-block") or
-                record.get("draft_adaptive",False)!=("margin" if engine.endswith("-margin") else engine.endswith("-adaptive")) or
-                (engine.startswith("cpu-block") and record.get("draft")!="dspark") or
-                (cap and cap>7 and record.get("draft")!="mtp") or
-                bool((record.get("projection") or {}).get("recent"))!=recent or
-                record.get("draft_tokens")!=(cap or (4 if inkling else 3))):
-            raise ValueError(f"Inconsistent neural window or candidate set in {path}")
-    if record.get("projection"):
-        config=record["projection"]
-        if config.get("recent"):
-            expected = ([f"llmcpu DSpark recent AVX2 {config['keep']} {layout}"
-                         for layout in ("2304 201024","256 200058")] if inkling
-                        else [f"recent MTP AVX2 {config['keep']} prefix,"])
-            if engine not in PROPOSALS or any(x not in evidence for x in expected):
-                raise ValueError(f"Missing recent candidate evidence in {path}")
-        elif f"llmcpu MTP projection rank {config['rank']}," not in evidence:
-            raise ValueError(f"Missing low-rank projection evidence in {path}")
+    validate_draft(record, path)
     if record.get("weights") in PREPARED and "llmcpu mapped " not in evidence:
         raise ValueError(f"Missing SSD weight evidence in {path}")
     first = record["first_chat"]
@@ -225,8 +231,12 @@ def render(folder, models, engines, target=None):
                   "time saved on accepted tokens. Three consecutive target score gaps of at least "
                   "two can end a pause early. The target alone still decides acceptance.", ""]
     if SPANS.keys() & set(engines):
-        lines += ["Hybrid-span tries a copy, edit or numeric continuation of up to 511 tokens. "
-                  "When that fails, the neural prediction head keeps its usual three- or four-token cap.", ""]
+        limits = {PROPOSALS[e][2] for e in SPANS.keys() & set(engines)}
+        head = ("When that fails, the neural prediction head keeps its usual three- or four-token cap."
+                if limits == {None} else
+                "If no match is found, the neural head uses its own cap. Trim and block allow up to "
+                "seven guesses, or fifteen for trim engines with long in their name.")
+        lines += ["Hybrid-span tries a copy, edit or numeric continuation of up to 511 tokens. "+head, ""]
     if any((PROPOSALS[e][2] or 0)>7 for e in PROPOSALS.keys() & set(engines)):
         lines += ["Fifteen allows up to 15 sequential Qwen proposals. Budget-long can stop before that "
                   "cap. The draft must earn back every extra step through accepted target tokens.", ""]
