@@ -223,11 +223,12 @@ def render(folder, models, engines, target=None):
     if SPANS.keys() & set(engines):
         lines += ["Hybrid-span tries a copy, edit or numeric continuation of up to 511 tokens. "
                   "When that fails, the neural prediction head keeps its usual three- or four-token cap.", ""]
-    if {"cpu-fifteen","cpu-budget-long","cpu-budget-long-recent","cpu-trim-long-recent"}.intersection(engines):
+    if any((PROPOSALS[e][2] or 0)>7 for e in PROPOSALS.keys() & set(engines)):
         lines += ["Fifteen allows up to 15 sequential Qwen proposals. Budget-long can stop before that "
                   "cap. The draft must earn back every extra step through accepted target tokens.", ""]
     if PACKED.intersection(engines):
-        lines += ["CPU-exact uses the [reversible layouts](reversible.md) selected by `--exact-pack`. "
+        lines += ["CPU-exact and the engines with pack in their name use the [reversible layouts](reversible.md) "
+                  "selected by `--exact-pack`. "
                   "Inkling combines compact FP32 words with the joint Q8_0 dictionaries. "
                   "Qwen4 combines compact FP32 words with BF16 high-byte tables. Qwen3.8 already uses its "
                   "measured layout by default. CPU-exact alone still produces every vocabulary score.", ""]
@@ -260,7 +261,7 @@ def render(folder, models, engines, target=None):
                       "Both read one additional bit per coordinate only for rows that survive the first "
                       "bound. A second bound selects rows for the original dot product. These runs require "
                       "greedy decoding. See [residual bound checks](screen-sign.md).", ""]
-        if {"cpu-fit","cpu-pack-fit"} & set(engines):
+        if any(SCREENS.get(e)=="fit" for e in engines):
             lines += ["Fit optimizes the same three-bit codes and scales offline, penalizing error in eight "
                       "calibrated directions. Pack-fit adds reversible layouts. Candidates are scored with "
                       "the original weights. See the [same-input bound checks](screen-fit.md).", ""]

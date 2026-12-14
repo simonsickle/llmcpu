@@ -14,7 +14,8 @@ from local import (HEAD_DRAFTS, LOOKUP_DRAFTS, ROOT, SUFFIX_LIMIT, SUFFIX_MIN, c
 
 QUESTION = "What is the capital of France? Reply with the city name only."
 EXPERT_ENGINES = {"cuda-host": None, "cuda-upload": 0, "cuda-mixed": 0.5, "cuda-compute": 1}
-SPANS = {"cpu-hybrid-span": 511, "cpu-hybrid-span-recent": 511}
+SPANS = {"cpu-hybrid-span": 511, "cpu-hybrid-span-recent": 511, "cpu-pack-hybrid-fit": 511}
+PACKED_DRAFTS = {"cpu-pack-recent-fit", "cpu-pack-hybrid-fit", "cpu-trim-pack-long-fit", "cpu-block-pack-fit"}
 # (request-local vocabulary, timing model, fixed maximum)
 PROPOSALS = {
     "cpu-hybrid-span": (False,False,None), "cpu-hybrid-span-recent": (True,False,None),
@@ -25,16 +26,18 @@ PROPOSALS = {
     "cpu-recent-fit": (True,False,None), "cpu-recent-sign": (True,False,None),
     "cpu-recent-quad": (True,False,None), "cpu-trim-recent-fit": (True,True,7),
     "cpu-block-recent-fit": (True,True,7),
+    "cpu-pack-recent-fit": (True,False,None), "cpu-pack-hybrid-fit": (True,False,None),
+    "cpu-trim-pack-long-fit": (True,True,15), "cpu-block-pack-fit": (True,True,7),
     "cpu-fifteen": (False,False,15), "cpu-budget-long": (False,True,15),
     "cpu-budget-long-recent": (True,True,15),
     "cpu-block": (False,True,7), "cpu-block-recent": (True,True,7),
     "cpu-block-adaptive": (False,True,7), "cpu-block-recent-adaptive": (True,True,7),
 }
-RECENT_SCREENS = {"cpu-recent-fit":"fit", "cpu-recent-sign":"sign", "cpu-recent-quad":"fit",
+RECENT_SCREENS = {**dict.fromkeys(PACKED_DRAFTS,"fit"), "cpu-recent-fit":"fit", "cpu-recent-sign":"sign", "cpu-recent-quad":"fit",
                   "cpu-trim-recent-fit":"fit", "cpu-block-recent-fit":"fit"}
 QUAD_SCREENS = {"cpu-splice-quad", "cpu-scan-quad", "cpu-recent-quad"}
 SPLICE_SCREENS = {"cpu-splice-quad": "fit", "cpu-splice-fit": "fit", "cpu-splice-sign": "sign", "cpu-splice-subspace": "subspace"}
-TARGET_SCANS = {**dict.fromkeys(RECENT_SCREENS,"auto"), "cpu-scan-quad": "auto", "cpu-scan": "auto", "cpu-scan-fit": "auto", "cpu-hybrid-fit": "hybrid",
+TARGET_SCANS = {**{k:"hybrid" if k in SPANS else "auto" for k in RECENT_SCREENS}, "cpu-scan-quad": "auto", "cpu-scan": "auto", "cpu-scan-fit": "auto", "cpu-hybrid-fit": "hybrid",
                 "cpu-scan-subspace": "auto", "cpu-hybrid-subspace": "hybrid"}
 SCREENS = {**SPLICE_SCREENS, **RECENT_SCREENS, "cpu-scan-quad":"fit", "cpu-scan-fit":"fit", "cpu-hybrid-fit":"fit",
            "cpu-scan-subspace":"subspace", "cpu-hybrid-subspace":"subspace", "cpu-screen": 4, "cpu-fast-screen": 4, "cpu-screen3": 3, "cpu-subspace": "subspace",
@@ -49,7 +52,7 @@ SCREENS = {**SPLICE_SCREENS, **RECENT_SCREENS, "cpu-scan-quad":"fit", "cpu-scan-
            "cpu-sign-mixed": "sign-mixed", "cpu-pack-sign-mixed": "sign-mixed",
            "cpu-fit": "fit", "cpu-pack-fit": "fit",
            "cpu-mixed": "mixed", "cpu-pack-mixed": "mixed"}
-PACKED = {"cpu-exact", *(name for name in SCREENS if name.startswith("cpu-pack-"))}
+PACKED = {"cpu-exact", *PACKED_DRAFTS, *(name for name in SCREENS if name.startswith("cpu-pack-"))}
 # (pack wide FP32 weights, expert table format, dense layout)
 LAYOUTS = {
     "cpu-upper": (True, False, None), "cpu-palette": (False, "q8", None), "cpu-compact": (True, "q8", None),
@@ -112,6 +115,8 @@ def layout_evidence(engine, lines, model=None):
 
 
 def validate_proposals(p, args):
+    if PACKED_DRAFTS.intersection(args.engines) and "qwen38" in args.models:
+        p.error("Fitted search with reversible packing requires Qwen4 or Inkling 2.")
     if any(e.startswith("cpu-trim") for e in args.engines) and "inkling2" in args.models:
         p.error("MTP prefix trimming requires Qwen4 or Qwen3.8.")
     if any(e.startswith("cpu-block") for e in args.engines) and set(args.models)!={"inkling2"}:

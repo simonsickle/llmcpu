@@ -1145,7 +1145,11 @@ class ChatSession(unittest.TestCase):
                  ("inkling2", "cpu-block", "dspark", 7, False, True, False, None),
                  ("inkling2", "cpu-hybrid-span-recent", "hybrid", 4, True, False, False, 511),
                  ("qwen4", "cpu-hybrid-span", "hybrid", 3, False, False, False, 511),
-                 ("qwen38", "cpu-budget-long", "mtp", 15, False, False, False, None)]
+                 ("qwen38", "cpu-budget-long", "mtp", 15, False, False, False, None),
+                 ("qwen4", "cpu-trim-pack-long-fit", "mtp", 15, True, False, False, None),
+                 ("inkling2", "cpu-block-pack-fit", "dspark", 7, True, True, False, None),
+                 ("qwen4", "cpu-pack-hybrid-fit", "hybrid", 3, True, False, False, 511),
+                 ("inkling2", "cpu-pack-recent-fit", "dspark", 4, True, False, False, None)]
         for name, engine, draft, count, recent, block, adaptive, span in cases:
             model = Path(local.MODELS[name])
             with self.subTest(engine=engine), patch.object(bench_answers, "resolve_model", return_value=model), \
@@ -1157,7 +1161,12 @@ class ChatSession(unittest.TestCase):
                 self.assertEqual((opts["draft"], opts["draft_tokens"], opts["draft_recent"],
                                   opts["draft_block"], opts["draft_adaptive"], opts["draft_span"]),
                                  (draft, count, recent, block, adaptive, span))
-                self.assertEqual(opts["draft_budget"], block or engine == "cpu-budget-long")
+                self.assertEqual(opts["draft_budget"], block or count==15)
+                if engine in bench.PACKED_DRAFTS:
+                    self.assertEqual(opts["screen_vocab"],"fit")
+                    self.assertTrue(opts["draft_scan"])
+                    self.assertEqual((opts["lossless_floats"],opts["palette_experts"],opts["dense_layout"]),
+                                     local.exact_layout(model))
 
 
 class Pools(unittest.TestCase):
@@ -2975,6 +2984,16 @@ class Screen(unittest.TestCase):
         bench.evidence("cpu-scan",plain)
         for engine in bench.TARGET_SCANS:
             lines = plain + (bounded if engine in bench.SCREENS else [])
+            model = local.MODELS["inkling2" if engine.startswith("cpu-block") else "qwen4"]
+            if engine in bench.PACKED:
+                lines += ["llmcpu reversible FP32 2/2 matrices", "llmcpu reversible FP32 decode"]
+                if engine.startswith("cpu-block"):
+                    lines += ["llmcpu mapped Q8_0 palettes 1 matrices", "llmcpu exact Q8_0 palette decode",
+                              "llmcpu joint Q8_0 palette decode"]
+                else:
+                    lines += ["llmcpu mapped dense BF16 1 matrices", "llmcpu BF16 high-byte lookup AVX2"]
+            if engine in bench.SPANS:
+                lines += ["llmcpu sequence drafter"]
             kernel = "four-column" if engine in bench.QUAD_SCREENS else "paired"
             if engine in bench.QUAD_SCREENS:
                 lines = [s.replace("paired",kernel) for s in lines]
@@ -2993,17 +3012,22 @@ class Screen(unittest.TestCase):
                     lines += ["llmcpu MTP prefix 4 3"]
                 if bench.PROPOSALS[engine][1]:
                     lines += ["llmcpu draft cost window"]
+                if (bench.PROPOSALS[engine][2] or 0)>7:
+                    lines += ["llmcpu MTP cost cap 15"]
                 with self.assertRaisesRegex(ValueError,"candidate history"):
-                    bench.evidence(engine,lines)
+                    bench.evidence(engine,lines,model)
                 lines += ["llmcpu recent screened target AVX2"]
                 with self.assertRaisesRegex(ValueError,"live shadow"):
-                    bench.evidence(engine,lines+["llmcpu masked reference candidates"])
-            bench.evidence(engine,lines)
+                    bench.evidence(engine,lines+["llmcpu masked reference candidates"],model)
+            bench.evidence(engine,lines,model)
+            if engine in bench.PACKED:
+                with self.assertRaisesRegex(ValueError,"weight layout"):
+                    bench.evidence(engine,[l for l in lines if "reversible FP32 decode" not in l],model)
             with self.assertRaisesRegex(ValueError,"neural target"):
-                bench.evidence(engine,lines[:1]+lines[2:])
+                bench.evidence(engine,lines[:1]+lines[2:],model)
             if engine in bench.SCREENS:
                 with self.assertRaisesRegex(ValueError,kernel):
-                    bench.evidence(engine,[l for l in lines if kernel not in l])
+                    bench.evidence(engine,[l for l in lines if kernel not in l],model)
 
     def test_screen_verification_rejects_incompatible_requests(self):
         model = Path(local.MODELS["qwen4"])
