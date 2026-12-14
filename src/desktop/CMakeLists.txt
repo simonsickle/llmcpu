@@ -822,10 +822,10 @@ replace_once(SERVER_TEXT "common_speculative_draft(spec.get());" [=[
                     return mode && !std::strcmp(mode,"schema");
                 }();
                 if (schema) {
-                    extern void llmcpu_prepare_schema(const common_sampler *, llama_token, int);
+                    extern void llmcpu_prepare_schema(const common_sampler *, llama_token, int, int);
                     const auto * slot = params_base.n_parallel==1 && drafting.size()==1 ? drafting[0] : nullptr;
                     llmcpu_prepare_schema(slot ? slot->smpl.get() : nullptr,slot ? slot->sampled : LLAMA_TOKEN_NULL,
-                                          params_base.speculative.ngram_simple.size_m);
+                                          params_base.speculative.ngram_simple.size_m, slot ? slot->stats.n_gen : 0);
                 }
                 common_speculative_draft(spec.get());
 ]=])

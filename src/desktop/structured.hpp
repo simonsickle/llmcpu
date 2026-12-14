@@ -23,4 +23,5 @@ const llmcpu_selection * llmcpu_grammar_batch(const ggml_tensor * output, const 
 
 // Suggest ordinary token IDs for a predictable literal. Only the target
 // sampler may advance the real grammar or accept these IDs.
-std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_token last, int limit);
+std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_token last, int limit,
+                                              const std::vector<llama_token> & recent = {});

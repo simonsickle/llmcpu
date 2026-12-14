@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <numeric>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -203,13 +204,42 @@ const llmcpu_selection * llmcpu_grammar_batch(const ggml_tensor * output, const 
     return current.batch.data();
 }
 
+namespace {
+// When the model has emitted a bare opening brace, the following
+// indentation often arrives as a newline, spaces, then a space fused
+// with the first quote. Predict the complete literal before tokenizing.
+// Copy a sibling's indentation, add two spaces for a child and remove
+// them for a closing delimiter. Never use this to authorize a token.
+int literal_space(std::string_view before, int next) {
+    if (next!='"' && next!='{' && next!='[' && next!='}' && next!=']') return 0;
+    const auto prev=before.find_last_not_of(" \t\r\n");
+    if (prev==std::string_view::npos) return 0;
+    const bool child=before[prev]=='{' || before[prev]=='[';
+    const bool closing=next=='}' || next==']';
+    if (!child && !closing && before[prev]!=',') return 0;
+    const auto tail=before.substr(prev+1);
+    const auto br=before.rfind('\n',prev);
+    // Preserve inline objects and arrays if this line has no indent.
+    if (!child && br==std::string_view::npos && tail.empty()) return 0;
+    const auto line=before.substr(br==std::string_view::npos ? 0 : br+1);
+    const size_t indent=line.find_first_not_of(' ');
+    if (indent>30) return 0;
+    const size_t want=closing ? (indent>=2 ? indent-2 : 0) : indent+2*child;
+    if (tail.empty()) return '\n';
+    if (tail.front()=='\n' && tail.size()-1<want && tail.find_first_not_of(' ',1)==std::string_view::npos)
+        return ' ';
+    return 0;
+}
+} // namespace
+
 // An object key often has just one possible next printable character.
 // There may still be many legal tokens, since the tokenizer can cut the
 // literal in different places. Walk a copy of the character automaton,
 // then tokenize the entire run. Whitespace is a guess. No candidate is
 // committed until the target checks it, including the last token of a
 // run whose piece could have continued into the following field.
-std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_token last, int limit) {
+std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_token last, int limit,
+                                              const std::vector<llama_token> & recent) {
     // A template can reserve opaque control tokens in distant branches.
     // Reject such IDs locally, while still predicting ordinary ASCII keys.
     if (!g || !g->vocab || g->awaiting_trigger || g->partial_utf8.n_remain ||
@@ -220,6 +250,19 @@ std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_tok
     if (piece.empty() || vocab.is_eog(last)) return {};
     auto shadow = *g; // the immutable rule storage is shared
     std::string text;
+    if (!recent.empty() && recent.back()==last) {
+        for (auto id : recent) {
+            if (id<0 || uint32_t(id)>=vocab.n_tokens() || vocab.is_control(id)) {
+                text.clear();
+                continue;
+            }
+            const auto & token=vocab.token_to_piece(id);
+            if (text.size()+token.size()>2048) text.clear();
+            if (token.size()<=2048) text+=token;
+        }
+    }
+    const size_t start=text.size();
+    bool number_space=false;
     char prev = piece.back();
     const int max_chars = 16*std::min(limit,32);
     for (int i=0; i<max_chars; ++i) {
@@ -233,15 +276,25 @@ std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_tok
             if (next) { next = -1; break; }
             next = ch;
         }
-        if (next < 0) break;
-        if (set[' '] && (!next || prev==':' || prev==',')) next=' ';
+        if (next < 0) {
+            // Digits are unconstrained. Just guess the separator and
+            // let the target model choose the first digit.
+            number_space=start && prev==':' && set[' '] && set['0'] && set['1'];
+            if (number_space) text+=' ';
+            break;
+        }
+        const int ws=start ? literal_space(text,next) : 0;
+        if (ws && set[ws]) next=ws;
+        else if (set[' '] && (!next || prev==':' || prev==',')) next=' ';
         if (!next) break;
         llama_grammar_accept(&shadow,uint32_t(next));
         if (shadow.stacks.empty()) break;
         prev = char(next);
         text.push_back(prev);
     }
-    while (!text.empty() && text.back()==' ') text.pop_back();
+    text.erase(0,start);
+    if (!number_space)
+        while (!text.empty() && text.back()==' ') text.pop_back();
     if (text.empty()) return {};
     auto ids = vocab.tokenize(text,false,false);
     if (ids.size()>size_t(limit)) ids.resize(limit);

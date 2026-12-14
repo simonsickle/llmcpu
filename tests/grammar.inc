@@ -82,6 +82,34 @@ static int check_grammar(const char * path) {
     literal(R"(root ::= "x"? "y"?)","");
     literal(R"(root ::= [\u00c0-\u00ff]+)","");
     GGML_ASSERT(llmcpu_literal_draft(nullptr,0,2).empty());
+    // Replay the pieces before a literal. Formatting affects only proposals.
+    // Stop before selecting a number, including in nested objects, and never
+    // force a line break that the parser disallows.
+    auto formatted = [&](const char * previous, const char * expected, bool compact=false) {
+        const char * grammar=compact ? R"(root ::= "\"value\":" [0-9]+)" :
+            R"(root ::= (" " | "\n" [ ]{0,10})? "\"value\":" " "? [0-9]+)";
+        std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> parser(
+            llama_sampler_init_grammar(vocab,grammar,"root"),llama_sampler_free);
+        GGML_ASSERT(parser);
+        const auto * g=llmcpu_grammar_state(parser.get());
+        const auto history=vocab->tokenize(previous,false,false);
+        GGML_ASSERT(!history.empty());
+        const auto proposed=llmcpu_literal_draft(g,history.back(),15,history);
+        GGML_ASSERT(proposed==vocab->tokenize(expected,false,false));
+        GGML_ASSERT(proposed==llmcpu_literal_draft(g,history.back(),15,history));
+        for (auto id : proposed) {
+            llama_token_data token{id,0.f,0.f};
+            llama_token_data_array test{&token,1,-1,false};
+            llama_sampler_apply(parser.get(),&test);
+            GGML_ASSERT(token.logit==0.f);
+            llama_sampler_accept(parser.get(),id);
+        }
+    };
+    formatted("{","\n  \"value\": ");
+    formatted("{\"other\": 2,"," \"value\": ");
+    formatted("[\n  {","\n    \"value\": ");
+    formatted("[\n  {\n    \"other\": 2,","\n    \"value\": ");
+    formatted("{","\"value\":",true);
     auto batch = [&](const char * grammar, const char * text, bool dense) {
         std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> parser(
             llama_sampler_init_grammar(vocab,grammar,"root"),llama_sampler_free);

@@ -96,14 +96,26 @@ void llmcpu_bind_schema_rows(const common_sampler * s, llama_token anchor, const
 // The queue can move work between threads. Make and consume the guess
 // inside the same callback, using the live sampler after any rollback.
 thread_local std::vector<llama_token> llmcpu_schema_guess;
-void llmcpu_prepare_schema(const common_sampler * s, llama_token last, int limit) {
+void llmcpu_prepare_schema(const common_sampler * s, llama_token last, int limit, int generated) {
     llmcpu_schema_guess.clear();
     if (!s || !s->grmr || !llmcpu_plain_greedy(s,true)) return;
     if (s->rbudget) {
         const auto state = common_reasoning_budget_get_state(s->rbudget);
         if (state != REASONING_BUDGET_IDLE && state != REASONING_BUDGET_DONE) return;
     }
-    llmcpu_schema_guess = llmcpu_literal_draft(llmcpu_grammar_state(s->grmr), last, limit);
+    // A sampler may also contain the prompt. Only use the suffix of
+    // tokens generated in this request, including the current anchor.
+    static const bool indent=[] {
+        const auto * value=std::getenv("LLMCPU_SCHEMA_INDENT");
+        return !value || std::strcmp(value,"0")!=0;
+    }();
+    llama_tokens recent;
+    if (indent && generated>0 && !s->prev.empty() && s->prev.rat(0)==last) {
+        const int count=std::min({generated,64,int(s->prev.size())});
+        recent.reserve(count);
+        for (int i=count; i>0; --i) recent.push_back(s->prev.rat(i-1));
+    }
+    llmcpu_schema_guess = llmcpu_literal_draft(llmcpu_grammar_state(s->grmr), last, limit, recent);
 }
 
 // Only the server's target sampler can authorize a screened projection.

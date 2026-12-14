@@ -173,6 +173,12 @@ For a proposed sequence of up to 15 IDs, each output column assumes that all pro
 
 The runtime checks the actual input IDs against the sampled token and all staged proposals before using these row lists. A different order, shorter batch or replay takes the full path. Some chat templates reserve control tokens in other grammar branches. Those IDs cannot be guessed, while a printable key in the current branch remains eligible. The [sampler tests](../../tests/grammar.inc) exercise both cases.
 
+### Predicting indentation without changing the grammar
+
+A JSON answer can deliver the newline, leading spaces and an opening quote in three consecutive tokens. Predicting the key without that prefix can reject the same otherwise correct guess three times. When the model emits a bare opening brace, the [literal drafter](../../src/desktop/structured.cpp) tries a line break and two additional spaces. A sibling copies the preceding indentation. An inline object stays inline. The drafter checks these characters against a copy of the live grammar and tokenizes the proposed run together, so a token can include a space and quote. It stops before choosing an unconstrained digit.
+
+The last 64 generated IDs supply formatting hints. They come from the current sampler and are capped by the number already delivered in this request. A rollback therefore restores the hints with the sampler. The regular target check accepts or rejects each proposal. Corrections to a bad guess do not use any guesses past that position.
+
 ### Checking the highest scores first
 
 A grammar can fix the next characters without fixing how the model tokenizes them. [Grammar-as-a-Drafter](https://arxiv.org/abs/2611.28349) explores proposing runs of tokens from the grammar. Our single-token shortcut instead uses the scores already produced for the current position. It can also check a position inside a speculative block.
