@@ -50,14 +50,21 @@ def twin_dispatch(name, lines, width, mode):
         raise ValueError("Missing or unexpected two-row Q8_0 kernel")
 
 
-def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=False, transpose=False, twin=0):
+def slice_dispatch(name, lines, width, sliced):
+    if (type(sliced) != bool or (sliced and (name != "qwen4" or not 3 <= width <= 8))
+            or lines.count("llmcpu Q8_0_slice AVX-VNNI") != int(sliced)):
+        raise ValueError("Missing or unexpected carried Q8 activation slices")
+
+
+def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=False, transpose=False, twin=0, sliced=False):
     model = local.resolve_model(name)
     runs = []
     reference = []
     for width, mask in [(1, 0), *((w, m) for w in widths for m in masks)]:
         options = {"LLMCPU_STABLE": str(mask), "LLMCPU_Q4_PIPE": "8" if pipe and width>1 else "0"}
         options.update(LLMCPU_Q8_TRANSPOSE=str(TRANSPOSE_BITS[width]) if transpose and width>1 else "0",
-                       LLMCPU_Q8_DUAL="0", LLMCPU_Q8_TWIN=str(twin if width>1 else 0))
+                       LLMCPU_Q8_DUAL="0", LLMCPU_Q8_TWIN=str(twin if width>1 else 0),
+                       LLMCPU_Q8_SLICE=str(int(sliced and width>1)))
         if grouped_kv:
             options.update(LLMCPU_GROUPED_KV="1" if width > 1 else "0",
                            LLMCPU_VERIFY_BATCH="2", LLMCPU_PRIVATE_KV="2")
@@ -67,6 +74,7 @@ def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=Fa
         pipe_dispatch(name,record["evidence"],width,pipe and width>1)
         transpose_dispatch(name,record["evidence"],width,"transpose" if transpose and width>1 else None)
         twin_dispatch(name,record["evidence"],width,twin if width>1 else 0)
+        slice_dispatch(name,record["evidence"],width,sliced and width>1)
         paired_dispatch(name,record["evidence"],paired and width>1)
         if mask and f"llmcpu verification order {mask}" not in record["evidence"]:
             raise ValueError("Requested verification order was never selected")
@@ -82,7 +90,7 @@ def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=Fa
               f"changed rows {len(logits)}/64, top IDs {len(tops)}/64", flush=True)
         runs.append(dict(group=width, order=mask, different_top_positions=tops, different_logit_rows=logits,
                          **record))
-    return dict(name=name, model=model.name, prefix=prefix, runs=runs, grouped_kv=grouped_kv, paired=paired, pipe=pipe, transpose=transpose, twin=twin)
+    return dict(name=name, model=model.name, prefix=prefix, runs=runs, grouped_kv=grouped_kv, paired=paired, pipe=pipe, transpose=transpose, twin=twin, sliced=sliced)
 
 
 def report(folder):
@@ -97,7 +105,7 @@ def report(folder):
              "It cannot prove that every possible generation will be identical.", "",
              "| Model | Prefix | Group width | Order | Scores compared | Changed vectors | Changed top IDs |",
              "|---|---:|---:|---|---:|---:|---:|"]
-    grouped = paired = pipe = transpose = twin = None
+    grouped = paired = pipe = transpose = twin = sliced = None
     for path in sorted(folder.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         name, prefix, runs = data["name"], data["prefix"], data["runs"]
@@ -110,6 +118,10 @@ def report(folder):
                 lines[2:2] = ["Verification interleaves activation vectors in one or two panels and shares "
                               "one scale vector over the stripes in each panel. The direct reference "
                               "uses unmodified single-token Q8_0 products.", ""]
+            sliced = data.get("sliced",False)
+            if sliced:
+                lines[2:2] = ["P-cores split wide Q8_0 products into passes over up to 27 KiB of inputs. "
+                              "Only the final pass reduces the eight partial sums per token.", ""]
             twin = data.get("twin",0)
             if twin:
                 note = (" Wide matrices on P-cores share each input load and convert exact integers directly."
@@ -132,6 +144,9 @@ def report(folder):
             raise ValueError("Cannot combine paired and ordinary Q8_0 checks")
         if transpose != data.get("transpose",False) or (transpose and (paired or grouped or pipe)):
             raise ValueError("Cannot mix transposed verification with other checks")
+        if (type(data.get("sliced",False)) != bool or sliced != data.get("sliced",False)
+                or sliced and (not transpose or twin)):
+            raise ValueError("Use a single slice setting and a transposed verifier without two-row dispatch")
         if (twin != data.get("twin",0) or (twin and
                 (not transpose or [r["group"] for r in runs] != [1,4]))):
             raise ValueError("Use one two-row mode and the four-position verifier")
@@ -150,6 +165,7 @@ def report(folder):
             seen.add(key)
             transpose_dispatch(name,r["evidence"],r["group"],"transpose" if transpose and r["group"]>1 else None)
             twin_dispatch(name,r["evidence"],r["group"],twin if r["group"]>1 else 0)
+            slice_dispatch(name,r["evidence"],r["group"],sliced and r["group"]>1)
             if transpose and r["group"]>1 and r["order"]!=15:
                 raise ValueError("Transposed verification requires ordered reduction")
             pipe_dispatch(name,r["evidence"],r["group"],pipe and r["group"]>1)
@@ -185,6 +201,7 @@ if __name__ == "__main__":
     p.add_argument("--prefixes", type=int, nargs="+", default=[32, 248, 509])
     p.add_argument("--widths", type=int, nargs="+", default=[4, 8, 32])
     p.add_argument("--masks", type=int, nargs="+", default=[0, 15])
+    p.add_argument("--sliced", action="store_true", help="Check wide Q8_0 inputs on P-cores with --transpose --widths 3 through 8")
     p.add_argument("--twin", type=int, choices=[1,2], default=0, help="Check the two-row Q8_0 path with --transpose --widths 4")
     p.add_argument("--transpose", action="store_true", help="Check transposed Qwen4 activations at widths 2 through 8")
     p.add_argument("--pipe", action="store_true", help="Check joined Qwen4 experts for widths 2 through 8")
@@ -198,6 +215,8 @@ if __name__ == "__main__":
     else:
         if args.pipe and (args.models != ["qwen4"] or max(args.widths)>8):
             p.error("Joined experts require Qwen4 and --widths between 2 and 8")
+        if args.sliced and (not args.transpose or args.twin or min(args.widths)<3):
+            p.error("Use --sliced with --transpose, 3-8 positions and no --twin")
         if args.twin and (not args.transpose or args.widths != [4]):
             p.error("Use --twin with --transpose and --widths 4")
         if args.transpose and (args.grouped_kv or args.paired or args.pipe or args.models != ["qwen4"]
@@ -219,5 +238,5 @@ if __name__ == "__main__":
                 file = args.out / f"{model}-p{prefix:03d}.json"
                 if file.exists():
                     raise FileExistsError(file)
-                result = compare(model, prefix, args.widths, args.masks, args.grouped_kv, args.paired, args.pipe, args.transpose, args.twin)
+                result = compare(model, prefix, args.widths, args.masks, args.grouped_kv, args.paired, args.pipe, args.transpose, args.twin, args.sliced)
                 file.write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")

@@ -1990,6 +1990,24 @@ class ReversibleWeights(unittest.TestCase):
             bench.operator_description(records + [dict(engine="cpu-auto")])
         self.assertEqual(bench.operator_description([dict(engine="cpu")]), [])
 
+    def test_sliced_q8_products_need_their_own_dispatch(self):
+        trace = ["llmcpu Q8_0_slice AVX-VNNI"]
+        opts = dict(model="qwen4", transpose_mtp=3, sliced=True)
+        check_verification.slice_dispatch("qwen4",[],1,False)
+        for width in range(3,9):
+            kinds = bench_layouts.data_modes(dict(opts,transpose_mtp=width-1))
+            self.assertEqual(kinds,["cpu-transpose","cpu-sliced"])
+            check_verification.slice_dispatch("qwen4",trace,width,True)
+        for change in (dict(transpose_mtp=None),dict(transpose_mtp=1),dict(model="inkling2"),
+                       dict(trim_mtp=7),dict(twin=True)):
+            with self.assertRaises(ValueError):
+                bench_layouts.data_modes(dict(opts,**change))
+        for name,lines,width,flag in (("inkling2",trace,4,True),("qwen4",trace,2,True),
+                                     ("qwen4",[],8,True),("qwen4",trace*2,4,True),
+                                     ("qwen4",trace,4,False),("qwen4",trace,4,1)):
+            with self.assertRaises(ValueError):
+                check_verification.slice_dispatch(name,lines,width,flag)
+
     def test_four_position_second_row_requires_correct_kernel(self):
         opts = dict(model="qwen4",transpose_mtp=3,twin=True)
         self.assertEqual(bench_layouts.data_modes(opts),["cpu-transpose","cpu-twin","cpu-integer"])

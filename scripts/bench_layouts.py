@@ -47,6 +47,8 @@ def data_modes(data):
     if data.get("build_mtp") is not None and (not data.get("builds") or data.get("model") != "qwen4" or
                                                data["build_mtp"] not in (1, 3)):
         raise ValueError("Use one or three Qwen4 MTP guesses with a saved CPU build")
+    if data.get("sliced") and (data.get("twin") or data.get("transpose_mtp") not in range(2,8)):
+        raise ValueError("Choose two through seven guesses for the sliced comparison")
     if data.get("twin") and data.get("transpose_mtp")!=3:
         raise ValueError("Use the two-row comparison with three guesses")
     trim = data.get("trim_mtp")
@@ -64,6 +66,8 @@ def data_modes(data):
                 any(data.get(k) for k in ("builds","draft_q40","q5","dense","combined","tiles","routed",
                                           "diagonal","core_groups","panels","operators","vocabulary","prefetch"))):
             raise ValueError("Use one to seven Qwen4 guesses to compare activation layouts")
+        if data.get("sliced"):
+            return ["cpu-transpose", "cpu-sliced"]
         if data.get("twin"):
             return list(TWIN_MODES)
         return ["cpu","cpu-dual","cpu-transpose"] if transpose in (1,3) else ["cpu","cpu-transpose"]
@@ -180,11 +184,12 @@ def validate(data):
         elif data.get("trim_mtp"):
             trim_evidence(kind,item,data["trim_mtp"])
         elif data.get("transpose_mtp"):
-            from check_verification import transpose_dispatch, twin_dispatch
+            from check_verification import transpose_dispatch, twin_dispatch, slice_dispatch
             guesses=data["transpose_mtp"]
-            layout = "transpose" if kind in TWIN_MODES else "dual" if kind=="cpu-dual" else None
+            layout = "transpose" if kind in TWIN_MODES or kind=="cpu-sliced" else "dual" if kind=="cpu-dual" else None
             transpose_dispatch("qwen4",lines,guesses+1,layout)
             twin_dispatch("qwen4",lines,guesses+1,TWIN_MODES.get(kind,0))
+            slice_dispatch("qwen4",lines,guesses+1,kind=="cpu-sliced")
             draft_evidence("recent",kind,item,guesses)
         elif data.get("pipe_mtp"):
             draft_evidence("recent",kind,item,data["pipe_mtp"],pipe=True)
@@ -253,6 +258,8 @@ def run(name, args):
     if guesses is not None:
         data["build_mtp"] = guesses
         draft = "recent"
+    if getattr(args, "sliced", False):
+        data["sliced"] = True
     if getattr(args, "twin", False):
         data["twin"] = True
     if getattr(args, "trim_mtp", None) is not None:
@@ -285,8 +292,9 @@ def run(name, args):
                 from check_verification import TRANSPOSE_BITS
                 mode=str(TRANSPOSE_BITS[guesses+1])
                 os.environ["LLMCPU_Q8_DUAL"] = mode if kind=="cpu-dual" else "0"
-                os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind in TWIN_MODES else "0"
+                os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind in TWIN_MODES or kind=="cpu-sliced" else "0"
                 os.environ["LLMCPU_Q8_TWIN"] = str(TWIN_MODES.get(kind,0))
+                os.environ["LLMCPU_Q8_SLICE"] = "1" if kind=="cpu-sliced" else "0"
             if data.get("trim_mtp"):
                 os.environ["LLMCPU_Q8_TRANSPOSE"] = str(TRIM_MASKS[kind])
             if kind == "cpu-pipe":
@@ -405,6 +413,13 @@ def render(files):
                  "Transpose shares a weight load between two panels with independent scale vectors. ") +
                 "Output tokens and both proposal and "
                 "acceptance counts must agree in every trial.")
+    if any(d.get("sliced") for d in records):
+        if not all(d.get("sliced") for d in records):
+            raise ValueError("Separate sliced and ordinary comparisons")
+        title = f"Qwen4 transposed Q8 inputs with up to {limit} guesses"
+        note = ("Both variants transpose the same inputs. Sliced keeps up to 27 KiB of the input "
+                "panels in each pass on P-cores when the full panels occupy at least 48 KiB. "
+                "Both require identical tokens and counts of proposed and accepted guesses.")
     if any(d.get("twin") for d in records):
         if not all(d.get("twin") for d in records):
             raise ValueError("Separate two-row and single-row comparisons")
@@ -512,6 +527,7 @@ if __name__ == "__main__":
     vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
     p.add_argument("--build-mtp", type=int, choices=[1, 3], help="Use a fixed Qwen4 MTP limit on both builds")
     vocab.add_argument("--trim-mtp", type=int, choices=[7,15], help="Compare Q8_0 layouts with cost-based Qwen4 verification lengths")
+    p.add_argument("--sliced", action="store_true", help="Compare wide Q8 panels with --transpose-mtp 2 through 7")
     p.add_argument("--twin", action="store_true", help="Compare two-row loops with --transpose-mtp 3")
     vocab.add_argument("--transpose-mtp", type=int, choices=range(1,8), help="Compare Q8_0 activation layouts with up to seven Qwen4 guesses")
     vocab.add_argument("--pipe-mtp", type=int, choices=[1, 3, 7], help="Isolate joined experts with fixed Qwen4 MTP guesses")
