@@ -313,6 +313,10 @@ The server drops speculative key and value rows before it runs the target. Only 
 
 The [native test](../../tests/kquants.cpp) compares decisions against 16,384 exhaustive searches over both models, varying confidence, time already paid, target cost, maximum length and minimum length. This verifies the arithmetic. The estimates still have to earn their cost on live requests.
 
+The [Qwen4 comparison](latency-trim.md#qwen4) used three requests per case, with fresh prompt processing every time. All 60 draft completions matched the direct CPU token IDs. At 32 → 64, recent candidates plus the 15-token trim policy finished in 2.264 s versus 3.294 s direct and 2.307 s with the same budget and no trimming. For copying, the corresponding times were 1.215, 2.712 and 1.254 s. For code, keeping the full budgeted prefix was faster at 2.292 s versus 2.329 s. The incremental effect of trimming was small relative to the gain from verified drafting itself.
+
+In the 15-token trim process the server shortened 94 of 263 windows, including 15 emptied windows. It sent 716 of 810 guessed tokens on to verification. These trace counts include the startup chat and may precede an output-length cap. The table uses only the timed requests and counts the proposals actually offered.
+
 ### Choosing after a complete block
 
 Inkling 2 produces one block of up to seven guesses in a single DSpark call. Every score is already available when the first guess is examined. The `--draft-block` policy reads the confidence for each position, applies the request-local calibration and compares the expected progress per microsecond for every eligible prefix. The target verification cost varies with the prefix length. Every option pays the same block generation cost, including the choice to discard the entire block and compute just one target token. Ties go to the shorter prefix. The first untested token and its successors contribute no training observations.

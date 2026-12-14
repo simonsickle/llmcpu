@@ -1,0 +1,406 @@
+{
+  "model": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+  "engine": "cpu",
+  "threads": 8,
+  "mask": "0x5555",
+  "batch": {
+    "threads": 24,
+    "mask": "0xffff5555",
+    "strict": true,
+    "min_tokens": 192,
+    "expert_rows": 64,
+    "expert_strip": 32,
+    "matrix_rows": 64
+  },
+  "host_experts": null,
+  "projection": null,
+  "screen_quad": false,
+  "draft_budget": false,
+  "draft_block": false,
+  "draft_trim": false,
+  "draft_span": null,
+  "draft_scan": false,
+  "draft_extend": false,
+  "checkpoints_disabled": true,
+  "ctx": 4096,
+  "draft": null,
+  "draft_tokens": null,
+  "draft_min": null,
+  "draft_p_min": null,
+  "draft_adaptive": false,
+  "draft_joint": null,
+  "ubatch_size": null,
+  "setup_s": 0.6272373000101652,
+  "weights": "adaptive",
+  "first_chat": {
+    "text": "Paris",
+    "ttft_s": 0.5829746000090381,
+    "visible_s": 0.5829746000090381,
+    "wall_s": 0.6390087000036146,
+    "finish": "stop",
+    "timings": {
+      "cache_n": 0,
+      "prompt_n": 37,
+      "prompt_ms": 581.597,
+      "prompt_per_token_ms": 15.718837837837837,
+      "prompt_per_second": 63.617934755509395,
+      "predicted_n": 2,
+      "predicted_ms": 55.966,
+      "predicted_per_token_ms": 55.966,
+      "predicted_per_second": 17.867991280420256
+    },
+    "output_chunks": 1,
+    "chunk_gap_max_ms": null,
+    "start_to_finish_s": 1.266258600007859,
+    "start_to_visible_s": 1.2102245000132825
+  },
+  "cells": [
+    {
+      "case": "32",
+      "input_tokens": 32,
+      "output_tokens": 64,
+      "input_sha256": "ee517711bdb41b0653abcc781d49d881c4200c25c40522ecb72f7437538768ab",
+      "median": {
+        "wall_s": 3.293703400006052,
+        "ttft_s": 0.2799449000012828,
+        "visible_s": 0.2799449000012828,
+        "itl_median_ms": 45.509000003221445,
+        "itl_p95_ms": 58.4311999991769,
+        "itl_max_ms": 77.67329999478534,
+        "prompt_ms": 278.883,
+        "predicted_per_second": 20.574270340033905
+      },
+      "trials": [
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 32,
+            "prompt_ms": 442.498,
+            "prompt_per_token_ms": 13.8280625,
+            "prompt_per_second": 72.31671103598208,
+            "predicted_n": 64,
+            "predicted_ms": 3177.919,
+            "predicted_per_token_ms": 50.44315873015873,
+            "predicted_per_second": 19.824293822466842
+          },
+          "ttft_s": 0.44324489998689387,
+          "visible_s": 0.44324489998689387,
+          "wall_s": 3.6214158999937354,
+          "itl_median_ms": 49.18080000788905,
+          "itl_p95_ms": 58.4311999991769,
+          "itl_max_ms": 67.01640000392217,
+          "output_sha256": "a7826ba5c928c21e493d5744a32ebc78e2c13ad523147ca3feaf4ec0971ef868"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 32,
+            "prompt_ms": 230.379,
+            "prompt_per_token_ms": 7.19934375,
+            "prompt_per_second": 138.9015491863408,
+            "predicted_n": 64,
+            "predicted_ms": 3062.077,
+            "predicted_per_token_ms": 48.604396825396826,
+            "predicted_per_second": 20.574270340033905
+          },
+          "ttft_s": 0.23128940000606235,
+          "visible_s": 0.23128940000606235,
+          "wall_s": 3.293703400006052,
+          "itl_median_ms": 45.42639999999665,
+          "itl_p95_ms": 63.65650000225287,
+          "itl_max_ms": 83.49039999302477,
+          "output_sha256": "a7826ba5c928c21e493d5744a32ebc78e2c13ad523147ca3feaf4ec0971ef868"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 32,
+            "prompt_ms": 278.883,
+            "prompt_per_token_ms": 8.71509375,
+            "prompt_per_second": 114.74345872641933,
+            "predicted_n": 64,
+            "predicted_ms": 2941.791,
+            "predicted_per_token_ms": 46.69509523809524,
+            "predicted_per_second": 21.41552544011454
+          },
+          "ttft_s": 0.2799449000012828,
+          "visible_s": 0.2799449000012828,
+          "wall_s": 3.221972999992431,
+          "itl_median_ms": 45.509000003221445,
+          "itl_p95_ms": 51.619199992273934,
+          "itl_max_ms": 77.67329999478534,
+          "output_sha256": "a7826ba5c928c21e493d5744a32ebc78e2c13ad523147ca3feaf4ec0971ef868"
+        }
+      ]
+    },
+    {
+      "case": "256",
+      "input_tokens": 256,
+      "output_tokens": 64,
+      "input_sha256": "daa5c79c28bdf24c8819dd6ca3209e68d4fb6c84ac8ca3ffa6678ae9d1588dde",
+      "median": {
+        "wall_s": 4.306012300003204,
+        "ttft_s": 1.359697399995639,
+        "visible_s": 1.359697399995639,
+        "itl_median_ms": 46.21929999848362,
+        "itl_p95_ms": 52.70829999062698,
+        "itl_max_ms": 54.36100000224542,
+        "prompt_ms": 1337.464,
+        "predicted_per_second": 20.996486587910958
+      },
+      "trials": [
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 256,
+            "prompt_ms": 1578.233,
+            "prompt_per_token_ms": 6.16497265625,
+            "prompt_per_second": 162.20672106083197,
+            "predicted_n": 64,
+            "predicted_ms": 3000.502,
+            "predicted_per_token_ms": 47.62701587301587,
+            "predicted_per_second": 20.996486587910958
+          },
+          "ttft_s": 1.5915546000032919,
+          "visible_s": 1.5915546000032919,
+          "wall_s": 4.592357500005164,
+          "itl_median_ms": 47.01369999384042,
+          "itl_p95_ms": 52.70829999062698,
+          "itl_max_ms": 54.36100000224542,
+          "output_sha256": "86e45bc65fbc20cce9c5e69415a911d453ff7a695d2bc1b1ac8c933c23d488fc"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 256,
+            "prompt_ms": 1285.011,
+            "prompt_per_token_ms": 5.01957421875,
+            "prompt_per_second": 199.22008449733116,
+            "predicted_n": 64,
+            "predicted_ms": 3008.631,
+            "predicted_per_token_ms": 47.756047619047614,
+            "predicted_per_second": 20.939756321064298
+          },
+          "ttft_s": 1.2970695000112755,
+          "visible_s": 1.2970695000112755,
+          "wall_s": 4.306012300003204,
+          "itl_median_ms": 46.21929999848362,
+          "itl_p95_ms": 55.76360000122804,
+          "itl_max_ms": 61.32800001068972,
+          "output_sha256": "86e45bc65fbc20cce9c5e69415a911d453ff7a695d2bc1b1ac8c933c23d488fc"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 256,
+            "prompt_ms": 1337.464,
+            "prompt_per_token_ms": 5.22446875,
+            "prompt_per_second": 191.40702104879085,
+            "predicted_n": 64,
+            "predicted_ms": 2913.969,
+            "predicted_per_token_ms": 46.25347619047619,
+            "predicted_per_second": 21.619996643752902
+          },
+          "ttft_s": 1.359697399995639,
+          "visible_s": 1.359697399995639,
+          "wall_s": 4.2740842000057455,
+          "itl_median_ms": 45.410299993818626,
+          "itl_p95_ms": 51.879300008295104,
+          "itl_max_ms": 52.820700002484955,
+          "output_sha256": "86e45bc65fbc20cce9c5e69415a911d453ff7a695d2bc1b1ac8c933c23d488fc"
+        }
+      ]
+    },
+    {
+      "case": "code",
+      "input_tokens": 21,
+      "output_tokens": 96,
+      "input_sha256": "3c2759f8572cc05f2112ffbb724e6851fba0c49d02e0f2c8f30ac9f4715f9794",
+      "median": {
+        "wall_s": 4.654798599993228,
+        "ttft_s": 0.19266020000213757,
+        "visible_s": 0.19266020000213757,
+        "itl_median_ms": 45.30329999397509,
+        "itl_p95_ms": 51.951800007373095,
+        "itl_max_ms": 80.77380000031553,
+        "prompt_ms": 172.508,
+        "predicted_per_second": 21.291793268790062
+      },
+      "trials": [
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 21,
+            "prompt_ms": 212.105,
+            "prompt_per_token_ms": 10.100238095238094,
+            "prompt_per_second": 99.00756700690697,
+            "predicted_n": 96,
+            "predicted_ms": 4644.531,
+            "predicted_per_token_ms": 48.8898,
+            "predicted_per_second": 20.454164263302367
+          },
+          "ttft_s": 0.22783819999312982,
+          "visible_s": 0.22783819999312982,
+          "wall_s": 4.8726344000024255,
+          "itl_median_ms": 46.66910000378266,
+          "itl_p95_ms": 59.34300000080839,
+          "itl_max_ms": 103.54349999397527,
+          "output_sha256": "80eba348489755a9129faa26602e573629950e577c15c86b56af3c1945ed9c7e"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 21,
+            "prompt_ms": 172.508,
+            "prompt_per_token_ms": 8.214666666666668,
+            "prompt_per_second": 121.73348482389221,
+            "predicted_n": 96,
+            "predicted_ms": 4461.813,
+            "predicted_per_token_ms": 46.966452631578946,
+            "predicted_per_second": 21.291793268790062
+          },
+          "ttft_s": 0.19266020000213757,
+          "visible_s": 0.19266020000213757,
+          "wall_s": 4.654798599993228,
+          "itl_median_ms": 45.30329999397509,
+          "itl_p95_ms": 51.951800007373095,
+          "itl_max_ms": 80.77380000031553,
+          "output_sha256": "80eba348489755a9129faa26602e573629950e577c15c86b56af3c1945ed9c7e"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 21,
+            "prompt_ms": 171.59,
+            "prompt_per_token_ms": 8.17095238095238,
+            "prompt_per_second": 122.38475435631447,
+            "predicted_n": 96,
+            "predicted_ms": 4348.999,
+            "predicted_per_token_ms": 45.77893684210526,
+            "predicted_per_second": 21.84410711522353
+          },
+          "ttft_s": 0.19033339999441523,
+          "visible_s": 0.19033339999441523,
+          "wall_s": 4.539691300000413,
+          "itl_median_ms": 45.11000000638887,
+          "itl_p95_ms": 51.09710000397172,
+          "itl_max_ms": 57.72100000467617,
+          "output_sha256": "80eba348489755a9129faa26602e573629950e577c15c86b56af3c1945ed9c7e"
+        }
+      ]
+    },
+    {
+      "case": "copy",
+      "input_tokens": 88,
+      "output_tokens": 48,
+      "input_sha256": "007e11a1179efb8d58d3d1791d2d9c4a58350a29cef090bce28c74e75682f537",
+      "median": {
+        "wall_s": 2.712474600004498,
+        "ttft_s": 0.5389054999977816,
+        "visible_s": 0.5389054999977816,
+        "itl_median_ms": 44.916200000443496,
+        "itl_p95_ms": 50.41880000499077,
+        "itl_max_ms": 57.565499999327585,
+        "prompt_ms": 522.792,
+        "predicted_per_second": 21.62565078254948
+      },
+      "trials": [
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 88,
+            "prompt_ms": 522.792,
+            "prompt_per_token_ms": 5.940818181818182,
+            "prompt_per_second": 168.32698281534527,
+            "predicted_n": 48,
+            "predicted_ms": 2173.345,
+            "predicted_per_token_ms": 46.2413829787234,
+            "predicted_per_second": 21.62565078254948
+          },
+          "ttft_s": 0.5389054999977816,
+          "visible_s": 0.5389054999977816,
+          "wall_s": 2.712474600004498,
+          "itl_median_ms": 45.53740000119433,
+          "itl_p95_ms": 50.41880000499077,
+          "itl_max_ms": 52.107799987425096,
+          "output_sha256": "0643213efc2588ad47b0266b60332c8d5a0d3292e33e83ca17b3443b7bdd5c16"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 88,
+            "prompt_ms": 532.603,
+            "prompt_per_token_ms": 6.052306818181818,
+            "prompt_per_second": 165.2262567052758,
+            "predicted_n": 48,
+            "predicted_ms": 2154.211,
+            "predicted_per_token_ms": 45.834276595744676,
+            "predicted_per_second": 21.817732803332635
+          },
+          "ttft_s": 0.5557392000046093,
+          "visible_s": 0.5557392000046093,
+          "wall_s": 2.7101621000037994,
+          "itl_median_ms": 44.862800001283176,
+          "itl_p95_ms": 51.78870000236202,
+          "itl_max_ms": 57.565499999327585,
+          "output_sha256": "0643213efc2588ad47b0266b60332c8d5a0d3292e33e83ca17b3443b7bdd5c16"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 88,
+            "prompt_ms": 500.573,
+            "prompt_per_token_ms": 5.688329545454545,
+            "prompt_per_second": 175.79853487902864,
+            "predicted_n": 48,
+            "predicted_ms": 2216.022,
+            "predicted_per_token_ms": 47.14940425531915,
+            "predicted_per_second": 21.209175721179662
+          },
+          "ttft_s": 0.5014499999961117,
+          "visible_s": 0.5014499999961117,
+          "wall_s": 2.7177630999940448,
+          "itl_median_ms": 44.916200000443496,
+          "itl_p95_ms": 50.07040000054985,
+          "itl_max_ms": 129.36679999984335,
+          "output_sha256": "0643213efc2588ad47b0266b60332c8d5a0d3292e33e83ca17b3443b7bdd5c16"
+        }
+      ]
+    }
+  ],
+  "runtime": "bin",
+  "evidence": [
+    "llmcpu parallel BPE vocabulary",
+    "llmcpu mapped 12147781192546697537.pack 18119393280 bytes",
+    "0.00.173.782 I load_tensors:   CPU_Mapped model buffer size =     0.03 MiB",
+    "0.00.173.788 I load_tensors:   CPU_Mapped model buffer size =     0.12 MiB",
+    "0.00.173.789 I load_tensors:   CPU_Mapped model buffer size =     1.06 MiB",
+    "0.00.173.789 I load_tensors:   CPU_Mapped model buffer size =     2.12 MiB",
+    "0.00.173.790 I load_tensors:   CPU_Mapped model buffer size =     0.03 MiB",
+    "0.00.173.790 I load_tensors:   CPU_Mapped model buffer size =     2.00 MiB",
+    "0.00.173.790 I load_tensors:   CPU_Mapped model buffer size =     4.00 MiB",
+    "0.00.173.791 I load_tensors:   CPU_Mapped model buffer size =     1.06 MiB",
+    "0.00.173.791 I load_tensors:   CPU_Mapped model buffer size =   271.98 MiB",
+    "0.00.173.791 I load_tensors:   CPU_Mapped model buffer size =  2814.34 MiB",
+    "0.00.173.792 I load_tensors:   CPU_REPACK model buffer size = 17280.00 MiB",
+    "0.00.173.792 I load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB",
+    "llmcpu thread sync mode 3",
+    "llmcpu thread sync mode 3",
+    "llmcpu 32_value_rows AVX-VNNI",
+    "llmcpu activation_offsets AVX-VNNI",
+    "llmcpu 32_value_groups AVX-VNNI",
+    "llmcpu BF16 AVX2-FMA",
+    "llmcpu gated delta AVX2-FMA",
+    "llmcpu residual injection AVX2",
+    "llmcpu expert_tasks AVX-VNNI",
+    "llmcpu Q4_K AVX-VNNI",
+    "llmcpu Q4_K_expert_pair AVX-VNNI",
+    "llmcpu F32 AVX2-FMA",
+    "llmcpu ordered prompt panel",
+    "llmcpu Q4_K_expert_triple AVX-VNNI",
+    "llmcpu Q4_K_expert_quad AVX-VNNI",
+    "llmcpu Q4_K_expert_headers AVX-VNNI",
+    "llmcpu greedy AVX2",
+    "llmcpu selected expert read-ahead"
+  ]
+}
