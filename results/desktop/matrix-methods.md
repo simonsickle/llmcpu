@@ -236,6 +236,12 @@ First-token time can increase even as the last token arrives earlier. The verifi
 
 The [biased](verification-twin1.md) and [integer](verification-twin2.md) variants each matched 47,677,440 scores. In [warm requests](layouts-twin.md) at 32 → 64, the single-row transpose took 2.207 s, versus 2.315 s and 2.309 s with two rows. At 256 → 64, those times were 3.628 s, 3.767 s and 3.742 s. Single-row won 21 of 24 pairs against the biased variant and 20 of 24 against integer. It remains the preferred implementation.
 
+### Fitting wide inputs in L1
+
+When the transposed Q8_0 inputs occupy at least 48 KiB, reading them again for each row can bring data back from L2. The [P-core experiment](../../src/desktop/dispatch.cpp) limits each pass to 27 KiB of inputs. Another 8 KiB holds the eight unreduced floating point lanes of each product for up to 32 rows and eight tokens. The next pass resumes those sums in the same order. The [AVX-VNNI kernels](../../src/desktop/kquants.S) reduce the eight lanes only after the last pass. The E-cores keep the original row traversal.
+
+The [score check](verification-sliced.md) covered 286,064,640 values at three prompt lengths and six group widths. Every score matched. Against the existing transposed kernel, smaller inputs won 6 of 16 paired requests with [three guesses](layouts-sliced3.md) and 5 of 16 with [seven guesses](layouts-sliced7.md). For three guesses at 256 → 64, the median rose from 3.634 to 3.698 seconds. With seven guesses and the same sizes the medians were 4.430 and 4.401 seconds. The extra stores and reloads can offset the benefit of smaller passes. The latency preset leaves this option off.
+
 ### Sequential Q5 and Q8 rows
 
 For a block of signed weights `w` and signed byte activations `x`, use `Σ wx = Σ (w+z)x − z Σ x` with `z=16` for Q5_0 or `128` for Q8_0. Each lane sums four consecutive products. Compute eight activation corrections once for the whole strip of rows. The correction starts at the FP32 bit pattern of 12,582,912 minus the signed offset. AVX-VNNI adds the integer dot directly to these bits. A four-byte signed dot stays within ±65,536. Around 12,582,912 the FP32 spacing is exactly one, so subtracting that constant recovers the signed integer exactly. The same update runs on every block, preserving the FP32 FMA order across blocks and the final eight-lane reduction.

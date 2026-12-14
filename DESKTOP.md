@@ -370,6 +370,8 @@ For Q8_0 prompts with at least 192 positions, `LLMCPU_Q8_REUSE=1` schedules succ
 
 Use `--transpose-mtp 3 --twin --rounds 12` to [compare one and two output rows](results/desktop/layouts-twin.md). `LLMCPU_Q8_TWIN=1` shares the correction. Mode `2` also converts signed sums directly on wide P-core products. Both require the four-position bit of `LLMCPU_Q8_TRANSPOSE`. The one-row implementation was faster for complete requests.
 
+`--transpose-mtp 3 --sliced --rounds 8` tests splitting the inner dimension into [smaller inputs and partial sums](results/desktop/matrix-methods.md#fitting-wide-inputs-in-l1). `LLMCPU_Q8_SLICE=1` enables it for wide P-core products with transposed inputs. It matched the original scores and lost more complete requests than it won.
+
 For separate scheduling tests use `--diagonal` to share activation broadcasts across neighboring rows, `--panels shape` to select Q8 tiles by dimension, or `--panels carry` to retain all partial sums between chunks of a long inner dimension. The BF16 staging options are `--panels weights tokens balanced`. With `--core-groups` each number is a worker count per expert for Q4_K and Q5_0/Q8_0 respectively. Zero keeps the original scheduler for that type.
 
 ## What the assembly changes
