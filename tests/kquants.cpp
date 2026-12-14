@@ -63,6 +63,7 @@ void llmcpu_screen3_quad(int, float *, const void *, const void *, int, size_t);
 int llmcpu_sign_dot(int, const uint8_t *, const int8_t *);
 void llmcpu_pack(int, void *, const void *, size_t, int);
 void llmcpu_q4k(int, float *, const void *, const void *, int);
+void llmcpu_q6k_five(int, float *, const void *, const void *, int);
 void llmcpu_q6k_eight(int, float *, const void *, const void *, int);
 void llmcpu_q6k_quad(int, float *, const void *, const llmcpu_row *);
 void llmcpu_q6k(int, float *, const void *, const void *);
@@ -577,6 +578,18 @@ static void exercise(int blocks, int tiles, int pattern, bool bench) {
         for (int j=0; j<tiles; ++j)
             stock_q6k(blocks*256, baseline6.data()+1+n*tiles+j, 0, q6.data()+blocks*j, 0, row, 0, 1);
     }
+    auto five = [&] {
+        float values[7]={-3.f,0.f,0.f,0.f,0.f,0.f,3.f};
+        for (int j=0; j<tiles; ++j) {
+            llmcpu_q6k_five(blocks, values+1, q6.data()+blocks*j, inputs6.data(), step6*sizeof(block_q8_K));
+            if (values[0]!=-3.f || values[6]!=3.f) std::exit(2);
+            for (int n=0; n<5; ++n) eight6[n].output[j] = values[n+1];
+        }
+    };
+    five();
+    auto expected5=baseline6;
+    std::fill(expected5.begin()+1+5*tiles,expected5.end(),123.f);
+    compare("Q6_K five", blocks, expected5, output6);
     auto eight = [&] {
         alignas(32) float scratch[64];
         for (int j=0; j<tiles; ++j) {
@@ -597,6 +610,16 @@ static void exercise(int blocks, int tiles, int pattern, bool bench) {
         std::printf("K=%d Q6_K two GEMVs -> pair %.3f -> %.3f ms (%.2fx)\n", blocks*256, t1, t2, t1/t2);
         const double t4 = time_it(grouped6, reps);
         std::printf("K=%d Q6_K two pairs -> quad %.3f -> %.3f ms (%.2fx)\n", blocks*256, t2*2, t4, t2*2/t4);
+        auto four_one = [&] {
+            for (int j=0; j<tiles; ++j) {
+                float values[4];
+                llmcpu_q6k_quad(blocks,values,q6.data()+blocks*j,eight6);
+                for (int n=0; n<4; ++n) eight6[n].output[j]=values[n];
+                llmcpu_q6k(blocks,eight6[4].output+j,q6.data()+blocks*j,eight6[4].input);
+            }
+        };
+        const double t41=time_it(four_one,reps/2+1), t5=time_it(five,reps/2+1);
+        std::printf("K=%d Q6_K quad+single -> five %.3f -> %.3f ms (%.2fx)\n", blocks*256,t41,t5,t41/t5);
         auto two_quads = [&] {
             for (int n : {0, 4}) {
                 for (int j=0; j<tiles; ++j) {

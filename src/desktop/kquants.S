@@ -4294,6 +4294,93 @@ entry llmcpu_q6k_quad,0
     reduce_rows 0,1,2,3,0
 finish llmcpu_q6k_quad
 
+// Five input vectors, e.g. one anchor and four DSpark guesses. Keep all
+// five integer and five FP32 chains live. The other six YMM registers
+// decode one half of the Q6_K block and broadcast each scale pair.
+.macro five6_take reg,addr,offset
+    vpmaddubsw ymm15,ymm13,[\addr+4+\offset]
+    {vex} vpdpwssd ymm\reg,ymm15,ymm14
+.endm
+
+.macro five6_half off,lane
+    vpmovsxbw ymm10,[r8+192]
+    vperm2i128 ymm10,ymm10,ymm10,\lane
+    vmovdqu ymm12,[r8+128+32*\off]
+    .irp idx,0,2,1,3
+        .if \idx == 0 || \idx == 1
+            vmovdqu ymm11,[r8+64*\off+32*\idx]
+            vpand ymm13,ymm11,[rip+.Lnibbles]
+            vpsllw ymm14,ymm12,4-2*\idx
+            vpand ymm14,ymm14,[rip+.Lsix_high]
+        .else
+            vpsrlw ymm13,ymm11,4
+            vpand ymm13,ymm13,[rip+.Lnibbles]
+            .if \idx == 2
+                vpand ymm14,ymm12,[rip+.Lsix_high]
+            .else
+                vpsrlw ymm14,ymm12,2
+                vpand ymm14,ymm14,[rip+.Lsix_high]
+            .endif
+        .endif
+        vpor ymm13,ymm13,ymm14
+        vpshufb ymm14,ymm10,[rip+.Lscale6+32*\idx]
+        five6_take 5,r9,128*\off+32*\idx
+        five6_take 6,r9+r10,128*\off+32*\idx
+        five6_take 7,r9+2*r10,128*\off+32*\idx
+        five6_take 8,r11,128*\off+32*\idx
+        five6_take 9,r11+r10,128*\off+32*\idx
+    .endr
+.endm
+
+.macro five6_bias reg,addr
+    vpmaddwd ymm\reg,ymm10,[\addr+260]
+    vpslld ymm\reg,ymm\reg,5
+    vpsubd ymm\reg,ymm15,ymm\reg
+.endm
+
+.macro five6_add n,reg,addr
+    vbroadcastss ymm11,[\addr]
+    vcvtdq2ps ymm\reg,ymm\reg
+    vmulps ymm11,ymm11,ymm10
+    vfmadd231ps ymm\n,ymm\reg,ymm11
+.endm
+
+// (blocks, scores[5], Q6_K weights, Q8_K inputs, input stride in bytes)
+entry llmcpu_q6k_five,1
+    lea r11,[r9+2*r10]
+    add r11,r10
+    .irp i,0,1,2,3,4
+        vxorps ymm\i,ymm\i,ymm\i
+    .endr
+.p2align 5
+.Lblock6_five:
+    vpmovsxbw ymm10,[r8+192]
+    vpxor ymm15,ymm15,ymm15
+    five6_bias 5,r9
+    five6_bias 6,r9+r10
+    five6_bias 7,r9+2*r10
+    five6_bias 8,r11
+    five6_bias 9,r11+r10
+    five6_half 0,0x00
+    five6_half 1,0x11
+    vpbroadcastw xmm10,[r8+208]
+    vcvtph2ps ymm10,xmm10
+    five6_add 0,5,r9
+    five6_add 1,6,r9+r10
+    five6_add 2,7,r9+2*r10
+    five6_add 3,8,r11
+    five6_add 4,9,r11+r10
+    add r8,210
+    add r9,292
+    add r11,292
+    dec ecx
+    jne .Lblock6_five
+    reduce_rows 0,1,2,3,0
+    vmovaps ymm0,ymm4
+    add rdx,16
+    reduce8
+finish llmcpu_q6k_five
+
 // For a regular input matrix, hold eight integer accumulators and use
 // three pointer bases for all eight rows. Spill only the floating point
 // sums, once per 256-weight block. The caller owns 256 bytes of scratch.

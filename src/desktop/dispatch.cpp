@@ -32,6 +32,7 @@ void llmcpu_q4k(int, float *, const void *, const void *, int);
 void llmcpu_q4k_records(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_quad_prepared(int, float *, const void *, const void *, int, void *);
+void llmcpu_q6k_five(int, float *, const void *, const void *, int);
 void llmcpu_q6k_eight(int, float *, const void *, const void *, int);
 void llmcpu_q6k_quad(int, float *, const void *, const llmcpu_row *);
 void llmcpu_q6k(int, float *, const void *, const void *);
@@ -372,17 +373,19 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         const auto blocks = int(width/QK_K);
         int j = 0;
         static const bool eight = std::getenv("LLMCPU_Q6_EIGHT") && enabled("Q6_K_eight");
-        if (eight && count == 8) {
+        static const bool five = std::getenv("LLMCPU_Q6_FIVE") && enabled("Q6_K_five");
+        if ((eight && count == 8) || (five && count == 5)) {
             const auto base = reinterpret_cast<uintptr_t>(vectors[0].input);
             const auto step = reinterpret_cast<uintptr_t>(vectors[1].input) - base;
             bool regular = step <= INT32_MAX && step >= blocks*sizeof(block_q8_K);
-            for (int n = 2; regular && n < 8; ++n)
+            for (int n = 2; regular && n < count; ++n)
                 regular = reinterpret_cast<uintptr_t>(vectors[n].input) == base + n*step;
             if (regular) {
                 alignas(32) float out[64];
+                const auto kernel = count == 5 ? llmcpu_q6k_five : llmcpu_q6k_eight;
                 for (int64_t i=0; i<rows; ++i) {
-                    llmcpu_q6k_eight(blocks, out, weights + i*stride, vectors[0].input, int(step));
-                    for (int n=0; n<8; ++n) vectors[n].output[i] = out[n];
+                    kernel(blocks, out, weights + i*stride, vectors[0].input, int(step));
+                    for (int n=0; n<count; ++n) vectors[n].output[i] = out[n];
                 }
                 return;
             }
