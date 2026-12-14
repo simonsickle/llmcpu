@@ -48,6 +48,7 @@
 extern "C" {
 bool llmcpu_vnni();
 int llmcpu_unique_max(int, const float *);
+int llmcpu_last_max(int, const float *);
 unsigned llmcpu_touch(unsigned, const void *, size_t);
 void llmcpu_sketch8(int, float *, const void *, const unsigned char *, int);
 void llmcpu_screen8(int, float *, const void *, const void *, int);
@@ -1638,6 +1639,16 @@ static void check_delta_replay() {
 static void check_argmax(bool bench) {
     std::mt19937 gen(67);
     auto test = [](int n, const float * a, int expected) {
+        int last=-1;
+        for (int i=0; i<n; ++i) {
+            if (std::isnan(a[i])) { last=-1; break; }
+            if (last<0 || a[i]>=a[last]) last=i;
+        }
+        const int actual=llmcpu_last_max(n,a);
+        if (actual!=last) {
+            std::fprintf(stderr,"Last maximum mismatch n=%d wanted=%d got=%d\n",n,last,actual);
+            std::exit(1);
+        }
         int got = llmcpu_unique_max(n, a);
         if (got != expected) {
             std::fprintf(stderr, "Greedy scan mismatch, n=%d expected=%d got=%d\n", n, expected, got);
@@ -1666,7 +1677,13 @@ static void check_argmax(bool bench) {
     for (int n : {200058, 248320}) {
         std::vector<float> buf(n);
         for (auto & a : buf) a = float(gen()%50000);
-        buf[n-1] = 60000.0f;
+        buf[0]=60000.0f;
+        test(n,buf.data(),0);
+        buf[n/2]=60000.0f;
+        test(n,buf.data(),-1);
+        buf[n-1]=60000.0f;
+        test(n,buf.data(),-1);
+        buf[n-1] = 70000.0f;
         test(n, buf.data(), n-1);
         if (bench) {
             auto scalar = [&] { return int(std::max_element(buf.begin(), buf.end())-buf.begin()); };
@@ -1678,6 +1695,7 @@ static void check_argmax(bool bench) {
             std::printf("V=%d scalar max -> AVX2 unique max %.3f -> %.3f ms (%.2fx)\n", n, a, b, a/b);
         }
     }
+    std::puts("Last-index scan matched scalar selection with ties, partial vectors and exceptional inputs.");
     std::puts("Greedy scan found the unique maximum or requested fallback for ties and exceptional inputs.");
 }
 
@@ -2404,6 +2422,10 @@ int main(int argc, char ** argv) {
         ggml_cpu_init();
         check_top_rows(true);
         check_top_graphs();
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--argmax")) {
+        check_argmax(false);
         return 0;
     }
     if (argc == 2 && !std::strcmp(argv[1], "--recent")) {

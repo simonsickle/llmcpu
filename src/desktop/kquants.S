@@ -227,6 +227,80 @@ residue_candidates llmcpu_top_candidates
 residue_candidates llmcpu_legal_candidates,1
 .purgem residue_candidates
 
+// DSpark's recurrent transition uses GGML's last maximum, including
+// exact ties. Find the maximum, then scan backwards only to its last
+// occurrence. Return -1 for NaNs so the caller can replay scalar MAX
+// semantics in input order. Neither pass reads past a partial vector.
+entry llmcpu_last_max,0,0
+    mov eax,-1
+    test ecx,ecx
+    jle .Llast_end
+    vbroadcastss ymm0,[rdx]
+    mov r10d,ecx
+    xor r8d,r8d
+    and r10d,-32
+    jz .Llast_tail
+    vmovaps ymm1,ymm0
+    vmovaps ymm2,ymm0
+    vmovaps ymm3,ymm0
+    vxorps ymm4,ymm4,ymm4
+.p2align 5
+.Llast_body:
+    .irp i,0,1,2,3
+        vmovups ymm5,[rdx+r8*4+32*\i]
+        vmaxps ymm\i,ymm\i,ymm5
+        vcmpunordps ymm5,ymm5,ymm5
+        vorps ymm4,ymm4,ymm5
+    .endr
+    add r8d,32
+    cmp r8d,r10d
+    jb .Llast_body
+    vtestps ymm4,ymm4
+    jnz .Llast_end
+    vmaxps ymm0,ymm0,ymm1
+    vmaxps ymm2,ymm2,ymm3
+    vmaxps ymm0,ymm0,ymm2
+    vextractf128 xmm1,ymm0,1
+    vmaxps xmm0,xmm0,xmm1
+    vshufps xmm1,xmm0,xmm0,0x4e
+    vmaxps xmm0,xmm0,xmm1
+    vshufps xmm1,xmm0,xmm0,0xb1
+    vmaxss xmm0,xmm0,xmm1
+    cmp r8d,ecx
+    je .Llast_vectors
+.Llast_tail:
+    vmovss xmm1,[rdx+r8*4]
+    vucomiss xmm1,xmm0
+    jp .Llast_end
+    vmaxss xmm0,xmm0,xmm1
+    inc r8d
+    cmp r8d,ecx
+    jb .Llast_tail
+.Llast_partial:
+    dec r8d
+    vucomiss xmm0,[rdx+r8*4]
+    je .Llast_scalar_win
+    cmp r8d,r10d
+    ja .Llast_partial
+.Llast_vectors:
+    vbroadcastss ymm0,xmm0
+.p2align 4
+.Llast_reverse:
+    test r8d,r8d
+    jz .Llast_end
+    sub r8d,8
+    vcmpeqps ymm1,ymm0,[rdx+r8*4]
+    vmovmskps r9d,ymm1
+    test r9d,r9d
+    jz .Llast_reverse
+    bsr eax,r9d
+    add eax,r8d
+    jmp .Llast_end
+.Llast_scalar_win:
+    mov eax,r8d
+.Llast_end:
+finish llmcpu_last_max,0
+
 // Temperature-zero decoding. The caller falls back to the ordinary chain
 // for ties, NaNs and non-finite winners. First reduce independent maxima, then
 // find *all* scores >= that maximum. Unordered comparisons catch NaNs.
