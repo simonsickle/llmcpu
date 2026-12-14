@@ -419,6 +419,22 @@ class Evidence(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_verification.report(path.parent)
 
+    def test_expert_pipe_requires_the_requested_width(self):
+        base = ["llmcpu Q4_K AVX-VNNI"]
+        tag = "llmcpu Q4_K expert pipeline AVX-VNNI "
+        check_lossless.layout_dispatch("cpu-op-pipe", base+[tag+"1"])
+        check_verification.pipe_dispatch("qwen4", [tag+"1",tag+"7"], 7, True)
+        check_verification.pipe_dispatch("qwen4", base, 1, False)
+        for lines in ([],[tag+"2"],[tag+"1"]*2):
+            with self.assertRaises(ValueError):
+                check_lossless.layout_dispatch("cpu-op-pipe", base+lines)
+        for name,lines,n,active in (("inkling2",[tag+"3"],3,True),("qwen4",[tag+"1"],3,True),
+                                    ("qwen4",[tag+"3"]*2,3,True),("qwen4",[tag+"2"],2,False)):
+            with self.assertRaises(ValueError):
+                check_verification.pipe_dispatch(name,lines,n,active)
+        with self.assertRaises(ValueError):
+            check_lossless.modes("inkling2", operators=["pipe"])
+
     def test_paired_verification_requires_group_kernel(self):
         lines = ["llmcpu mapped dense Q8D 5 matrices, 624376 bytes", "llmcpu paired Q8_0 prompt AVX-VNNI"]
         check_verification.paired_dispatch("qwen4",lines,True)

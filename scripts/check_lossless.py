@@ -32,7 +32,7 @@ def schedule_options(p):
     probe.add_argument("--core-groups", nargs="+", help="Compare cores per Q4 and Q5/Q8 expert, e.g. 1x0 0x1 1x1")
     probe.add_argument("--panels", nargs="+", help="Compare Q8_0 tiles such as 64x32x2, shape or carry, long prompts with long, offline layout with stored, or BF16 staging with weights tokens balanced")
     probe.add_argument("--operators", nargs="+",
-                       help="RMS work distribution (rows), certified sum (rms), sequential Q5/Q8 dots (stream5 or stream8, optionally with ahead), Q4 metadata (records), sparse expert selection (router), grouped attention (kv), Qwen4 sparse attention (union, fullset or qsa), cache strips (kv+cache2, kv+cache4 or kv+cache8), long Qwen4 panels (long), Qwen recurrence (delta), Qwen4 four-stream mixing (streams or sigmoid) or Inkling depth, depth+planes, pair, conv, gate, rank, short, gate+index joined by +")
+                       help="RMS work distribution (rows), certified sum (rms), sequential Q5/Q8 dots (stream5 or stream8, optionally with ahead), Q4 metadata (records), sparse expert selection (router), joined Qwen4 experts (pipe), grouped attention (kv), Qwen4 sparse attention (union, fullset or qsa), cache strips (kv+cache2, kv+cache4 or kv+cache8), long Qwen4 panels (long), Qwen recurrence (delta), Qwen4 four-stream mixing (streams or sigmoid) or Inkling depth, depth+planes, pair, conv, gate, rank, short, gate+index joined by +")
 
 
 def operator_set(label):
@@ -45,7 +45,7 @@ def operator_set(label):
         raise ValueError("Use planes with depth to store each depth query in a separate plane")
     if "index" in parts and not (CONTROLLER.keys() & set(parts)):
         raise ValueError("Use index with gate, rank or short to verify the controller tanh")
-    if (len(set(parts)) != len(parts) or not set(parts) <= (INKLING_OPS.keys() | CONTROLLER.keys() | QSA.keys() | QSA_TILES.keys() | {"long","rows","rms","records","delta","kv","streams","sigmoid","router","stream5","stream8","ahead"})
+    if (len(set(parts)) != len(parts) or not set(parts) <= (INKLING_OPS.keys() | CONTROLLER.keys() | QSA.keys() | QSA_TILES.keys() | {"long","rows","rms","records","delta","kv","streams","sigmoid","router","pipe","stream5","stream8","ahead"})
             or len(CONTROLLER.keys() & set(parts)) > 1 or len(QSA.keys() & set(parts)) > 1
             or ("streams" in parts and "sigmoid" in parts)
             or ("rows" in parts and "rms" in parts)):
@@ -71,6 +71,8 @@ def modes(name, q5=False, dense=False, combined=False, tiles=None, routed=False,
             raise ValueError("Q5_0 expert rows require Inkling 2")
         if name not in ("inkling2","qwen4") and any("stream8" in s for s in settings):
             raise ValueError("Sequential Q8_0 strips require Qwen4 or Inkling 2")
+        if name != "qwen4" and any("pipe" in s for s in settings):
+            raise ValueError("Only Qwen4 uses joined Q4_K experts")
         if name not in ("qwen4","inkling2") and any("router" in s for s in settings):
             raise ValueError("Expert routing requires a sparse model")
         if name != "qwen4" and any(s & (QSA.keys() | QSA_TILES.keys() | {"long"}) for s in settings):
@@ -168,6 +170,7 @@ def kernel_env(kind, tiles=None, panels=None):
     env["LLMCPU_HC_PRE"] = "2" if "sigmoid" in chosen else "1" if "streams" in chosen else "0"
     env["LLMCPU_DELTA_PIPE"] = "1" if "delta" in chosen else "0"
     env["LLMCPU_STREAM_ROWS"] = str(int("stream8" in chosen)+2*int("stream5" in chosen)+4*int("ahead" in chosen))
+    env["LLMCPU_Q4_PIPE"] = "1" if "pipe" in chosen else "0"
     env["LLMCPU_TOP_K"] = "1" if "router" in chosen else "0"
     env["LLMCPU_Q4_RECORDS"] = "1" if "records" in chosen else "0"
     env["LLMCPU_RMS"] = "2" if "rms" in chosen else "1" if "rows" in chosen else "0"
@@ -204,6 +207,9 @@ def layout_dispatch(kind, lines, tiles=None, panels=None, prompt=None):
             raise ValueError(f"Unexpected {name} kernel for {kind}")
     if lines.count("llmcpu dynamic taps AVX2") != int(config["LLMCPU_CONV4"]):
         raise ValueError(f"Missing or unexpected dynamic convolution in {kind}")
+    pipeline = [line for line in lines if line.startswith("llmcpu Q4_K expert pipeline ")]
+    if pipeline != ["llmcpu Q4_K expert pipeline AVX-VNNI 1"] * int(config["LLMCPU_Q4_PIPE"]):
+        raise ValueError(f"Incorrect Q4_K expert pipeline for {kind}")
     if lines.count("llmcpu expert selection AVX2") != int(config["LLMCPU_TOP_K"]):
         raise ValueError(f"Unexpected expert selection for {kind}")
     tile = config["LLMCPU_QSA_TILE"]
@@ -398,6 +404,7 @@ def describe_layouts(variants):
         ("planes","Planes stores each mixed query as a contiguous matrix for the next operation."),
         ("pair","Pair normalizes controller inputs directly into the two halves of the projection input."),
         ("conv","Conv accumulates four successive convolution inputs in registers."),
+        ("pipe","Pipe keeps each selected Qwen4 expert on one worker through gate, up, activation and down at decode."),
         ("rows","Rows distributes RMS normalization across all tensor rows."),
         ("rms","RMS also requires both endpoints of an error interval to round to the same float "
                "before accepting a parallel sum of squares."),

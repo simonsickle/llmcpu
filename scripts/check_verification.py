@@ -18,18 +18,28 @@ def paired_dispatch(name, lines, active):
         raise ValueError("Missing or unexpected paired Q8_0 verification path")
 
 
-def compare(name, prefix, widths, masks, grouped_kv=False, paired=False):
+def pipe_dispatch(name, lines, width, active):
+    tag = "llmcpu Q4_K expert pipeline AVX-VNNI "
+    calls = [s for s in lines if s.startswith("llmcpu Q4_K expert pipeline ")]
+    if (any(s not in {tag+str(i) for i in range(1,9)} for s in calls) or len(set(calls)) != len(calls)
+            or (active and (name != "qwen4" or not 2 <= width <= 8 or tag+str(width) not in calls))
+            or (not active and calls)):
+        raise ValueError("Missing or unexpected joined Q4_K expert dispatch")
+
+
+def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=False):
     model = local.resolve_model(name)
     runs = []
     reference = []
     for width, mask in [(1, 0), *((w, m) for w in widths for m in masks)]:
-        options = {"LLMCPU_STABLE": str(mask)}
+        options = {"LLMCPU_STABLE": str(mask), "LLMCPU_Q4_PIPE": "8" if pipe and width>1 else "0"}
         if grouped_kv:
             options.update(LLMCPU_GROUPED_KV="1" if width > 1 else "0",
                            LLMCPU_VERIFY_BATCH="2", LLMCPU_PRIVATE_KV="2")
         with patch.dict(os.environ, options):
             record, rows = check_desktop.compute(model, "tuned", width, prefix,
                                                  dense="q8d" if paired and width>1 else None)
+        pipe_dispatch(name,record["evidence"],width,pipe and width>1)
         paired_dispatch(name,record["evidence"],paired and width>1)
         if mask and f"llmcpu verification order {mask}" not in record["evidence"]:
             raise ValueError("Requested verification order was never selected")
@@ -45,7 +55,7 @@ def compare(name, prefix, widths, masks, grouped_kv=False, paired=False):
               f"changed rows {len(logits)}/64, top IDs {len(tops)}/64", flush=True)
         runs.append(dict(group=width, order=mask, different_top_positions=tops, different_logit_rows=logits,
                          **record))
-    return dict(name=name, model=model.name, prefix=prefix, runs=runs, grouped_kv=grouped_kv, paired=paired)
+    return dict(name=name, model=model.name, prefix=prefix, runs=runs, grouped_kv=grouped_kv, paired=paired, pipe=pipe)
 
 
 def report(folder):
@@ -60,13 +70,18 @@ def report(folder):
              "It cannot prove that every possible generation will be identical.", "",
              "| Model | Prefix | Group width | Order | Scores compared | Changed vectors | Changed top IDs |",
              "|---|---:|---:|---|---:|---:|---:|"]
-    grouped = paired = None
+    grouped = paired = pipe = None
     for path in sorted(folder.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         name, prefix, runs = data["name"], data["prefix"], data["runs"]
         if grouped is None:
             grouped = data.get("grouped_kv",False)
             paired = data.get("paired",False)
+            pipe = data.get("pipe",False)
+            if pipe:
+                lines[2:2] = ["Joined Q4_K experts run the gate, up, activation and down projections on one worker. "
+                              "The one-token reference uses separate operations. Each grouped run must dispatch "
+                              "the joined kernel at the stated width.", ""]
             if paired:
                 lines[2:2] = ["Verification reads the paired Q8_0 panels from disk. The direct "
                               "reference reads the original GGUF. A one-token prefix forces the "
@@ -78,6 +93,8 @@ def report(folder):
                               "reduction with the reference partition boundaries.", ""]
         if paired != data.get("paired",False):
             raise ValueError("Cannot combine paired and ordinary Q8_0 checks")
+        if pipe != data.get("pipe",False):
+            raise ValueError("Cannot combine joined and separate expert checks")
         if grouped != data.get("grouped_kv",False):
             raise ValueError("Cannot combine grouped and ordinary attention checks")
         if local.MODELS[name] != data["model"] or not runs or runs[0]["group"] != 1:
@@ -89,6 +106,9 @@ def report(folder):
                     or any(r[k] != runs[0][k] for k in ("input_sha256", "prefix_sha256", "width", "threads"))):
                 raise ValueError(f"Invalid measurements in {path}")
             seen.add(key)
+            pipe_dispatch(name,r["evidence"],r["group"],pipe and r["group"]>1)
+            if pipe and r["group"]>1 and r["order"]!=15:
+                raise ValueError("Joined experts require ordered verification")
             paired_dispatch(name,r["evidence"],paired and r["group"]>1)
             if paired and r["group"]>1 and r["order"]!=15:
                 raise ValueError("Paired verification requires ordered reduction")
@@ -119,6 +139,7 @@ if __name__ == "__main__":
     p.add_argument("--prefixes", type=int, nargs="+", default=[32, 248, 509])
     p.add_argument("--widths", type=int, nargs="+", default=[4, 8, 32])
     p.add_argument("--masks", type=int, nargs="+", default=[0, 15])
+    p.add_argument("--pipe", action="store_true", help="Check joined Qwen4 experts for widths 2 through 8")
     p.add_argument("--paired", action="store_true", help="Verify offline paired Q8_0 panels against original Qwen4 weights")
     p.add_argument("--grouped-kv", action="store_true", help="Verify ordered groups against individual query heads")
     p.add_argument("--out", type=Path, default=local.ROOT / "local-runs" / time.strftime("verification-%Y%m%d-%H%M%S"))
@@ -127,7 +148,9 @@ if __name__ == "__main__":
     if args.report:
         args.report.write_text(report(args.out), encoding="utf-8")
     else:
-        if args.grouped_kv or args.paired:
+        if args.pipe and (args.models != ["qwen4"] or max(args.widths)>8):
+            p.error("Joined experts require Qwen4 and --widths between 2 and 8")
+        if args.grouped_kv or args.paired or args.pipe:
             args.masks = [15]
         if args.paired and args.models != ["qwen4"]:
             p.error("Paired Q8_0 panels require Qwen4 alone")
@@ -143,5 +166,5 @@ if __name__ == "__main__":
                 file = args.out / f"{model}-p{prefix:03d}.json"
                 if file.exists():
                     raise FileExistsError(file)
-                result = compare(model, prefix, args.widths, args.masks, args.grouped_kv, args.paired)
+                result = compare(model, prefix, args.widths, args.masks, args.grouped_kv, args.paired, args.pipe)
                 file.write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")
