@@ -18,6 +18,7 @@ from local import ROOT, cpu_options, measure, resolve_model, running
 
 
 TRIM_MASKS = {"cpu": 0, "cpu-width4": 7, "cpu-width7": 63, "cpu-width8": 127}
+TWIN_MODES = {"cpu-transpose": 0, "cpu-twin": 1, "cpu-integer": 2}
 
 
 def cycle_length(variants):
@@ -46,6 +47,8 @@ def data_modes(data):
     if data.get("build_mtp") is not None and (not data.get("builds") or data.get("model") != "qwen4" or
                                                data["build_mtp"] not in (1, 3)):
         raise ValueError("Use one or three Qwen4 MTP guesses with a saved CPU build")
+    if data.get("twin") and data.get("transpose_mtp")!=3:
+        raise ValueError("Use the two-row comparison with three guesses")
     trim = data.get("trim_mtp")
     if trim is not None:
         if (trim not in (7,15) or data.get("model") != "qwen4" or
@@ -61,6 +64,8 @@ def data_modes(data):
                 any(data.get(k) for k in ("builds","draft_q40","q5","dense","combined","tiles","routed",
                                           "diagonal","core_groups","panels","operators","vocabulary","prefetch"))):
             raise ValueError("Use one to seven Qwen4 guesses to compare activation layouts")
+        if data.get("twin"):
+            return list(TWIN_MODES)
         return ["cpu","cpu-dual","cpu-transpose"] if transpose in (1,3) else ["cpu","cpu-transpose"]
     if guesses is not None:
         if (guesses not in (1, 3, 7) or data.get("model") != "qwen4" or
@@ -175,9 +180,11 @@ def validate(data):
         elif data.get("trim_mtp"):
             trim_evidence(kind,item,data["trim_mtp"])
         elif data.get("transpose_mtp"):
-            from check_verification import transpose_dispatch
+            from check_verification import transpose_dispatch, twin_dispatch
             guesses=data["transpose_mtp"]
-            transpose_dispatch("qwen4",lines,guesses+1,{"cpu-dual":"dual","cpu-transpose":"transpose"}.get(kind))
+            layout = "transpose" if kind in TWIN_MODES else "dual" if kind=="cpu-dual" else None
+            transpose_dispatch("qwen4",lines,guesses+1,layout)
+            twin_dispatch("qwen4",lines,guesses+1,TWIN_MODES.get(kind,0))
             draft_evidence("recent",kind,item,guesses)
         elif data.get("pipe_mtp"):
             draft_evidence("recent",kind,item,data["pipe_mtp"],pipe=True)
@@ -246,6 +253,8 @@ def run(name, args):
     if guesses is not None:
         data["build_mtp"] = guesses
         draft = "recent"
+    if getattr(args, "twin", False):
+        data["twin"] = True
     if getattr(args, "trim_mtp", None) is not None:
         data["trim_mtp"] = guesses = args.trim_mtp
         draft = "recent"
@@ -276,7 +285,8 @@ def run(name, args):
                 from check_verification import TRANSPOSE_BITS
                 mode=str(TRANSPOSE_BITS[guesses+1])
                 os.environ["LLMCPU_Q8_DUAL"] = mode if kind=="cpu-dual" else "0"
-                os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind=="cpu-transpose" else "0"
+                os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind in TWIN_MODES else "0"
+                os.environ["LLMCPU_Q8_TWIN"] = str(TWIN_MODES.get(kind,0))
             if data.get("trim_mtp"):
                 os.environ["LLMCPU_Q8_TRANSPOSE"] = str(TRIM_MASKS[kind])
             if kind == "cpu-pipe":
@@ -395,6 +405,15 @@ def render(files):
                  "Transpose shares a weight load between two panels with independent scale vectors. ") +
                 "Output tokens and both proposal and "
                 "acceptance counts must agree in every trial.")
+    if any(d.get("twin") for d in records):
+        if not all(d.get("twin") for d in records):
+            raise ValueError("Separate two-row and single-row comparisons")
+        title = "Qwen4 two-row assembly under four-position verification"
+        note = ("All three servers transpose four inputs. The control computes one output row at a time. "
+                "Twin shares the correction for each stripe between two rows. Integer also shares the "
+                "input load and converts the signed integer sums directly on P-cores at widths of 4,096 "
+                "and above. Each request uses up to three recent-vocabulary guesses. Every token, "
+                "proposal count and acceptance count must match across servers.")
     limit = records[0].get("pipe_mtp")
     if any(d.get("pipe_mtp") != limit for d in records):
         raise ValueError("Mixed MTP lengths in the joined expert comparison")
@@ -493,6 +512,7 @@ if __name__ == "__main__":
     vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
     p.add_argument("--build-mtp", type=int, choices=[1, 3], help="Use a fixed Qwen4 MTP limit on both builds")
     vocab.add_argument("--trim-mtp", type=int, choices=[7,15], help="Compare Q8_0 layouts with cost-based Qwen4 verification lengths")
+    p.add_argument("--twin", action="store_true", help="Compare two-row loops with --transpose-mtp 3")
     vocab.add_argument("--transpose-mtp", type=int, choices=range(1,8), help="Compare Q8_0 activation layouts with up to seven Qwen4 guesses")
     vocab.add_argument("--pipe-mtp", type=int, choices=[1, 3, 7], help="Isolate joined experts with fixed Qwen4 MTP guesses")
     vocab.add_argument("--draft-q40", choices=["full", "recent"], help="Isolate Q4_0 projection in Qwen4 MTP")

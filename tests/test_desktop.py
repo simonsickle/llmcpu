@@ -1957,6 +1957,24 @@ class ReversibleWeights(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_screen.recent_coverage(dict(data,**bad))
 
+    def test_four_position_second_row_requires_correct_kernel(self):
+        opts = dict(model="qwen4",transpose_mtp=3,twin=True)
+        self.assertEqual(bench_layouts.data_modes(opts),["cpu-transpose","cpu-twin","cpu-integer"])
+        for change in (dict(transpose_mtp=None),dict(transpose_mtp=4),dict(model="inkling2"),dict(trim_mtp=7)):
+            with self.assertRaises(ValueError):
+                bench_layouts.data_modes(dict(opts,**change))
+        check_verification.twin_dispatch("qwen4",[],4,0)
+        exact = ["llmcpu Q8 integer correction AVX-VNNI"]
+        for mode in (1,2):
+            trace = [f"llmcpu Q8 two rows mode {mode}"]
+            live = trace + (exact if mode==2 else [])
+            check_verification.twin_dispatch("qwen4",live,4,mode)
+            for m,lines,w,v in (("qwen4",live,4,0),("qwen4",live,3,mode),("qwen4",[],4,mode),
+                                ("qwen4",live*2,4,mode),("inkling2",live,4,mode),("qwen4",live,4,3-mode),
+                                ("qwen4",trace+(exact if mode==1 else []),4,mode)):
+                with self.assertRaises(ValueError):
+                    check_verification.twin_dispatch(m,lines,w,v)
+
     def test_q8_token_layouts_require_the_selected_width_and_kernel(self):
         self.assertEqual(set(check_verification.TRANSPOSE_BITS.values()), {1<<i for i in range(7)})
         for n in range(1,8):

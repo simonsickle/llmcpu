@@ -157,7 +157,7 @@ def kernel_env(kind, tiles=None, panels=None):
     diagonal = kind == "cpu-diagonal" or panels and panels[0] not in BF_PANELS and panels[0] not in ("long","stored")
     stage = BF_PANELS[kind[10:]] if kind.startswith("cpu-stage-") else "0"
     env = dict(LLMCPU_UPPER="0", LLMCPU_BLOCK_SUM="0", LLMCPU_BF_PANEL=stage,
-                LLMCPU_Q8_DUAL="0", LLMCPU_Q8_TRANSPOSE="0",
+                LLMCPU_Q8_DUAL="0", LLMCPU_Q8_TRANSPOSE="0", LLMCPU_Q8_TWIN="0",
                 LLMCPU_DIRECT_Q4=q4, LLMCPU_DIRECT_RAW=raw,
                 LLMCPU_Q8_TILES="2" if adaptive else "1" if schedule else "0",
                 LLMCPU_DIAGONAL="5" if long_input else "3" if diagonal else "0", LLMCPU_K_CHUNK="1" if carry else "0",
