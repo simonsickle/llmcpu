@@ -279,6 +279,12 @@ Let `pᵢ` estimate the chance that guess `i` agrees with the target given that 
 
 These estimates influence how much to propose. A target verification pass decides what to emit. Compare direct, fixed, and cost-based windows on the same prompts. Timing can affect draft length, so the reports retain complete output hashes and acceptance counts.
 
+### Measuring the cost on an actual continuation
+
+For a group of width `w`, the anchor token is guaranteed. Let `p` be the conditional probability that each next guess is correct given that all earlier ones were correct. The expected number of committed positions is `1 + p + … + p^(w−1)`. The [research on expert bytes and bandwidth](https://arxiv.org/abs/2610.34440) motivates separating weight reuse from measured time. We solve for the smallest `p` that pays for either the extra logical bytes or the extra target graph time. The latter also includes matrix arithmetic and synchronization.
+
+The [matched replay](replay-windows.md) fed the actual generated token IDs back into each model in nonoverlapping groups. The checker compared 401,298,048 output scores with their sequential reference, including a repeated width-one pass. Every bit matched. On Qwen4 at width eight, the byte model predicts a threshold of 34.2%. Measured time raises it to 57.8%. On Inkling 2 the thresholds were 62.7% and 72.0%. On Qwen3.8 they were 0% and 31.5%. Drafting, rejected paths and rollback can raise the cost further. Exact agreement here covers teacher-forced positions in one 64-step continuation per model.
+
 ### Longer MTP predictions
 
 The Qwen heads can now offer up to 15 guesses. The default cost window still ends at seven. With `--draft-budget --draft-tokens 15`, the planner estimates longer verification times from the [eight- and sixteen-position costs](verification-pools.md) and scales them as the request runs. Further positions have little history, so their prior for the chance of a match is `0.55 + 0.36p`, where `p` is the current probability of matching the whole prefix. This is a scheduling heuristic. The target still evaluates the complete proposed window and stops accepting at the first disagreement.
