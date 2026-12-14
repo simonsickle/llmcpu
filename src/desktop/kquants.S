@@ -4826,21 +4826,53 @@ finish \name
 transpose_inputs llmcpu_prepare_q8_transpose2,2
 transpose_inputs llmcpu_prepare_q8_transpose4,4
 
-// One scale vector supplies every FP32 chain for this block. Repeating
-// each group of weight bytes avoids scattering the activation sums.
+// Each 128-bit half holds two or four tokens from the same stripes.
+// A second panel can supply one, two or four more positions. With
+// two four-token panels each weight shuffle serves both dot products.
+.macro transpose_stripe i,j,main,tail
+    .if \i<\main
+        vmovdqa ymm12,[r9+64*\i+32]
+        .if \main==4
+            vpshufd ymm9,ymm8,0x55*\i
+        .else
+            vpshufd ymm9,ymm8,0x50+0xaa*\i
+        .endif
+        {vex} vpdpbusd ymm12,ymm9,[r9+64*\i]
+        vsubps ymm12,ymm12,ymm15
+        vfmadd231ps ymm\i,ymm12,ymm10
+        .if \tail==4
+            vmovdqa ymm12,[rdx+64*\i+32]
+            {vex} vpdpbusd ymm12,ymm9,[rdx+64*\i]
+            vsubps ymm12,ymm12,ymm15
+            vfmadd231ps ymm\j,ymm12,ymm11
+        .endif
+    .endif
+.endm
+
+// One scale vector per panel supplies every FP32 chain in a block.
 // End pointers let the hot loop count up from -rows and write the
 // separate outputs directly, with no output transpose or temporary.
 // (blocks, one end pointer per output, weights, workspace, rows)
-.macro transpose_rows name,tokens,ahead
+.macro transpose_rows name,main,tail,ahead,pad=0
 entry \name,1
-    vmovd xmm6,ecx
+    .if \tail
+        // Use rdx for the second activation stream inside the loop.
+        vmovq xmm13,rdx
+        vpinsrd xmm13,xmm13,ecx,2
+    .else
+        vmovd xmm6,ecx
+    .endif
     vmovdqa ymm14,[rip+.Lflip]
     vmovdqa ymm15,[rip+.Lmantissa_base]
     lea r11,[rip+ggml_table_f32_f16]
     neg r10
 .Ltranspose_row\@:
-    .irp i,0,1,2,3
-        .if \i < \tokens
+    .if \tail
+        imul eax,ecx,64*\main+32
+        lea rdx,[r9+rax]
+    .endif
+    .irp i,0,1,2,3,4,5,6,7
+        .if \i<\main+\tail
             vxorps ymm\i,ymm\i,ymm\i
         .endif
     .endr
@@ -4853,34 +4885,55 @@ entry \name,1
     movzx eax,word ptr [r8]
     vpxor ymm8,ymm14,[r8+2]
     vbroadcastss ymm10,[r11+rax*4]
-    vmulps ymm10,ymm10,[r9+64*\tokens]
-    .irp i,0,1,2,3
-        .if \i < \tokens
-            vmovdqa ymm12,[r9+64*\i+32]
-            .if \tokens == 4
-                vpshufd ymm13,ymm8,0x55*\i
-            .else
-                vpshufd ymm13,ymm8,0x50+0xaa*\i
-            .endif
-            {vex} vpdpbusd ymm12,ymm13,[r9+64*\i]
-            vsubps ymm12,ymm12,ymm15
-            vfmadd231ps ymm\i,ymm12,ymm10
-        .endif
-    .endr
-    add r9,64*\tokens+32
+    .if \tail
+        vmulps ymm11,ymm10,[rdx+64*\tail]
+    .endif
+    vmulps ymm10,ymm10,[r9+64*\main]
+    transpose_stripe 0,4,\main,\tail
+    transpose_stripe 1,5,\main,\tail
+    transpose_stripe 2,6,\main,\tail
+    transpose_stripe 3,7,\main,\tail
+    .if \tail==1
+        // The final token stays in the original stripe order.
+        vmovdqa ymm12,[rdx+32]
+        {vex} vpdpbusd ymm12,ymm8,[rdx]
+        vsubps ymm12,ymm12,ymm15
+        vfmadd231ps ymm\main,ymm12,ymm11
+    .elseif \tail==2
+        vmovdqa ymm12,[rdx+32]
+        vpshufd ymm9,ymm8,0x50
+        {vex} vpdpbusd ymm12,ymm9,[rdx]
+        vsubps ymm12,ymm12,ymm15
+        vfmadd231ps ymm4,ymm12,ymm11
+        vmovdqa ymm12,[rdx+96]
+        vpshufd ymm9,ymm8,0xfa
+        {vex} vpdpbusd ymm12,ymm9,[rdx+64]
+        vsubps ymm12,ymm12,ymm15
+        vfmadd231ps ymm5,ymm12,ymm11
+    .endif
+    add r9,64*\main+32
+    .if \tail
+        add rdx,64*\tail+32
+    .endif
     add r8,34
     dec ecx
     jne .Ltranspose_block\@
-    vmovd ecx,xmm6
-    imul eax,ecx,64*\tokens+32
+    .if \tail
+        vpextrd ecx,xmm13,2
+        vmovq rdx,xmm13
+    .else
+        vmovd ecx,xmm6
+    .endif
+    imul eax,ecx,64*\main+32
     sub r9,rax
-    .irp i,0,1,2,3
-        .if \i < \tokens
+    // Retain the reference (0+4, 1+5, 2+6, 3+7) tree per token.
+    .irp i,0,1,2,3,4,5,6,7
+        .if \i<\main+\tail
             vextractf128 xmm12,ymm\i,1
             vaddps xmm\i,xmm12,xmm\i
         .endif
     .endr
-    .if \tokens == 4
+    .if \main==4
         vaddps xmm0,xmm0,xmm2
         vaddps xmm1,xmm1,xmm3
         vaddps xmm0,xmm0,xmm1
@@ -4889,20 +4942,47 @@ entry \name,1
         vmovhlps xmm12,xmm0,xmm0
         vaddps xmm0,xmm0,xmm12
     .endif
+    .if \tail==4
+        vaddps xmm4,xmm4,xmm6
+        vaddps xmm5,xmm5,xmm7
+        vaddps xmm4,xmm4,xmm5
+    .elseif \tail==2
+        vaddps xmm4,xmm4,xmm5
+        vmovhlps xmm12,xmm4,xmm4
+        vaddps xmm4,xmm4,xmm12
+    .elseif \tail==1
+        vmovhlps xmm12,xmm\main,xmm\main
+        vaddps xmm\main,xmm\main,xmm12
+        vshufps xmm12,xmm\main,xmm\main,0x55
+        vaddss xmm\main,xmm\main,xmm12
+    .endif
     .irp i,0,1,2,3
-        .if \i < \tokens
+        .if \i<\main
             mov rax,[rdx+8*\i]
             vextractps DWORD PTR [rax+4*r10],xmm0,\i
+        .endif
+        .if \i<\tail-\pad
+            mov rax,[rdx+8*(\main+\i)]
+            vextractps DWORD PTR [rax+4*r10],xmm\main,\i
         .endif
     .endr
     inc r10
     jne .Ltranspose_row\@
 finish \name
 .endm
-transpose_rows llmcpu_q8_transpose2,2,0
-transpose_rows llmcpu_q8_transpose4,4,0
-transpose_rows llmcpu_q8_transpose2_ahead,2,1
-transpose_rows llmcpu_q8_transpose4_ahead,4,1
+.macro transpose_width n,main,tail,pad=0
+transpose_rows llmcpu_q8_transpose\n,\main,\tail,0,\pad
+transpose_rows llmcpu_q8_transpose\n\()_ahead,\main,\tail,1,\pad
+.endm
+transpose_width 2,2,0
+transpose_width 3,2,1
+transpose_width 4,4,0
+transpose_width 5,4,1
+transpose_width 6,4,2
+transpose_width 7,4,4,1
+transpose_width 8,4,4
+.purgem transpose_width
+.purgem transpose_stripe
 .purgem transpose_rows
 .purgem transpose_inputs
 

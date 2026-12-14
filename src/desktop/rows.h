@@ -10,15 +10,32 @@ struct llmcpu_row {
     float * output;
 };
 
-// K-major verification groups keep one FP32 scale vector per block.
-// Preparation needs 160 bytes for a pair, 288 for four, aligned to 32.
-// Pass the exclusive end of each output, and a positive row count.
+// K-major groups use a 32-byte-aligned panel per one, two or four
+// activations (96, 160 or 288 bytes per block). Two adjacent panels
+// share weights. Seven tokens pad only the last input of panel two.
 uint32_t llmcpu_prepare_q8_transpose2(int, void *, const struct llmcpu_row *);
 uint32_t llmcpu_prepare_q8_transpose4(int, void *, const struct llmcpu_row *);
-void llmcpu_q8_transpose2(int, float * const *, const void *, const void *, int);
-void llmcpu_q8_transpose4(int, float * const *, const void *, const void *, int);
-void llmcpu_q8_transpose2_ahead(int, float * const *, const void *, const void *, int);
-void llmcpu_q8_transpose4_ahead(int, float * const *, const void *, const void *, int);
+uint32_t llmcpu_prepare_q8_transpose(int, void *, const struct llmcpu_row *, int count);
+bool llmcpu_transpose_enabled(int count);
+
+// Pass the exclusive end of each output and a positive row count.
+typedef void llmcpu_transpose_fn(int, float * const *, const void *, const void *, int);
+#define LLMCPU_TRANSPOSE(n) \
+    llmcpu_transpose_fn llmcpu_q8_transpose##n, llmcpu_q8_transpose##n##_ahead
+LLMCPU_TRANSPOSE(2);
+LLMCPU_TRANSPOSE(3);
+LLMCPU_TRANSPOSE(4);
+LLMCPU_TRANSPOSE(5);
+LLMCPU_TRANSPOSE(6);
+LLMCPU_TRANSPOSE(7);
+LLMCPU_TRANSPOSE(8);
+#undef LLMCPU_TRANSPOSE
+
+struct llmcpu_transpose_pair {
+    llmcpu_transpose_fn * plain;
+    llmcpu_transpose_fn * ahead;
+};
+extern const struct llmcpu_transpose_pair llmcpu_transpose_kernels[9];
 
 // Adjacent Q8_0 inputs share the two halves of a YMM register. Workspace
 // is 32-byte aligned and takes 80 bytes per input per block. Preparation

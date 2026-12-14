@@ -502,7 +502,11 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
             }
         }
         const int minimum = type == GGML_TYPE_Q5_0 ? 16 : 8;
-        if (end-start >= minimum && rows%8 == 0 && llmcpu_ordered_enabled(type, false)) {
+        // Only an eight-position graph can opt out of preparing the
+        // weight panel here. Preserve the ordinary long-prompt schedule.
+        const bool transposed = n==8 && type==GGML_TYPE_Q8_0 && rows>=16 && k<=256 &&
+                                llmcpu_transpose_enabled(8);
+        if (!transposed && end-start >= minimum && rows%8 == 0 && llmcpu_ordered_enabled(type, false)) {
             while (end-start >= minimum) {
                 llmcpu_row vectors[64];
                 const int count = int(std::min<int64_t>(end-start, schedule ? 64 : 32));

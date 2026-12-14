@@ -814,16 +814,15 @@ template<class T> static void check_rows(int blocks, int rows, int count, bool b
     serial();
     run();
     compare("offset rows", blocks, ref, test);
-    if (!five && (count==2 || count==4) && blocks<=256) {
+    if (!five && count>=2 && count<=8 && blocks<=256) {
         constexpr int guard=32;
-        alignas(32) static unsigned char temp[288*256+2*guard];
-        const int bytes=(64*count+32)*blocks;
+        constexpr int pitches[]={0,0,160,256,288,384,448,576,576};
+        alignas(32) static unsigned char temp[576*256+2*guard];
+        const int bytes=pitches[count]*blocks;
         std::memset(temp,0xa5,bytes+2*guard);
         auto * packed=temp+guard;
-        const auto prep=count==2 ? llmcpu_prepare_q8_transpose2 : llmcpu_prepare_q8_transpose4;
-        const auto dot=count==2 ? llmcpu_q8_transpose2 : llmcpu_q8_transpose4;
-        const auto ahead=count==2 ? llmcpu_q8_transpose2_ahead : llmcpu_q8_transpose4_ahead;
-        GGML_ASSERT(!prep(blocks,packed,vectors.data()));
+        const auto & kernel=llmcpu_transpose_kernels[count];
+        GGML_ASSERT(!llmcpu_prepare_q8_transpose(blocks,packed,vectors.data(),count));
         // Remove the padded pitch only on the weight side. Inputs and
         // destinations keep their nonadjacent rows and canary regions.
         std::vector<T> contiguous(rows*blocks);
@@ -833,13 +832,13 @@ template<class T> static void check_rows(int blocks, int rows, int count, bool b
         const int front=std::max(0,rows-(1600+step-1)/step);
         for (const int split : {0,front}) {
             std::fill(test.begin(),test.end(),-51.f);
-            float * ends[4];
+            float * ends[8]={};
             if (split) {
                 for (int i=0; i<count; ++i) ends[i]=vectors[i].output+split;
-                ahead(blocks,ends,contiguous.data(),packed,split);
+                kernel.ahead(blocks,ends,contiguous.data(),packed,split);
             }
             for (int i=0; i<count; ++i) ends[i]=vectors[i].output+rows;
-            dot(blocks,ends,contiguous.data()+split*blocks,packed,rows-split);
+            kernel.plain(blocks,ends,contiguous.data()+split*blocks,packed,rows-split);
             compare("transposed Q8 lanes",blocks,ref,test);
         }
         std::fill(test.begin(),test.end(),-51.f);
@@ -850,9 +849,19 @@ template<class T> static void check_rows(int blocks, int rows, int count, bool b
             auto & q=x[t*pitch+blocks-1].qs[lane];
             const auto old=q;
             q=-128;
-            GGML_ASSERT(prep(blocks,packed,vectors.data()));
+            GGML_ASSERT(llmcpu_prepare_q8_transpose(blocks,packed,vectors.data(),count));
+            if (lane==31) {
+                // Rejecting a late panel may not leave an early panel
+                // partially committed. Compare the entire fallback.
+                serial();
+                std::fill(test.begin(),test.end(),-51.f);
+                llmcpu_pairs(type,blocks*32,reinterpret_cast<const char *>(contiguous.data()),step,
+                             rows,vectors.data(),count);
+                compare("transposed exceptional activation",blocks,ref,test);
+            }
             q=old;
         }
+        serial();
         for (int i=0; i<guard; ++i) GGML_ASSERT(temp[i]==0xa5 && packed[bytes+i]==0xa5);
     }
     if (!five && (count==2 || count==4) && blocks<=256) {
@@ -2707,8 +2716,8 @@ int main(int argc, char ** argv) {
         ggml_cpu_init();
         for (int blocks : {1,2,3,8,16,36,64,72,128,160,256})
             for (int rows : {4,16,36,128})
-                for (int tokens : {2,4}) check_rows<block_q8_0>(blocks,rows,tokens,false);
-        std::puts("Two- and four-token Q8 transposes match the stock dot products and row guards.");
+                for (int tokens=2; tokens<=8; ++tokens) check_rows<block_q8_0>(blocks,rows,tokens,false);
+        std::puts("Q8 transposes at widths 2 through 8 match the stock dot products and row guards.");
         return 0;
     }
     if (argc == 2 && !std::strcmp(argv[1], "--records")) {

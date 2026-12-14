@@ -370,6 +370,70 @@ extern "C" bool llmcpu_palette_product(const ggml_tensor * w, int64_t expert, in
     return true;
 }
 
+// Bits 0 and 1 retain the original two- and four-column settings.
+// Bit 2 adds triples. Bits 3 through 6 select five to eight columns.
+extern "C" bool llmcpu_transpose_enabled(int count) {
+    static const int mode=[] {
+        const char * s=std::getenv("LLMCPU_Q8_TRANSPOSE");
+        if (!s || !*s || s[0]<'0' || s[0]>'9') return 0;
+        char * end=nullptr;
+        const long m=std::strtol(s,&end,10);
+        return *end || m>127 ? 0 : int(m);
+    }();
+    constexpr int masks[]={0,0,1,4,2,8,16,32,64};
+    return count>=2 && count<=8 && (mode&masks[count]);
+}
+
+extern "C" const llmcpu_transpose_pair llmcpu_transpose_kernels[9]={
+    {}, {},
+    {llmcpu_q8_transpose2,llmcpu_q8_transpose2_ahead},
+    {llmcpu_q8_transpose3,llmcpu_q8_transpose3_ahead},
+    {llmcpu_q8_transpose4,llmcpu_q8_transpose4_ahead},
+    {llmcpu_q8_transpose5,llmcpu_q8_transpose5_ahead},
+    {llmcpu_q8_transpose6,llmcpu_q8_transpose6_ahead},
+    {llmcpu_q8_transpose7,llmcpu_q8_transpose7_ahead},
+    {llmcpu_q8_transpose8,llmcpu_q8_transpose8_ahead},
+};
+
+extern "C" uint32_t llmcpu_prepare_q8_transpose(int blocks, void * packed, const llmcpu_row * x, int count) {
+    if (count<2 || count>8 || blocks<1 || blocks>256) return 1;
+    const int first=count<4 ? 2 : 4;
+    const auto prep=first==2 ? llmcpu_prepare_q8_transpose2 : llmcpu_prepare_q8_transpose4;
+    const uint32_t invalid=prep(blocks,packed,x);
+    if (invalid || first==count) return invalid;
+    auto * next=static_cast<unsigned char *>(packed)+(64*first+32)*blocks;
+    x+=first;
+    switch (count-first) {
+        case 1: return llmcpu_prepare32_mantissa(blocks,next,x->input,128);
+        case 2: return llmcpu_prepare_q8_transpose2(blocks,next,x);
+        case 3: {
+            const llmcpu_row tail[]={x[0],x[1],x[2],x[2]};
+            return llmcpu_prepare_q8_transpose4(blocks,next,tail);
+        }
+        default: return llmcpu_prepare_q8_transpose4(blocks,next,x);
+    }
+}
+
+static bool transpose_product(int blocks, const char * weights, size_t stride, int rows,
+                              const llmcpu_row * vectors, int count, unsigned char * panel) {
+    if (llmcpu_prepare_q8_transpose(blocks,panel,vectors,count)) return false;
+    const auto & kernel=llmcpu_transpose_kernels[count];
+    const int front=std::max(0,rows-int((1600+stride-1)/stride));
+    float * ends[8];
+    if (front) {
+        for (int i=0; i<count; ++i) ends[i]=vectors[i].output+front;
+        kernel.ahead(blocks,ends,weights,panel,front);
+    }
+    for (int i=0; i<count; ++i) ends[i]=vectors[i].output+rows;
+    kernel.plain(blocks,ends,weights+size_t(front)*stride,panel,rows-front);
+    static std::atomic<unsigned> seen{0};
+    const unsigned bit=1u<<count;
+    if (!(seen.load(std::memory_order_relaxed)&bit) && !(seen.fetch_or(bit,std::memory_order_relaxed)&bit)
+            && std::getenv("LLMCPU_TRACE"))
+        std::fprintf(stderr,"llmcpu Q8_0_transpose%d AVX-VNNI\n",count);
+    return true;
+}
+
 extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
                               int64_t rows, const llmcpu_row * vectors, int count) {
     if (type == GGML_TYPE_Q6_K) {
@@ -422,40 +486,15 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     // Bounded per-worker workspace. Prepare each activation once for the
     // entire slab of neurons. No model-side expansion or extra disk data.
     constexpr int max_blocks = 256;
-    alignas(32) static thread_local unsigned char packed[4][max_blocks*96];
+    // Two four-token panels occupy 2 * (4 * 64 + 32) bytes per block.
+    alignas(32) static thread_local unsigned char packed[max_blocks*576];
     static const bool use_offsets = !std::getenv("LLMCPU_NO_OFFSETS") && enabled("activation_offsets");
     static const bool grouped = !std::getenv("LLMCPU_NO_GROUPS") && enabled("32_value_groups");
-    // One shared scale product per block, across the four-byte stripes
-    // of two or four positions. Both the exact grouping and the original
-    // GGUF row pitch are required. The -128 case falls through untouched.
-    static const int transpose=[] {
-        const char * s=std::getenv("LLMCPU_Q8_TRANSPOSE");
-        return s && *s>='1' && *s<='3' && !s[1] ? *s-'0' : 0;
-    }();
-    if (q8 && grouped && use_offsets && ((count==2 && (transpose&1)) || (count==4 && (transpose&2))) &&
+    // Only full, successive GGUF rows qualify. Check both panels for
+    // the exceptional -128 code before writing any result.
+    if (q8 && grouped && use_offsets && llmcpu_transpose_enabled(count) &&
             blocks<=max_blocks && rows>=16 && rows<=INT32_MAX && stride==size_t(blocks)*34 &&
-            !(count==2 ? llmcpu_prepare_q8_transpose2(blocks,packed,vectors)
-                       : llmcpu_prepare_q8_transpose4(blocks,packed,vectors))) {
-        const auto dot=count==2 ? llmcpu_q8_transpose2 : llmcpu_q8_transpose4;
-        const auto ahead=count==2 ? llmcpu_q8_transpose2_ahead : llmcpu_q8_transpose4_ahead;
-        // Even the far end of a prefetched line lies inside this strip.
-        const int front=std::max(0,int(rows)-int((1600+stride-1)/stride));
-        float * ends[4];
-        if (front) {
-            for (int i=0; i<count; ++i) ends[i]=vectors[i].output+front;
-            ahead(blocks,ends,weights,packed,front);
-        }
-        for (int i=0; i<count; ++i) ends[i]=vectors[i].output+rows;
-        dot(blocks,ends,weights+size_t(front)*stride,packed,int(rows)-front);
-        if (count==2) {
-            static const bool trace=enabled("Q8_0_transpose2");
-            (void)trace;
-        } else {
-            static const bool trace=enabled("Q8_0_transpose4");
-            (void)trace;
-        }
-        return;
-    }
+            transpose_product(blocks,weights,stride,int(rows),vectors,count,packed)) return;
     // For one column, streaming adjacent rows in memory order helps
     // prefetch. Prepare the offsets once for the whole output strip.
     // The Q8 activation code -128 needs the original vpsignb behavior.
@@ -466,19 +505,19 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
             return s ? std::atoi(s) : 0;
         }();
         if ((mode & (q8 ? 1 : 2)) &&
-                !llmcpu_prepare32_mantissa(blocks,packed[0],vectors[0].input,q8 ? 128 : 16)) {
+                !llmcpu_prepare32_mantissa(blocks,packed,vectors[0].input,q8 ? 128 : 16)) {
             // Include the entire last cache line in the reservation. No
             // lookahead crosses this worker's strip or an expert boundary.
             const int tail = mode & 4 ? int((1664+stride-1)/stride) : int(rows);
             const int front = std::max(0,int(rows)-tail);
             if (front) {
                 (q8 ? llmcpu_stream8_ahead : llmcpu_stream5_ahead)(
-                    blocks,vectors[0].output,weights,packed[0],front);
+                    blocks,vectors[0].output,weights,packed,front);
                 static const bool ahead=enabled("row_prefetch");
                 (void)ahead;
             }
             (q8 ? llmcpu_stream8 : llmcpu_stream5)(blocks,vectors[0].output+front,
-                weights+size_t(front)*stride,packed[0],int(rows)-front);
+                weights+size_t(front)*stride,packed,int(rows)-front);
             if (q8) {
                 static const bool traced=enabled("Q8_0_stream");
                 (void)traced;
@@ -553,13 +592,13 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     }
     auto prepare = [&](int slot, const void * src) {
         return use_offsets && blocks <= max_blocks && rows >= 16 &&
-               !llmcpu_prepare32(blocks, packed[slot], src, q8 ? 128 : 16);
+               !llmcpu_prepare32(blocks, packed+slot*max_blocks*96, src, q8 ? 128 : 16);
     };
     for (int j = 0; j+1 < count; j += 2) {
         const bool ready = prepare(0, vectors[j].input) && prepare(1, vectors[j+1].input);
         const auto kernel = ready ? offset_pair : plain_pair;
-        const void * a = ready ? static_cast<const void *>(packed[0]) : vectors[j].input;
-        const void * b = ready ? static_cast<const void *>(packed[1]) : vectors[j+1].input;
+        const void * a = ready ? static_cast<const void *>(packed) : vectors[j].input;
+        const void * b = ready ? static_cast<const void *>(packed+max_blocks*96) : vectors[j+1].input;
         for (int64_t i = 0; i < rows; i += 4) {
             float out[8];
             kernel(blocks, out, weights + i*stride, a, int(stride), b);
@@ -573,7 +612,7 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         // Sequential rows win there. In a larger odd batch the slab is hot.
         if (count > 1 && prepare(0, v.input)) {
             for (int64_t i = 0; i < rows; i += 4)
-                offset_one(blocks, v.output+i, weights + i*stride, packed[0], int(stride), nullptr);
+                offset_one(blocks, v.output+i, weights + i*stride, packed, int(stride), nullptr);
         } else {
             for (int64_t i = 0; i < rows; ++i)
                 single(blocks, v.output+i, weights + i*stride, v.input);
