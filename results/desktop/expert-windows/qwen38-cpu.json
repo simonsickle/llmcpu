@@ -1,0 +1,172 @@
+{
+  "model": "Qwen3.8-27B-Q4_K_M.gguf",
+  "engine": "cpu",
+  "threads": 12,
+  "mask": null,
+  "batch": {
+    "threads": 24,
+    "mask": "0xffff5555",
+    "strict": false,
+    "min_tokens": 2,
+    "expert_rows": 0,
+    "expert_strip": 0,
+    "matrix_rows": 64
+  },
+  "checkpoints_disabled": true,
+  "weights": "adaptive",
+  "input_tokens": 128,
+  "output_tokens": 48,
+  "warmup_tokens": 3,
+  "input_sha256": "47f6552751b42019b3c0f960053cfc597e2626dd77d0b1c698ef9f637eb94808",
+  "output_sha256": "e2b2a2cfd227e49d5f2e3f2fcc62b529228cafbdf9049c1d28ca2645026db158",
+  "phases": {
+    "prompt": {
+      "graphs": 1,
+      "total_us": 2357772,
+      "by_operator_us": {
+        "MUL_MAT/q4_K": 1540594,
+        "MUL_MAT/q6_K": 629162,
+        "GATED_DELTA_NET": 63509,
+        "GET_ROWS": 25228,
+        "FLASH_ATTN_EXT": 16412,
+        "RMS_NORM": 16389,
+        "GLU": 14089,
+        "FILL": 11292,
+        "SSM_CONV": 10870,
+        "CPY": 10406,
+        "UNARY": 7052,
+        "ADD": 4368,
+        "CONCAT": 3626,
+        "MUL": 2064,
+        "ROPE": 1194,
+        "SCALE": 877,
+        "CONT": 507,
+        "SET_ROWS": 133
+      },
+      "matrices": {
+        "shape_us": {
+          "q4_K 5120 x 17408": 837655,
+          "q6_K 17408 x 5120": 418315,
+          "q4_K 17408 x 5120": 221107,
+          "q6_K 5120 x 10240": 191279,
+          "q4_K 6144 x 5120": 169149,
+          "q4_K 5120 x 6144": 115021,
+          "q4_K 5120 x 10240": 93467,
+          "q4_K 5120 x 12288": 72631,
+          "q4_K 5120 x 48": 16800,
+          "q4_K 5120 x 1024": 14764,
+          "q6_K 5120 x 248320": 11140,
+          "q6_K 5120 x 1024": 8428
+        },
+        "logical_bytes": 1869291171840,
+        "bytes_once_per_selected_projection_per_call": 15810662400,
+        "distinct_bytes": 15810662400,
+        "routed_logical_bytes": 0,
+        "routed_bytes_once_per_selected_projection_per_call": 0,
+        "simulated_weight_hit_bytes_by_mib": {
+          "36": 0,
+          "256": 0,
+          "1024": 0,
+          "2048": 0,
+          "4096": 0,
+          "8192": 0,
+          "16384": 0,
+          "32768": 0
+        }
+      }
+    },
+    "decode": {
+      "graphs": 47,
+      "total_us": 9554685,
+      "by_operator_us": {
+        "MUL_MAT/q4_K": 6586590,
+        "MUL_MAT/q6_K": 2505220,
+        "GATED_DELTA_NET": 146779,
+        "CPY": 116003,
+        "RMS_NORM": 38753,
+        "FLASH_ATTN_EXT": 38486,
+        "GLU": 29011,
+        "UNARY": 26978,
+        "ADD": 17530,
+        "GET_ROWS": 11278,
+        "SSM_CONV": 8675,
+        "CONCAT": 7613,
+        "MUL": 6683,
+        "ROPE": 6267,
+        "SCALE": 3493,
+        "FILL": 3236,
+        "SET_ROWS": 1231,
+        "CONT": 859
+      },
+      "logical_matmul_weight_bytes_per_token": 15810662400.0,
+      "matrices": {
+        "shape_us": {
+          "q4_K 5120 x 17408": 3652791,
+          "q6_K 17408 x 5120": 1343610,
+          "q4_K 17408 x 5120": 935466,
+          "q4_K 6144 x 5120": 669791,
+          "q6_K 5120 x 10240": 580854,
+          "q6_K 5120 x 248320": 553320,
+          "q4_K 5120 x 6144": 493998,
+          "q4_K 5120 x 10240": 408145,
+          "q4_K 5120 x 12288": 328312,
+          "q4_K 5120 x 1024": 51924,
+          "q4_K 5120 x 48": 46163,
+          "q6_K 5120 x 1024": 27436
+        },
+        "logical_bytes": 743101132800,
+        "bytes_once_per_selected_projection_per_call": 743101132800,
+        "distinct_bytes": 15810662400,
+        "routed_logical_bytes": 0,
+        "routed_bytes_once_per_selected_projection_per_call": 0,
+        "simulated_weight_hit_bytes_by_mib": {
+          "36": 0,
+          "256": 0,
+          "1024": 0,
+          "2048": 0,
+          "4096": 0,
+          "8192": 0,
+          "16384": 743101132800,
+          "32768": 743101132800
+        },
+        "verification_windows": {
+          "2": {
+            "windows": 46,
+            "direct": 1454580940800,
+            "grouped": 727290470400,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "4": {
+            "windows": 44,
+            "direct": 2782676582400,
+            "grouped": 695669145600,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "8": {
+            "windows": 40,
+            "direct": 5059411968000,
+            "grouped": 632426496000,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "16": {
+            "windows": 32,
+            "direct": 8095059148800,
+            "grouped": 505941196800,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "32": {
+            "windows": 16,
+            "direct": 8095059148800,
+            "grouped": 252970598400,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          }
+        }
+      }
+    }
+  }
+}

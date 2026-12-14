@@ -1,0 +1,199 @@
+{
+  "model": "Inkling-2-Mini-Q4_K_M.gguf",
+  "engine": "cpu",
+  "threads": 8,
+  "mask": "0x5555",
+  "batch": {
+    "threads": 24,
+    "mask": "0xffff5555",
+    "strict": true,
+    "min_tokens": 160,
+    "expert_rows": 64,
+    "expert_strip": 8,
+    "matrix_rows": 0
+  },
+  "checkpoints_disabled": true,
+  "weights": "adaptive",
+  "input_tokens": 128,
+  "output_tokens": 48,
+  "warmup_tokens": 3,
+  "input_sha256": "bf105db4039a27746036942436ff2be8560ed3ba79147c513f6ac56027118da9",
+  "output_sha256": "896d34bc2147e6e67e5fcff9ab3f2f1183e0d5c04ab5e95eb03176f045d5807a",
+  "phases": {
+    "prompt": {
+      "graphs": 1,
+      "total_us": 1138778,
+      "by_operator_us": {
+        "MUL_MAT_ID/q4_K": 247299,
+        "MUL_MAT/f32": 221609,
+        "MUL_MAT_ID/q5_0": 147704,
+        "MUL_MAT_ID/q8_0": 113301,
+        "MUL_MAT/q4_K": 111611,
+        "UNARY": 97804,
+        "RMS_NORM": 33533,
+        "FLASH_ATTN_EXT": 28905,
+        "CONT": 22408,
+        "MUL": 20448,
+        "MUL_MAT/q6_K": 20256,
+        "SUB": 14337,
+        "CONCAT": 12569,
+        "ADD": 12496,
+        "REPEAT": 9155,
+        "SSM_CONV": 8925,
+        "SCALE": 5594,
+        "L2_NORM": 5477,
+        "ARGSORT": 3400,
+        "CPY": 401,
+        "SOFT_MAX": 384,
+        "GET_ROWS": 332,
+        "SET_ROWS": 308,
+        "PAD": 240,
+        "FILL": 165,
+        "SUM_ROWS": 79,
+        "DIV": 36,
+        "LOG": 1,
+        "CLAMP": 1
+      },
+      "matrices": {
+        "shape_us": {
+          "q4_K 2304 x 2304 x 128 experts": 247299,
+          "q5_0 1152 x 2304 x 128 experts": 147704,
+          "q8_0 1152 x 2304 x 128 experts": 113301,
+          "q4_K 2304 x 3072": 59021,
+          "f32 64 x 2304": 32336,
+          "q4_K 3072 x 2304": 30112,
+          "f32 4608 x 64": 18549,
+          "q4_K 2304 x 1024": 16294,
+          "q6_K 2304 x 1024": 11874,
+          "f32 2304 x 128": 8396,
+          "q6_K 2304 x 201024": 8382,
+          "q4_K 2304 x 384": 4733,
+          "q4_K 2304 x 24": 1043,
+          "q4_K 2304 x 32": 408
+        },
+        "logical_bytes": 388042939008,
+        "bytes_once_per_selected_projection_per_call": 22120553088,
+        "distinct_bytes": 12985902720,
+        "routed_logical_bytes": 256842399744,
+        "routed_bytes_once_per_selected_projection_per_call": 20718581760,
+        "simulated_weight_hit_bytes_by_mib": {
+          "36": 0,
+          "256": 0,
+          "1024": 0,
+          "2048": 0,
+          "4096": 0,
+          "8192": 9134650368,
+          "16384": 9134650368,
+          "32768": 9134650368
+        }
+      }
+    },
+    "decode": {
+      "graphs": 47,
+      "total_us": 2698291,
+      "by_operator_us": {
+        "MUL_MAT_ID/q4_K": 765251,
+        "MUL_MAT/q4_K": 490807,
+        "MUL_MAT_ID/q8_0": 306709,
+        "MUL_MAT_ID/q5_0": 277263,
+        "MUL_MAT/q6_K": 247770,
+        "MUL_MAT/f32": 237075,
+        "FLASH_ATTN_EXT": 71637,
+        "UNARY": 48204,
+        "CPY": 45968,
+        "ADD": 37430,
+        "MUL": 26676,
+        "RMS_NORM": 26538,
+        "SCALE": 23281,
+        "CONT": 20011,
+        "CONCAT": 18783,
+        "PAD": 11267,
+        "SUB": 9452,
+        "SSM_CONV": 8377,
+        "ARGSORT": 7096,
+        "L2_NORM": 6619,
+        "GET_ROWS": 5105,
+        "SOFT_MAX": 2468,
+        "SET_ROWS": 1880,
+        "FILL": 1334,
+        "DIV": 677,
+        "SUM_ROWS": 571,
+        "LOG": 21,
+        "CLAMP": 21
+      },
+      "logical_matmul_weight_bytes_per_token": 3408552576.0,
+      "matrices": {
+        "shape_us": {
+          "q4_K 2304 x 2304 x 128 experts": 765251,
+          "q8_0 1152 x 2304 x 128 experts": 306709,
+          "q5_0 1152 x 2304 x 128 experts": 277263,
+          "q4_K 2304 x 3072": 250660,
+          "q6_K 2304 x 201024": 222409,
+          "q4_K 3072 x 2304": 130642,
+          "q4_K 2304 x 1024": 76317,
+          "f32 4608 x 64": 64751,
+          "f32 64 x 2304": 61477,
+          "f32 2304 x 128": 31519,
+          "q6_K 2304 x 1024": 25361,
+          "q4_K 2304 x 384": 22674,
+          "q4_K 2304 x 24": 7596,
+          "q4_K 2304 x 32": 2918
+        },
+        "logical_bytes": 160201971072,
+        "bytes_once_per_selected_projection_per_call": 160201971072,
+        "distinct_bytes": 9693191808,
+        "routed_logical_bytes": 94309318656,
+        "routed_bytes_once_per_selected_projection_per_call": 94309318656,
+        "simulated_weight_hit_bytes_by_mib": {
+          "36": 0,
+          "256": 0,
+          "1024": 51815586816,
+          "2048": 74346635520,
+          "4096": 136859128704,
+          "8192": 153755342208,
+          "16384": 159004757376,
+          "32768": 159004757376
+        },
+        "adjacent_routed_bytes": 64840642560,
+        "repeated_adjacent_routed_bytes": 30279702528,
+        "verification_windows": {
+          "2": {
+            "windows": 46,
+            "direct": 313586836992,
+            "grouped": 211029504768,
+            "routed_direct": 184605474816,
+            "routed_grouped": 146538823680
+          },
+          "4": {
+            "windows": 44,
+            "direct": 599905253376,
+            "grouped": 279510621696,
+            "routed_direct": 353158299648,
+            "routed_grouped": 217823883264
+          },
+          "8": {
+            "windows": 40,
+            "direct": 1090736824320,
+            "grouped": 354254902272,
+            "routed_direct": 642105999360,
+            "routed_grouped": 298176049152
+          },
+          "16": {
+            "windows": 32,
+            "direct": 1745178918912,
+            "grouped": 367980724224,
+            "routed_direct": 1027369598976,
+            "routed_grouped": 323117641728
+          },
+          "32": {
+            "windows": 16,
+            "direct": 1745178918912,
+            "grouped": 232241707008,
+            "routed_direct": 1027369598976,
+            "routed_grouped": 209810165760
+          }
+        }
+      }
+    }
+  }
+}
