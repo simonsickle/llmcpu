@@ -1,3 +1,5 @@
+extern "C" void llmcpu_split_pack(int, void *, const void *);
+extern "C" void llmcpu_q4k_split(int, float *, const void *, const void *, int);
 extern "C" void llmcpu_record_pack(int, void *, const void *);
 extern "C" void llmcpu_q4k_records(int, float *, const void *, const void *, int);
 
@@ -68,4 +70,24 @@ static void check_records(int blocks, int tiles, const std::vector<block_q4_Kx8>
     std::fill(actual.begin()+1,actual.end()-1,-456.0f);
     llmcpu_q4k_records(blocks,actual.data()+1,bytes.data()+offset,x.data(),tiles);
     compare("Q4_K 24-bit records",blocks,ref,actual);
+
+    // Each byte now describes two output rows at a common input
+    // coordinate. Verify the byte permutation independently of the dot.
+    for (size_t i=0; i<src.size(); ++i) {
+        auto * p = want.data()+offset+i*sizeof(src[0])+offsetof(block_q4_Kx8,qs);
+        for (int j=0; j<1024; j+=64) {
+            for (int k=0; k<32; ++k) {
+                const unsigned a=p[j+k], b=p[j+k+32];
+                p[j+k]    = uint8_t((a&15) | (b<<4));
+                p[j+k+32] = uint8_t((a>>4) | (b&240));
+            }
+        }
+    }
+    std::fill(bytes.begin(),bytes.end(),0xa5);
+    llmcpu_split_pack(blocks*tiles,bytes.data()+offset,src.data());
+    GGML_ASSERT(!std::memcmp(original.data(),src.data(),size));
+    GGML_ASSERT(bytes == want);
+    std::fill(actual.begin()+1,actual.end()-1,-456.0f);
+    llmcpu_q4k_split(blocks,actual.data()+1,bytes.data()+offset,x.data(),tiles);
+    compare("Q4_K paired nibbles",blocks,ref,actual);
 }

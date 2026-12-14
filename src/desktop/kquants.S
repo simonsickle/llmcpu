@@ -641,10 +641,13 @@ finish llmcpu_q40
 .endm
 
 // (positive block count, destination, source). Keep the 16 half
-// scales and all 1024 weight bytes unmodified. Do not write past a
-// header, even on the last block of a worker's partition.
-entry llmcpu_record_pack,0
-.Lrecord_pack:
+// scales and all 1024 weight bytes within their original block.
+.macro record_pack name,split
+entry \name,0
+    .if \split
+        vmovdqa ymm15,[rip+.Lnibbles]
+    .endif
+.Lrecord_pack\@:
     vmovdqu ymm0,[r8]
     vmovdqu [rdx],ymm0
     .irp i,0,1,2,3
@@ -665,32 +668,79 @@ entry llmcpu_record_pack,0
         vpextrd [rdx+52+24*\i],xmm9,2
     .endr
     .irp i,0,256,512,768
-        .irp j,0,1,2,3,4,5,6,7
-            vmovdqu ymm\j,[r8+128+\i+32*\j]
-        .endr
-        .irp j,0,1,2,3,4,5,6,7
-            vmovdqu [rdx+128+\i+32*\j],ymm\j
-        .endr
+        .if \split
+            .irp j,0,1,2,3
+                vmovdqu ymm\j,[r8+128+\i+64*\j]
+                vmovdqu ymm1\j,[r8+160+\i+64*\j]
+            .endr
+            // Swap the upper nibble of p with the lower nibble of q.
+            // This involution puts rows j and j+4 in the same byte,
+            // both multiplying exactly the same input coordinate.
+            .irp j,0,1,2,3
+                vpsrlw ymm8,ymm\j,4
+                vpxor ymm8,ymm8,ymm1\j
+                vpand ymm8,ymm8,ymm15
+                vpsllw ymm9,ymm8,4
+                vpxor ymm\j,ymm\j,ymm9
+                vpxor ymm1\j,ymm1\j,ymm8
+                vmovdqu [rdx+128+\i+64*\j],ymm\j
+                vmovdqu [rdx+160+\i+64*\j],ymm1\j
+            .endr
+        .else
+            .irp j,0,1,2,3,4,5,6,7
+                vmovdqu ymm\j,[r8+128+\i+32*\j]
+            .endr
+            .irp j,0,1,2,3,4,5,6,7
+                vmovdqu [rdx+128+\i+32*\j],ymm\j
+            .endr
+        .endif
     .endr
     add r8,1152
     add rdx,1152
     dec ecx
-    jne .Lrecord_pack
-finish llmcpu_record_pack
+    jne .Lrecord_pack\@
+finish \name
+.endm
+record_pack llmcpu_record_pack,0
+record_pack llmcpu_split_pack,1
 
-.macro subblock pair,records=0
+.macro split_stripe off
+    vpbroadcastq ymm8,[r9+4+\off]
+    vpbroadcastq ymm9,[r9+36+\off]
+    vmovdqu ymm10,[r8+128+8*\off]
+    vmovdqu ymm11,[r8+160+8*\off]
+    vpand ymm14,ymm10,ymm12
+    vpand ymm15,ymm11,ymm12
+    {vex} vpdpbusd ymm5,ymm10,ymm8
+    {vex} vpdpbusd ymm7,ymm11,ymm9
+    {vex} vpdpbusd ymm4,ymm14,ymm8
+    {vex} vpdpbusd ymm6,ymm15,ymm9
+.endm
+
+.macro subblock pair,records=0,split=0
     vpxor ymm4,ymm4,ymm4
     vpxor ymm5,ymm5,ymm5
     vpxor ymm6,ymm6,ymm6
     vpxor ymm7,ymm7,ymm7
     // Weight chunks advance by 256 bytes per pair, activations by 64.
     .irp j,0,8,16,24
-        stripe \j
+        .if \split
+            split_stripe \j
+        .else
+            stripe \j
+        .endif
     .endr
 
-    // Keep the high nibbles in place during all four dot products.
-    // Every signed sum is a multiple of 16 and fits within 20 bits.
-    vpsrad ymm6,ymm6,4
+    .if \split
+        // P = L + 16*H. Accumulate P*x and L*x directly, using
+        // one mask instead of two per vector. Subtraction recovers
+        // 16*H*x exactly. |P*x| <= 16*255*128 per int32 lane.
+        vpsubd ymm5,ymm5,ymm4
+        vpsubd ymm7,ymm7,ymm6
+        vpsrad ymm5,ymm5,4
+    .else
+        vpsrad ymm6,ymm6,4
+    .endif
     vpsrad ymm7,ymm7,4
     // Each lane accumulated 16 products. 16*15*128 = 30720, so exact
     // narrowing is safe. Keep the resulting lane order through the FMAs.
@@ -709,7 +759,7 @@ finish llmcpu_record_pack
     add r9,64
 .endm
 
-.macro q4_gemv name,records
+.macro q4_gemv name,records,split=0
 entry \name,1
     mov r11,r9
     mov eax,0x0f0f0f0f
@@ -728,7 +778,7 @@ entry \name,1
     vpxor ymm2,ymm2,ymm2
     vpxor ymm3,ymm3,ymm3
     .irp i,0,1,2,3
-        subblock \i,\records
+        subblock \i,\records,\split
     .endr
     // Match the original separate FMA chains, including the final subtraction.
     vbroadcastss ymm8,[r9-256]
@@ -756,6 +806,7 @@ finish \name
 .endm
 q4_gemv llmcpu_q4k,0
 q4_gemv llmcpu_q4k_records,1
+q4_gemv llmcpu_q4k_split,1,1
 
 // For paired tokens visiting the same expert, share activation broadcasts
 // across all eight output rows. Mask the high nibbles in place.
