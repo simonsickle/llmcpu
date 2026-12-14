@@ -1974,6 +1974,46 @@ class ReversibleWeights(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench_layouts.data_modes(dict(data,**bad))
 
+    def test_variable_mtp_limits_check_active_widths_and_preserve_outputs(self):
+        for change in (dict(model="inkling2"),dict(trim_mtp=3),dict(transpose_mtp=2),
+                       dict(operators=["core16"]),dict(vocabulary="fit"),dict(pipe_mtp=1)):
+            with self.assertRaises(ValueError):
+                bench_layouts.data_modes(dict(dict(model="qwen4",trim_mtp=7),**change))
+        for cap in (7,15):
+            logs = ["llmcpu Q4_K AVX-VNNI","llmcpu recent target logits AVX2",
+                    "llmcpu recent MTP AVX2 4096 prefix, 8 per tile","llmcpu draft cost window",
+                    "llmcpu MTP prefix 5 3"]
+            if cap==15:
+                logs.append("llmcpu MTP cost cap 15")
+            sessions = {}
+            for variant,mask in bench_layouts.TRIM_MASKS.items():
+                enabled = [f"llmcpu Q8_0_transpose{width} AVX-VNNI"
+                           for width,bit in check_verification.TRANSPOSE_BITS.items() if mask & bit]
+                sessions[variant] = dict(batch={}, threads=8, mask=None, checkpoints_disabled=True,
+                    weights="adaptive", evidence=logs+enabled, draft_tokens=cap, transpose_mask=mask,
+                    projection=dict(recent=True,keep=4096))
+            data = dict(model="qwen4", trim_mtp=cap, sessions=sessions, rounds=4)
+            modes = bench_layouts.data_modes(data)
+            trial = dict(input_sha256="0"*64, output_sha256="a"*64, ttft_s=.15, wall_s=.45,
+                         visible_s=.16, itl_median_ms=50., itl_p95_ms=52.)
+            def run(k,i):
+                return dict(trial, variant=k, timings=dict(predicted_n=7,prompt_n=32,
+                            predicted_per_second=20,draft_n=6+i,draft_n_accepted=4))
+            runs = [[run(k,i) for k in bench_layouts.order(modes,i)] for i in range(4)]
+            data["cases"] = [dict(input_tokens=32, output_tokens=7, input_sha256=trial["input_sha256"], trials=runs)]
+            bench_layouts.validate(data)
+            for change in (dict(evidence=logs),dict(evidence=logs+["llmcpu Q8_0_transpose5 AVX-VNNI"]),
+                           dict(transpose_mask=63),dict(evidence=logs+["llmcpu Q8_0_dual2 AVX-VNNI"])):
+                with self.assertRaises(ValueError):
+                    bench_layouts.trim_evidence("cpu-width4",dict(sessions["cpu-width4"],**change),cap)
+            runs[1][0]["output_sha256"]="c"*64
+            with self.assertRaisesRegex(ValueError,"token stream"):
+                bench_layouts.validate(data)
+            runs[1][0]["output_sha256"]=trial["output_sha256"]
+            runs[1][0]["timings"]["draft_n"]=3
+            with self.assertRaisesRegex(ValueError,"proposals"):
+                bench_layouts.validate(data)
+
     def test_isolate_mtp_dot_at_fixed_acceptance(self):
         for opts in (dict(model="inkling2"), dict(draft_q40="partial"), dict(operators=["rms"]),
                      dict(vocabulary="fit"), dict(prefetch=True)):

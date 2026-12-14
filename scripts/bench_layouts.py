@@ -17,6 +17,9 @@ from check_lossless import (TILE_MODES, data_modes as matrix_modes, describe_lay
 from local import ROOT, cpu_options, measure, resolve_model, running
 
 
+TRIM_MASKS = {"cpu": 0, "cpu-width4": 7, "cpu-width7": 63, "cpu-width8": 127}
+
+
 def cycle_length(variants):
     """Williams design, with a second reversed square for odd counts."""
     n = len(variants)
@@ -43,6 +46,14 @@ def data_modes(data):
     if data.get("build_mtp") is not None and (not data.get("builds") or data.get("model") != "qwen4" or
                                                data["build_mtp"] not in (1, 3)):
         raise ValueError("Use one or three Qwen4 MTP guesses with a saved CPU build")
+    trim = data.get("trim_mtp")
+    if trim is not None:
+        if (trim not in (7,15) or data.get("model") != "qwen4" or
+                any(data.get(k) for k in ("builds","build_mtp","transpose_mtp","pipe_mtp","draft_q40","q5","dense",
+                                         "combined","tiles","routed","diagonal","core_groups","panels","operators",
+                                         "vocabulary","prefetch"))):
+            raise ValueError("Choose a Qwen4 prefix cap of seven or fifteen and no other layout options")
+        return list(TRIM_MASKS)
     transpose = data.get("transpose_mtp")
     guesses = data.get("pipe_mtp")
     if transpose is not None:
@@ -128,6 +139,22 @@ def draft_evidence(method, kind, item, count=3, pipe=False):
         check_recent(record)
 
 
+def trim_evidence(kind, item, count):
+    from check_verification import TRANSPOSE_BITS
+    lines = item["evidence"]
+    evidence("cpu-trim-recent" if count == 7 else "cpu-trim-long-recent", lines, "qwen4")
+    mask = TRIM_MASKS[kind]
+    observed = [s for s in lines if s.startswith(("llmcpu Q8_0_transpose", "llmcpu Q8_0_dual"))]
+    allowed = {f"llmcpu Q8_0_transpose{width} AVX-VNNI" for width, bit in TRANSPOSE_BITS.items() if mask & bit}
+    if (item.get("transpose_mask") != mask or bool(observed) != bool(mask) or
+            len(observed) != len(set(observed)) or not set(observed) <= allowed):
+        raise ValueError("Missing or unexpected Q8_0 layout during variable-width verification")
+    # The budget, cap, prior prefix selection and recent candidates were
+    # checked above. Check the remaining matrix settings with the control.
+    plain = [s for s in lines if not s.startswith("llmcpu MTP prefix ")]
+    draft_evidence("recent", kind, dict(item, evidence=plain), count)
+
+
 def validate(data):
     variants = data_modes(data)
     settings = data["sessions"]
@@ -145,6 +172,8 @@ def validate(data):
             evidence("cpu", lines)
             if data.get("build_mtp"):
                 draft_evidence("recent", kind, item, data["build_mtp"])
+        elif data.get("trim_mtp"):
+            trim_evidence(kind,item,data["trim_mtp"])
         elif data.get("transpose_mtp"):
             from check_verification import transpose_dispatch
             guesses=data["transpose_mtp"]
@@ -180,6 +209,10 @@ def validate(data):
                 raise ValueError("Unbalanced launch order")
             for t in trials:
                 raw = t["timings"]
+                if data.get("trim_mtp"):
+                    sent, kept = raw.get("draft_n", 0), raw.get("draft_n_accepted", 0)
+                    if (type(sent) != int or type(kept) != int or sent < 1 or not 0 <= kept <= min(sent,key[1])):
+                        raise ValueError("Missing or invalid variable-length proposals")
                 if data.get("draft_q40") or data.get("build_mtp") or data.get("pipe_mtp") or data.get("transpose_mtp"):
                     counts = raw.get("draft_n", 0), raw.get("draft_n_accepted", 0)
                     if (counts[0] <= 0 or not 0 <= counts[1] <= min(counts[0], key[1])
@@ -213,6 +246,9 @@ def run(name, args):
     if guesses is not None:
         data["build_mtp"] = guesses
         draft = "recent"
+    if getattr(args, "trim_mtp", None) is not None:
+        data["trim_mtp"] = guesses = args.trim_mtp
+        draft = "recent"
     if getattr(args, "transpose_mtp", None) is not None:
         data["transpose_mtp"] = guesses = args.transpose_mtp
         draft = "recent"
@@ -241,6 +277,8 @@ def run(name, args):
                 mode=str(TRANSPOSE_BITS[guesses+1])
                 os.environ["LLMCPU_Q8_DUAL"] = mode if kind=="cpu-dual" else "0"
                 os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind=="cpu-transpose" else "0"
+            if data.get("trim_mtp"):
+                os.environ["LLMCPU_Q8_TRANSPOSE"] = str(TRIM_MASKS[kind])
             if kind == "cpu-pipe":
                 os.environ["LLMCPU_Q4_PIPE"] = str(guesses + 1)
             if draft:
@@ -249,6 +287,8 @@ def run(name, args):
                     os.environ.pop(key, None)
                 os.environ["LLMCPU_Q40"] = "1" if kind == "cpu-q40" else "0"
                 options = dict(draft="mtp", draft_tokens=guesses or 3, draft_recent=draft=="recent", extra=["-lv", "4"])
+            if data.get("trim_mtp"):
+                options.update(draft_trim=True, draft_budget=True)
             screen = args.vocabulary if kind != "cpu" and args.vocabulary else False
             if isinstance(screen,list):
                 screen = kind[4:]
@@ -264,6 +304,8 @@ def run(name, args):
                                           checkpoints_disabled=c.checkpoints_disabled)
             if draft:
                 data["sessions"][kind].update(draft_tokens=guesses or 3, projection=c.projection)
+            if data.get("trim_mtp"):
+                data["sessions"][kind]["transpose_mask"] = int(os.environ["LLMCPU_Q8_TRANSPOSE"])
             if baseline:
                 data["sessions"][kind]["sha256"] = hashes[kind]
             print(f"{name} {kind} loaded", flush=True)
@@ -330,6 +372,17 @@ def render(files):
                 ". The cpu-q40 server uses the signed-nibble AVX-VNNI projection. "
                 "The cpu control uses the original dot products. All trials of each case must agree on "
                 "the proposed and accepted counts and on every output token. Neither runs shadow scoring.")
+    limit = records[0].get("trim_mtp")
+    if any(d.get("trim_mtp") != limit for d in records):
+        raise ValueError("Mixed variable-width MTP comparisons")
+    if limit:
+        title = "Qwen4 variable-length MTP verification"
+        note = (f"The model proposes up to {limit} guesses from recent candidates. It chooses a prefix using "
+                "observed draft and verification time. Consequently proposal counts may differ across runs. "
+                "All delivered tokens must still match. The control uses the original layout. The three width "
+                "limits enable transposed Q8_0 inputs for every verification group from two positions to "
+                "the stated limit, including the anchor. Larger groups use the control layout. The second "
+                "table sums counts across rounds and lists kernel widths observed during the entire session.")
     limit = records[0].get("transpose_mtp")
     if any(d.get("transpose_mtp") != limit for d in records):
         raise ValueError("Mixed MTP lengths in the activation comparison")
@@ -412,6 +465,19 @@ def render(files):
                              f"{stats['itl_p95_ms']:.1f} | {stats['predicted_per_second']:.2f} | "
                              f"{stats['wall_s']:.3f} | {min(ends):.3f}–{max(ends):.3f} | {saved} | {wins} |")
         lines.append("")
+        if data.get("trim_mtp"):
+            lines += ["| Input → output | Layout | Accepted | Proposed | Verification widths seen by transposed kernels in session |",
+                      "|---|---|---:|---:|---|"]
+            for case in data["cases"]:
+                for kind in data_modes(data):
+                    timings = [t["timings"] for trial in case["trials"] for t in trial if t["variant"] == kind]
+                    used = sorted(int(m[1]) for s in data["sessions"][kind]["evidence"]
+                                  if (m := re.fullmatch(r"llmcpu Q8_0_transpose([2-8]) AVX-VNNI",s)))
+                    accepted = sum(t.get("draft_n_accepted",0) for t in timings)
+                    proposed = sum(t["draft_n"] for t in timings)
+                    lines.append(f"| {case['input_tokens']} → {case['output_tokens']} | {kind} | "
+                                 f"{accepted} | {proposed} | {', '.join(map(str,used)) or '—'} |")
+            lines.append("")
     return "\n".join(lines)
 
 
@@ -426,6 +492,7 @@ if __name__ == "__main__":
     vocab = p.add_mutually_exclusive_group()
     vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
     p.add_argument("--build-mtp", type=int, choices=[1, 3], help="Use a fixed Qwen4 MTP limit on both builds")
+    vocab.add_argument("--trim-mtp", type=int, choices=[7,15], help="Compare Q8_0 layouts with cost-based Qwen4 verification lengths")
     vocab.add_argument("--transpose-mtp", type=int, choices=range(1,8), help="Compare Q8_0 activation layouts with up to seven Qwen4 guesses")
     vocab.add_argument("--pipe-mtp", type=int, choices=[1, 3, 7], help="Isolate joined experts with fixed Qwen4 MTP guesses")
     vocab.add_argument("--draft-q40", choices=["full", "recent"], help="Isolate Q4_0 projection in Qwen4 MTP")
