@@ -3004,6 +3004,31 @@ class PairedRangeTests(unittest.TestCase):
                 data["evidence"]["cpu"].append("llmcpu record span 2 3")
             self.assertIn("multiline set", m.render(data))
 
+    def test_matched_cuda_requires_dispatch_and_both_token_traces(self):
+        data = self.fixture()
+        data["cuda_sequence"] = True
+        gpu = [t for t in data["requests"] if t["engine"]=="cuda"]
+        with patch.object(bench_ranges.check_lossless, "layout_dispatch"):
+            with self.assertRaisesRegex(ValueError,"Mismatched CUDA"):
+                bench_ranges.validate(data)
+            data["evidence"]["cuda"].append("llmcpu sequence drafter")
+            with self.assertRaisesRegex(ValueError,"Missing verification"):
+                bench_ranges.validate(data)
+            for t in gpu:
+                t.update(output_sha256="b"*64,verified_batches=[128,256])
+                t["timings"].update(draft_n=382,draft_n_accepted=382)
+            text = bench_ranges.render(data)
+            self.assertIn("Identical token IDs", text)
+            self.assertIn("2.000× | 2/2 |", text)
+            gpu[0]["output_sha256"]="a"*64
+            self.assertIn("2.000× | 1/2 |", bench_ranges.render(data))
+            for change in (dict(cuda_sequence=False),dict(cuda_mtp=True),dict(window=127)):
+                with self.assertRaises(ValueError):
+                    bench_ranges.validate(dict(data,**change))
+            gpu[0]["output_sha256"] = None
+            with self.assertRaisesRegex(ValueError,"cuda delivery"):
+                bench_ranges.validate(data)
+
     def test_failed_answers_count_for_latency_only(self):
         data = self.fixture()
         with patch.object(bench_ranges.check_lossless, "layout_dispatch"):

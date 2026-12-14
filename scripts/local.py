@@ -331,6 +331,19 @@ def projection_options(env, model, backend, server, draft, options, rank, candid
     return dict(rank=rank, candidates=n, keep=common)
 
 
+def cuda_verifier(env):
+    """Run our sequence planner with the matching release CUDA backend."""
+    # Only set this in the subprocess. Ordinary CUDA measurements still
+    # launch the unmodified vendor server for an independent comparison.
+    folder = ROOT / ".deps" / "cuda-b13171"
+    plugin = folder / "ggml-cuda.dll"
+    if os.name != "nt" or not plugin.is_file() or not (folder / "ggml-base.dll").is_file():
+        raise ValueError("CUDA sequence verification requires the matching b13171 Windows CUDA files.")
+    env["GGML_BACKEND_PATH"] = str(plugin.resolve())
+    env["PATH"] = str(folder.resolve()) + os.pathsep + env.get("PATH", "")
+    return runtime("cpu", None, env)
+
+
 def runtime(backend, server, env):
     cpu = backend in ("cpu", "stock")
     if server:
@@ -390,7 +403,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
-    binary = runtime(backend, server, env)
+    cuda_sequence = backend == "cuda" and draft == "extrapolate" and not server
+    binary = cuda_verifier(env) if cuda_sequence else runtime(backend, server, env)
     lossless_options(model, backend, env, server=server, upper=lossless_floats, palette=palette_experts,
                      dense=dense_layout)
     env.pop("LLMCPU_TRACE_MATRICES", None)
@@ -423,8 +437,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     env.pop("LLMCPU_GRAMMAR_SCAN", None)
     env.pop("LLMCPU_TEST_IDS", None)
     if record_ids:
-        if backend != "cpu" or server or not bench:
-            raise ValueError("Token delivery traces require a bundled CPU test run.")
+        if (backend != "cpu" and not cuda_sequence) or server or not bench:
+            raise ValueError("Token delivery traces require a bundled test run.")
         env["LLMCPU_TEST_IDS"] = "1"
     if draft=="schema" and (backend!="cpu" or server or screen_vocab or check_screen or create or
             env.get("LLMCPU_STABLE","15")!="15" or model.name not in MODELS.values()):
@@ -498,7 +512,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         # The draft sampler still needs all of its highest-scoring rows.
         env["LLMCPU_TARGET_GREEDY"] = "1"
         env["LLMCPU_GREEDY"] = greedy
-    elif backend == "cpu" and not server and draft not in HEAD_DRAFTS and greedy in ("1", "check"):
+    elif (backend == "cpu" or cuda_sequence) and not server and draft not in HEAD_DRAFTS and greedy in ("1", "check"):
         env["LLMCPU_GREEDY"] = greedy
     env.pop("LLMCPU_PRIME", None)
     if mode == "adaptive" and not grouped and model.name == MODELS["qwen38"] and tuned_host():
@@ -524,8 +538,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         # Verifying a few guesses belongs on the generation pool.
         batch_min = 16
     if draft in (*LOOKUP_DRAFTS, "hybrid"):
-        if backend != "cpu" or server:
-            raise ValueError("Suffix proposals require the bundled llmcpu CPU build.")
+        if (backend != "cpu" and not cuda_sequence) or server:
+            raise ValueError("Suffix proposals require the bundled llmcpu build.")
         env["LLMCPU_SUFFIX"] = "edit" if draft == "hybrid" else draft
         # Rewind a short rejected suffix in the recurrent model state
         # instead of replaying the accepted prefix after each edit.
@@ -558,7 +572,9 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         raise ValueError("Use 0-256 dense matrix rows in multiples of 16.")
     if not (0 <= batch["expert_strip"] <= 256 and batch["expert_strip"] % 8 == 0):
         raise ValueError("Use 0-256 expert strip rows in multiples of 8.")
-    if draft and backend == "cpu" and not server:
+    if draft and (backend == "cpu" or cuda_sequence) and not server:
+        # The private context records widths on this verification path.
+        # CUDA still executes its own device kernels for offloaded layers.
         verification_options(model, threads, batch["threads"], env)
     env["LLMCPU_BATCH_MIN"] = str(batch["min_tokens"])
     env["LLMCPU_ROUTE_ROWS"] = str(batch["expert_rows"])
@@ -602,6 +618,10 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     if gpu_layers is not None and (cpu or gpu_layers < 1):
         raise ValueError("A positive GPU layer limit requires the CUDA backend.")
     cmd += ["-ngl", "0", "--device", "none"] if cpu else ["-ngl", str(gpu_layers or "all")]
+    if cuda_sequence:
+        # Fail closed if the optional backend cannot load. Never time a
+        # fallback CPU run under the CUDA label.
+        cmd += ["--device", "CUDA0"]
     # Inkling uses a numeric effort in its template. Forcing a zero token
     # budget can trap it in a sequence of empty thinking blocks.
     if not think and model.name == MODELS["inkling2"]:

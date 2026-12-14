@@ -82,7 +82,7 @@ def digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def run(rounds, cases, window, cuda_mtp, steps):
+def run(rounds, cases, window, cuda_mtp, steps, cuda_sequence=False):
     name = "qwen4"
     model = local.resolve_model(name)
     clients = {}
@@ -92,12 +92,13 @@ def run(rounds, cases, window, cuda_mtp, steps):
     with ExitStack() as stack:
         for backend in ("cpu", "cuda"):
             th, mask = local.cpu_options(model, None, None) if backend == "cpu" else (8, None)
-            draft = "extrapolate" if backend == "cpu" else "mtp" if cuda_mtp else None
+            sequence = backend == "cpu" or cuda_sequence
+            draft = "extrapolate" if sequence else "mtp" if cuda_mtp else None
             with patch.dict(os.environ, settings if backend == "cpu" else {}):
                 c = stack.enter_context(local.running(
                     model, backend, th, 4096, mask=mask, bench=True, draft=draft,
-                    draft_tokens=window if backend == "cpu" else 3,
-                    record_ids=backend == "cpu", extra=["-lv", "4"]))
+                    draft_tokens=window if sequence else 3,
+                    record_ids=sequence, extra=["-lv", "4"]))
             clients[backend] = c
             chat = local.chat(c, [{"role": "user", "content": bench.QUESTION}], 512, display=False, cache=False)
             if chat["finish"] != "stop" or rewrite.normalized(chat["text"]) != "paris":
@@ -116,32 +117,40 @@ def run(rounds, cases, window, cuda_mtp, steps):
                 print(f"{trial} {case} {engine} first {reply['ttft_s']:.3f} end {reply['wall_s']:.3f} "
                       f"{'pass' if passed else 'FAIL'}", flush=True)
 
-    cpu = [t for t in rows if t["engine"] == "cpu"]
-    rewrite.capture_widths(cpu, clients["cpu"].evidence, warm["cpu"])
-    evidence = dict(cpu=bench.delivered(dict(trials=cpu), clients["cpu"].evidence, warm["cpu"]),
-                    cuda=clients["cuda"].evidence)
+    evidence = {}
+    for backend, client in clients.items():
+        lines = client.evidence
+        if backend == "cpu" or cuda_sequence:
+            trials = [t for t in rows if t["engine"] == backend]
+            rewrite.capture_widths(trials, lines, warm[backend])
+            lines = bench.delivered(dict(trials=trials), lines, warm[backend])
+        evidence[backend] = lines
     return dict(model=model.name, rounds=rounds, cases=list(cases), steps=steps, window=window,
-                cuda_mtp=cuda_mtp, settings=settings, evidence=evidence, requests=rows,
+                cuda_mtp=cuda_mtp, cuda_sequence=cuda_sequence, settings=settings, evidence=evidence, requests=rows,
                 batch={k: c.batch for k, c in clients.items()}, weights={k: c.weights for k, c in clients.items()})
 
 
 def validate(data):
     rounds, cases, window = data["rounds"], data["cases"], data["window"]
+    matched = data.get("cuda_sequence", False)
     if (data["model"] != local.MODELS["qwen4"] or rounds < 2 or rounds % 2 or window not in (127, 255, 511)
             or not cases or len(set(cases)) != len(cases) or not set(cases).issubset(CASES)
+            or type(matched) is not bool or (matched and data["cuda_mtp"])
             or type(data["cuda_mtp"]) is not bool or not 0 < data["steps"] <= 3072
             or data["settings"] != check_lossless.kernel_env(PLAN)):
         raise ValueError("Invalid model, settings or paired workload")
-    cpu = data["evidence"]["cpu"]
+    cpu, gpu = data["evidence"]["cpu"], data["evidence"]["cuda"]
     bench.evidence("cpu-extrapolate", cpu)
-    bench.evidence("cuda", data["evidence"]["cuda"])
-    if "port-map" in cases and cpu.count("llmcpu requested range AVX2 80 2") < rounds:
-        raise ValueError("Missing port map forecast")
-
-    for case in RECORDS.keys() & set(cases):
-        height, stride = RECORDS[case]
-        if cpu.count(f"llmcpu record span {height} {stride}") < rounds:
-            raise ValueError(f"Missing multiline forecast for {case}")
+    bench.evidence("cuda", gpu)
+    if ("llmcpu sequence drafter" in gpu) != matched:
+        raise ValueError("Mismatched CUDA sequence planner")
+    for lines in ([cpu, gpu] if matched else [cpu]):
+        if "port-map" in cases and lines.count("llmcpu requested range AVX2 80 2") < rounds:
+            raise ValueError("Missing port map forecast")
+        for case in RECORDS.keys() & set(cases):
+            height, stride = RECORDS[case]
+            if lines.count(f"llmcpu record span {height} {stride}") < rounds:
+                raise ValueError(f"Missing multiline forecast for {case}")
 
     rows = data["requests"]
     schedule = [(trial, case, backend) for trial, case, pair in order(rounds, cases) for backend in pair]
@@ -169,18 +178,21 @@ def validate(data):
         draft = tm.get("draft_n", 0)
         if not 0 <= tm.get("draft_n_accepted", 0) <= draft:
             raise ValueError("Invalid acceptance counts")
-        if engine == "cpu":
-            sizes = t["verified_batches"]
-            largest = max(largest, tm["prompt_n"], *sizes)
+        if engine == "cpu" or matched:
+            sizes = t.get("verified_batches")
+            if not isinstance(sizes, list) or any(type(n) is not int for n in sizes):
+                raise ValueError("Missing verification trace")
+            if engine == "cpu":
+                largest = max(largest, tm["prompt_n"], *sizes)
             if (not isinstance(t.get("output_sha256"), str)
                     or not re.fullmatch("[0-9a-f]{64}", t["output_sha256"]) or (draft and not sizes)
                     or any(not 2 <= n <= window+1 for n in sizes)):
-                raise ValueError("Invalid CPU delivery or verification trace")
+                raise ValueError(f"Invalid {engine} delivery or verification trace")
         elif not data["cuda_mtp"] and draft:
             raise ValueError("Unexpected CUDA proposals")
     check_lossless.layout_dispatch(PLAN, cpu, prompt=largest)
-    if data["cuda_mtp"] and not any(t["engine"] == "cuda" and t["timings"].get("draft_n", 0) for t in rows):
-        raise ValueError("No CUDA MTP proposals")
+    if (data["cuda_mtp"] or matched) and not any(t["engine"] == "cuda" and t["timings"].get("draft_n", 0) for t in rows):
+        raise ValueError("No CUDA sequence proposals" if matched else "No CUDA MTP proposals")
     return rows
 
 
@@ -188,6 +200,9 @@ def render(data):
     rows = validate(data)
     rounds = data["rounds"]
     device = "with a three-token MTP draft" if data["cuda_mtp"] else "with ordinary greedy decoding"
+    matched = data.get("cuda_sequence", False)
+    if matched:
+        device = "with the same planner and window using the release CUDA backend in the bundled server"
     tasks = ""
     if set(data["cases"]).intersection(ORIGINAL_CASES):
         tasks += ("The port map and survey repeat the pilot. Sensors, bins and countdown vary the format, length "
@@ -205,6 +220,9 @@ def render(data):
              "still contributes its timing. Only pairs with two correct answers count toward wins and ratios.", "",
              "| Task | Correct CPU | Correct CUDA | Identical text | CPU wins / valid pairs | Median CUDA time ÷ CPU time |",
              "|---|---:|---:|---:|---:|---:|"]
+    if matched:
+        lines[-2] += " Identical token IDs |"
+        lines[-1] += "---:|"
     latency = []
     for case in data["cases"]:
         cpu, cuda = ([t for t in rows if t["case"] == case and t["engine"] == engine]
@@ -216,6 +234,9 @@ def render(data):
         ratio = f"{statistics.median(ratios):.3f}×" if ratios else "—"
         lines.append(f"| {case} | {sum(t['passed'] for t in cpu)}/{rounds} | "
                      f"{sum(t['passed'] for t in cuda)}/{rounds} | {same}/{rounds} | {wins}/{len(ratios)} | {ratio} |")
+        if matched:
+            identical = sum(a["output_sha256"] == b["output_sha256"] for a, b in pairs)
+            lines[-1] += f" {identical}/{rounds} |"
         for group, label in ((cpu, "CPU"), (cuda, "CUDA")):
             def median(field, scale=1):
                 values = [t[field] for t in group]
@@ -246,7 +267,10 @@ def main():
     p.add_argument("--rounds", type=int, default=4)
     p.add_argument("--window", type=int, choices=(127, 255, 511), default=511)
     p.add_argument("--steps", type=int, default=1536)
-    p.add_argument("--cuda-mtp", action="store_true")
+    reference = p.add_mutually_exclusive_group()
+    reference.add_argument("--cuda-mtp", action="store_true")
+    reference.add_argument("--cuda-sequence", action="store_true",
+                           help="Run the same sequence planner with the b13171 Windows CUDA backend")
     p.add_argument("--out", type=Path, default=local.ROOT / "local-runs" / time.strftime("paired-%Y%m%d-%H%M%S.json"))
     p.add_argument("--report", type=Path, help="Validate a saved --out file and write a Markdown report")
     args = p.parse_args()
@@ -259,7 +283,7 @@ def main():
     if args.out.exists():
         raise FileExistsError(args.out)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    data = run(args.rounds, args.cases, args.window, args.cuda_mtp, args.steps)
+    data = run(args.rounds, args.cases, args.window, args.cuda_mtp, args.steps, args.cuda_sequence)
     with args.out.open("x", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, indent=2)
         f.write("\n")

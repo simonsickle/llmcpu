@@ -123,10 +123,13 @@ Use `--draft extrapolate` for a table or program with repeating rows and changin
 # Alternate two warm Qwen4 servers, without prompt reuse.
 python scripts\bench_ranges.py --rounds 4 --out local-runs/ranges-direct.json
 python scripts\bench_ranges.py --rounds 2 --cuda-mtp --out local-runs/ranges-mtp.json
+python scripts\bench_ranges.py --rounds 4 --cuda-sequence --out local-runs/ranges-same.json
 python scripts\bench_ranges.py --cases functions sections catalog revision --rounds 4 --out local-runs/records-direct.json
 python scripts\bench_ranges.py --cases functions sections catalog revision --rounds 2 --cuda-mtp --out local-runs/records-mtp.json
 python scripts\bench_rewrite.py qwen4 --wide --steps 1536 --engines cpu cpu-splice-255 cpu-splice-511 cpu-extrapolate-511 cuda --out local-runs/wide
 ```
+
+**Compare the same forecast on both processors.** The default and `--cuda-mtp` use the separate release server. With `--cuda-sequence`, both processes use the same planner and proposal cap. The second process loads `.deps\cuda-b13171\ggml-cuda.dll` and requests CUDA0 explicitly. The report checks full layer offload, actual verification widths, delivered token hashes, identical text, and correctness separately. This needs the matching Windows release libraries. The same option is available for a single local request as `--backend cuda --draft extrapolate`. The default inference path stays on the CPU.
 
 **Propose a repeated change from the instruction.** `--draft splice` recognizes a small set of simple rename and replacement requests. The tokenizer checks the proposed source and replacement spans. Alignment with the input controls how long a span to propose. It falls back to the edit predictor if the instruction is ambiguous. Like any draft it can be wrong, and only target-verified tokens reach the output. It defaults to 127 proposals. With `--draft edit` or `--draft splice` the default replay window is 31. On Qwen4 or Qwen3.8, `LLMCPU_EDIT_REPLAY` can request up to 255. Inkling retains the 31-position cap. Each request can still propose more tokens than it can replay.
 
