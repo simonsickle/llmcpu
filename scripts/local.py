@@ -366,7 +366,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             profile=False, trace_matrices=False, trace_zeros=False, one_shot=False, match_workers=False, grouped=False,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_scan=False, draft_extend=False, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, fast_prefill=False,
-            lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, record_ids=False):
+            lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
     binary = runtime(backend, server, env)
@@ -395,6 +395,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         env["LLMCPU_SCREEN_ROWS"] = "2" if screen_balance == "prefetch" else "1"
     screen_limit = env.pop("LLMCPU_SCREEN_BATCH", "8")
     env.pop("LLMCPU_GRAMMAR_ROWS", None)
+    env.pop("LLMCPU_GRAMMAR_SCAN", None)
     env.pop("LLMCPU_TEST_IDS", None)
     if record_ids:
         if backend != "cpu" or server or not bench:
@@ -403,12 +404,15 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     if draft=="schema" and (backend!="cpu" or server or screen_vocab or check_screen or create or
             env.get("LLMCPU_STABLE","15")!="15" or model.name not in MODELS.values()):
         raise ValueError("Schema drafts require the bundled CPU and ordered verification without vocabulary screening.")
-    if grammar_rows:
+    if grammar_rows or grammar_scan:
         if (backend != "cpu" or server or draft not in (None,"schema") or model.name not in MODELS.values() or screen_vocab or
                 check_screen or create or any(a not in ("-lv", "4") for a in extra) or
-                grammar_rows not in (True, "check")):
+                grammar_rows not in (False, True, "check") or grammar_scan not in (False, True, "check")):
             raise ValueError("Grammar row selection requires a supported single-slot CPU model with direct or schema decoding.")
-        env["LLMCPU_GRAMMAR_ROWS"] = "check" if grammar_rows == "check" else "1"
+        if grammar_rows:
+            env["LLMCPU_GRAMMAR_ROWS"] = "check" if grammar_rows == "check" else "1"
+        if grammar_scan:
+            env["LLMCPU_GRAMMAR_SCAN"] = "check" if grammar_scan == "check" else "1"
     if screen_vocab or check_screen:
         if (server or backend != "cpu" or model.name not in MODELS.values() or
                 think or create or any(a not in ("-lv", "4") for a in extra)):
@@ -929,6 +933,8 @@ def main():
     effort.add_argument("--answer-only", action="store_true", help="Start Inkling directly in a text block")
     p.add_argument("--context-file", type=Path, help="Prepend a local UTF-8 document to the conversation")
     p.add_argument("--schema", type=Path, help="Constrain chat output to a local JSON Schema")
+    p.add_argument("--grammar-scan", action="store_true",
+                   help="Check high scores against the grammar first and fall back if none wins")
     p.add_argument("--grammar-rows", action="store_true",
                    help="Compute legal output rows for constrained greedy CPU decoding, including schema drafts")
     p.add_argument("--cache-document", action="store_true",
@@ -951,8 +957,8 @@ def main():
         p.error("Use --schema without vocabulary screening. Grammar row selection uses a separate exact mask.")
     if args.draft=="schema" and not args.schema:
         p.error("Use --draft schema with a local --schema.")
-    if args.grammar_rows and not args.schema:
-        p.error("--grammar-rows needs a local --schema.")
+    if (args.grammar_rows or args.grammar_scan) and not args.schema:
+        p.error("--grammar-rows and --grammar-scan require a local --schema.")
     schema = read_schema(args.schema) if args.schema else None
     document = args.context_file.read_text(encoding="utf-8-sig") if args.context_file else ""
     if args.cache_document and (not document or args.server or args.draft):
@@ -998,7 +1004,7 @@ def main():
                 draft_rank=args.draft_rank, draft_candidates=args.draft_candidates, draft_keep=args.draft_keep,
                 draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_scan=args.draft_scan, draft_extend=args.draft_extend,
                 one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=args.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
-                grammar_rows=args.grammar_rows,
+                grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan,
                 draft_adaptive=args.draft_adaptive, fast_prefill=args.fast_prefill,
                 lossless_floats=upper, palette_experts=palette, dense_layout=dense,
                 batch_mask=args.batch_mask, batch_min=args.batch_min, expert_rows=args.expert_rows,

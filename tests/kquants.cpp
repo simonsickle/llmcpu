@@ -2328,6 +2328,7 @@ static void check_matrix_plans() {
 #include "depth.inc"
 #include "controller.inc"
 #include "structured_rows.inc"
+#include "legal.inc"
 #include "conv.inc"
 #include "rms.inc"
 #include "grouped_attention.inc"
@@ -2405,6 +2406,7 @@ int main(int argc, char ** argv) {
     if (argc == 2 && !std::strcmp(argv[1], "--grammar")) {
         ggml_cpu_init();
         if (!llmcpu_vnni()) return 2;
+        check_legal_choices();
         check_structured_rows();
         return 0;
     }
@@ -2463,6 +2465,7 @@ int main(int argc, char ** argv) {
     check_grouped_graphs();
     check_grouped_kv(false);
     check_cache_attention(false);
+    check_legal_choices();
     if (llmcpu_vnni()) check_structured_rows();
     check_conv(false);
     check_rms(argc == 2);

@@ -2,6 +2,8 @@
 // Preserve the original sampler for other clients, draft models, random
 // sampling, grammars, penalties, ambiguous results and probability requests.
 #include "structured.hpp"
+#include "legal.hpp"
+#include <exception>
 #include "recent.hpp"
 #include <atomic>
 #include <cstdlib>
@@ -35,6 +37,45 @@ static bool llmcpu_grammar_active(const common_sampler * s) {
     }
     return active;
 }
+
+// Probe the same parser as the ordinary sampler without accepting any
+// token. At temperature zero a unique allowed maximum wins both the
+// grammar-first and rejection paths. Keep all other sampler settings
+// on their existing path, including a reasoning budget forcing tokens.
+static llama_token llmcpu_scan_grammar(common_sampler * s, llama_context * ctx, int idx, bool check) {
+    if (!llmcpu_grammar_active(s) || !llmcpu_grammar_state(s->grmr) ||
+        llama_get_sampled_token_ith(ctx,idx)!=LLAMA_TOKEN_NULL ||
+        llama_get_sampled_logits_ith(ctx,idx) || llama_get_sampled_probs_ith(ctx,idx))
+        return LLAMA_TOKEN_NULL;
+    const auto * vocab=llama_model_get_vocab(llama_get_model(ctx));
+    const float * logits=llama_get_logits_ith(ctx,idx);
+    auto pick=llmcpu::legal_choice(llama_vocab_n_tokens(vocab),logits,[&](llama_token_data_array & list) {
+        llama_sampler_apply(s->grmr,&list);
+    });
+    if (pick.id>=0) {
+        int32_t n=0;
+        const auto * suppressed=llama_vocab_get_suppress_tokens(vocab,&n);
+        for (int32_t j=0; j<n; ++j)
+            if (suppressed[j]==pick.id) pick.id=LLAMA_TOKEN_NULL;
+    }
+    if (std::getenv("LLMCPU_TRACE"))
+        std::fprintf(stderr,"llmcpu legal scan %s %d %d\n",check ? "check" : "timed",pick.checked,int(pick.id>=0));
+    if (!check && pick.id>=0) {
+        s->cur.assign(1,llama_token_data{pick.id,logits[pick.id],1.0f});
+        s->cur_p={s->cur.data(),1,0,true};
+    }
+    return pick.id;
+}
+
+// The full sampler can try a raw winner and then reject it. Compare
+// against the final ID after either return path in the shadow build.
+struct llmcpu_legal_check {
+    llama_token guess;
+    const llama_token & actual;
+    ~llmcpu_legal_check() {
+        if (guess>=0 && !std::uncaught_exceptions()) GGML_ASSERT(guess==actual);
+    }
+};
 
 static void llmcpu_update_grammar(common_sampler * s) {
     if (!llmcpu_watch_rows()) return;

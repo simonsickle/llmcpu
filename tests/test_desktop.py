@@ -197,6 +197,25 @@ class ConstrainedAnswers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench_grammar.trace(base+lines,engine)
 
+    def test_legal_score_scans_require_eligible_results_and_controls(self):
+        base = ["llmcpu Q4_K AVX-VNNI"]
+        checked = "llmcpu legal scan check 287 1"
+        timed = "llmcpu legal scan timed 15 1"
+        row = "llmcpu grammar rows 248320 17"
+        bench_grammar.trace(base+[timed],"scan")
+        bench_grammar.trace(base+[checked],"scan-check")
+        bench_grammar.trace(base+[row,timed],"rows-scan")
+        for extra,kind in (([timed],"cpu"),([timed],"scan-check"),([checked],"scan"),
+                           ([timed],"rows-scan"),([timed.replace("15","0")],"scan"),
+                           ([checked.replace("287","288")],"scan-check"),([],"scan")):
+            with self.assertRaises(ValueError):
+                bench_grammar.trace(base+extra,kind)
+        with patch.object(local,"runtime",return_value=Path("server")):
+            for kw in (dict(draft="mtp"),dict(screen_vocab=True),dict(server="other")):
+                with self.assertRaisesRegex(ValueError,"Grammar row selection"):
+                    with local.running(Path(local.MODELS["qwen4"]),"cpu",8,4096,grammar_scan=True,**kw):
+                        self.fail("Invalid grammar scan")
+
     def test_legality_must_be_checked_for_each_draft_position(self):
         base = ["llmcpu Q4_K AVX-VNNI"]
         mask = "llmcpu grammar mask 248320 17"

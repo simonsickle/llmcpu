@@ -758,6 +758,11 @@ replace_once(SAMPLER_TEXT "auto & cur_p = gsmpl->cur_p; // initialized by set_lo
     auto & cur_p = gsmpl->cur_p;
     static const bool recent = std::getenv("LLMCPU_DRAFT_RECENT") != nullptr;
     if (recent) llmcpu_recent_observe(ctx,idx);
+    static const char * legal=std::getenv("LLMCPU_GRAMMAR_SCAN");
+    static const bool compare=legal && !std::strcmp(legal,"check");
+    const auto accepted=legal && gsmpl->grmr ? llmcpu_scan_grammar(gsmpl,ctx,idx,compare) : LLAMA_TOKEN_NULL;
+    if (accepted>=0 && !compare) return accepted;
+    const llmcpu_legal_check observe{accepted,id};
     static const char * mode = std::getenv("LLMCPU_GREEDY");
     static const bool shadow = mode && !std::strcmp(mode, "check");
     const auto scan_at = shadow ? ggml_time_us() : 0;

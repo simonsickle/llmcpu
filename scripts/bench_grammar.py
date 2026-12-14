@@ -75,10 +75,29 @@ def schema_rows(lines, engine):
     return widths
 
 
+def legal_scans(lines,engine):
+    counts = []
+    for line in lines:
+        if not line.startswith("llmcpu legal scan "):
+            continue
+        match = re.fullmatch(r"llmcpu legal scan (check|timed) (\d+) ([01])", line)
+        if (not match or match[1] != ("check" if engine=="scan-check" else "timed")
+                or not int(match[3]) <= int(match[2]) <= 287):
+            raise ValueError("Invalid grammar score scan")
+        counts.append((int(match[2]),int(match[3])))
+    if engine in ("scan","rows-scan","scan-check"):
+        if not any(picked for _,picked in counts):
+            raise ValueError("No successful grammar score scan")
+    elif counts:
+        raise ValueError("Unexpected grammar score scan")
+    return counts
+
+
 def trace(lines, engine):
     evidence("cuda" if engine == "cuda" else "cpu",lines)
+    legal_scans(lines,engine)
     grouped = schema_rows(lines,engine)
-    engine = {"schema-rows":"rows","schema-check":"check"}.get(engine,engine)
+    engine = {"schema-rows":"rows","schema-check":"check","rows-scan":"rows"}.get(engine,engine)
     counts = {"mask": [], "verified": [], "rows": []}
     for line in lines:
         if not line.startswith("llmcpu grammar "):
@@ -114,6 +133,10 @@ def run(name, args):
     records = {}
     timed = ["cpu","rows"] + (["schema"] if args.schema_draft else [])
     checks = ["check"]
+    record_ids = args.schema_draft or args.grammar_scan
+    if args.grammar_scan:
+        timed.extend(["scan","rows-scan"])
+        checks.append("scan-check")
     if args.schema_rows:
         timed.append("schema-rows")
         checks.append("schema-check")
@@ -123,12 +146,14 @@ def run(name, args):
         clients = {}
         for engine in engines:
             cuda = engine=="cuda"
-            mode = {"check":"check","rows":True,"schema-check":"check","schema-rows":True}.get(engine,False)
+            mode = {"check":"check","rows":True,"schema-check":"check","schema-rows":True,
+                    "rows-scan":True}.get(engine,False)
+            scan = {"scan-check":"check","scan":True,"rows-scan":True}.get(engine,False)
             c = stack.enter_context(running(model,"cuda" if cuda else "cpu",8 if cuda else threads,
                                              args.ctx,mask=None if cuda else mask,bench=True,extra=["-lv","4"],
-                                             grouped=not cuda,grammar_rows=mode,
+                                             grouped=not cuda,grammar_rows=mode,grammar_scan=scan,
                                              draft="schema" if engine.startswith("schema") else None, draft_tokens=15,
-                                             record_ids=args.schema_draft and not cuda))
+                                             record_ids=record_ids and not cuda))
             clients[engine] = c
             records[engine] = dict(weights=c.weights,batch=c.batch,trials=[])
             warm = chat(c,[dict(role="user",content=QUESTION)],512,cache=False,display=False)
@@ -140,7 +165,7 @@ def run(name, args):
             # The full checking pass is separate from the timed comparison.
             for i in range(args.rounds):
                 order = ["cpu","rows"] if not i%2 else ["rows","cpu"]
-                if args.schema_draft:
+                if record_ids:
                     from bench_layouts import order as rotate
                     order = rotate(timed,i)
                 if args.cuda:
@@ -157,9 +182,9 @@ def run(name, args):
                           f"end {r['wall_s']:.3f}s {r['finish']} {'pass' if r['passed'] else 'FAIL'}",flush=True)
     for kind,c in clients.items():
         records[kind]["evidence"] = (delivered(records[kind], c.evidence, warm_tokens[kind])
-                                     if args.schema_draft and kind!="cuda" else c.evidence)
+                                     if record_ids and kind!="cuda" else c.evidence)
     return dict(model=name,gguf=model.name,ctx=args.ctx,steps=args.steps,rounds=args.rounds,schema_draft=args.schema_draft,
-                schema_rows=args.schema_rows,
+                schema_rows=args.schema_rows,grammar_scan=args.grammar_scan,
                 answer_only=args.answer_only,threads=threads,mask=mask,cases=[t[0] for t in cases],records=records)
 
 
@@ -171,7 +196,10 @@ def validate(data):
             set(records)&{"schema-rows","schema-check"} != (
                 {"schema-rows","schema-check"} if data.get("schema_rows") else set()) or
             (data.get("schema_rows") and not data.get("schema_draft")) or
-            set(records)-{"cpu","check","rows","schema","schema-rows","schema-check","cuda"} or
+            set(records)&{"scan","rows-scan","scan-check"} != (
+                {"scan","rows-scan","scan-check"} if data.get("grammar_scan") else set()) or
+            set(records)-{"cpu","check","rows","schema","schema-rows","schema-check","cuda",
+                          "scan","rows-scan","scan-check"} or
             not {"cpu","check","rows"} <= set(records)):
         raise ValueError("Missing grammar control or incorrect model")
     reference = records["cpu"]
@@ -189,7 +217,10 @@ def validate(data):
             widths=[int(line.split()[-1]) for line in d["evidence"] if line.startswith("llmcpu schema draft ")]
             if not widths or min(widths)<1 or max(widths)>15 or "llmcpu verification order 15" not in d["evidence"]:
                 raise ValueError("No evidence of target-verified grammar proposals")
-        n = 1 if kind in ("check","schema-check") else data["rounds"]
+        if kind in ("scan","scan-check","rows-scan"):
+            if len(legal_scans(d["evidence"],kind))>sum(t["timings"]["predicted_n"] for t in d["trials"]):
+                raise ValueError("More scans than generated tokens")
+        n = 1 if kind in ("check","schema-check","scan-check") else data["rounds"]
         if [(r["case"],r["round"]) for r in d["trials"]] != [(c,i+1) for c in cases for i in range(n)]:
             raise ValueError("Missing or duplicated grammar trials")
         for t in d["trials"]:
@@ -204,7 +235,7 @@ def validate(data):
                     not 1 <= tm["predicted_n"] <= data["steps"] or t["input_sha256"]!=digest(prompt,schema)):
                 raise ValueError("Invalid grammar trial")
             control = expected[t["case"],t["round"]]
-            if kind!="cuda" and data.get("schema_draft") and (
+            if kind!="cuda" and (data.get("schema_draft") or data.get("grammar_scan")) and (
                     not re.fullmatch("[0-9a-f]{64}",t.get("output_sha256","")) or
                     t["output_sha256"]!=control.get("output_sha256")):
                 raise ValueError("The delivered CPU token IDs changed")
@@ -241,6 +272,12 @@ def render(files):
                          "of the active grammar. The target checks each proposed token with the full vocabulary. "
                          f"It accepted {accepted:,} of {attempts:,} proposals. The delivered token ID hashes "
                          "matched direct CPU decoding on every request, including reasoning and end tokens.")
+        if "scan-check" in records:
+            scans = legal_scans(records["scan-check"]["evidence"],"scan-check")
+            count = sum(ok for _,ok in scans)
+            template += (f" The AVX2 scan proved a legal winner on {count:,} of {len(scans):,} shadow steps. "
+                         "Each such ID matched the final stock sampler choice, including grammar rejections. "
+                         "The remaining steps used the original chain. All measured CPU output IDs matched.")
         if "schema-rows" in records:
             grouped = schema_rows(records["schema-check"]["evidence"],"schema-check")
             legal = trace(records["schema-check"]["evidence"],"schema-check")["verified"]
@@ -255,14 +292,14 @@ def render(files):
                       "| Task | Engine | Pass | Tokens in → out | TTFT ms | Visible ms | Tokens/s | End s | Paired savings |",
                       "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
         for key in data["cases"]:
-            for engine in ("cpu","rows","schema","schema-rows","cuda"):
+            for engine in ("cpu","rows","scan","rows-scan","schema","schema-rows","cuda"):
                 if engine not in records:
                     continue
                 values = [r for r in records[engine]["trials"] if r["case"]==key]
                 if engine=="cpu":
                     baseline = values
                 times = [v["timings"] for v in values]
-                savings = "—" if engine not in ("rows","schema","schema-rows") else f"{median(1-r['wall_s']/b['wall_s'] for r,b in zip(values,baseline,strict=True)):.2%}"
+                savings = "—" if engine in ("cpu","cuda") else f"{median(1-r['wall_s']/b['wall_s'] for r,b in zip(values,baseline,strict=True)):.2%}"
                 visible = ("—" if any(r["visible_s"] is None for r in values)
                            else f"{median(r['visible_s'] for r in values)*1000:.1f}")
                 t = median(m["predicted_n"] for m in times)
@@ -282,6 +319,7 @@ def main():
     parser.add_argument("--cases",nargs="+",choices=keys,default=keys)
     parser.add_argument("--cuda",action="store_true")
     parser.add_argument("--schema-draft",action="store_true",help="Check delivered CPU token IDs with target-verified literal drafts")
+    parser.add_argument("--grammar-scan",action="store_true",help="Check exact legal winners on a short score list")
     parser.add_argument("--schema-rows",action="store_true",help="Also check legal rows at each verified draft position")
     parser.add_argument("--answer-only",action="store_true")
     parser.add_argument("--rounds",type=int,default=4)

@@ -134,43 +134,60 @@ finish llmcpu_touch,0
 // those maxima cannot exceed the k-th largest score. Include unordered
 // values in the second pass so the caller can fall back on NaNs.
 // (positive multiple of 32, scores, room for 128 indices, k in 1..16)
-entry llmcpu_top_candidates,0,0
+.macro residue_candidates name,legal=0
+entry \name,0,0
     vmovups ymm0,[rdx]
     vmovups ymm1,[rdx+32]
     vmovups ymm2,[rdx+64]
     vmovups ymm3,[rdx+96]
     mov r10d,32
     cmp ecx,r10d
-    je .Ltop_reduce
+    je .Ltop_reduce_\@
 .p2align 5
-.Ltop_max:
+.Ltop_max_\@:
     .irp i,0,1,2,3
         vmaxps ymm\i,ymm\i,[rdx+r10*4+32*\i]
     .endr
     add r10d,32
     cmp r10d,ecx
-    jb .Ltop_max
-.Ltop_reduce:
+    jb .Ltop_max_\@
+.Ltop_reduce_\@:
+.if \legal
+    // For grammar sampling keep 32 disjoint maxima. A qualifying
+    // legal score dominates every entry omitted by the second pass.
+    vminps ymm0,ymm0,ymm2
+    vminps ymm1,ymm1,ymm3
+    vminps ymm0,ymm0,ymm1
+.else
     vmaxps ymm0,ymm0,ymm2
     vmaxps ymm1,ymm1,ymm3
     cmp r9d,8
-    ja .Ltop_wide
+    ja .Ltop_wide_\@
     vmaxps ymm0,ymm0,ymm1
-    jmp .Ltop_min
-.Ltop_wide:
+    jmp .Ltop_min_\@
+.Ltop_wide_\@:
     vminps ymm0,ymm0,ymm1
-.Ltop_min:
+.Ltop_min_\@:
+.endif
     vextractf128 xmm1,ymm0,1
     vminps xmm0,xmm0,xmm1
     vshufps xmm1,xmm0,xmm0,0x4e
     vminps xmm0,xmm0,xmm1
     vshufps xmm1,xmm0,xmm0,0xb1
     vminss xmm0,xmm0,xmm1
+.if \legal
+    // Negative infinity marks an illegal row. If a residue is empty
+    // include *every* finite score, without collecting masked entries.
+    mov eax,0xff7fffff
+    vmovd xmm1,eax
+    vmaxss xmm0,xmm0,xmm1
+    vmovss [r9],xmm0
+.endif
     vbroadcastss ymm0,xmm0
     xor eax,eax
     xor r10d,r10d
 .p2align 5
-.Ltop_find:
+.Ltop_find_\@:
     .irp i,1,2,3,4
         vcmpps ymm\i,ymm0,[rdx+r10*4+32*(\i-1)],0x1a
     .endr
@@ -178,32 +195,37 @@ entry llmcpu_top_candidates,0,0
     vorps ymm5,ymm5,ymm3
     vorps ymm5,ymm5,ymm4
     vtestps ymm5,ymm5
-    jz .Ltop_next
+    jz .Ltop_next_\@
     .irp i,1,2,3,4
         vmovmskps r11d,ymm\i
         test r11d,r11d
-        jz .Ltop_skip\i
-.Ltop_gather\i:
-        cmp eax,128
-        jae .Ltop_overflow
+        jz .Ltop_skip_\@\i
+.Ltop_gather_\@\i:
+        cmp eax,128+128*\legal
+        jae .Ltop_overflow_\@
         bsf r9d,r11d
         btr r11d,r9d
         lea r9d,[r9+r10+8*(\i-1)]
         mov [r8+rax*4],r9d
         inc eax
         test r11d,r11d
-        jnz .Ltop_gather\i
-.Ltop_skip\i:
+        jnz .Ltop_gather_\@\i
+.Ltop_skip_\@\i:
     .endr
-.Ltop_next:
+.Ltop_next_\@:
     add r10d,32
     cmp r10d,ecx
-    jb .Ltop_find
-    jmp .Ltop_return
-.Ltop_overflow:
+    jb .Ltop_find_\@
+    jmp .Ltop_return_\@
+.Ltop_overflow_\@:
     mov eax,-1
-.Ltop_return:
-finish llmcpu_top_candidates,0
+.Ltop_return_\@:
+finish \name,0
+.endm
+residue_candidates llmcpu_top_candidates
+// (aligned count, scores, 256 IDs, pointer to the inclusive cutoff)
+residue_candidates llmcpu_legal_candidates,1
+.purgem residue_candidates
 
 // Temperature-zero decoding. The caller falls back to the ordinary chain
 // for ties, NaNs and non-finite winners. First reduce independent maxima, then

@@ -173,6 +173,14 @@ For a proposed sequence of up to 15 IDs, each output column assumes that all pro
 
 The runtime checks the actual input IDs against the sampled token and all staged proposals before using these row lists. A different order, shorter batch or replay takes the full path. Some chat templates reserve control tokens in other grammar branches. Those IDs cannot be guessed, while a printable key in the current branch remains eligible. The [sampler tests](../../tests/grammar.inc) exercise both cases.
 
+### Checking the highest scores first
+
+A grammar can fix the next characters without fixing how the model tokenizes them. [Grammar-as-a-Drafter](https://arxiv.org/abs/2611.28349) explores proposing runs of tokens from the grammar. Our single-token shortcut instead uses the scores already produced for the current position. It can also check a position inside a speculative block.
+
+The [AVX2 pass](../../src/desktop/kquants.S) takes a maximum for each of 32 disjoint sets of scores and finds the smallest maximum. A second pass keeps **every** score at least that high, including ties and any qualifying entries in the partial final vector. The lower limit for the cutoff is the lowest finite float, which excludes masked negative infinities. If the list overflows, the shortcut stops.
+
+The [selector](../../src/desktop/legal.hpp) applies the live grammar to the list. If one legal ID wins outright, every omitted score is strictly smaller. An empty result, a tie for first place or an unsupported sampler falls back. The [tests](../../tests/legal.inc) cover incomplete vectors, masked rows, tied winners, overflow and a grammar that rejects the entire list. In check mode the normal sampler still runs, including any rejection pass, and must choose the same ID.
+
 ## Using recent target scores to propose tokens
 
 The [multilingual probe](projection-recent.md) compares the retained scores with the full draft and reports time to completion for four prompt types.
