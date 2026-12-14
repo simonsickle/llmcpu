@@ -76,6 +76,59 @@ def bandwidth_targets(root, pairs, factor=1000):
     return lines
 
 
+def acceptance_floor(width, direct, grouped):
+    """Solve sum(p**i, i=0..w-1) = w * grouped/direct for the equal-byte point."""
+    if width < 2 or direct <= 0 or not grouped <= direct <= width*grouped:
+        raise ValueError("Inconsistent window weight totals")
+    if direct == width*grouped:
+        return 0.
+    if direct == grouped:
+        return 1.
+    lo, hi = 0., 1.
+    for _ in range(54):
+        p = (lo + hi) / 2
+        if direct * sum(p**i for i in range(width)) < width*grouped:
+            lo = p
+        else:
+            hi = p
+    return hi
+
+
+def verification_table(pairs):
+    rows = []
+    for model, (_, trace) in pairs.items():
+        decode = trace["phases"]["decode"]
+        windows = decode["matrices"].get("verification_windows", {})
+        for raw, record in sorted(windows.items(), key=lambda pair: int(pair[0])):
+            w, n = int(raw), record["windows"]
+            direct, grouped = record["direct"], record["grouped"]
+            routed, union = record["routed_direct"], record["routed_grouped"]
+            if (n < 1 or n != decode["graphs"]-w+1 or not 0 <= union <= routed <= direct
+                    or not routed <= w*union or not 0 <= grouped-union <= direct-routed
+                    or direct-routed > w*(grouped-union)):
+                raise ValueError("Inconsistent expert union trace")
+            p = acceptance_floor(w, direct, grouped)
+            share = f"{union/routed:.1%}" if routed else "—"
+            rows.append(f"| {model} | {w} | {n} | {share} | {grouped/n/1e9:.3f} | "
+                        f"{w*grouped/direct:.2f} | {p:.1%} |")
+    if not rows:
+        return []
+    return ["", "## How much work could several guesses share?", "",
+            "Each window covers consecutive single-token graphs from the actual answer. "
+            "For each matrix call the direct calculation counts the selected weights once per graph. "
+            "The grouped calculation counts each selected expert once across the window and each dense "
+            "matrix once per visit. Visits to a shared layer stay separate. The expert share is the "
+            "fraction of routed weight bytes remaining. Group GB includes the dense matrices too.", "",
+            "With width w, one token is guaranteed. If each subsequent guess has conditional acceptance p, "
+            "the expected tokens committed are 1 + p + … + p^(w−1). The last two columns give the mean "
+            "tokens required and the corresponding p to match direct decoding on weight bytes. "
+            "This [expert byte model](https://arxiv.org/abs/2610.34440) assumes equal bandwidth. "
+            "It excludes drafting, rollback, computation, cache effects and the different routes a rejected "
+            "guess might take. An actual speedup needs a [timed request](latency-budget.md).", "",
+            "| Model | Width | Windows | Expert share | Group GB | Tokens needed | Acceptance needed |",
+            "|---|---:|---:|---:|---:|---:|---:|", *rows]
+
+
 def render(folder, models, measurements=None):
     pairs = {model: load_pair(folder, model) for model in models}
     lines = ["# Where inference time and cache space go", "",
@@ -101,6 +154,7 @@ def render(folder, models, measurements=None):
         same = f"{decode['repeated_adjacent_routed_bytes']/adj:.1%}" if adj else "—"
         lines.append(f"| {model} | {base['input_tokens']} → {base['output_tokens']} | {reuse} | {same} | "
                      f"{per_token/1e9:.3f} | {decode['distinct_bytes']/1e9:.3f} |")
+    lines += verification_table(pairs)
     budgets = (36, 256, 1024, 2048, 4096, 8192, 16384, 32768)
     lines += ["", "## How far apart are repeat visits?", "",
               "This table is a simulation. It uses a fully associative least-recently-used cache of complete "

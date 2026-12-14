@@ -579,9 +579,42 @@ class Evidence(unittest.TestCase):
         self.assertEqual(gen["simulated_weight_hit_bytes_by_mib"][36], 4*1152)
         self.assertEqual(gen["repeated_adjacent_routed_bytes"], 1152)
         self.assertEqual(gen["adjacent_routed_bytes"], 2304)
+        self.assertEqual(gen["verification_windows"][2], dict(windows=1, direct=4*1152,
+                         grouped=3*1152, routed_direct=4*1152, routed_grouped=3*1152))
+        table = report_profile.verification_table({"example": (None, dict(phases=stats))})
+        self.assertIn("| 75.0% | 0.000 | 1.50 | 50.0% |", table[-1])
         for mask in ("0", "7", "12"):
             with self.assertRaises(ValueError):
                 profile_desktop.summarize([*lines[:2], lines[2], moe.format(n=1, mask=mask), lines[-1]])
+
+    def test_grouped_weight_bytes_count_repeated_visits_and_sliding_windows(self):
+        # A shared layer is visited twice per graph. Its first and second
+        # calls use different routes. Pooling both together would undercount.
+        dense = "llmcpu operand b f32 4 8 1 1 1 128 1 40"
+        moe = "llmcpu operand a q4_K 256 8 4 1 1 4608 {} 35"
+        lines = [dense, "llmcpu profile 4 weights=128 MAT=40"]
+        for first, second in ((1,2), (1,1), (2,1), (2,1)):
+            lines.extend((dense, moe.format(first), moe.format(second), "llmcpu profile 1 weights=2432 MAT=110"))
+        result = profile_desktop.summarize(lines)
+        estimates = result["decode"]["matrices"]["verification_windows"]
+        self.assertEqual(estimates[2], dict(windows=3, direct=6*2432, grouped=8*1152+3*128,
+                                            routed_direct=12*1152, routed_grouped=8*1152))
+        self.assertEqual(estimates[4], dict(windows=1, direct=4*2432, grouped=4*1152+128,
+                                            routed_direct=8*1152, routed_grouped=4*1152))
+        self.assertEqual(report_profile.acceptance_floor(8, 80, 10), 0.)
+        self.assertEqual(report_profile.acceptance_floor(8, 80, 80), 1.)
+        self.assertAlmostEqual(report_profile.acceptance_floor(4, 32, 15), .5)
+        pairs = {"example": (None, dict(phases=json.loads(json.dumps(result))))}
+        self.assertIn("| example | 4 | 1 | 50.0%", report_profile.verification_table(pairs)[-1])
+        estimates[4]["routed_grouped"] = 1
+        with self.assertRaises(ValueError):
+            report_profile.verification_table({"example": (None, dict(phases=result))})
+        for args in ((1,1,1), (2,0,0), (4,12,1), (2,1,10)):
+            with self.assertRaises(ValueError):
+                report_profile.acceptance_floor(*args)
+        for widths in ((1,2), (2,2)):
+            with self.assertRaises(ValueError):
+                profile_desktop.verification_windows([{},{}], widths)
 
     def test_quantized_activation_stripes(self):
         first = "llmcpu zeros q4_K per-expert 1024 90 64 48 32 128"

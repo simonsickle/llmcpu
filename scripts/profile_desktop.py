@@ -34,10 +34,43 @@ class WorkingSet:
         return 0
 
 
+def verification_windows(steps, widths=(2, 4, 8, 16, 32)):
+    """Pool matching matrix calls over sliding windows of single-token graphs.
+
+    The call ordinal distinguishes repeated layers with shared weights.
+    All metrics count logical operand bytes, never physical DRAM traffic.
+    """
+    result = {}
+    for width in widths:
+        if width < 2 or width in result:
+            raise ValueError("Use distinct verification widths of at least two")
+        count = len(steps) - width + 1
+        if count < 1:
+            continue
+        direct = grouped = routed = union = 0
+        for start in range(count):
+            used = {}
+            for calls in steps[start:start+width]:
+                for key, (size, mask, moe) in calls.items():
+                    before = used.get(key, 0)
+                    added = size * (mask & ~before).bit_count()
+                    total = size * mask.bit_count()
+                    direct += total
+                    grouped += added
+                    if moe:
+                        routed += total
+                        union += added
+                    used[key] = before | mask
+        result[width] = dict(windows=count, direct=direct, grouped=grouped,
+                             routed_direct=routed, routed_grouped=union)
+    return result
+
+
 def matrix_summary(graphs):
     caches = {mib: WorkingSet(mib) for mib in (36, 256, 1024, 2048, 4096, 8192, 16384, 32768)}
     result = {}
     previous = {}
+    steps = []
     for phase in ("prompt", "decode"):
         shapes = Counter()
         seen = {}
@@ -45,6 +78,7 @@ def matrix_summary(graphs):
         unique = logical = routed = routed_logical = repeated = comparable = 0
         for graph in graphs[phase]:
             used = {}
+            calls, occurrences = {}, Counter()
             for fields in graph:
                 tag, dtype, k, rows, experts, active, tokens, size, mask, elapsed = fields
                 experts, active, tokens, size = map(int, (experts, active, tokens, size))
@@ -57,6 +91,12 @@ def matrix_summary(graphs):
                         mask <= 0 or mask.bit_length() > experts or mask.bit_count() > tokens*active):
                     raise ValueError(f"Invalid operand trace {fields}")
                 size //= experts
+                if phase == "decode":
+                    # A one-token graph may feed several internal vectors to one
+                    # projection. Charge the selected weights once in both arms.
+                    op = (tag, dtype, k, rows, experts, size)
+                    calls[op, occurrences[op]] = (size, mask, experts > 1)
+                    occurrences[op] += 1
                 shape = f"{dtype} {k} x {rows}" + (f" x {experts} experts" if experts > 1 else "")
                 shapes[shape] += int(elapsed)
                 logical += size * tokens * active
@@ -74,6 +114,7 @@ def matrix_summary(graphs):
                     for mib, cache in caches.items():
                         hits[mib] += cache.visit(key, size)
             if phase == "decode":
+                steps.append(calls)
                 if previous:
                     comparable += sum(used.values())
                     repeated += sum(n for key, n in used.items() if key in previous)
@@ -85,6 +126,8 @@ def matrix_summary(graphs):
                              simulated_weight_hit_bytes_by_mib=dict(hits))
         if comparable:
             result[phase].update(adjacent_routed_bytes=comparable, repeated_adjacent_routed_bytes=repeated)
+        if phase == "decode":
+            result[phase]["verification_windows"] = verification_windows(steps)
     return result
 
 
