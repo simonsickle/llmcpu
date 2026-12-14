@@ -123,6 +123,8 @@ Use `--draft extrapolate` for a table or program with repeating rows and changin
 # Alternate two warm Qwen4 servers, without prompt reuse.
 python scripts\bench_ranges.py --rounds 4 --out local-runs/ranges-direct.json
 python scripts\bench_ranges.py --rounds 2 --cuda-mtp --out local-runs/ranges-mtp.json
+python scripts\bench_ranges.py --cases functions sections catalog revision --rounds 4 --out local-runs/records-direct.json
+python scripts\bench_ranges.py --cases functions sections catalog revision --rounds 2 --cuda-mtp --out local-runs/records-mtp.json
 python scripts\bench_rewrite.py qwen4 --wide --steps 1536 --engines cpu cpu-splice-255 cpu-splice-511 cpu-extrapolate-511 cuda --out local-runs/wide
 ```
 

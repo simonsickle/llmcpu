@@ -2972,6 +2972,24 @@ class PairedRangeTests(unittest.TestCase):
             self.assertEqual(leading[0], leading[2])
             self.assertNotEqual(leading[0], leading[1])
 
+    def test_multiline_records_require_a_native_trace_and_complete_lines(self):
+        data = self.fixture()
+        m = bench_ranges
+        for key in m.RECORDS:
+            prompt, answer = m.workload(key)
+            self.assertFalse(m.answer_matches(dict(text=answer.rsplit("\n",1)[0], finish="stop"), answer))
+        data["cases"][0]="functions"
+        prompt, answer=m.workload("functions")
+        for row in data["requests"]:
+            if row["case"]=="bins":
+                row.update(case="functions", text=answer, prompt_sha256=m.digest(prompt))
+        with patch.object(m.check_lossless, "layout_dispatch"):
+            for _ in range(2):
+                with self.assertRaisesRegex(ValueError, "Missing multiline forecast"):
+                    m.validate(data)
+                data["evidence"]["cpu"].append("llmcpu record span 2 3")
+            self.assertIn("multiline set", m.render(data))
+
     def test_failed_answers_count_for_latency_only(self):
         data = self.fixture()
         with patch.object(bench_ranges.check_lossless, "layout_dispatch"):

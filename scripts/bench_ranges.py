@@ -18,7 +18,9 @@ import local
 
 
 PLAN = "cpu-op-rms+delta+long+kv+stream8+ahead+router+sigmoid"
-CASES = ("port-map", "return-visit", "sensors", "bins", "countdown", "squares", "exception")
+ORIGINAL_CASES = ("port-map", "return-visit", "sensors", "bins", "countdown", "squares", "exception")
+RECORDS = {"functions": (2, 3), "sections": (3, 4), "catalog": (3, 3), "revision": (2, 2)}
+CASES = ORIGINAL_CASES + tuple(RECORDS)
 
 
 def workload(case):
@@ -28,9 +30,28 @@ def workload(case):
         source = rewrite.wide_tasks if case in ("port-map", "return-visit") else rewrite.sequence_tasks
         return next((p, a) for key, p, a in source() if key == case)
 
-    def table(request, source, result, row):
-        return request + "\n\n" + "\n".join(map(row, source)), "\n".join(map(row, result))
+    def table(request, source, result, row, separator="\n"):
+        return request + "\n\n" + separator.join(map(row, source)), separator.join(map(row, result))
 
+    if case == "functions":
+        return table("Continue with functions 7 through 62 inclusive. Each function returns its index plus "
+                     "100. Keep one blank line between functions. Output only the new functions, no code fence.",
+                     range(1, 7), range(7, 63), lambda i: f"def item_{i:02d}():\n    return {i+100}", "\n\n")
+    if case == "sections":
+        return table("Append sections 7 through 54 inclusive. Increase each setting by one per section. "
+                     "Keep the padding and one blank line between sections. Only the new sections, no fence.",
+                     range(1, 7), range(7, 55),
+                     lambda i: f"[stage_{i:03d}]\nstart={100+i}\nend={200+i}", "\n\n")
+    if case == "catalog":
+        return table("Continue the YAML list with IDs 7 through 50 inclusive. The price is three times the "
+                     "ID. Return only the new entries with the same indentation, no Markdown or blank lines.",
+                     range(1, 7), range(7, 51),
+                     lambda i: f"- id: {i}\n  label: item-{i}\n  price: {i*3}")
+    if case == "revision":
+        return table("Add entries 7 through 46 inclusive, but change entry 21 to read value 900. All "
+                     "other entries use twice their number. Return only the new lines with no blank lines.",
+                     range(1, 7), range(7, 47),
+                     lambda i: f"Entry {i}\nvalue {900 if i==21 else 2*i}")
     if case == "sensors":
         return table("Extend this instrument list from 109 through 180 inclusive. Both the sensor "
                      "number and its channel increase by one. Return only the 72 new lines in the same format.",
@@ -117,6 +138,11 @@ def validate(data):
     if "port-map" in cases and cpu.count("llmcpu requested range AVX2 80 2") < rounds:
         raise ValueError("Missing port map forecast")
 
+    for case in RECORDS.keys() & set(cases):
+        height, stride = RECORDS[case]
+        if cpu.count(f"llmcpu record span {height} {stride}") < rounds:
+            raise ValueError(f"Missing multiline forecast for {case}")
+
     rows = data["requests"]
     schedule = [(trial, case, backend) for trial, case, pair in order(rounds, cases) for backend in pair]
     if [(t["trial"], t["case"], t["engine"]) for t in rows] != schedule:
@@ -162,14 +188,20 @@ def render(data):
     rows = validate(data)
     rounds = data["rounds"]
     device = "with a three-token MTP draft" if data["cuda_mtp"] else "with ordinary greedy decoding"
+    tasks = ""
+    if set(data["cases"]).intersection(ORIGINAL_CASES):
+        tasks += ("The port map and survey repeat the pilot. Sensors, bins and countdown vary the format, length "
+                  "and arithmetic. Squares and exception test a shorter calculation and a missing row. ")
+    if RECORDS.keys() & set(data["cases"]):
+        tasks += ("The multiline set covers Python functions, configuration sections, a catalog and an explicit "
+                  "change to one entry. The checker compares text without running generated code. ")
     lines = ["# Paired CPU and RTX 4090 completions on Qwen4", "",
              f"Both servers stay warm. Each case runs {rounds} times per device, with the first device "
              "alternating every round. Only one request runs at a time. Prompt reuse is disabled. "
              f"The CPU can propose up to {data['window']} tokens from the prompt or previously generated text. "
              f"Qwen4 checks every proposal. The RTX 4090 runs {device}. Both use the same Q4_K_M files.", "",
-             "The port map and survey repeat the pilot. Sensors, bins and countdown vary the format, length "
-             "and arithmetic. Squares and exception test a shorter calculation and a missing row. The checker "
-             "requires all expected lines and a natural stop, allowing one outer code fence. A failed answer "
+             tasks + "The checker requires all expected lines and a natural stop, allowing one outer code fence. "
+             "A failed answer "
              "still contributes its timing. Only pairs with two correct answers count toward wins and ratios.", "",
              "| Task | Correct CPU | Correct CUDA | Identical text | CPU wins / valid pairs | Median CUDA time ÷ CPU time |",
              "|---|---:|---:|---:|---:|---:|"]
@@ -210,7 +242,7 @@ def render(data):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--cases", nargs="+", choices=CASES, default=CASES)
+    p.add_argument("--cases", nargs="+", choices=CASES, default=ORIGINAL_CASES)
     p.add_argument("--rounds", type=int, default=4)
     p.add_argument("--window", type=int, choices=(127, 255, 511), default=511)
     p.add_argument("--steps", type=int, default=1536)
