@@ -4,7 +4,30 @@
 static void check_top_rows(bool bench) {
     std::mt19937 random(581761);
     int fast=0, total=0;
-    for (int n : {32,64,128,256,768,4096,201024,248320}) {
+    for (int tail=1; tail<32; ++tail) {
+        const int n=128+tail;
+        std::vector<float> data(n+1, -INFINITY);
+        auto * x=data.data()+1;
+        for (int id=0; id<128; ++id) x[id]=float(id);
+        std::array<int32_t,12> out;
+        out.fill(-1);
+        // A lone winner in the final partial chunk displaces the tenth.
+        x[n-1]=128.f;
+        if (!llmcpu_top_unique(x,n,10,out.data()+1) || out[0]!=-1 || out[11]!=-1 ||
+            out[1]!=n-1) std::exit(2);
+        for (int j=2; j<=10; ++j) if (out[j]!=129-j) std::exit(2);
+        for (float last : {118.f, 127.f, INFINITY, std::numeric_limits<float>::quiet_NaN()}) {
+            out.fill(-1);
+            x[n-1]=last;
+            if (llmcpu_top_unique(x,n,10,out.data()+1)) std::exit(2);
+            for (int i : out) if (i!=-1) std::exit(2);
+        }
+        // Keep the entire upper set when all 31 tail entries qualify.
+        for (int i=128; i<n; ++i) x[i]=float(i);
+        if (!llmcpu_top_unique(x,n,10,out.data()+1)) std::exit(2);
+        for (int j=1; j<=10; ++j) if (out[j]!=n-j) std::exit(2);
+    }
+    for (int n : {32,64,128,256,768,4096,200058,201024,248320}) {
         std::vector<float> buffer(n+2);
         auto * x=buffer.data()+1;
         std::vector<int> order(n);
@@ -46,7 +69,7 @@ static void check_top_rows(bool bench) {
         if (llmcpu_top_unique(x,n,8,out.data()) ||
             llmcpu_top_unique(x,n-1,8,out.data()) ||
             llmcpu_top_unique(x,n,17,out.data())) std::exit(2);
-        if (!bench || (n!=128 && n!=256 && n!=248320)) continue;
+        if (!bench || (n!=128 && n!=256 && n!=200058 && n!=248320)) continue;
         const int k = n<4096 ? 8 : 10;
         const int reps = n<4096 ? 10000 : 100;
         std::shuffle(order.begin(),order.end(),random);
@@ -72,7 +95,7 @@ static void check_top_graphs() {
     setenv("LLMCPU_TOP_K","1",1);
 #endif
     std::mt19937 random(58746);
-    for (int n : {128,256,248320}) for (int rows : {1,17}) {
+    for (int n : {128,256,200058,248320}) for (int rows : {1,17}) {
         if (n>256 && rows>1) continue;
         auto * ctx=ggml_init({32u<<20,nullptr,false});
         auto * in=ggml_new_tensor_2d(ctx,GGML_TYPE_F32,n,rows);

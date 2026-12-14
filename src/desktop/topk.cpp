@@ -50,11 +50,20 @@ void choose_experts(ggml_tensor * dst, int ith, int nth, void *) {
 } // namespace
 
 bool llmcpu_top_unique(const float * scores, int n, int k, int32_t * output) {
-    if (n<32 || n%32 || k<1 || k>16) return false;
-    int32_t ids[128];
-    const int used = llmcpu_top_candidates(n,scores,ids,k);
+    if (n<32 || k<1 || k>16) return false;
+    // A vocabulary can end inside the last four vectors (DSpark has
+    // 200,058 entries). The bound from complete groups still works.
+    // There are already k finite rows in the body, so drop only masks.
+    const int body=n&~31;
+    int32_t ids[128+31];
+    int used = llmcpu_top_candidates(body,scores,ids,k);
     if (used<k) return false;
     for (int j=0; j<used; ++j) if (!std::isfinite(scores[ids[j]])) return false;
+    for (int j=body; j<n; ++j) {
+        if (scores[j]==-INFINITY) continue;
+        if (!std::isfinite(scores[j])) return false;
+        ids[used++]=j;
+    }
     const int needed = std::min(k+1,used);
     std::partial_sort(ids,ids+needed,ids+used,Higher{scores});
     // A tie anywhere in the selected prefix or across its boundary
