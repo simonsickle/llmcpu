@@ -443,9 +443,12 @@ extern "C" uint32_t llmcpu_prepare_q8_transpose(int blocks, void * packed, const
 }
 
 extern "C" void llmcpu_q8_prepared(int blocks, const char * weights, size_t stride, int rows,
-                                    const llmcpu_row * vectors, int count, const unsigned char * panel) {
-    const auto & kernel=llmcpu_transpose_kernels[count];
-    const int front=std::max(0,rows-int((1600+stride-1)/stride));
+                                    const llmcpu_row * vectors, int count, const unsigned char * panel, int twin) {
+    static const llmcpu_transpose_pair twin_kernels[]={
+        {llmcpu_q8_twin,llmcpu_q8_twin_ahead}, {llmcpu_q8_integer,llmcpu_q8_integer_ahead}};
+    const auto & kernel=twin ? twin_kernels[twin-1] : llmcpu_transpose_kernels[count];
+    int front=std::max(0,rows-int((1600+stride-1)/stride));
+    if (twin) front &= ~1;
     float * ends[8];
     if (front) {
         for (int i=0; i<count; ++i) ends[i]=vectors[i].output+front;
@@ -518,11 +521,38 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     static const bool grouped = !std::getenv("LLMCPU_NO_GROUPS") && enabled("32_value_groups");
     // Only full, successive GGUF rows qualify. Check both panels for
     // the exceptional -128 code before writing any result.
+    static const int twins=[] {
+        const auto * s=std::getenv("LLMCPU_Q8_TWIN");
+        return s && !std::strcmp(s,"1") ? 1 : s && !std::strcmp(s,"2") ? 2 : 0;
+    }();
     if (q8 && grouped && use_offsets && llmcpu_transpose_enabled(count) &&
-            blocks<=max_blocks && rows>=16 && rows<=INT32_MAX && stride==size_t(blocks)*34 &&
-            !llmcpu_prepare_q8_transpose(blocks,packed,vectors,count)) {
-        llmcpu_q8_prepared(blocks,weights,stride,int(rows),vectors,count,packed);
-        return;
+            blocks<=max_blocks && rows>=16 && rows<=INT32_MAX && stride==size_t(blocks)*34) {
+        const bool twin=twins && count==4 && rows%2==0;
+        // P-cores gain from trading the FP32 bias register for a second
+        // cached vector at wide K. E-cores favor the ordinary correction.
+        const bool integer=twin && twins==2 && blocks>=128 &&
+                llmcpu::worker_core()==llmcpu::WorkerCore::performance;
+        const auto invalid=integer ? llmcpu_prepare_q8_integer4(blocks,packed,vectors) :
+                                     llmcpu_prepare_q8_transpose(blocks,packed,vectors,count);
+        if (!invalid) {
+            llmcpu_q8_prepared(blocks,weights,stride,int(rows),vectors,count,packed,
+                               integer ? 2 : int(twin));
+            if (twin) {
+                static const bool traced=[] {
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu Q8 two rows mode %d\n",twins);
+                    return true;
+                }();
+                (void)traced;
+            }
+            if (integer) {
+                static const bool traced=[] {
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu Q8 integer correction AVX-VNNI\n");
+                    return true;
+                }();
+                (void)traced;
+            }
+            return;
+        }
     }
     // For one column, streaming adjacent rows in memory order helps
     // prefetch. Prepare the offsets once for the whole output strip.

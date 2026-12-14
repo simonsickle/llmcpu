@@ -862,6 +862,15 @@ template<class T> static void check_rows(int blocks, int rows, int count, bool b
             kernel.plain(blocks,ends,contiguous.data()+split*blocks,packed,rows-split);
             compare("transposed Q8 lanes",blocks,ref,test);
         }
+        if (count==4 && rows%2==0) {
+            for (int twin:{1,2}) {
+                if (twin==2) GGML_ASSERT(!llmcpu_prepare_q8_integer4(blocks,packed,vectors.data()));
+                std::fill(test.begin(),test.end(),-51.f);
+                llmcpu_q8_prepared(blocks,reinterpret_cast<const char *>(contiguous.data()),step,rows,
+                                   vectors.data(),count,packed,twin);
+                compare("two rows, four Q8 activations",blocks,ref,test);
+            }
+        }
         std::fill(test.begin(),test.end(),-51.f);
         llmcpu_pairs(type,blocks*32,reinterpret_cast<const char *>(contiguous.data()),step,
                      rows,vectors.data(),count);
@@ -871,6 +880,7 @@ template<class T> static void check_rows(int blocks, int rows, int count, bool b
             const auto old=q;
             q=-128;
             GGML_ASSERT(llmcpu_prepare_q8_transpose(blocks,packed,vectors.data(),count));
+            if (count==4) GGML_ASSERT(llmcpu_prepare_q8_integer4(blocks,packed,vectors.data()));
             if (lane==31) {
                 // Rejecting a late panel may not leave an early panel
                 // partially committed. Compare the entire fallback.
@@ -2793,7 +2803,9 @@ int main(int argc, char ** argv) {
         for (int blocks : {1,2,3,8,16,36,64,72,128,160,256})
             for (int rows : {4,16,36,128})
                 for (int tokens=2; tokens<=8; ++tokens) check_rows<block_q8_0>(blocks,rows,tokens,false);
-        std::puts("Q8 transposes at widths 2 through 8 match the stock dot products and row guards.");
+        for (int blocks : {36,64,128,256})
+            for (int rows : {12,20,28,68}) check_rows<block_q8_0>(blocks,rows,4,false);
+        std::puts("Q8 transposes, including two-row paths, match stock dot products and row guards.");
         return 0;
     }
     if (argc == 2 && !std::strcmp(argv[1], "--records")) {

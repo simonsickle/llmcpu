@@ -15,11 +15,12 @@ struct llmcpu_row {
 // share weights. Seven tokens pad only the last input of panel two.
 uint32_t llmcpu_prepare_q8_transpose2(int, void *, const struct llmcpu_row *);
 uint32_t llmcpu_prepare_q8_transpose4(int, void *, const struct llmcpu_row *);
+uint32_t llmcpu_prepare_q8_integer4(int, void *, const struct llmcpu_row *);
 uint32_t llmcpu_prepare_q8_transpose(int, void *, const struct llmcpu_row *, int count);
 bool llmcpu_transpose_enabled(int count);
 // Contiguous Q8_0 weights and 2-8 already validated K-major inputs.
 void llmcpu_q8_prepared(int blocks, const char * weights, size_t stride, int rows,
-                        const struct llmcpu_row * vectors, int count, const unsigned char * panel);
+                        const struct llmcpu_row * vectors, int count, const unsigned char * panel, int twin);
 
 // Pass the exclusive end of each output and a positive row count.
 typedef void llmcpu_transpose_fn(int, float * const *, const void *, const void *, int);
@@ -33,6 +34,9 @@ LLMCPU_TRANSPOSE(6);
 LLMCPU_TRANSPOSE(7);
 LLMCPU_TRANSPOSE(8);
 #undef LLMCPU_TRANSPOSE
+// The two-row kernels require four inputs and a positive even row count.
+llmcpu_transpose_fn llmcpu_q8_twin, llmcpu_q8_twin_ahead;
+llmcpu_transpose_fn llmcpu_q8_integer, llmcpu_q8_integer_ahead;
 
 struct llmcpu_transpose_pair {
     llmcpu_transpose_fn * plain;

@@ -4858,10 +4858,14 @@ four_tokens llmcpu_q8_four,8,34
 // upper half always holds the corresponding stripes four places on.
 // All integer corrections keep the original four-product grouping.
 // (blocks, aligned workspace, token descriptors)
-.macro transpose_inputs name,tokens
+.macro transpose_inputs name,tokens,integer=0
 entry \name,0
     vmovdqa ymm12,[rip+.Lflip]
-    vmovdqa ymm14,[rip+.Lmantissa_base]
+    .if \integer
+        vpxor ymm14,ymm14,ymm14
+    .else
+        vmovdqa ymm14,[rip+.Lmantissa_base]
+    .endif
     vpxor ymm15,ymm15,ymm15
     mov r9,[r8+16]
     .if \tokens == 4
@@ -4919,6 +4923,7 @@ finish \name
 .endm
 transpose_inputs llmcpu_prepare_q8_transpose2,2
 transpose_inputs llmcpu_prepare_q8_transpose4,4
+transpose_inputs llmcpu_prepare_q8_integer4,4,1
 
 // Each 128-bit half holds two or four tokens from the same stripes.
 // A second panel can supply one, two or four more positions. With
@@ -5079,6 +5084,119 @@ transpose_width 8,4,4
 .purgem transpose_stripe
 .purgem transpose_rows
 .purgem transpose_inputs
+
+// Four inputs and two adjacent output rows. The two dots in a stripe
+// start at the same correction. With all 16 registers occupied, the
+// integer variant recovers one register by using vcvtdq2ps. Its signed
+// four-byte dot has magnitude <= 4*128*127, so the conversion is exact.
+// Both variants keep K in order and preserve the reference reduction.
+// (blocks <= 256, four output ends, contiguous weights, inputs, even rows)
+.macro twin_stripe i,j,integer
+    vmovdqa ymm12,[r9+64*\i+32]
+    vmovdqa ymm13,ymm12
+    .if \integer
+        vmovdqa ymm15,[r9+64*\i]
+        vpshufd ymm14,ymm8,0x55*\i
+        {vex} vpdpbusd ymm12,ymm14,ymm15
+        vpshufd ymm14,ymm9,0x55*\i
+        {vex} vpdpbusd ymm13,ymm14,ymm15
+        vcvtdq2ps ymm12,ymm12
+        vcvtdq2ps ymm13,ymm13
+    .else
+        vpshufd ymm14,ymm8,0x55*\i
+        {vex} vpdpbusd ymm12,ymm14,[r9+64*\i]
+        vpshufd ymm14,ymm9,0x55*\i
+        {vex} vpdpbusd ymm13,ymm14,[r9+64*\i]
+        vsubps ymm12,ymm12,ymm15
+        vsubps ymm13,ymm13,ymm15
+    .endif
+    vfmadd231ps ymm\i,ymm12,ymm10
+    vfmadd231ps ymm\j,ymm13,ymm11
+.endm
+
+.macro twin_rows name,integer,ahead
+entry \name,1
+#ifdef _WIN32
+    // The last eight local bytes and the caller's first argument slot.
+    mov [rsp+160],rdx
+    mov [rsp+176],ecx
+#endif
+    imul r11d,ecx,34
+    lea rdx,[rip+ggml_table_f32_f16]
+    neg r10
+    .if !\integer
+        vmovdqa ymm15,[rip+.Lmantissa_base]
+    .endif
+.Ltwin_next\@:
+    f32_pair_init
+.p2align 5
+.Ltwin_block\@:
+    .if \ahead
+        prefetcht0 [r8+1536]
+        prefetcht0 [r8+r11+1536]
+    .endif
+    vmovdqa ymm14,[rip+.Lflip]
+    vpxor ymm8,ymm14,[r8+2]
+    vpxor ymm9,ymm14,[r8+r11+2]
+    movzx eax,word ptr [r8]
+    vbroadcastss ymm10,[rdx+rax*4]
+    movzx eax,word ptr [r8+r11]
+    vbroadcastss ymm11,[rdx+rax*4]
+    vmovaps ymm12,[r9+256]
+    vmulps ymm10,ymm10,ymm12
+    vmulps ymm11,ymm11,ymm12
+    twin_stripe 0,4,\integer
+    twin_stripe 1,5,\integer
+    twin_stripe 2,6,\integer
+    twin_stripe 3,7,\integer
+    add r8,34
+    add r9,288
+    dec ecx
+    jne .Ltwin_block\@
+    add r8,r11
+#ifdef _WIN32
+    mov ecx,[rsp+176]
+#else
+    mov ecx,edi
+#endif
+    imul eax,ecx,288
+    sub r9,rax
+    .irp i,0,1,2,3,4,5,6,7
+        vextractf128 xmm12,ymm\i,1
+        vaddps xmm\i,xmm12,xmm\i
+    .endr
+    vaddps xmm0,xmm0,xmm2
+    vaddps xmm1,xmm1,xmm3
+    vaddps xmm4,xmm4,xmm6
+    vaddps xmm5,xmm5,xmm7
+    vaddps xmm0,xmm0,xmm1
+    vaddps xmm4,xmm4,xmm5
+    vunpcklps xmm12,xmm0,xmm4
+    vunpckhps xmm13,xmm0,xmm4
+#ifdef _WIN32
+    mov rax,[rsp+160]
+#else
+    mov rax,rsi
+#endif
+    mov rdx,[rax]
+    vmovlps [rdx+4*r10],xmm12
+    mov rdx,[rax+8]
+    vmovhps [rdx+4*r10],xmm12
+    mov rdx,[rax+16]
+    vmovlps [rdx+4*r10],xmm13
+    mov rdx,[rax+24]
+    vmovhps [rdx+4*r10],xmm13
+    lea rdx,[rip+ggml_table_f32_f16]
+    add r10,2
+    jne .Ltwin_next\@
+finish \name
+.endm
+twin_rows llmcpu_q8_twin,0,0
+twin_rows llmcpu_q8_twin_ahead,0,1
+twin_rows llmcpu_q8_integer,1,0
+twin_rows llmcpu_q8_integer_ahead,1,1
+.purgem twin_rows
+.purgem twin_stripe
 
 // Keep the two 128-bit halves of a register on two different tokens.
 // Each pair of activations contributes 160 bytes per 32 input columns:

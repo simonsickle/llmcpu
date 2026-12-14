@@ -160,7 +160,7 @@ static bool ordered_panel(ggml_type type, int64_t width, int64_t rows, int count
                     if (llmcpu_prepare_q8_transpose(blocks,inputs+first*72*blocks,vectors+first,8)) return false;
             }
             for (int first=0; first<count; first+=8)
-                llmcpu_q8_prepared(blocks,w,stride,int(rows),vectors+first,8,inputs+first*72*blocks);
+                llmcpu_q8_prepared(blocks,w,stride,int(rows),vectors+first,8,inputs+first*72*blocks,0);
         }
         if (layout!=llmcpu::PanelLayout::original) {
             static const bool traced=[] {
