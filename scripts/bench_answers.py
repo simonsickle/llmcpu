@@ -77,7 +77,7 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
     threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
     with running(model, backend, threads, ctx, mask=mask, bench=True, extra=["-lv", "4"],
                  draft=draft or None, draft_tokens=count, draft_recent=recent, draft_budget=budget,
-                 draft_span=SPANS.get(engine), draft_block=block, draft_scan=engine in TARGET_SCANS,
+                 draft_span=SPANS.get(engine), draft_block=block, draft_trim=engine.startswith("cpu-trim"), draft_scan=engine in TARGET_SCANS,
                  fast_prefill=engine in ("cpu-fast", "cpu-fast-screen"),
                  screen_vocab=SCREENS.get(engine,False),screen_quad=engine in QUAD_SCREENS,
                  lossless_floats=upper, palette_experts=palette, dense_layout=dense,
@@ -112,7 +112,7 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
     evidence(engine, c.evidence, model)
     return dict(model=model.name, engine=engine, weights=c.weights, answer_only=answer_only, structured=structured,
                 extended=extended, draft=draft or None, draft_tokens=count if draft else None,
-                draft_budget=budget, draft_block=block, draft_adaptive=adaptive, draft_span=SPANS.get(engine),
+                draft_budget=budget, draft_block=block, draft_trim=engine.startswith("cpu-trim"), draft_adaptive=adaptive, draft_span=SPANS.get(engine),
                 projection=c.projection, draft_scan=engine in TARGET_SCANS,
                 steps=steps, ctx=ctx, threads=threads, mask=mask, batch=c.batch,
                 checkpoints_disabled=c.checkpoints_disabled, setup_s=c.setup,

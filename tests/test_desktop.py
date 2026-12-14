@@ -2653,6 +2653,29 @@ class Screen(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"draft-budget"):
                 local.proposal_budget({},Path(local.MODELS["qwen4"]),*args,True)
 
+    def test_trim_charges_the_generated_prefix_and_remains_qwen_only(self):
+        for i,key in enumerate(("qwen4","qwen38"),1):
+            m=Path(local.MODELS[key])
+            for kind in ("mtp","hybrid"):
+                env={"LLMCPU_DRAFT_FAST":"1","LLMCPU_DRAFT_BLOCK":"1"}
+                local.proposal_budget(env,m,"cpu",None,kind,7,None,False,trim=True)
+                self.assertEqual(env,{"LLMCPU_DRAFT_TRIM":"1","LLMCPU_DRAFT_BUDGET":str(i*10+7)})
+                local.proposal_budget(env,m,"cpu",None,kind,3,None,False)
+                self.assertFalse(env)
+        for model,kind,block in (("qwen4","mtp",True),("qwen4","dspark",False),
+                                 ("inkling2","hybrid",False),("inkling2","dspark",False)):
+            with self.assertRaisesRegex(ValueError,"draft-trim"):
+                local.proposal_budget({},Path(local.MODELS[model]),"cpu",None,kind,7,None,True,block,True)
+        lines=["llmcpu Q4_K AVX-VNNI","llmcpu draft cost window"]
+        bench.evidence("cpu-trim",lines+["llmcpu MTP prefix 6 0","llmcpu MTP prefix 3 2"])
+        for line in ("0 0","3 4","8 1","3 -1","3 2 junk"):
+            with self.assertRaises(ValueError):
+                bench.evidence("cpu-trim",lines+["llmcpu MTP prefix "+line])
+        with self.assertRaises(ValueError):
+            bench.evidence("cpu-budget",lines+["llmcpu MTP prefix 3 1"])
+        with self.assertRaises(ValueError):
+            bench.evidence("cpu-trim",lines)
+
     def test_long_drafts_keep_the_trained_block_limit(self):
         for i,key in enumerate(("qwen4","qwen38"),1):
             model=Path(local.MODELS[key])
@@ -2718,6 +2741,12 @@ class Screen(unittest.TestCase):
                 return report_desktop.load_run(path)
             self.assertEqual(read()[1][("code",96)],cell)
             self.assertEqual(report_desktop.label(cell),"55 code → 96")
+            trim=dict(engine="cpu-trim-recent",draft_trim=True,evidence=trace+["llmcpu MTP prefix 7 3"])
+            read(**trim)
+            for bad in (dict(draft_trim=False), dict(draft_block=True), dict(draft_budget=False),
+                        dict(draft="dspark",model=local.MODELS["inkling2"]),dict(evidence=trace)):
+                with self.assertRaises(ValueError):
+                    read(**dict(trim,**bad))
             read(engine="cpu-seven",draft_budget=False,evidence=trace[:1],projection=None)
             read(engine="cpu-budget",evidence=trace[:2],projection=None)
             read(engine="cpu-recent",draft_budget=False,draft_tokens=3,evidence=trace[:1]+trace[2:])

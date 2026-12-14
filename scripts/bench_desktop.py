@@ -20,6 +20,8 @@ PROPOSALS = {
     "cpu-hybrid-span": (False,False,None), "cpu-hybrid-span-recent": (True,False,None),
     "cpu-seven": (False,False,7), "cpu-budget": (False,True,7),
     "cpu-recent": (True,False,None), "cpu-budget-recent": (True,True,7),
+    "cpu-trim": (False,True,7), "cpu-trim-recent": (True,True,7),
+    "cpu-trim-long-recent": (True,True,15),
     "cpu-fifteen": (False,False,15), "cpu-budget-long": (False,True,15),
     "cpu-budget-long-recent": (True,True,15),
     "cpu-block": (False,True,7), "cpu-block-recent": (True,True,7),
@@ -105,6 +107,8 @@ def layout_evidence(engine, lines, model=None):
 
 
 def validate_proposals(p, args):
+    if any(e.startswith("cpu-trim") for e in args.engines) and "inkling2" in args.models:
+        p.error("MTP prefix trimming requires Qwen4 or Qwen3.8.")
     if any(e.startswith("cpu-block") for e in args.engines) and set(args.models)!={"inkling2"}:
         p.error("The DSpark block policies require Inkling 2.")
     if "inkling2" in args.models and any((PROPOSALS[e][2] or 0)>7 for e in PROPOSALS.keys() & set(args.engines)):
@@ -163,6 +167,13 @@ def evidence(engine, lines, model=None):
         layout_evidence(engine, lines, model)
     if engine in TARGET_SCANS and "llmcpu neural target greedy AVX2" not in lines:
         raise ValueError("Missing neural target greedy scan")
+    trims=[s for s in lines if s.startswith("llmcpu MTP prefix ")]
+    if bool(trims)!=engine.startswith("cpu-trim"):
+        raise ValueError("Unexpected MTP prefix selection")
+    for line in trims:
+        m=re.fullmatch(r"llmcpu MTP prefix (\d+) (\d+)",line)
+        if not m or not (0 <= int(m[2]) <= int(m[1]) <= PROPOSALS[engine][2]) or not int(m[1]):
+            raise ValueError("Invalid MTP prefix")
     if engine in PROPOSALS:
         recent, budget, cap = PROPOSALS[engine]
         caps=[s for s in lines if s.startswith("llmcpu MTP cost cap ")]
@@ -310,7 +321,7 @@ def run(model_name, variant, args):
                  ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min if draft in HEAD_DRAFTS else None,
                  draft_joint=args.draft_joint if backend == "cpu" and draft in HEAD_DRAFTS else None,
                  draft_adaptive=adaptive and draft in HEAD_DRAFTS,
-                 draft_recent=recent, draft_budget=budget, draft_block=block, draft_span=SPANS.get(variant), draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
+                 draft_recent=recent, draft_budget=budget, draft_block=block, draft_trim=variant.startswith("cpu-trim"), draft_span=SPANS.get(variant), draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
                  draft_rank=args.draft_rank if draft in ("mtp", "hybrid") else None,
                  draft_candidates=args.draft_candidates if draft in ("mtp", "hybrid") else None,
                  draft_keep=args.draft_keep if draft in ("mtp", "hybrid") else None,
@@ -326,7 +337,7 @@ def run(model_name, variant, args):
         print(f"  start through chat answer: {first['start_to_finish_s']:.3f}s {first['text'][:60]!r}",
               flush=True)
         record = dict(model=model.name, engine=variant, threads=threads, mask=mask, batch=c.batch,
-                      host_experts=host, projection=c.projection, screen_quad=variant in QUAD_SCREENS, draft_budget=budget, draft_block=block, draft_span=SPANS.get(variant), draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
+                      host_experts=host, projection=c.projection, screen_quad=variant in QUAD_SCREENS, draft_budget=budget, draft_block=block, draft_trim=variant.startswith("cpu-trim"), draft_span=SPANS.get(variant), draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
                       checkpoints_disabled=c.checkpoints_disabled,
                       ctx=args.ctx, draft=draft or None, draft_tokens=count if draft else None,
                       draft_min=args.draft_min if draft in (*LOOKUP_DRAFTS, "hybrid") else None,

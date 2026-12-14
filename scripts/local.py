@@ -228,12 +228,15 @@ def proposal_limit(model, kind):
     return 7
 
 
-def proposal_budget(env, model, backend, server, draft, count, joint, enabled, block=False):
+def proposal_budget(env, model, backend, server, draft, count, joint, enabled, block=False, trim=False):
     env.pop("LLMCPU_DRAFT_BUDGET", None)
     env.pop("LLMCPU_DRAFT_BLOCK", None)
+    env.pop("LLMCPU_DRAFT_TRIM", None)
+    if trim and (block or model.name not in (MODELS["qwen4"], MODELS["qwen38"]) or draft not in ("mtp","hybrid")):
+        raise ValueError("Use --draft-trim with a Qwen MTP head.")
     if block and (model.name!=MODELS["inkling2"] or draft not in ("dspark","hybrid")):
         raise ValueError("Use --draft-block with an Inkling DSpark head.")
-    if not (enabled or block):
+    if not (enabled or block or trim):
         return
     known = {MODELS[k]: i for i,k in enumerate(("qwen4","qwen38","inkling2"),1)}
     if (backend != "cpu" or server or draft not in HEAD_DRAFTS or model.name not in known or
@@ -245,6 +248,8 @@ def proposal_budget(env, model, backend, server, draft, count, joint, enabled, b
     env["LLMCPU_DRAFT_BUDGET"] = str((100 if count>7 else 10)*known[model.name]+count)
     if block:
         env["LLMCPU_DRAFT_BLOCK"] = "1"
+    if trim:
+        env["LLMCPU_DRAFT_TRIM"] = "1"
 
 
 def default_proposals(model, kind):
@@ -399,7 +404,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             prefix_dir=None, matrix_rows=None, expert_strip=None, gpu_layers=None,
             profile=False, trace_matrices=False, trace_zeros=False, one_shot=False, match_workers=False, grouped=False,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
-            draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
+            draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
@@ -522,7 +527,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     neural = backend == "cpu" and not server and draft in HEAD_DRAFTS
     if not neural or model.name!=MODELS["inkling2"]:
         env.pop("LLMCPU_DSPARK_CHAIN",None)
-    proposal_budget(env,model,backend,server,draft,draft_tokens,draft_joint,draft_budget,draft_block)
+    proposal_budget(env,model,backend,server,draft,draft_tokens,draft_joint,draft_budget,draft_block,draft_trim)
     extension_options(env,backend,server,draft,draft_extend)
     if draft_adaptive:
         if not neural:
@@ -973,6 +978,8 @@ def main():
                    help="Pause neural drafting during costly stretches of low acceptance")
     p.add_argument("--draft-block", action="store_true",
                    help="Score every prefix after Inkling DSpark has generated a block")
+    p.add_argument("--draft-trim", action="store_true",
+                   help="Reconsider each Qwen MTP prefix after paying for the guesses already made")
     p.add_argument("--draft-budget", action="store_true",
                    help="Choose a neural proposal length from acceptance and measured time within the request")
     p.add_argument("--draft-joint", type=float, help="Stop extending a neural draft below this cumulative confidence")
@@ -1043,7 +1050,7 @@ def main():
         p.error("Use 1-256 threads and 0 < steps < ctx.")
     if args.bench is not None and (args.bench < 1 or not args.prompt):
         p.error("Benchmarks require a prompt and at least one trial.")
-    args.draft_budget = args.draft_budget or args.draft_block
+    args.draft_budget = args.draft_budget or args.draft_block or args.draft_trim
     if args.draft_tokens is None:
         args.draft_tokens = 7 if args.draft_budget else default_proposals(model, args.draft)
     if not 1 <= args.draft_tokens <= proposal_limit(model,args.draft):
@@ -1068,7 +1075,7 @@ def main():
                 weights=args.weights, think=args.think, batch_threads=args.batch_threads,
                 ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min, draft_joint=args.draft_joint,
                 draft_rank=args.draft_rank, draft_candidates=args.draft_candidates, draft_keep=args.draft_keep,
-                draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
+                draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                 one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=args.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
                 grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan,
                 draft_adaptive=args.draft_adaptive, fast_prefill=args.fast_prefill,
@@ -1090,7 +1097,7 @@ def main():
             print(json.dumps(dict(model=model.name, backend=args.backend, threads=args.threads,
                                   mask=args.mask, batch=client.batch, draft=args.draft, draft_tokens=args.draft_tokens,
                                   draft_min=args.draft_min if args.draft in (*LOOKUP_DRAFTS, "hybrid") else None,
-                                  draft_p_min=args.draft_p_min, draft_joint=args.draft_joint, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
+                                  draft_p_min=args.draft_p_min, draft_joint=args.draft_joint, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                                   projection=client.projection, ubatch_size=client.ubatch_size,
                                   screen_vocab=client.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad, draft_adaptive=args.draft_adaptive,
                                   fast_prefill=client.fast_prefill,

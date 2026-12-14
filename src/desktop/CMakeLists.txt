@@ -560,6 +560,10 @@ replace_once(DRAFT_TEXT [=[if (params.n_max <= (int) result.size()) {
                 if (chain_heads) {]=] [=[const bool end_window = n_seq == 1 && !dp.result_q && !params.probabilistic &&
                     !chain_heads && llmcpu::window().done(*cur_p, int(result.size()), params.n_min, dp.n_max);
                 if (end_window || params.n_max <= (int) result.size()) {
+                    // The server discards all draft KV rows from this call
+                    // before running the target and catching up the draft.
+                    if (end_window && llmcpu::window().trim)
+                        result.resize(llmcpu::window().trim_mtp(int(result.size()), params.n_min));
                     drafting[seq_id] = false;
                     n_drafting--;
                     continue;

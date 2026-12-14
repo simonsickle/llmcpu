@@ -60,6 +60,8 @@ def load_run(path):
     inkling = record.get("model") == MODELS["inkling2"]
     if record.get("draft_span") != SPANS.get(engine):
         raise ValueError(f"Wrong sequence forecast limit in {path}")
+    if bool(record.get("draft_trim"))!=engine.startswith("cpu-trim") or (record.get("draft_trim") and inkling):
+        raise ValueError(f"Inconsistent MTP prefix selection in {path}")
     if engine in PROPOSALS:
         recent,budget,cap=PROPOSALS[engine]
         expected_kind = "hybrid" if engine in SPANS else ("dspark" if inkling else "mtp")
@@ -199,6 +201,10 @@ def render(folder, models, engines, target=None):
                   "The proposal sampler retains its own score distribution. Fit and subspace variants "
                   "share a vocabulary tile between two verification columns and rescore possible winners. "
                   "Hybrid first tries token lookup, then the model's neural prediction head.", ""]
+    if any(e.startswith("cpu-trim") for e in engines):
+        lines += ["Trim compares all prefixes after generating an MTP draft. Every option pays the time "
+                  "already spent drafting. The main model only checks the retained prefix, which may "
+                  "be empty. Reported proposal counts cover tokens sent to verification.", ""]
     if any(e.startswith("cpu-block") for e in engines):
         lines += ["Block compares every possible prefix of a generated DSpark block, including "
                   "keeping only the committed anchor. Its cost includes draft generation for all lengths. "
@@ -213,7 +219,7 @@ def render(folder, models, engines, target=None):
     if SPANS.keys() & set(engines):
         lines += ["Hybrid-span tries a copy, edit or numeric continuation of up to 511 tokens. "
                   "When that fails, the neural prediction head keeps its usual three- or four-token cap.", ""]
-    if {"cpu-fifteen","cpu-budget-long","cpu-budget-long-recent"}.intersection(engines):
+    if {"cpu-fifteen","cpu-budget-long","cpu-budget-long-recent","cpu-trim-long-recent"}.intersection(engines):
         lines += ["Fifteen allows up to 15 sequential Qwen proposals. Budget-long can stop before that "
                   "cap. The draft must earn back every extra step through accepted target tokens.", ""]
     if PACKED.intersection(engines):

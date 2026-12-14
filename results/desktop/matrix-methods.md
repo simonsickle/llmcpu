@@ -301,6 +301,16 @@ The Qwen heads can now offer up to 15 guesses. The default cost window still end
 
 Use `scripts/bench_desktop.py qwen4 qwen38 --engines cpu-budget cpu-budget-long cpu-budget-recent cpu-budget-long-recent cpu-fifteen cuda --inputs 32 --outputs 64 --copy --code --trials 3` to compare the two budgets with a fixed maximum of 15 and the same models on CUDA.
 
+### Choosing how much of a Qwen draft to verify
+
+A head can confidently propose two IDs and then become uncertain. At that point it has already paid for all three guesses. Checking the third still requires a larger target graph and may touch more experts. [EcoSpec](https://arxiv.org/abs/2607.12696) motivates accounting for the verification cost of extra expert routes. Here we use the measured shape of the cost curve and the current request's timing. We do not predict individual expert IDs.
+
+With `--draft-trim`, after `n` guesses the planner compares every allowed prefix `k ≤ n`. The score is `R(k) / (D + s V(k))`. The measured draft time `D` is identical for every choice. The target cost `V(k)` includes the anchor, and `s` adjusts it to observed times in this request. A shorter prefix wins a tie. While deciding whether to generate another guess, the planner first estimates `D` from the number of guesses already made. It then compares possible longer drafts with the best current prefix.
+
+The server drops speculative key and value rows before it runs the target. Only the retained guesses enter verification. The draft cost is divided by the number generated, including discarded guesses. The verification cost is updated using the number offered. No rejected or discarded suffix is labelled as if it had been tested. Dropping the entire draft still produces an ordinary target token.
+
+The [native test](../../tests/kquants.cpp) compares decisions against 16,384 exhaustive searches over both models, varying confidence, time already paid, target cost, maximum length and minimum length. This verifies the arithmetic. The estimates still have to earn their cost on live requests.
+
 ### Choosing after a complete block
 
 Inkling 2 produces one block of up to seven guesses in a single DSpark call. Every score is already available when the first guess is examined. The `--draft-block` policy reads the confidence for each position, applies the request-local calibration and compares the expected progress per microsecond for every eligible prefix. The target verification cost varies with the prefix length. Every option pays the same block generation cost, including the choice to discard the entire block and compute just one target token. Ties go to the shorter prefix. The first untested token and its successors contribute no training observations.
