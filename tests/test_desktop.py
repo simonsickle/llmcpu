@@ -664,6 +664,20 @@ class Evidence(unittest.TestCase):
         self.assertEqual(len({(m, k) for m, k, _, _ in items}), 9)
         self.assertTrue(all(a[0] != b[0] for a, b in zip(items, items[1:])))
 
+    def test_wide_screen_claim_requires_both_dispatches(self):
+        engine="cpu-extrapolate-quad-511"
+        self.assertIn(engine,bench_rewrite.LONG_ENGINES)
+        lines=["llmcpu bounded greedy AVX-VNNI","llmcpu four-column vocabulary screen AVX-VNNI",
+               "llmcpu fitted vocabulary estimates","llmcpu 3-bit screen AVX-VNNI",
+               "llmcpu vocabulary subspace rank 8","llmcpu vocabulary cache block 16",
+               "llmcpu balanced vocabulary AVX2"]
+        bench_rewrite.check_engine(engine,lines)
+        for missing in lines:
+            with self.assertRaises(ValueError):
+                bench_rewrite.check_engine(engine,[v for v in lines if v!=missing])
+        with self.assertRaises(ValueError):
+            bench_rewrite.check_engine("cpu-extrapolate-511",lines)
+
     def test_wide_verification_is_attributed_to_the_actual_request(self):
         trials = [dict(timings=dict(predicted_n=n)) for n in (2,3)]
         token = "llmcpu delivered 1"
@@ -2404,6 +2418,26 @@ class Screen(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"paired"):
             bench.evidence("cpu-splice-subspace",lines[1:])
 
+    def test_large_batches_cover_every_rejected_position_and_replay(self):
+        pair="llmcpu paired vocabulary screen AVX-VNNI"
+        base=[pair,"llmcpu four-column vocabulary screen AVX-VNNI","llmcpu rollback window 31",
+              "llmcpu vocabulary cache block 16"]
+        events=["llmcpu screen group 512","llmcpu screen verify 511 313 0 1",
+                "llmcpu screen group 315","llmcpu screen verify 314 314 1 0"]
+        logs=[dict(evidence=base+events,cases=[dict(outputs=360,drafted=511,accepted=313)]),
+              dict(evidence=base)]
+        self.assertEqual(check_screen.paired_coverage(logs,511,31,True),872)
+        for width in (510,512):
+            with self.assertRaises(ValueError):
+                check_screen.paired_coverage(logs,width,31,True)
+        logs[1]["evidence"]=base[:-1]
+        with self.assertRaisesRegex(ValueError,"cache block"):
+            check_screen.paired_coverage(logs,511,31,True)
+        logs[1]["evidence"]=base
+        logs[0]["evidence"][-1]="llmcpu screen verify 314 313 1 0"
+        with self.assertRaises(ValueError):
+            check_screen.paired_coverage(logs,511,31,True)
+
     def test_rollback_accounts_for_resampled_positions_exactly_once(self):
         mode = ["llmcpu paired vocabulary screen AVX-VNNI","llmcpu rollback window 1"]
         events = ["llmcpu screen group 4","llmcpu screen verify 3 1 0 1",
@@ -2450,7 +2484,7 @@ class Screen(unittest.TestCase):
                 with local.running(model,"cpu",8,4096,screen_vocab="fit",draft="mtp",draft_recent=True):
                     self.fail("The recent list requires unscreened target logits")
             for bad in ({"LLMCPU_STABLE":"0"},{"LLMCPU_SCREEN_BATCH":"0"},
-                        {"LLMCPU_SCREEN_BATCH":"33"},{"LLMCPU_SCREEN_BATCH":"bad"}):
+                        {"LLMCPU_SCREEN_BATCH":"513"},{"LLMCPU_SCREEN_BATCH":"bad"}):
                 with patch.dict(os.environ,bad), self.assertRaisesRegex(ValueError,"stable verification"):
                     with local.running(model,"cpu",8,4096,screen_vocab="subspace",draft="splice"):
                         self.fail("Unstable proposal screen")

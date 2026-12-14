@@ -2228,6 +2228,47 @@ static void check_screen_scores() {
             std::vector<float> four(4*pitch,-3.625f);
             llmcpu_screen3_quad(blocks,four.data()+1,w.data()+3,pair.data(),tiles,pitch*sizeof(float));
             compare("four-column vocabulary screen",blocks,both,four);
+
+            if (blocks>=64) {
+                // Cross strip boundaries and leave unaligned sentinels
+                // between columns. Compare all tails to separate dots.
+                const int groups=1+262144/(112*blocks);
+                const int stride=groups*8+9;
+                std::vector<uint8_t> codes(3+groups*112*blocks);
+                for (int j=0; j<groups; ++j)
+                    std::memcpy(codes.data()+3+j*112*blocks,w.data()+3+(j%tiles)*112*blocks,112*blocks);
+                pair.resize(16*256);
+                for (int col=4; col<16; ++col) for (int b=0; b<blocks; ++b) {
+                    auto & z=pair[col*256+b];
+                    z.d=(int(random()%4096)-2048)/41092.f;
+                    z.bias=0;
+                    for (auto & q : z.q) {
+                        q=int8_t(random());
+                        z.bias-=4*int(q);
+                    }
+                }
+                for (int count=1; count<=16; ++count) {
+                    std::vector<float> target(stride*count,-7.125f), measured=target;
+                    for (int j=0; j<count; ++j)
+                        llmcpu_screen3(blocks,&target[1+j*stride],codes.data()+3,&pair[j*256],groups);
+                    int visited=0;
+                    llmcpu::ScreenRows::strips<16>(8,8+groups*8,blocks,count,[&](int lo,int hi,int start,int width) {
+                        if (lo<8 || lo>=hi || hi>8+groups*8 || (hi-lo)*14*blocks>262144 ||
+                            start+width>count || lo%8 || hi%8) std::exit(1);
+                        visited+=(hi-lo)*width;
+                        auto * out=&measured[1+start*stride+lo-8];
+                        const auto * src=&codes[3+(lo-8)*14*blocks];
+                        const auto * in=&pair[start*256];
+                        const int length=(hi-lo)/8;
+                        if (width==4) llmcpu_screen3_quad(blocks,out,src,in,length,stride*sizeof(float));
+                        else if (width==2) llmcpu_screen3_pair(blocks,out,src,in,length,stride*sizeof(float));
+                        else if (width==1) llmcpu_screen3(blocks,out,src,in,length);
+                        else std::exit(1);
+                    });
+                    if (visited!=groups*8*count) std::exit(1);
+                    compare("blocked vocabulary screen",blocks,target,measured);
+                }
+            }
         }
     }
     std::puts("VNNI vocabulary scores match scalar sign, mixed, two-, three- and four-bit dots, rank-one corrections and two or four columns through width 8192.");

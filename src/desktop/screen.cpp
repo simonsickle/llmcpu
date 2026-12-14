@@ -417,19 +417,28 @@ void single(const Screen & s, Block * blocks, float * y, int first, int end) {
 }
 
 template<int Columns>
-void estimate_groups(ggml_tensor * dst, int ith, int nth, void * opaque) {
+struct EstimatePanel {
+    Input x[Columns];
+    Block blocks[Columns][8192/32];
+};
+
+template<int Columns>
+void estimate_groups(ggml_tensor * dst, int ith, int nth, void * opaque, EstimatePanel<Columns> & panel) {
     const auto & s = *static_cast<const Screen *>(opaque);
     const int n = int(s.h.rows), k = int(s.h.width);
     const auto pitch = dst->ne[0];
     const int first = n/8*ith/nth*8, end = n/8*(ith+1)/nth*8;
     const bool allowed = nth <= max_workers && permitted.load(std::memory_order_relaxed);
-    Input x[Columns];
-    Block blocks[Columns][8192/32];
+    auto & x=panel.x;
+    auto & blocks=panel.blocks;
     static_assert(sizeof(blocks[0]) == 16384);
+    // With long drafts, keep a strip of codes in private cache while
+    // four independent groups of four tokens consume it. At most 256
+    // KiB of code bytes plus the inputs and output fragment are live.
     for (int col=0; col<dst->ne[1];) {
-        const int count = Columns==4 && col+4<=dst->ne[1] ? 4 : col+2<=dst->ne[1] ? 2 : 1;
+        const int count = std::min(Columns,int(dst->ne[1])-col);
         auto * y = static_cast<float *>(dst->data)+col*pitch;
-        bool active[4] = {};
+        bool active[Columns] = {};
         for (int j=0; j<count; ++j) {
             auto * meta = y+j*pitch+n;
             if (ith == 0) {
@@ -446,26 +455,28 @@ void estimate_groups(ggml_tensor * dst, int ith, int nth, void * opaque) {
             }
             active[j] = norm > 0 && first < end;
         }
-        const auto * tile=count>1 ? s.codes+size_t(first)*(k/32*14) : nullptr;
-        if (count==4 && active[0] && active[1] && active[2] && active[3]) {
-            llmcpu_screen3_quad(k/32,y+first,tile,blocks,(end-first)/8,size_t(pitch)*sizeof(float));
-            static const bool logged = [] {
-                if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu four-column vocabulary screen AVX-VNNI\n");
-                return true;
-            }();
-            (void) logged;
-        } else if (count==2 && active[0] && active[1]) {
-            llmcpu_screen3_pair(k/32,y+first,tile,blocks,(end-first)/8,size_t(pitch)*sizeof(float));
-            static const bool logged = [] {
-                if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu paired vocabulary screen AVX-VNNI\n");
-                return true;
-            }();
-            (void) logged;
-        } else {
-            // Odd tail, zero norm or unsupported activation in one column.
-            for (int j=0; j<count; ++j)
-                if (active[j]) single(s,blocks[j],y+j*pitch,first,end);
-        }
+        ScreenRows::strips<Columns>(first,end,k/32,count,[&](int lo,int hi,int group,int width) {
+            const auto * tile=width>1 ? s.codes+size_t(lo)*(k/32*14) : nullptr;
+            if (width==4 && active[group] && active[group+1] && active[group+2] && active[group+3]) {
+                llmcpu_screen3_quad(k/32,y+group*pitch+lo,tile,blocks+group,(hi-lo)/8,size_t(pitch)*sizeof(float));
+                static const bool logged = [] {
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu four-column vocabulary screen AVX-VNNI\n");
+                    return true;
+                }();
+                (void) logged;
+            } else if (width==2 && active[group] && active[group+1]) {
+                llmcpu_screen3_pair(k/32,y+group*pitch+lo,tile,blocks+group,(hi-lo)/8,size_t(pitch)*sizeof(float));
+                static const bool logged = [] {
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu paired vocabulary screen AVX-VNNI\n");
+                    return true;
+                }();
+                (void) logged;
+            } else {
+                // Odd tail, zero norm or unsupported activation in one column.
+                for (int j=group; j<group+width; ++j)
+                    if (active[j]) single(s,blocks[j],y+j*pitch,lo,hi);
+            }
+        });
         for (int j=0; j<count; ++j)
             if (active[j]) seed(s,x[j],y+j*pitch,first,end,ith);
         col += count;
@@ -477,8 +488,28 @@ void estimate(ggml_tensor * dst, int ith, int nth, void * opaque) {
         const auto * value = std::getenv("LLMCPU_SCREEN_QUAD");
         return value && !std::strcmp(value,"1");
     }();
-    if (quad && dst->ne[1]>=4) estimate_groups<4>(dst,ith,nth,opaque);
-    else estimate_groups<2>(dst,ith,nth,opaque);
+    static const bool tile=[] {
+        const auto * value=std::getenv("LLMCPU_SCREEN_TILE");
+        return !value || std::strcmp(value,"0")!=0;
+    }();
+    if (quad && tile && dst->ne[1]>32) {
+        // Keep the larger scratch off the worker stack. Validity, norms
+        // and seeds are always initialized again for this graph.
+        static thread_local std::unique_ptr<EstimatePanel<16>> storage;
+        if (!storage) storage.reset(new EstimatePanel<16>);
+        static const bool logged=[] {
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu vocabulary cache block 16\n");
+            return true;
+        }();
+        (void)logged;
+        estimate_groups(dst,ith,nth,opaque,*storage);
+    } else if (quad && dst->ne[1]>=4) {
+        EstimatePanel<4> local;
+        estimate_groups(dst,ith,nth,opaque,local);
+    } else {
+        EstimatePanel<2> local;
+        estimate_groups(dst,ith,nth,opaque,local);
+    }
 }
 
 float cutoff(const Screen & s, const float * meta) {
@@ -691,7 +722,7 @@ ggml_tensor * llmcpu_screen(ggml_context * ctx, ggml_tensor * original, const ll
     const int64_t columns = original->ne[1];
     if (columns != 1) {
         const char * limit = std::getenv("LLMCPU_SCREEN_BATCH");
-        if (!limit || columns < 2 || columns > 32 || columns > std::atoi(limit)) return original;
+        if (!limit || columns < 2 || columns > 512 || columns > std::atoi(limit)) return original;
     }
     auto * head = original->src[0];
     auto * input = original->src[1];

@@ -40,7 +40,7 @@ def coverage(lines, expected, sign=False):
 
 def paired_coverage(records, draft_tokens, rollback=None, quad=False):
     shadow, real = records
-    if not 1 <= draft_tokens <= 31:
+    if not 1 <= draft_tokens <= local.SUFFIX_LIMIT:
         raise ValueError("Unsupported verification width")
     if rollback is None:
         rollback = draft_tokens
@@ -61,6 +61,9 @@ def paired_coverage(records, draft_tokens, rollback=None, quad=False):
             len(groups) != len(columns) or
             any(line.startswith(("llmcpu screen group ","llmcpu screen verify ")) for line in real["evidence"])):
         raise ValueError("Invalid shadow verification group")
+    if quad and max(columns)>32:
+        if any("llmcpu vocabulary cache block 16" not in r["evidence"] for r in records):
+            raise ValueError("Missing vocabulary cache block on a long verification group")
     expected = drafted = accepted = 0
     for c in shadow["cases"]:
         if not 0 <= c["accepted"] <= c["drafted"] or c["accepted"] >= c["outputs"]:
@@ -112,7 +115,16 @@ def run(name, args):
                            check_screen=mode == "shadow") as client:
             cases = []
             for size in args.inputs:
-                text, ids = prompt(client, size)
+                if size=="passage":
+                    # A real one-letter edit. Prime the first few words
+                    # with a prefix from the source to test long spans
+                    # independently of chat formatting and reasoning.
+                    from bench_rewrite import wide_tasks
+                    _,raw,_=next(wide_tasks())
+                    text=raw+"\n\nRevised report:\n"+raw.split("\n\n",1)[1][:65]
+                    ids=client.json("/tokenize",dict(content=text,add_special=True))["tokens"]
+                else:
+                    text, ids = prompt(client, size)
                 t = local.measure(client, text, args.outputs, expected=len(ids))
                 cases.append(dict(case=size, inputs=len(ids), outputs=args.outputs,
                                   input_sha256=bench.digest(ids), output_sha256=bench.digest(t["tokens"])))
@@ -227,6 +239,10 @@ def report(folder):
     if any(data.get("quad") for data in data_sets):
         lines += ["The four-column kernel unpacks each tile once for four successive target inputs. "
                   "Shorter groups can still use two columns or one. The precise scores and bounds remain separate.", ""]
+    if any("llmcpu vocabulary cache block 16" in d["records"][0]["evidence"] for d in data_sets):
+        lines += ["For groups wider than 32, the four-position routine also reuses up to 256 KiB "
+                  "of code bytes across 16 input columns. The shadow run checks each position, including "
+                  "an incomplete last tile, against its own original scores.", ""]
     if any(data.get("balance") for data in data_sets):
         lines += ["The balanced implementation checks eight bounds at once and compacts the surviving "
                   "IDs in ascending order. It divides exact score work by the number of candidates. "
@@ -341,7 +357,7 @@ if __name__ == "__main__":
         if args.balance and not args.subspace:
             p.error("Use --balance with --subspace, --fit or --mixed")
         if args.splice or args.neural:
-            largest = 7 if args.neural else 31
+            largest = 7 if args.neural else local.SUFFIX_LIMIT
             if args.bits != 3 or args.mixed or not 1 <= args.draft_tokens <= largest:
                 p.error(f"Use uniform --bits 3 and 1–{largest} proposal tokens")
             os.environ["LLMCPU_SCREEN_BATCH"] = str(args.draft_tokens+1)
@@ -353,7 +369,7 @@ if __name__ == "__main__":
             p.error("Use --bits 2 with --fit")
         if args.subspace and args.bits==4:
             p.error("Use --bits 3 with --subspace or --mixed, or --bits 2 or 3 with --fit")
-        if (not 1 <= args.outputs <= 2048 or any(t not in ("copy", "edit", "series", *PASSAGES) and
+        if (not 1 <= args.outputs <= 2048 or any(t not in ("copy", "edit", "series", "passage", *PASSAGES) and
                 (not t.isdecimal() or not 1 <= int(t) <= 2048) for t in args.inputs)):
             p.error("Choose valid 1–2048 input and output sizes.")
         args.out.mkdir(parents=True, exist_ok=True)

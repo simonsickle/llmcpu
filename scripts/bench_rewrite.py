@@ -15,7 +15,19 @@ from report_scenarios import evidence
 
 
 LONG_LIMITS = (63,127,255,511)
-LONG_ENGINES = [f"cpu-{kind}-{limit}" for kind in LOOKUP_DRAFTS if kind != "schema" for limit in LONG_LIMITS]
+QUAD_ENGINES = {f"cpu-{kind}-quad-{limit}" for kind in ("splice","extrapolate") for limit in LONG_LIMITS}
+LONG_ENGINES = [f"cpu-{kind}-{limit}" for kind in LOOKUP_DRAFTS if kind != "schema" for limit in LONG_LIMITS] + sorted(QUAD_ENGINES)
+
+
+def check_engine(engine, lines):
+    evidence(engine,lines)
+    blocked="llmcpu vocabulary cache block 16" in lines
+    if engine in QUAD_ENGINES:
+        evidence("cpu-splice-quad",lines)
+        if not blocked or "llmcpu balanced vocabulary AVX2" not in lines:
+            raise ValueError("Missing cache-blocked verification or balanced rescoring")
+    elif blocked or "llmcpu bounded greedy AVX-VNNI" in lines:
+        raise ValueError("Unexpected vocabulary screen")
 
 
 def long_tasks():
@@ -210,7 +222,10 @@ def run(name, variant, args):
     count = int(variant.rsplit("-",1)[1]) if variant in LONG_ENGINES else default_proposals(model, draft)
     threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
     data = []
+    quad=variant in QUAD_ENGINES
     with running(model, backend, threads, args.ctx, mask=mask, draft=draft or None, bench=True,
+                 screen_vocab="fit" if quad else False, screen_quad=quad, screen_balance=quad,
+                 screen_batch=count+1 if quad else None,
                  record_ids=(wide or sequences) and backend=="cpu", draft_tokens=count, draft_min=SUFFIX_MIN,
                  draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"]) as c:
         warm = chat(c, [dict(role="user", content=QUESTION)], 512, display=False, cache=False)
@@ -231,7 +246,7 @@ def run(name, variant, args):
         capture_widths(data,c.evidence,warm["timings"]["predicted_n"])
     if (wide or sequences) and backend=="cpu":
         c.evidence=delivered(dict(trials=data),c.evidence,warm["timings"]["predicted_n"])
-    evidence(variant, c.evidence)
+    check_engine(variant,c.evidence)
     return dict(model=model.name, variant=variant, ctx=args.ctx, steps=args.steps, long_spans=args.long_spans,
                 answer_only=answer_only, sequences=sequences, wide=wide, threads=threads,
                 mask=mask, batch=c.batch, weights=c.weights, evidence=c.evidence,
@@ -273,6 +288,10 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
              "A response with no visible text at the output cap fails and leaves the visible median blank.", "",
              "| Model | Task | Engine | Passed | Matches | Prompt tokens | Output tokens | First s | Visible s | End s | Tokens/s | Accepted / offered |",
              "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    if QUAD_ENGINES.intersection(engines):
+        lines[2:2]=["Quad uses fitted three-bit vocabulary estimates and exact rescoring. The AVX-VNNI "
+                    "kernel consumes four positions at once. Groups above 32 positions reuse a strip "
+                    "of weights across up to 16 inputs. The counters must show both operations at runtime.", ""]
     if wide:
         lines[-2] += " Largest batch |"
         lines[-1] += "---:|"
@@ -280,7 +299,7 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
         runs = {}
         for engine in engines:
             r = json.loads((folder / f"{name}-{engine}.json").read_text(encoding="utf-8"))
-            evidence(engine, r["evidence"])
+            check_engine(engine,r["evidence"])
             if (r["model"] != MODELS[name] or r["variant"] != engine or
                     r.get("long_spans",False) != long_spans or r.get("answer_only",False) != answer_only or
                     r.get("sequences",False) != sequences or r.get("wide",False) != wide or

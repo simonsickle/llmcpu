@@ -365,7 +365,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             prefix_dir=None, matrix_rows=None, expert_strip=None, gpu_layers=None,
             profile=False, trace_matrices=False, trace_zeros=False, one_shot=False, match_workers=False, grouped=False,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
-            draft_joint=None, draft_adaptive=False, draft_budget=False, draft_scan=False, draft_extend=False, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, fast_prefill=False,
+            draft_joint=None, draft_adaptive=False, draft_budget=False, draft_scan=False, draft_extend=False, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
@@ -394,6 +394,10 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             raise ValueError("Use --screen-prefetch with the Qwen4 Q8_0 head.")
         env["LLMCPU_SCREEN_ROWS"] = "2" if screen_balance == "prefetch" else "1"
     screen_limit = env.pop("LLMCPU_SCREEN_BATCH", "8")
+    if screen_batch is not None:
+        if not draft or not screen_vocab:
+            raise ValueError("A custom screening batch requires verification with a vocabulary screen.")
+        screen_limit=str(screen_batch)
     env.pop("LLMCPU_GRAMMAR_ROWS", None)
     env.pop("LLMCPU_GRAMMAR_SCAN", None)
     env.pop("LLMCPU_TEST_IDS", None)
@@ -422,8 +426,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
                 raise ValueError("Use a uniform three-bit screen with supported CPU proposals.")
             if draft_recent:
                 raise ValueError("Recent target candidates require the complete target vocabulary.")
-            if env.get("LLMCPU_STABLE", "15") != "15" or not screen_limit.isdecimal() or not 1 <= int(screen_limit) <= 32:
-                raise ValueError("Proposal screening requires stable verification and LLMCPU_SCREEN_BATCH from 1 to 32.")
+            if env.get("LLMCPU_STABLE", "15") != "15" or not screen_limit.isdecimal() or not 1 <= int(screen_limit) <= SUFFIX_LIMIT+1:
+                raise ValueError("Proposal screening requires stable verification and LLMCPU_SCREEN_BATCH from 1 to 512.")
             env["LLMCPU_SCREEN_BATCH"] = str(int(screen_limit))
         if screen_vocab not in (False, True, 3, 4, "subspace", "mixed", "fit", "sign", "sign-mixed", "affine", "affine-sign", "axis", "axis-sign", "lattice", "lattice-sign"):
             raise ValueError("Unknown vocabulary screen.")

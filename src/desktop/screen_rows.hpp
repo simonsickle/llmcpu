@@ -28,6 +28,22 @@ struct ScreenRows {
     static constexpr int capacity = 512;
     static constexpr int offset = 1 + capacity;
 
+    // Four independent groups of four columns can reuse the same
+    // private slice of the three-bit matrix. Lengths include the anchor.
+    template<int Columns, class Kernel>
+    static void strips(int first, int end, int blocks, int count, Kernel kernel) {
+        const int rows=Columns>4 ? std::max(1,262144/(14*8*blocks))*8 : end-first;
+        for (int lo=first; lo<end; lo+=rows) {
+            const int hi=std::min(end,lo+rows);
+            for (int group=0; group<count;) {
+                const int left=count-group;
+                const int width=left>=4 ? 4 : left>=2 ? 2 : 1;
+                kernel(lo,hi,group,width);
+                group+=width;
+            }
+        }
+    }
+
     static int begin(int n, int i, int workers) {
         return ((n/8)*i/workers)*8;
     }
