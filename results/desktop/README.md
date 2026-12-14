@@ -23,6 +23,12 @@ A 1,000× win on Qwen4 at 32 → 128 would require the entire response within **
 
 For a fresh server, the very first short Paris answer in this experiment took **1.50 s on CPU and 8.99 s on CUDA** for Qwen4. Inkling took **3.99 s and 7.20 s**. These are single process starts with OS file caching and prepared CPU files. The comparison changes when the model is already loaded. Do not extrapolate a startup win to generation speed or an uncached SSD read.
 
+## When predictable output changes the comparison
+
+Qwen4 continued an 80-row port map from eight examples in **5.248 s on the CPU and 6.073 s on the RTX 4090**. The CPU proposed numeric fields by finite differences and verified all 875 guesses on the target. Both systems produced the same correct text. CUDA used ordinary greedy decoding and delivered the first token much earlier, in 62 ms versus 780 ms. In the paired task with a longer input, editing a survey report, CUDA finished in 4.816 s versus 6.534 s on CPU. The [three-run comparison](wide-tuned.md) includes both tasks, the longest pauses and every setting used.
+
+For less predictable text, the [neural verification tests](latency-neural.md) include short generation, code completion and copying. The best CPU settings varied by workload. CUDA finished sooner in all six cases.
+
 ## Which changes preserve the result?
 
 * **All scores.** [CPU numerical checks](checks.md) compare the float32 vocabulary scores with the original CPU kernels at every tested position. [Reversible formats](reversible.md) preserve information already in the GGUF. They cannot restore information lost when the original model was quantized to Q4_K_M.
