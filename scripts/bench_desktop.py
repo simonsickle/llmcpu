@@ -14,8 +14,10 @@ from local import (HEAD_DRAFTS, LOOKUP_DRAFTS, ROOT, SUFFIX_LIMIT, SUFFIX_MIN, c
 
 QUESTION = "What is the capital of France? Reply with the city name only."
 EXPERT_ENGINES = {"cuda-host": None, "cuda-upload": 0, "cuda-mixed": 0.5, "cuda-compute": 1}
+SPANS = {"cpu-hybrid-span": 511, "cpu-hybrid-span-recent": 511}
 # (request-local vocabulary, timing model, fixed maximum)
 PROPOSALS = {
+    "cpu-hybrid-span": (False,False,None), "cpu-hybrid-span-recent": (True,False,None),
     "cpu-seven": (False,False,7), "cpu-budget": (False,True,7),
     "cpu-recent": (True,False,None), "cpu-budget-recent": (True,True,7),
     "cpu-fifteen": (False,False,15), "cpu-budget-long": (False,True,15),
@@ -102,6 +104,13 @@ def layout_evidence(engine, lines, model=None):
             raise ValueError(f"Unexpected weight layout for {engine}, expected {dispatch} active={required}")
 
 
+def validate_proposals(p, args):
+    if any(e.startswith("cpu-block") for e in args.engines) and set(args.models)!={"inkling2"}:
+        p.error("The DSpark block policies require Inkling 2.")
+    if "inkling2" in args.models and any((PROPOSALS[e][2] or 0)>7 for e in PROPOSALS.keys() & set(args.engines)):
+        p.error("The fifteen-token comparisons require a Qwen MTP head.")
+
+
 def evidence(engine, lines, model=None):
     data = "\n".join(lines)
     if engine.startswith("cuda"):
@@ -175,7 +184,7 @@ def evidence(engine, lines, model=None):
         if (("llmcpu recent target logits AVX2" in lines)!=recent or (mtp or bool(spark))!=recent or
                 (spark and (mtp or {s.rsplit(" ",2)[-2] for s in spark}!={"2304","256"}))):
             raise ValueError("Unexpected recent draft candidate set")
-    if engine=="cpu-extrapolate" and "llmcpu sequence drafter" not in lines:
+    if (engine=="cpu-extrapolate" or engine in SPANS) and "llmcpu sequence drafter" not in lines:
         raise ValueError("No evidence of the sequence drafter")
     if engine == "cpu-consensus" and "llmcpu suffix vote AVX2" not in lines:
         raise ValueError("Missing consensus draft dispatch")
@@ -285,7 +294,9 @@ def run(model_name, variant, args):
     recent, budget, cap = PROPOSALS.get(variant,(False,False,None))
     block=variant.startswith("cpu-block")
     adaptive=(args.draft_adaptive or block and variant.endswith("-adaptive")) and backend=="cpu"
-    if variant in PROPOSALS or draft == "auto":
+    if variant in SPANS:
+        draft = "hybrid"
+    elif variant in PROPOSALS or draft == "auto":
         draft = "dspark" if model_name == "inkling2" else "mtp"
     count = cap or args.draft_tokens or default_proposals(model, draft)
     out = args.out / f"{model_name}-{variant}.json"
@@ -299,7 +310,7 @@ def run(model_name, variant, args):
                  ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min if draft in HEAD_DRAFTS else None,
                  draft_joint=args.draft_joint if backend == "cpu" and draft in HEAD_DRAFTS else None,
                  draft_adaptive=adaptive and draft in HEAD_DRAFTS,
-                 draft_recent=recent, draft_budget=budget, draft_block=block, draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
+                 draft_recent=recent, draft_budget=budget, draft_block=block, draft_span=SPANS.get(variant), draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
                  draft_rank=args.draft_rank if draft in ("mtp", "hybrid") else None,
                  draft_candidates=args.draft_candidates if draft in ("mtp", "hybrid") else None,
                  draft_keep=args.draft_keep if draft in ("mtp", "hybrid") else None,
@@ -315,7 +326,7 @@ def run(model_name, variant, args):
         print(f"  start through chat answer: {first['start_to_finish_s']:.3f}s {first['text'][:60]!r}",
               flush=True)
         record = dict(model=model.name, engine=variant, threads=threads, mask=mask, batch=c.batch,
-                      host_experts=host, projection=c.projection, screen_quad=variant in QUAD_SCREENS, draft_budget=budget, draft_block=block, draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
+                      host_experts=host, projection=c.projection, screen_quad=variant in QUAD_SCREENS, draft_budget=budget, draft_block=block, draft_span=SPANS.get(variant), draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
                       checkpoints_disabled=c.checkpoints_disabled,
                       ctx=args.ctx, draft=draft or None, draft_tokens=count if draft else None,
                       draft_min=args.draft_min if draft in (*LOOKUP_DRAFTS, "hybrid") else None,
@@ -398,10 +409,7 @@ def main():
     p.add_argument("--series", action="store_true", help="Also continue a series of numbered functions")
     p.add_argument("--out", type=Path, default=ROOT / "local-runs" / time.strftime("latency-%Y%m%d-%H%M%S"))
     args = p.parse_args()
-    if any(e.startswith("cpu-block") for e in args.engines) and set(args.models)!={"inkling2"}:
-        p.error("The DSpark block policies require Inkling 2.")
-    if "inkling2" in args.models and any((PROPOSALS[e][2] or 0)>7 for e in PROPOSALS.keys() & set(args.engines)):
-        p.error("The fifteen-token comparisons require a Qwen MTP head.")
+    validate_proposals(p, args)
     if PROPOSALS.keys() & set(args.engines):
         if any(v is not None for v in (args.draft_rank,args.draft_joint,args.draft_tokens,args.draft_candidates,
                                         args.draft_p_min,args.draft_keep)) or args.draft_adaptive:

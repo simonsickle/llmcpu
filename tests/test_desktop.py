@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_desktop as bench
+import bench_answers
 import bench_grammar
 import bench_layouts
 import bench_tiles
@@ -1019,6 +1020,44 @@ class ChatSession(unittest.TestCase):
             self.assertEqual(resolve.call_count, int(name != "qwen38"))
         with self.assertRaises(ValueError):
             local.draft_options(Path("unknown.gguf"), "hybrid", 2)
+
+    def test_wide_hybrid_keeps_the_neural_limit_independent(self):
+        with patch.object(local, "unique_model", return_value=Path("draft.gguf")):
+            for name, filename in local.MODELS.items():
+                model = Path(filename)
+                cap = 7 if name == "inkling2" else 15
+                for count in (3, cap):
+                    opts = local.draft_options(model, "hybrid", count, 5, 511)
+                    self.assertEqual(opts[opts.index("--spec-draft-n-max") + 1], str(count))
+                    self.assertEqual(opts[-4:], ["--spec-ngram-simple-size-n", "5",
+                                                "--spec-ngram-simple-size-m", "511"])
+                    for span in (0, count - 1, 512):
+                        with self.assertRaisesRegex(ValueError, "draft-span"):
+                            local.draft_options(model, "hybrid", count, span=span)
+                with self.assertRaises(ValueError):
+                    local.draft_options(model, "hybrid", cap + 1, span=511)
+                for kind in (None, "mtp", "dspark", "edit", "extrapolate"):
+                    with self.assertRaisesRegex(ValueError, "draft-span"):
+                        local.draft_options(model, kind, 3, span=511)
+
+    def test_answer_comparison_dispatches_named_draft_modes(self):
+        cases = [("inkling2", "cpu-block-recent-adaptive", "dspark", 7, True, True, True, None),
+                 ("inkling2", "cpu-block", "dspark", 7, False, True, False, None),
+                 ("inkling2", "cpu-hybrid-span-recent", "hybrid", 4, True, False, False, 511),
+                 ("qwen4", "cpu-hybrid-span", "hybrid", 3, False, False, False, 511),
+                 ("qwen38", "cpu-budget-long", "mtp", 15, False, False, False, None)]
+        for name, engine, draft, count, recent, block, adaptive, span in cases:
+            model = Path(local.MODELS[name])
+            with self.subTest(engine=engine), patch.object(bench_answers, "resolve_model", return_value=model), \
+                    patch.object(bench_answers, "cpu_options", return_value=(8, None)), \
+                    patch.object(bench_answers, "running", side_effect=InterruptedError) as launch:
+                with self.assertRaises(InterruptedError):
+                    bench_answers.test(name, engine, 4096, 64, False, False)
+                opts = launch.call_args.kwargs
+                self.assertEqual((opts["draft"], opts["draft_tokens"], opts["draft_recent"],
+                                  opts["draft_block"], opts["draft_adaptive"], opts["draft_span"]),
+                                 (draft, count, recent, block, adaptive, span))
+                self.assertEqual(opts["draft_budget"], block or engine == "cpu-budget-long")
 
 
 class Pools(unittest.TestCase):
@@ -2474,6 +2513,17 @@ class Screen(unittest.TestCase):
             ink=dict(model=local.MODELS["inkling2"],draft="dspark")
             read(**ink,evidence=spark)
             read(**ink,evidence=spark[:1]+spark[2:],engine="cpu-recent",draft_budget=False,draft_tokens=4)
+            for name, headtrace, n in (("qwen4", trace, 3), ("qwen38", trace, 3), ("inkling2", spark, 4)):
+                wide = dict(engine="cpu-hybrid-span-recent", model=local.MODELS[name], draft="hybrid",
+                            draft_tokens=n, draft_span=511, draft_budget=False,
+                            evidence=headtrace[:1]+headtrace[2:]+["llmcpu sequence drafter"])
+                read(**wide)
+                read(**dict(wide, engine="cpu-hybrid-span", projection=None,
+                            evidence=[headtrace[0], "llmcpu sequence drafter"]))
+                for bad in (dict(draft_span=31), dict(draft_span=None), dict(draft_tokens=511),
+                            dict(evidence=wide["evidence"][:-1]), dict(draft="mtp"), dict(projection=None)):
+                    with self.assertRaises(ValueError):
+                        read(**dict(wide, **bad))
             for bad in (spark[:-1],spark[:-2]+spark[-1:],trace,spark+trace[-1:],
                         spark[:-1]+[spark[-1].replace("200058","201024")]):
                 with self.assertRaises(ValueError):

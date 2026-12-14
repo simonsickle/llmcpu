@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import time
 
-from bench_desktop import QUESTION, QUAD_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, TARGET_SCANS, evidence, layout
+from bench_desktop import QUESTION, QUAD_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence, layout, validate_proposals
 from local import ROOT, chat, cpu_options, default_proposals, resolve_model, running
 
 
@@ -67,16 +67,21 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
         draft = "hybrid"
     draft = TARGET_SCANS.get(engine,draft)
     recent, budget, cap = PROPOSALS.get(engine,(False,False,None))
-    if engine in PROPOSALS or draft == "auto":
+    if engine in SPANS:
+        draft = "hybrid"
+    elif engine in PROPOSALS or draft == "auto":
         draft = "dspark" if model_name == "inkling2" else "mtp"
+    block = engine.startswith("cpu-block")
+    adaptive = engine == "cpu-hybrid-adaptive" or (block and engine.endswith("-adaptive"))
     count = cap or default_proposals(model, draft)
     threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
     with running(model, backend, threads, ctx, mask=mask, bench=True, extra=["-lv", "4"],
-                 draft=draft or None, draft_tokens=count, draft_recent=recent, draft_budget=budget, draft_scan=engine in TARGET_SCANS,
+                 draft=draft or None, draft_tokens=count, draft_recent=recent, draft_budget=budget,
+                 draft_span=SPANS.get(engine), draft_block=block, draft_scan=engine in TARGET_SCANS,
                  fast_prefill=engine in ("cpu-fast", "cpu-fast-screen"),
                  screen_vocab=SCREENS.get(engine,False),screen_quad=engine in QUAD_SCREENS,
                  lossless_floats=upper, palette_experts=palette, dense_layout=dense,
-                 draft_adaptive=engine == "cpu-hybrid-adaptive") as c:
+                 draft_adaptive=adaptive) as c:
         trials = []
         for key, question, expected in examples(extended):
             schema = None
@@ -107,7 +112,8 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
     evidence(engine, c.evidence, model)
     return dict(model=model.name, engine=engine, weights=c.weights, answer_only=answer_only, structured=structured,
                 extended=extended, draft=draft or None, draft_tokens=count if draft else None,
-                draft_budget=budget, projection=c.projection, draft_scan=engine in TARGET_SCANS,
+                draft_budget=budget, draft_block=block, draft_adaptive=adaptive, draft_span=SPANS.get(engine),
+                projection=c.projection, draft_scan=engine in TARGET_SCANS,
                 steps=steps, ctx=ctx, threads=threads, mask=mask, batch=c.batch,
                 checkpoints_disabled=c.checkpoints_disabled, setup_s=c.setup,
                 trials=trials, evidence=c.evidence)
@@ -127,8 +133,7 @@ def main():
     p.add_argument("--ctx", type=int, default=4096)
     p.add_argument("--steps", type=int, default=1024)
     args = p.parse_args()
-    if "inkling2" in args.models and any(PROPOSALS.get(e,(False,))[0] for e in args.engines):
-        p.error("Recent target vocabulary rows require a Qwen MTP head.")
+    validate_proposals(p, args)
     if args.structured and args.extended:
         p.error("The structured suite covers only the two integer-array questions.")
     if args.structured and SCREENS.keys() & set(args.engines):

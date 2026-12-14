@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import re
 
-from bench_desktop import EXPERT_ENGINES, QUAD_SCREENS, QUESTION, PACKED, SCREENS, SPLICE_SCREENS, PROPOSALS, TARGET_SCANS, evidence as check_backend, summary
+from bench_desktop import EXPERT_ENGINES, QUAD_SCREENS, QUESTION, PACKED, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence as check_backend, summary
+from local import MODELS
 from weight_cache import PREPARED
 
 
@@ -56,21 +57,25 @@ def load_run(path):
         heads = ("hybrid",) if TARGET_SCANS[engine]=="hybrid" else ("mtp","dspark")
         if not record.get("draft_scan") or record.get("draft") not in heads:
             raise ValueError(f"Inconsistent neural target scan in {path}")
+    inkling = record.get("model") == MODELS["inkling2"]
+    if record.get("draft_span") != SPANS.get(engine):
+        raise ValueError(f"Wrong sequence forecast limit in {path}")
     if engine in PROPOSALS:
         recent,budget,cap=PROPOSALS[engine]
-        if (record.get("draft_budget")!=budget or record.get("draft") not in ("mtp","dspark") or
+        expected_kind = "hybrid" if engine in SPANS else ("dspark" if inkling else "mtp")
+        if (record.get("draft_budget")!=budget or record.get("draft") != expected_kind or
                 bool(record.get("draft_block"))!=engine.startswith("cpu-block") or
                 bool(record.get("draft_adaptive"))!=engine.endswith("-adaptive") or
                 (engine.startswith("cpu-block") and record.get("draft")!="dspark") or
                 (cap and cap>7 and record.get("draft")!="mtp") or
                 bool((record.get("projection") or {}).get("recent"))!=recent or
-                record.get("draft_tokens")!=(cap or (4 if record["draft"]=="dspark" else 3))):
+                record.get("draft_tokens")!=(cap or (4 if inkling else 3))):
             raise ValueError(f"Inconsistent neural window or candidate set in {path}")
     if record.get("projection"):
         config=record["projection"]
         if config.get("recent"):
             expected = ([f"llmcpu DSpark recent AVX2 {config['keep']} {layout}"
-                         for layout in ("2304 201024","256 200058")] if record.get("draft")=="dspark"
+                         for layout in ("2304 201024","256 200058")] if inkling
                         else [f"recent MTP AVX2 {config['keep']} prefix,"])
             if engine not in PROPOSALS or any(x not in evidence for x in expected):
                 raise ValueError(f"Missing recent candidate evidence in {path}")
@@ -205,6 +210,9 @@ def render(folder, models, engines, target=None):
                   "Recent limits only the draft vocabulary. The main model checks every proposal. "
                   "The code task completes a Python merge function without an input implementation. "
                   "See the [cost model](matrix-methods.md#when-to-stop-proposing-tokens).", ""]
+    if SPANS.keys() & set(engines):
+        lines += ["Hybrid-span tries a copy, edit or numeric continuation of up to 511 tokens. "
+                  "When that fails, the neural prediction head keeps its usual three- or four-token cap.", ""]
     if {"cpu-fifteen","cpu-budget-long","cpu-budget-long-recent"}.intersection(engines):
         lines += ["Fifteen allows up to 15 sequential Qwen proposals. Budget-long can stop before that "
                   "cap. The draft must earn back every extra step through accepted target tokens.", ""]

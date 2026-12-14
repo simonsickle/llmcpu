@@ -267,7 +267,9 @@ def extension_options(env, backend, server, draft, enabled):
         env["LLMCPU_DRAFT_EXTEND"] = "1"
 
 
-def draft_options(model, kind, count, minimum=SUFFIX_MIN):
+def draft_options(model, kind, count, minimum=SUFFIX_MIN, span=None):
+    if span is not None and (kind != "hybrid" or not count <= span <= SUFFIX_LIMIT):
+        raise ValueError(f"Use --draft-span with hybrid and a length from the neural cap to {SUFFIX_LIMIT}.")
     if kind is None:
         return []
     if kind in HEAD_DRAFTS and not 1 <= count <= proposal_limit(model,kind):
@@ -282,7 +284,7 @@ def draft_options(model, kind, count, minimum=SUFFIX_MIN):
         options = draft_options(model, head, count)
         options[1] = "ngram-simple," + options[1]
         return options + ["--spec-ngram-simple-size-n", str(minimum),
-                          "--spec-ngram-simple-size-m", str(SUFFIX_TOKENS)]
+                          "--spec-ngram-simple-size-m", str(span or SUFFIX_TOKENS)]
     if kind == "dspark" and model.name == MODELS["inkling2"]:
         draft = unique_model("Inkling-2-Mini-DSpark-333M.gguf", "inkling2-dspark")
     elif kind == "mtp" and model.name == MODELS["qwen4"]:
@@ -384,7 +386,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             prefix_dir=None, matrix_rows=None, expert_strip=None, gpu_layers=None,
             profile=False, trace_matrices=False, trace_zeros=False, one_shot=False, match_workers=False, grouped=False,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
-            draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_scan=False, draft_extend=False, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
+            draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
@@ -531,7 +533,12 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             env["LLMCPU_SUFFIX_REPLAY"] = str(draft_replay(model,draft_tokens,env))
         if draft == "hybrid":
             env.setdefault("LLMCPU_LOOKUP_MIN", str(draft_tokens+1))
-            if "LLMCPU_HYBRID_REPLAY" in env:
+            if draft_span is not None:
+                # The lookup and neural drafters have independent caps.
+                # Preserve the prediction head's trained block size.
+                env["LLMCPU_SUFFIX"] = "extrapolate"
+                env["LLMCPU_SUFFIX_REPLAY"] = str(draft_replay(model,draft_span,env))
+            elif "LLMCPU_HYBRID_REPLAY" in env:
                 env["LLMCPU_SUFFIX_REPLAY"] = env["LLMCPU_HYBRID_REPLAY"]
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -616,7 +623,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         client.settings = dict(backend=backend, threads=threads, mask=mask, batch=batch,
                                ctx=ctx, weights=mode, think=think, extra=list(extra), ubatch_size=ubatch_size,
                                block_sum=env.get("LLMCPU_BLOCK_SUM", "0"))
-    draft_args = draft_options(model, draft, draft_tokens, draft_min)
+    draft_args = draft_options(model, draft, draft_tokens, draft_min, draft_span)
     client.projection = projection_options(env, model, backend, server, draft, draft_args,
                                            draft_rank, draft_candidates, draft_keep, draft_recent)
     if neural and tuned_host():
@@ -890,6 +897,8 @@ def main():
                    help="Use prepared SSD weights automatically, or force a loading strategy")
     p.add_argument("--draft", choices=[*HEAD_DRAFTS, *LOOKUP_DRAFTS], help="Optional target-verified proposals")
     p.add_argument("--draft-tokens", type=int, help=f"Proposals per pass, up to {SUFFIX_LIMIT} for lookup, 15 for Qwen MTP or 7 for Inkling DSpark")
+    p.add_argument("--draft-span", type=int,
+                   help="Offer up to this many lookup or numerical predictions with --draft hybrid")
     p.add_argument("--draft-extend", action="store_true",
                    help="Extend hybrid neural proposals when the recent token history agrees")
     p.add_argument("--draft-scan", action="store_true",
@@ -1039,7 +1048,7 @@ def main():
                 weights=args.weights, think=args.think, batch_threads=args.batch_threads,
                 ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min, draft_joint=args.draft_joint,
                 draft_rank=args.draft_rank, draft_candidates=args.draft_candidates, draft_keep=args.draft_keep,
-                draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_scan=args.draft_scan, draft_extend=args.draft_extend,
+                draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                 one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=args.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
                 grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan,
                 draft_adaptive=args.draft_adaptive, fast_prefill=args.fast_prefill,
@@ -1061,7 +1070,7 @@ def main():
             print(json.dumps(dict(model=model.name, backend=args.backend, threads=args.threads,
                                   mask=args.mask, batch=client.batch, draft=args.draft, draft_tokens=args.draft_tokens,
                                   draft_min=args.draft_min if args.draft in (*LOOKUP_DRAFTS, "hybrid") else None,
-                                  draft_p_min=args.draft_p_min, draft_joint=args.draft_joint, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_scan=args.draft_scan, draft_extend=args.draft_extend,
+                                  draft_p_min=args.draft_p_min, draft_joint=args.draft_joint, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                                   projection=client.projection, ubatch_size=client.ubatch_size,
                                   screen_vocab=client.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad, draft_adaptive=args.draft_adaptive,
                                   fast_prefill=client.fast_prefill,

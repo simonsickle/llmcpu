@@ -9,8 +9,8 @@ import statistics
 import time
 
 from bench_answers import normalized
-from bench_desktop import QUESTION, delivered
-from local import LOOKUP_DRAFTS, MODELS, ROOT, SUFFIX_MIN, chat, cpu_options, default_proposals, resolve_model, running
+from bench_desktop import PROPOSALS, QUESTION, SPANS, delivered
+from local import LOOKUP_DRAFTS, MODELS, ROOT, SUFFIX_MIN, SUFFIX_TOKENS, chat, cpu_options, default_proposals, resolve_model, running
 from report_scenarios import evidence
 
 
@@ -223,7 +223,7 @@ def run(name, variant, args):
     backend, _, draft = variant.partition("-")
     if variant in LONG_ENGINES:
         draft, _, _ = draft.partition("-")
-    if draft == "hybrid-extend":
+    if draft == "hybrid-extend" or variant in SPANS:
         draft = "hybrid"
     if draft == "auto":
         draft = "dspark" if name == "inkling2" else "mtp"
@@ -235,6 +235,7 @@ def run(name, variant, args):
                  screen_vocab="fit" if quad else False, screen_quad=quad, screen_balance=quad,
                  screen_batch=count+1 if quad else None,
                  record_ids=(wide or sequences) and backend=="cpu", draft_tokens=count, draft_min=SUFFIX_MIN,
+                 draft_span=SPANS.get(variant), draft_recent=variant in SPANS and PROPOSALS[variant][0],
                  draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"]) as c:
         warm = chat(c, [dict(role="user", content=QUESTION)], 512, display=False, cache=False)
         if warm["finish"] != "stop" or normalized(warm["text"]) != "paris":
@@ -258,7 +259,7 @@ def run(name, variant, args):
     return dict(model=model.name, variant=variant, ctx=args.ctx, steps=args.steps, long_spans=args.long_spans,
                 answer_only=answer_only, sequences=sequences, wide=wide, threads=threads,
                 mask=mask, batch=c.batch, weights=c.weights, evidence=c.evidence,
-                draft_tokens=count if draft else None, draft_min=SUFFIX_MIN if draft else None,
+                draft_tokens=count if draft else None, draft_min=SUFFIX_MIN if draft else None, draft_span=SPANS.get(variant),
                 trials=data)
 
 
@@ -296,6 +297,10 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
              "A response with no visible text at the output cap fails and leaves the visible median blank.", "",
              "| Model | Task | Engine | Passed | Matches | Prompt tokens | Output tokens | First s | Visible s | End s | Tokens/s | Accepted / offered |",
              "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    if SPANS.keys() & set(engines):
+        lines[2:2]=["Hybrid-span can use up to 511 copy, edit or sequence guesses. "
+                    "The fallback prediction head gets three proposals for Qwen or four for Inkling. "
+                    "Recent restricts vocabulary rows in that head only.", ""]
     if QUAD_ENGINES.intersection(engines):
         lines[2:2]=["Quad uses fitted three-bit vocabulary estimates and exact rescoring. The AVX-VNNI "
                     "kernel consumes four positions at once. Groups above 32 positions reuse a strip "
@@ -312,6 +317,8 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
             if (r["model"] != MODELS[name] or r["variant"] != engine or
                     r.get("long_spans",False) != long_spans or r.get("answer_only",False) != answer_only or
                     r.get("sequences",False) != sequences or r.get("wide",False) != wide or
+                    r.get("draft_span") != SPANS.get(engine) or
+                    (engine in SPANS and r["draft_tokens"] != default_proposals(Path(MODELS[name]),"hybrid")) or
                     (engine in LONG_ENGINES and r["draft_tokens"] != int(engine.rsplit("-",1)[1]))):
                 raise ValueError("Wrong model, engine, task set or draft limit")
             if {t["case"] for t in r["trials"]} != {c for c,_,_ in tasks(long_spans,sequences,wide)}:
@@ -347,10 +354,13 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                             not 0 <= times.get("draft_n_accepted", 0) <= times.get("draft_n", 0)):
                         raise ValueError("Invalid rewrite evidence")
                 if wide and engine.startswith("cpu"):
+                    limit = record["draft_tokens"] or 0
+                    if engine.startswith("cpu-hybrid"):
+                        limit = SPANS.get(engine, SUFFIX_TOKENS)
                     for t in trials:
                         runsizes=t["verified_batches"]
                         if (not isinstance(runsizes,list) or any(type(n) is not int or
-                            not 2<=n<=1+(record["draft_tokens"] or 0) for n in runsizes) or
+                            not 2<=n<=1+limit for n in runsizes) or
                             (t["timings"].get("draft_n",0)>0 and not runsizes)):
                             raise ValueError("Missing or out-of-range target verification batches")
                 if (sequences or wide) and engine.startswith("cpu"):
@@ -404,7 +414,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("models", nargs="+", choices=list(MODELS))
     parser.add_argument("--engines", nargs="+", default=["cpu", "cpu-suffix", "cpu-edit", "cuda"],
-                        choices=["stock", "cpu", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-extrapolate", "cpu-hybrid-extend", "cpu-auto", "cpu-hybrid", "cuda", "cuda-auto", *LONG_ENGINES])
+                        choices=["stock", "cpu", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-extrapolate", "cpu-hybrid-extend", "cpu-auto", "cpu-hybrid", "cuda", "cuda-auto", *LONG_ENGINES, *SPANS])
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--sequences", action="store_true", help="Check linear and quadratic tables with a held-out exception")
     group.add_argument("--wide", action="store_true", help="Check a two-page copy and an 80-line continuation")
