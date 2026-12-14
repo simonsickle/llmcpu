@@ -54,6 +54,8 @@ The inner loop uses `Σ (16qᵢ − b)xᵢ = 16 Σ qᵢxᵢ − b Σ xᵢ`. One 
 
 In 576 positions per model the [two-bit estimate](screen-affine.md) kept 28.801% of Inkling rows and 54.846% of Qwen4 rows for full scoring. [Checking one residual sign per weight](screen-affine-sign.md) reduced those fractions to 0.700% and 16.013%. All 258,265,728 score bounds passed on each run. The smaller first pass can still cost more overall. The [fitted three-bit alternative with signs](screen-sign.md) kept only 0.011% and 0.184%, respectively.
 
+In the [three-trial latency comparison](latency-affine.md), all 96 CPU screen trials returned the same token IDs as the CPU control using reversible weights. For Qwen4 with 32 input and 128 output tokens, the three-bit fit finished in 5.514 s, two bits in 6.060 s, and two bits with sign refinement in 5.556 s. At 512 input and 128 output tokens, two bits with signs had the lowest median at 7.606 s. The variants ran in groups, so small differences warrant interleaved tests before changing a preset.
+
 ### Separating one shared direction from the small matrix
 
 [Softmax Reparameterization for Output-Head Quantization](https://arxiv.org/abs/2609.31291) subtracts a multiple of the vocabulary mean from each row. Our experiment gives each row its own coefficient. That can change the order of scores, so the decoder puts the correction back before screening. The [encoder](../../scripts/prepare_screen.py) samples up to 8,192 equally spaced rows of `W` and uses six power iterations on `(W D)ᵀ(W D)`. It applies the two smaller products in succession. It never forms the square matrix.
