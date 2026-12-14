@@ -1,0 +1,198 @@
+# What stays exact when the CPU does less work?
+
+The reference for these experiments is **the local GGUF on the pinned CPU runtime**. Its Q4_K, Q5_0, Q6_K, Q8_0, BF16 and FP32 tensors already reflect upstream choices. This project cannot recover information that was removed before that file was distributed.
+
+| Method | What must agree with the reference | What may change |
+|---|---|---|
+| [Reversible packing](reversible.md) | Every represented weight and every final score | Bytes read, CPU instructions and traversal order across independent rows |
+| Reordered kernels below | Each required FP32 result, including recurrent state | Scheduling, independent partial products and scratch layout |
+| [Bounded output search](#a-smaller-matrix-that-can-rule-out-losing-tokens) | All winning ties for a supported greedy request and the bits of retained scores | Losing rows may be marked −∞ |
+| [Grammar row selection](#a-mask-from-the-grammar) | All legal token scores after applying the grammar | Illegal rows can be skipped |
+| [Speculative vocabulary](#using-recent-target-scores-to-propose-tokens) | The main model decides which tokens to commit | Draft scores, proposed token IDs and number of rejections |
+| `--fast-prefill` | Same model and expert count | The order of FP32 additions changes. This can change the answer. |
+
+Speed comes from doing less work **on the actual path to the answer**. A smaller file can be slower if it needs expensive unpacking or produces too many uncertain candidates. The [paired measurements](layouts-combined.md) rotate execution order and compare generated IDs. The [same-input checks](lossless-combined.md) compare every vocabulary score before later token choices can obscure a difference.
+
+## A smaller matrix that can rule out losing tokens
+
+Let `w` be a vocabulary row, `a` its stored estimate, `x` the same quantized hidden vector used for the original dot product, `D` a positive diagonal, and `V` eight directions. The [subspace bound](reversible.md#a-tighter-bound-for-correlated-activations) uses `u = D(w−a)` and the decomposition `D⁻¹x = h + Vᵀc`. For each row the runtime has a cheap score estimate and an upper bound on what the original score could be. A promising eligible row on each worker is scored exactly to set the threshold. All comparisons that discard a candidate are strict.
+
+### Fitting scales with an eight-dimensional solve
+
+The fitted variant uses exactly the same 14 bytes per 32 coefficients as the uniform three-bit estimate. The offline [fitter](../../src/desktop/fit_screen.cpp) seeks to minimize
+
+```text
+F = ‖u‖₂² + 15 ‖Vu‖₂².
+```
+
+This penalizes errors that resemble typical activations. Each block starts with seven choices of scale and sign. For any fixed integer block `q`, least squares chooses `s = (qᵀD²w)/(qᵀD²q)`. The assembly ranks candidates by the explained energy `(qᵀD²w)²/(qᵀD²q)`. A zero block contributes no column.
+
+To refine the scales together, let `B` have one column per nonzero block, equal to `Dq / ‖Dq‖₂` on its own coordinates and zero elsewhere. Because the blocks are disjoint, `BᵀB = I`. Set `A = VB`. If `u₀` is the ordinary least-squares residual and `y` changes the normalized scales, the gradient at the optimum gives
+
+```text
+(I + 15 AᵀA)y = 15 AᵀVu₀
+y = Aᵀ (I/15 + AAᵀ)⁻¹ Vu₀.
+```
+
+The second form follows by multiplying out the first. The code uses Cholesky on an 8 × 8 positive definite matrix. The cost of building it grows linearly with the number of blocks. The fitter alternates four scale solves with three integer coordinate passes. The [packer](../../scripts/prepare_screen.py) rounds the chosen scales to binary16 **before** computing all error radii. The optimizer can miss its ideal solution without invalidating the bound. A [test](../../tests/test_desktop.py) compares the fitted scales to a separate full least-squares solve for the stored codes.
+
+### Trying fewer bits in less important columns
+
+Within each 32-value group, the eight largest diagonal entries get a three-bit code in `[−4,3]`. The other 24 coordinates use `{−4,−2,0,2}`. Both alphabets share the same scale and zero point. Each group needs nine bytes of indices and two of scale. The activation is permuted once per worker, with stable ties, entirely inside a group that shares the same input scale.
+
+For the last four two-bit fields the [assembly](../../src/desktop/kquants.S) duplicates a byte into a word and uses two shifts implemented with a mask and alternating integer multipliers. The high-plane integer products stay shifted until after `vpdpbusd`. The exact scoring path uses the original order.
+
+This smaller estimate left **25.29%** of Inkling and **49.27%** of Qwen4 rows for final scoring on the [full mixed test](screen-mixed.md). The [uniform three-bit subspace version](screen.md) left **0.296%** and **9.687%**. Several mixed steps required almost all rows. Reporting the file size alone would miss this cost.
+
+### Encoding the intercept in the scale
+
+Use a four-level grid with a different offset per 32 weights. Set `b = 16 + (bits(S) & 15)` where `S` is a stored binary16 scale. For a two-bit code `q` the estimate is `S (16q − b) / 16`. This costs eight bytes of codes plus two bytes of scale. The three-bit estimate costs fourteen bytes. Both still need per-row bounds and the original matrix.
+
+The [offline fitter](../../src/desktop/fit_screen.cpp) alternates assignments with a weighted affine fit, snaps the offset to sixteenths and solves for the scales with the same eight-direction objective. A constant label makes the normal equations singular. It gets a constant column so the next solve can still fit its mean. The [encoder](../../scripts/prepare_screen.py) compares neighboring finite half encodings with the required low bits, including transitions between exponents. It recomputes every radius after storing those bits. Shrinking a step's mantissa trades scale precision for a better offset, so this encoding alone cannot reconstruct the original weights.
+
+The inner loop uses `Σ (16qᵢ − b)xᵢ = 16 Σ qᵢxᵢ − b Σ xᵢ`. One activation sum serves every row in the block. The [AVX-VNNI kernel](../../src/desktop/kquants.S) masks four two-bit fields in place, forms integer dot products and corrects the shifts before applying the scale. The centered numerator lies between −31 and 32. With 32 signed bytes the absolute sum is at most 131,072. Scaling by 1/16 is a binary shift. The three error tests still refer to the same input. A sign refinement, when enabled, uses the residual of the stored two-bit approximation.
+
+### Separating one shared direction from the small matrix
+
+[Softmax Reparameterization for Output-Head Quantization](https://arxiv.org/abs/2609.31291) subtracts a multiple of the vocabulary mean from each row. Our experiment gives each row its own coefficient. That can change the order of scores, so the decoder puts the correction back before screening. The [encoder](../../scripts/prepare_screen.py) samples up to 8,192 equally spaced rows of `W` and uses six power iterations on `(W D)ᵀ(W D)`. It applies the two smaller products in succession. It never forms the square matrix.
+
+Let `v` be the resulting unit vector and `u = D⁻¹v` the shared FP32 vector. The encoder projects each original row onto `u` in the diagonal metric and rounds the coefficient `aᵢ` to binary16. It fits the two-bit grid to `wᵢ − aᵢu`. The estimate of the score is `bᵢ·x + aᵢ(u·x)`, where `bᵢ` is the packed two-bit row. For Qwen4 the additional file space is 8,192 bytes for the shared vector and 496,640 bytes for the coefficients.
+
+The [assembly](../../src/desktop/kquants.S) projects the original quantized activation in FP64 once per worker, rounds to FP32 and restores eight estimates per FMA. Every norm and sign test uses the residual of the stored representation. The rounding allowance uses the sum of the magnitudes of `wᵢ`, `bᵢ` and `aᵢu`, so cancellation between the last two cannot conceal numerical error. Singular vectors affect how many rows survive the bound. The proof needs no spectral approximation assumption.
+
+### Sharing a parity bit among eight weights
+
+[QuIP#](https://arxiv.org/abs/2402.04396) uses structured codebooks to quantize weights. The CPU experiment here uses a small grid designed for byte dot products and one AVX2 permutation. It applies only to the auxiliary vocabulary search. Each 32-weight block has four groups of eight. For a two-bit field `qᵢ` in group `g` and a single parity `p_g` shared by the group, the estimated weight is
+
+```text
+aᵢ = S (4 qᵢ + 2 p_g − 7)          qᵢ ∈ {0,1,2,3}, p_g ∈ {0,1}.
+```
+
+The eight weights can sit on either of two grids. The fitter evaluates both at the current slope, selects the lower weighted squared error for each group and refits the slope over all 32 entries. The eight-direction solve and coordinate updates then preserve the chosen parities. The original output row also has the rank-one component described above.
+
+**A sign replaces the fourth bit.** Simultaneously replace `qᵢ` with `3−qᵢ`, `p_g` with `1−p_g` and `S` with `−S`. This negates both factors, leaving every estimate unchanged. The encoder can therefore force `p₃ = 0`. It chooses the nearest finite binary16 scale whose three least significant bits encode the remaining parities. This last rounding can change the estimate. The [encoder](../../scripts/prepare_screen.py) decodes the stored values before bounding the error. The ten bytes per group of 32 include all 64 field bits and the 16-bit scale. The original matrix, row bounds, rank-one component and optional sign residual have separate costs.
+
+**One lookup supplies the correction.** For the four signed activation sums `t_g`, each worker builds the following table once per input block.
+
+```text
+C[p] = −7 (t₀ + t₁ + t₂ + t₃) + 2 (p₀ t₀ + p₁ t₁ + p₂ t₂)
+Σᵢ (4 qᵢ + 2 p_g − 7) xᵢ = 4 Σᵢ qᵢ xᵢ + C[p]
+```
+
+Every table entry is a sum of 32 terms with coefficient −7 or −5 and magnitude at most 128 before multiplication. Its magnitude is bounded by 28,672, so eight signed 16-bit entries fit in the spare bytes of a 64-byte activation block. `vpmovsxwd` widens them. `vpermd` uses the three low bits of each row's scale to fetch eight integer corrections at once. The integer identity is exact for the stored approximation. The greedy guarantee still comes from the bound and full rescoring. Run the [checker](../../scripts/check_screen.py) and [client benchmark](../../scripts/bench_desktop.py) separately.
+
+### Reading one extra bit only for uncertain rows
+
+The optional second pass stores `σ = sign(u)` and one binary32 scale `β = mean(|u|)` per row. For a fixed sign vector this scale minimizes `‖u−βσ‖₂²`. The residual file stores a radius computed from the **rounded** scale. Its manifest binds it to both the source output weights and the base estimate. The launcher verifies file identities on open. `--verify` also hashes the contents.
+
+Only the activation remainder `h` needs a new representation. Choose `L` from its largest absolute value and form signed bytes `t` by rounding `h/L`. This single vector is shared across all candidate rows. Substitution gives an exact identity in real arithmetic for **any** such approximation
+
+```text
+uᵀD⁻¹x = βL σᵀt + uᵀ(h−Lt) + (u−βσ)ᵀLt + (Vu)ᵀc.
+```
+
+The first term corrects the score. Bound the other three with Cauchy–Schwarz
+
+```text
+center = aᵀx + βL σᵀt
+radius = ‖u‖₂ ‖h−Lt‖₂ + ‖u−βσ‖₂ ‖Lt‖₂ + ‖Vu‖₂ ‖c‖₂.
+```
+
+The implementation retains the base rounding allowances. In particular `‖h‖₂ ≤ ‖h−Lt‖₂ + ‖Lt‖₂`, so the original allowance multiplying `‖h‖₂` is covered when applied to both pieces. The three measured lengths are rounded outward, and the first includes the FP64 remainder allowance. These guards refer to the particular kernels, widths and scales checked by the [runtime](../../src/desktop/screen.cpp).
+
+A byte encodes the signs of eight values 32 positions apart. Place each bit in position seven and use it as an unsigned 0 or 128 multiplier for a signed activation. Three integer accumulation chains fit in the volatile vector registers on Windows. A final arithmetic right shift recovers the sum at positive positions. At width 8,192 the magnitude is bounded by `8192 × 128 × 128 < 2³¹`. Subtracting the activation sum from twice this partial sum gives `σᵀt`. The fallback uses the original GGUF dot product if either pass is inconclusive. In shadow mode the CPU checks **every** first bound, every executed second bound, the retained FP32 scores and all possible winners.
+
+### Sharing verification and splitting survivors by rank
+
+The three-bit assembly can unpack a tile for two input columns in a verification batch. With `--screen-quad` the CPU keeps four accumulators in registers and reuses each decoded tile and scale for four independent VNNI products. The tail of an odd batch still uses pairs and single columns. Each column keeps its own signed activation, integer bias, scale, accumulation and error interval. A worker can screen one valid column on its own if its neighbor needs the reference path. A rejected guess still costs a column. The shadow test reconciles every group with the sampler's match count, including replays after checkpoint restoration.
+
+`--screen-balance` first lists surviving rows. Four adjacent radii per row are multiplied by the same four input norms. AVX2 shuffles arrange eight rows into vectors for two minima, a sum and the final upper bound. Ties and nonfinite upper scores remain candidates. An eight-bit keep mask selects eight byte offsets from a 2 KiB table. The next store advances by the mask population, so each producer writes a sorted list within its own slice.
+
+With `m` surviving rows and `p` consumers, worker `i` owns ranks `floor(im/p)` through `floor((i+1)m/p)−1`. Its dense output span starts at the first selected ID of that rank and ends before the next worker's first ID. The first and last spans also cover the unused ends. With no survivors the fill uses equal row ranges. Workers cannot erase one another's scores. [Partition tests](../../tests/screen_rows.inc) cover every eight-bit mask, cutoffs at the boundary, a single winner, uneven producer and consumer counts and nonfinite estimates.
+
+On Qwen4 the `--screen-prefetch` variant reuses that ordering to request cache lines for row `ids[j+2]` while computing `ids[j]`. One gap between survivors can cover thousands of physical rows. At the end of a slice it only hints the current row. A sign correction uses small private lists of the final survivors so that the shared partitions remain valid.
+
+The Q8_0 dot multiplies shifted bytes `w+128` by signed activations `x`. For each four-element lane a worker prepares the integer bias `−128 Σx` once. AVX-VNNI adds `Σ(w+128)x`, giving exactly `Σwx`. The same FP32 mantissa trick as in the [ordered matrix panels](reversible.md) converts this sum. Scales, FMA order and reduction order agree with the original Q8_0 dot. An exceptional activation containing −128 takes the ordinary path. Use the [score checker](../../scripts/check_screen.py) before [timing whole requests](../../scripts/bench_layouts.py).
+
+For multi-token verification the runtime binds the eligible target sampler to its own context. Draft samplers cannot enable a partial projection or use the target's fast greedy scan. Every shadow pass records the number of proposed and accepted tokens, the actual rollback capacity, and whether the server restored a checkpoint. A replay repeats some verification work without producing new proposals. The [checker](../../scripts/check_screen.py) reconciles the recorded group sizes with the request totals and includes those repeated columns when validating bounds.
+
+## Arithmetic with a fallback
+
+### Faster RMS reductions when both orders round to the same result
+
+The [RMS kernel](../../src/desktop/rms.cpp) forms each FP32 square and widens it to FP64. Sixteen lanes can add independent groups. Reordering the additions could change the low bits of the sum. The next operation only needs the rounded FP32 mean.
+
+For nonnegative squares and round-to-nearest, use the usual summation error factor `γ = (n+1)u / (1−(n+1)u)`, where `u = 2⁻⁵³`. See [Higham, The Accuracy of Floating Point Summation](https://nhigham.com/wp-content/uploads/2023/10/high93s.pdf). Both the sequential and vector means differ from the real mean by at most this relative factor under the checked conditions. Consequently their difference is at most `2γ/(1−γ)` times the vector mean. At the supported lengths through 65,536, `(n+4)2⁻⁵⁰` is larger.
+
+The code casts the two endpoints of this wider interval to FP32. If the bits agree, any possible sequential result rounds to that same FP32 number. A midpoint, unsupported shape or exceptional value takes the sequential reduction. The [tests](../../tests/rms.inc) include ambiguous intervals. Inkling also benefits from distributing independent rows across workers when the second dimension is one.
+
+### Vector gates with scalar correction
+
+The library's actual FP32 result is the reference. A polynomial that is accurate on average can still change a token. Two experiments verify every eligible FP32 magnitude and both signs at startup. Values outside the checked domain use the library. Validation failure disables the affected shortcut. The cost is paid once per process and reported separately from warm request latency.
+
+**Inkling.** The controller uses many `tanhf` calls. The [assembly](../../src/desktop/kquants.S) uses rational approximations below one, with numerical coefficients from the public [Open64 libacml_mv tanhf source](https://third-party-mirror.googlesource.com/open64_libacml_mv/%2B/fb23db2afae06caf1e0b13cd08d27e2d4ff17530/src/tanhf.c). Above one it reduces `2|x|` by multiples of `ln(2)/8`, reconstructs the exponential using split powers of two and a polynomial, then applies `1−2/(1+exp(2|x|))`. The [index builder](../../src/desktop/gate.cpp) tests both signs of every binary32 magnitude in `[2⁻¹²,10)`. Any mismatch through one disables this version. For larger values it marks the hash of each exceptional magnitude in a 16 KiB bitset. A collision costs a scalar call. No exception can escape by colliding. The approach takes inspiration from [RLIBM's focus on rounding intervals](https://arxiv.org/abs/2104.04043).
+
+**Qwen4.** The [four-stream mixer](../../src/desktop/hyper.cpp) groups 128 adjacent coordinates, keeps the order of the four weighted additions and probes for fused versus separate multiply-adds. Its scalar mode keeps `expf`. Its optional vector mode evaluates `exp(−g)` as `2ⁿ P(−g−n ln 2)`. The low bits of a biased binary64 number encode the nearest integer `n`. Shifting them by 52 adjusts the exponent directly. `P` interpolates the exponential at nine Chebyshev nodes.
+
+Narrowing a normal binary64 value to binary32 drops 29 bits. Center those bits on the rounding midpoint and test a distance of `2⁻¹⁰` binary32 ULP. A lane within that distance takes the original scalar function. The margin alone is a heuristic. The backstop is an exhaustive comparison of the **corrected** operation over 285,212,672 inputs with `2⁻¹² ≤ |g| < 32` on the current library. The [independent sweep](../../tests/hyper.inc) changes lane placement and includes interval boundaries, infinities, NaNs and guard regions.
+
+## Keeping the reduction order while sharing work
+
+**Recurrent state.** For Qwen's gated delta update, write `Aₜ = round(dₜ Sₜ₋₁)`, `pₜ = dot(Aₜ,kₜ)`, `Sₜ = fma(kₜ,βₜ(vₜ−pₜ),Aₜ)`. The [pipelined implementation](../../src/desktop/delta.cpp) visits the updated state once for the current output and the next step's decayed state and key projection. It preserves the original chains within each dot product and stores the final state before applying any later decay. Replaying a partially accepted sequence still produces the committed state.
+
+**Attention.** Two or three query heads can share each widened FP16 key and value. The [grouped kernel](../../src/desktop/grouped_attention.inc) issues independent FP32 score accumulations and online softmax updates. The value pass follows the original order of rescaling and accumulation. It retains each head's chunk boundaries even when a verification pool has more workers. A masked or missing key is never required. [TileKV](https://arxiv.org/abs/2612.12029) also targets repeated reads on CPUs. Here the hardware provides F16C and AVX2. The stored cache stays in its original precision.
+
+**Record layout.** For a pair of Q4_K subblocks, four six-bit integers fit into a 24-bit record `a | c<<6 | d<<12 | b<<18`, where `a,b` are multipliers and `c,d` are minimum corrections. The decoder can recover them with shuffles, masks and packed high-half multiplies. The [independent record decoder](../../tests/records.inc) tests every reconstructed field. On this implementation the original layout stays mapped for prompts. The extra RAM and warm timing differences are in the [paired results](layouts-records.md).
+
+### Qwen4 sparse attention
+
+[Qwen4's row-list builder](https://github.com/ggml-org/llama.cpp/blob/88405c1afe4557e6e90e078650d94d61a3a568aa/src/models/qwen4exp.cpp) collects pools of keys selected by a group of queries. Its downstream operations depend on the set of pool IDs and which entries are visible. This gives two useful bounds.
+
+1. Suppose a group has `g` queries, `p` available pools, at most `k` picks per query, `b` cells per pool and `e` extra cells per query. The union occupies at most `b min(p,gk) + ge` slots. Round that up to a multiple of 256 **once**. For 512 pools of four cells, eight queries, 512 picks and three extra slots each, this is 2,304 instead of 18,432. Overlapping picks are represented once. The final list and each query's mask keep their original order.
+2. When `k = p`, sorting every score only permutes the full set. The grouped builder traverses by pool ID and the single-query builder sorts the IDs. Supply them in ascending order. Their only test on a pool score is `score > −∞`. For a finite pre-mask score this gives the same result as widening the original binary16 mask. The [CPU implementation](../../src/desktop/qsa.cpp) checks the magnitudes of all 128-dimensional queries and keys and all four head weights using AVX2. Up to 2³⁰ per input, the dot magnitude stays below 2⁶⁸ and the weighted sum below 2¹⁰¹. A finite half mask cannot overflow that sum. Nonfinite or oversized operands send the worker back to the full indexer. Once `k < p` the ordinary ranking matters again.
+
+The mask shortcut is private to these consumers. It does **not** preserve the numerical values of the unused intermediate ranking scores. It keeps the model's token scores as the equality target. A callback that requests intermediate tensors disables the shortcut. [Native checks](../../tests/qsa.inc) compare the final lists and masks against the original graph with one, three and eight workers and check the removed padding too.
+
+The [cache strip](../../src/desktop/cache_attention.inc) uses the same order inside each attention sum. A worker owns a group of eight queries and two, four or eight heads. A strip of 32 half-precision keys plus values occupies 32 KiB at width 256. [Assembly](../../src/desktop/kquants.S) reads eight visibility masks, extracts bits in increasing cell order and detects any unsupported mask. A bitwise union of zero skips the strip. Otherwise, adjacent queries with identical masks share a list of addresses. Each head retains its running maximum, denominator and value vector. On an exceptional mask or score the worker recomputes every entry it owns. [Tests](../../tests/cache_attention.inc) cover disjoint masks, holes, repeated cells, fully masked groups and fallback.
+
+[FlashAttention](https://arxiv.org/abs/2205.14135) motivates sizing an attention tile to fast memory. [THiS](https://arxiv.org/abs/2612.12722) explores tile-major reuse across sparse query heads. The CPU path here uses the original model's selected cells and never drops an entry based on a guessed attention weight.
+
+### Sequential Q5 and Q8 rows
+
+For a block of signed weights `w` and signed byte activations `x`, use `Σ wx = Σ (w+z)x − z Σ x` with `z=16` for Q5_0 or `128` for Q8_0. Each lane sums four consecutive products. Compute eight activation corrections once for the whole strip of rows. The correction starts at the FP32 bit pattern of 12,582,912 minus the signed offset. AVX-VNNI adds the integer dot directly to these bits. A four-byte signed dot stays within ±65,536. Around 12,582,912 the FP32 spacing is exactly one, so subtracting that constant recovers the signed integer exactly. The same update runs on every block, preserving the FP32 FMA order across blocks and the final eight-lane reduction.
+
+This path reads contiguous GGUF rows and uses the same scales as the reference. An activation byte of −128 goes to the original code because its signed negation has special behavior. The optional lookahead prefetches two cache lines from the same strip. It reserves the final 1,664 bytes so a prefetch cannot reach another expert or worker's strip. Compare `--operators stream8 stream8+ahead` on Qwen4 or `--operators stream5 stream8 stream5+stream8+ahead` on Inkling.
+
+## A mask from the grammar
+
+The [structured row selector](../../src/desktop/structured.cpp) uses the actual grammar state to find legal IDs before scoring. A first-byte index only narrows the work for supported positive ASCII cases. The original grammar tests every candidate. Ambiguous states, unsupported sampling options and dense masks retain the full projection. The target computes the same logits on legal rows and places negative infinity elsewhere. The check mode compares against the complete mask and the [row test](../../tests/structured_rows.inc) checks sparse dot products and state reset. A valid schema says nothing about whether the answer is true.
+
+## Using recent target scores to propose tokens
+
+Inspired by [NanoSpec](https://arxiv.org/abs/2605.26444), this version uses a rolling list for the **draft only**. The target sampler has already evaluated every vocabulary score. The [selector](../../src/desktop/recent.hpp) treats the non-reserved scores as a matrix with 1,024 columns. One signed integer per column keeps 22 high score bits in monotonic order and a ten-bit row number. The entire set fits in 4 KiB. The top 192 column winners at each of the last 16 steps are combined with the last 2,048 context tokens, the current anchor, a common prefix and the final 512 IDs.
+
+Q4_0 uses whole eight-row groups. Q6_K can refine a single row. The [draft head](../../src/desktop/projection.cpp) sorts and deduplicates the IDs, splits the work by the number of dot products and fills the gaps with negative infinity. The history is cleared at the start of each request. No candidate list is learned from other users or saved on disk. The approximation can miss a draft winner. The full target checks every proposal, so the cost of a poor list is extra work and fewer accepted tokens. The shadow test measures this separately from time to a complete answer.
+
+## Selecting experts without sorting every score
+
+For the two sparse models the router chooses eight experts out of 128 or 256. Arrange the scores in eight columns and take each column's maximum. Let `b` be the smallest of these maxima. At least eight distinct rows have scores at least `b`. No score strictly below `b` can belong to the top eight, even when the best scores are all in one column. The same argument applies with 16 columns for a ten-ID draft selection.
+
+The [AVX2 selector](../../src/desktop/topk.cpp) collects the surviving IDs, then sorts only the first `k+1` places. A tie within the selected prefix or across its boundary, an unordered score or an overflowing candidate buffer sends the row back to the original algorithm. The draft backend preserves the pinned runtime's swap of its first two unordered results. [Tests](../../tests/topk.inc) compare both modes to their original graph operations. No expert is pruned by frequency or by the previous token.
+
+## Extending a draft with repeated text
+
+[SuffixDecoding](https://arxiv.org/abs/2411.04975), [SAM Decoding](https://arxiv.org/abs/2411.10666) and [CopySpec](https://arxiv.org/abs/2502.08923) exploit previously seen continuations. The [CPU experiment here](../../src/desktop/consensus.hpp) uses the current request only. It scans up to 64 prior occurrences of the latest token and compares at most 32 IDs backwards. AVX2 compares eight IDs per vector. A bit scan on the mismatch mask finds the end of the common suffix.
+
+For a set of equally long matches, each step finds a candidate token by pairwise vote cancellation, then counts the actual supporters. Those still in contention must agree on **every token in the proposed prefix**. With four initial examples, three must support the entire string at every step. Two agreeing continuations among three survivors are insufficient. This avoids combining individually common columns into a sequence that no source contained. A single occurrence must match at least three tokens and receives a short budget.
+
+Hybrid extension concatenates the last sampled token and the neural predictions onto a temporary search key. A prior occurrence must match at least four IDs including all proposed tokens and two committed IDs. The unverified tokens supply no votes. Extensions use at most eight additional IDs within both the remaining context and the lookup speculator's limit. A wrong neural prediction invalidates the rest of the block. Only the main model decides which tokens to emit.
+
+## When to stop proposing tokens
+
+[SpecDec++](https://arxiv.org/abs/2405.19715) treats the length as a sequential decision. [SMART](https://arxiv.org/abs/2604.09731) considers the cost of expanding a speculative tree. [Hybrid Spark](https://arxiv.org/abs/2611.05611) considers a choice between generated drafts and an existing sequence. This [desktop controller](../../src/desktop/draft_budget.hpp) uses a single path with at most seven guesses and no trained auxiliary classifier.
+
+Let `pᵢ` estimate the chance that guess `i` agrees with the target given that all earlier guesses matched. Up to the remaining token budget, expected progress is `R(n) = 1 + Σⱼ₌₁ⁿ Πᵢ₌₁ʲ pᵢ`. The one is the token supplied by the target. For each longer length `j` we compare `R(j) C(n)` with `R(n) C(j)`. A four-input kernel can make the fourth position cheaper than the third, so the comparison includes every remaining length.
+
+`C(n)` starts with desktop timing estimates for verifying an anchor with zero through seven guesses. It adds one draft step per MTP token or one DSpark block, then updates both costs with bounded moving averages. The current best logit's share among the ten leading draft scores provides a confidence signal. Eight bins update from target matches. The controller also learns match rates by position. After a rejection, later guesses never met the target on the committed history, so they contribute no samples. Each request clears the estimates.
+
+These estimates influence how much to propose. A target verification pass decides what to emit. Compare direct, fixed, and cost-based windows on the same prompts. Timing can affect draft length, so the reports retain complete output hashes and acceptance counts.

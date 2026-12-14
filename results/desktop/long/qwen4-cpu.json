@@ -1,0 +1,158 @@
+{
+  "model": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+  "engine": "cpu",
+  "threads": 8,
+  "mask": "0x5555",
+  "batch": {
+    "threads": 24,
+    "mask": "0xffff5555",
+    "strict": true,
+    "min_tokens": 192,
+    "expert_rows": 64,
+    "expert_strip": 32,
+    "matrix_rows": 64
+  },
+  "host_experts": null,
+  "projection": null,
+  "checkpoints_disabled": true,
+  "ctx": 8192,
+  "draft": null,
+  "draft_tokens": null,
+  "draft_min": null,
+  "draft_p_min": null,
+  "draft_adaptive": false,
+  "draft_joint": null,
+  "ubatch_size": null,
+  "setup_s": 0.709945599999628,
+  "weights": "adaptive",
+  "first_chat": {
+    "text": "Paris",
+    "ttft_s": 0.6447201000119094,
+    "visible_s": 0.6447201000119094,
+    "wall_s": 0.7007752000063192,
+    "finish": "stop",
+    "timings": {
+      "cache_n": 0,
+      "prompt_n": 37,
+      "prompt_ms": 628.027,
+      "prompt_per_token_ms": 16.973702702702703,
+      "prompt_per_second": 58.91466449690857,
+      "predicted_n": 2,
+      "predicted_ms": 55.959,
+      "predicted_per_token_ms": 55.959,
+      "predicted_per_second": 17.870226415768688
+    },
+    "start_to_finish_s": 1.410733099997742,
+    "start_to_visible_s": 1.3546780000033323
+  },
+  "cells": [
+    {
+      "case": "4096",
+      "input_tokens": 4096,
+      "output_tokens": 512,
+      "input_sha256": "780012eadf3fd91e3d8e8c43d940d3069c977d1ae97f73f36b95715c09d456a4",
+      "median": {
+        "wall_s": 48.24398470000597,
+        "ttft_s": 22.426205800002208,
+        "visible_s": 22.426205800002208,
+        "itl_median_ms": 49.78159999882337,
+        "itl_p95_ms": 55.37370000092778,
+        "prompt_ms": 22416.261,
+        "predicted_per_second": 19.792882781474063
+      },
+      "trials": [
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 4096,
+            "prompt_ms": 24241.115,
+            "prompt_per_token_ms": 5.918240966796875,
+            "prompt_per_second": 168.96912538882802,
+            "predicted_n": 512,
+            "predicted_ms": 26309.854,
+            "predicted_per_token_ms": 51.48699412915851,
+            "predicted_per_second": 19.422380679117413
+          },
+          "ttft_s": 24.24206829999457,
+          "visible_s": 24.24206829999457,
+          "wall_s": 50.552303199991,
+          "itl_median_ms": 50.36009999457747,
+          "itl_p95_ms": 56.6019999969285,
+          "output_sha256": "ec39d9bef08e77c687fdbcd9b1b1827fe73106d331db825c0ef87aaa0bdb9d20"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 4096,
+            "prompt_ms": 22416.261,
+            "prompt_per_token_ms": 5.472719970703125,
+            "prompt_per_second": 182.7244962931151,
+            "predicted_n": 512,
+            "predicted_ms": 25817.361,
+            "predicted_per_token_ms": 50.52321135029354,
+            "predicted_per_second": 19.792882781474063
+          },
+          "ttft_s": 22.426205800002208,
+          "visible_s": 22.426205800002208,
+          "wall_s": 48.24398470000597,
+          "itl_median_ms": 49.78159999882337,
+          "itl_p95_ms": 55.37370000092778,
+          "output_sha256": "ec39d9bef08e77c687fdbcd9b1b1827fe73106d331db825c0ef87aaa0bdb9d20"
+        },
+        {
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 4096,
+            "prompt_ms": 22370.575,
+            "prompt_per_token_ms": 5.461566162109375,
+            "prompt_per_second": 183.09766288975584,
+            "predicted_n": 512,
+            "predicted_ms": 25725.873,
+            "predicted_per_token_ms": 50.34417416829746,
+            "predicted_per_second": 19.86327150102933
+          },
+          "ttft_s": 22.371795900005964,
+          "visible_s": 22.371795900005964,
+          "wall_s": 48.0980944000039,
+          "itl_median_ms": 49.60630000277888,
+          "itl_p95_ms": 55.305200003203936,
+          "output_sha256": "ec39d9bef08e77c687fdbcd9b1b1827fe73106d331db825c0ef87aaa0bdb9d20"
+        }
+      ]
+    }
+  ],
+  "runtime": "bin",
+  "evidence": [
+    "llmcpu parallel BPE vocabulary",
+    "llmcpu mapped 12147781192546697537.pack 18119393280 bytes",
+    "0.00.178.012 I load_tensors:   CPU_Mapped model buffer size =     0.03 MiB",
+    "0.00.178.016 I load_tensors:   CPU_Mapped model buffer size =     0.12 MiB",
+    "0.00.178.017 I load_tensors:   CPU_Mapped model buffer size =     1.06 MiB",
+    "0.00.178.017 I load_tensors:   CPU_Mapped model buffer size =     2.12 MiB",
+    "0.00.178.018 I load_tensors:   CPU_Mapped model buffer size =     0.03 MiB",
+    "0.00.178.018 I load_tensors:   CPU_Mapped model buffer size =     2.00 MiB",
+    "0.00.178.018 I load_tensors:   CPU_Mapped model buffer size =     4.00 MiB",
+    "0.00.178.020 I load_tensors:   CPU_Mapped model buffer size =     1.06 MiB",
+    "0.00.178.020 I load_tensors:   CPU_Mapped model buffer size =   271.98 MiB",
+    "0.00.178.021 I load_tensors:   CPU_Mapped model buffer size =  2814.34 MiB",
+    "0.00.178.021 I load_tensors:   CPU_REPACK model buffer size = 17280.00 MiB",
+    "0.00.178.022 I load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB",
+    "llmcpu thread sync mode 3",
+    "llmcpu 32_value_rows AVX-VNNI",
+    "llmcpu activation_offsets AVX-VNNI",
+    "llmcpu 32_value_groups AVX-VNNI",
+    "llmcpu BF16 AVX2-FMA",
+    "llmcpu gated delta AVX2-FMA",
+    "llmcpu residual injection AVX2",
+    "llmcpu expert_tasks AVX-VNNI",
+    "llmcpu Q4_K AVX-VNNI",
+    "llmcpu Q4_K_expert_pair AVX-VNNI",
+    "llmcpu F32 AVX2-FMA",
+    "llmcpu ordered prompt panel",
+    "llmcpu Q4_K_expert_triple AVX-VNNI",
+    "llmcpu Q4_K_expert_quad AVX-VNNI",
+    "llmcpu Q4_K_expert_headers AVX-VNNI",
+    "llmcpu greedy AVX2",
+    "llmcpu selected expert read-ahead"
+  ]
+}

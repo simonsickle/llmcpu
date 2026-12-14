@@ -1,0 +1,48 @@
+# CPU inference on a Core i9-13900K
+
+The objective is elapsed time until the **complete answer** reaches the client. A fast first token helps with interactivity. It is possible to get the first token promptly and then wait for hidden reasoning, a long verification block or a slow tail of individual tokens.
+
+The [offline guide](../../DESKTOP.md) covers installation, model hashes, setup costs, available modes and commands for reproducing the measurements. The following results come from one Windows desktop with 8 performance cores, 16 efficiency cores, 96 GB of DDR5-6600, a WD Black SN850X and an RTX 4090 with 24 GB of VRAM. Both backends use the same GGUF files and llama.cpp revision [88405c1](https://github.com/ggml-org/llama.cpp/commit/88405c1afe4557e6e90e078650d94d61a3a568aa). CUDA uses the release binary. The CPU build includes the assembly and scheduling changes in this repository. The stock comparison disables these changes in the same CPU build.
+
+## One request on a warm server
+
+The [four-trial comparison](latency-fit.md) below combines reversible packing with a fitted three-bit search for the winning token. The CPU runs use `--exact-pack --screen-vocab-fit`. The GPU uses full offload. Each side starts from a full, uncached prompt and generates exactly the indicated number of tokens. Times are medians, including tokenization, sampling and local streaming. Decode rate excludes prefill. The [full tables](latency-fit.md) include time to visible text, median and tail gaps, variation, and token agreement.
+
+| Model | Input → output | CPU first ms | GPU first ms | CPU tok/s | GPU tok/s | CPU end s | GPU end s | GPU advantage at end |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Qwen4 35B A3B | 32 → 16 | 254 | 34 | 23.99 | 140.21 | 0.870 | 0.141 | 6.17× |
+| | 32 → 128 | 257 | 28 | 24.17 | 148.96 | 5.514 | 0.887 | 6.22× |
+| | 512 → 16 | 2,276 | 63 | 23.72 | 138.43 | 2.912 | 0.174 | 16.74× |
+| | 512 → 128 | 2,217 | 62 | 23.70 | 147.22 | 7.579 | 0.925 | 8.19× |
+| Inkling 2 Mini | 32 → 16 | 435 | 55 | 20.67 | 109.48 | 1.161 | 0.190 | 6.11× |
+| | 32 → 128 | 407 | 59 | 20.87 | 126.48 | 6.484 | 1.063 | 6.10× |
+| | 512 → 16 | 3,439 | 116 | 19.55 | 114.88 | 4.207 | 0.247 | 17.03× |
+| | 512 → 128 | 3,393 | 109 | 19.67 | 124.81 | 9.846 | 1.126 | 8.74× |
+
+A 1,000× win on Qwen4 at 32 → 128 would require the entire response within **0.887 ms**, about a 6,217× improvement over that CPU result. Neither backend reuses answers. Greedy CPU and CUDA sequences can diverge, so these are equal token counts. Judge the result of a particular task separately.
+
+For a fresh server, the very first short Paris answer in this experiment took **1.50 s on CPU and 8.99 s on CUDA** for Qwen4. Inkling took **3.99 s and 7.20 s**. These are single process starts with OS file caching and prepared CPU files. The comparison changes when the model is already loaded. Do not extrapolate a startup win to generation speed or an uncached SSD read.
+
+## Which changes preserve the result?
+
+* **All scores.** [CPU numerical checks](checks.md) compare the float32 vocabulary scores with the original CPU kernels at every tested position. [Reversible formats](reversible.md) preserve information already in the GGUF. They cannot restore information lost when the original model was quantized to Q4_K_M.
+* **Just the winner.** [Fitted search](screen-fit.md) scores a small matrix, bounds the residual error, and recomputes possible winners using the original weights. This can skip many scores for greedy decoding. Do not use this shortcut to estimate probabilities. A [mathematical guide](matrix-methods.md) covers the bounds, alternatives, fallbacks and relevant papers.
+* **Several tokens at once.** The target model checks proposed tokens before returning them. The [ordered verification tests](verification-private.md) and [longer spans](verification-private-long.md) compare every tested position to sequential CPU evaluation. A predictable edit can amortize weight reads across many accepted tokens. Ordinary conversation may waste the same work on rejected tokens.
+* **Changed arithmetic.** Prompt reductions that change summation order are explicitly optional. A small error in a score can select a different expert or token and change the rest of an answer.
+
+Separate experiments measured [Inkling's depth, convolution, normalization and controller kernels](layouts-ctrlmix.md) and [Qwen4's recurrent update](layouts-delta.md). For example, the combined Inkling kernels brought 1,024 → 64 from 10.94 to 9.05 seconds. Gains from separate trials do not add together. Each comparison lists its own controls.
+
+## Where memory helps
+
+* [Measured cache and RAM behavior](cache.md) includes dependent loads, streaming reads, worker placement and strip sizes. Eight performance cores read 91.21 GB/s. All 24 physical cores reached 94.11 GB/s. The 36 MiB shared L3 cannot hold a multi-gigabyte active model. Reusing small panels in L1 and L2 across prompt tokens is more useful. Hardware cache miss counters were unavailable.
+* [Expert placement](experts.md) compares computing selected experts in host RAM with transferring them into a limited GPU cache. Host computation helps when experts do not fit. Once weights are in VRAM, the GPU reads them locally. Comparing CPU RAM to the PCIe link alone gives a misleading prediction for a resident model.
+* The [processor](https://www.intel.com/content/www/us/en/products/sku/230496/intel-core-i913900k-processor-36m-cache-up-to-5-80-ghz/specifications.html) exposes AVX2, FMA, F16C and AVX-VNNI here. The build uses 256-bit integer dot products. No AVX-512, AMX or general-purpose NPU was available. The UHD 770 was left disabled. The integrated GPU [shares system memory](https://www.intel.com/content/www/us/en/support/articles/000020962/graphics.html), so adding it would require a new end-to-end measurement.
+
+## More measurements
+
+* [Regular CPU, stock and CUDA](latency.md) and [4,096 → 512 on all three models](long.md) include the dense Qwen3.8 27B control.
+* [Dense and expert matrix layouts](layouts.md), [combined packing](layouts-combined.md), [prompt tiling](layouts-threshold.md) and [eight-row records](layouts-records.md) compare alternatives at matched sizes.
+* [Three-bit search](screen.md), [weighted fitting](screen-fit.md), [mixed two- and three-bit codes](screen-mixed.md) and [a shared direction](screen-axis.md) report the work remaining after screening.
+* [Residual sign checks](screen-sign.md) and [four-trial request timings](latency-sign.md) compare the fitted matrix with a second pass on uncertain rows. A smaller set of surviving rows did not consistently improve elapsed time.
+* [Structured answers](grammar.md) and [Inkling without an initial reasoning block](grammar-answer.md) distinguish valid output from correct output. The latter uses a different prompt template.
+* The result folders next to the reports contain the underlying samples. CPU checks, matched request timing and validated answer quality answer different questions. Kernel throughput alone cannot predict request time.

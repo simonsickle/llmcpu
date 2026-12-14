@@ -1,0 +1,25 @@
+i9-13900K, one pinned P-core, synthetic eight-token products.
+Times cover equal groups of repeated calls including preparation.
+At width 2048 the 18432-byte panel stores unsigned inputs and one
+float scale per token/block. One correction per weight row cancels
+the input offset. The 34816-byte panel keeps all the original signed
+inputs and per-lane corrections but broadcasts the scale from one
+float. The previous eight-input scratch would require 49152 bytes.
+The comparison baseline is the existing production dispatch, which
+uses two four-token products at this width for Q8_0. Neither layout
+beat it consistently on the relevant shapes. The trial kernels were
+removed after measurement. This is distinct from the prompt kernel
+that changes reduction order and keeps a tile of eight weight rows.
+
+K=1152 q5_0 panel 10368 bytes 1.719 -> 1.847 ms (0.93x)
+K=1152 q8_0 panel 10368 bytes 1.593 -> 1.697 ms (0.94x)
+K=1152 q8_0 panel 19584 bytes 1.583 -> 1.655 ms (0.96x)
+K=2048 q5_0 panel 18432 bytes 1.860 -> 1.827 ms (1.02x)
+K=2048 q8_0 panel 18432 bytes 1.633 -> 1.678 ms (0.97x)
+K=2048 q8_0 panel 34816 bytes 1.631 -> 1.654 ms (0.99x)
+K=4096 q5_0 panel 36864 bytes 1.913 -> 1.847 ms (1.04x)
+K=4096 q8_0 panel 36864 bytes 1.698 -> 1.687 ms (1.01x)
+K=4096 q8_0 panel 69632 bytes 1.697 -> 1.800 ms (0.94x)
+K=8192 q5_0 panel 73728 bytes 1.914 -> 1.844 ms (1.04x)
+K=8192 q8_0 panel 73728 bytes 1.693 -> 1.697 ms (1.00x)
+K=8192 q8_0 panel 139264 bytes 1.693 -> 1.798 ms (0.94x)

@@ -1,0 +1,29 @@
+llmcpu F32 AVX2-FMA
+llmcpu grouped KV F16C
+llmcpu private KV reduction from 2 tokens
+Grouped attention, 32 multi-query graph tests passed.
+Grouped KV 128 x 4 heads / 2 shared, case 1: 30.5 -> 18.6 us, 1.643x
+Grouped KV 128 x 4 heads / 2 shared, case 3: 31.0 -> 18.7 us, 1.656x
+Grouped KV 128 x 4 heads / 2 shared, case 6: 31.0 -> 18.6 us, 1.668x
+Grouped KV 128 x 6 heads / 3 shared, case 1: 45.6 -> 24.4 us, 1.870x
+Grouped KV 128 x 6 heads / 3 shared, case 3: 46.4 -> 24.5 us, 1.890x
+Grouped KV 128 x 6 heads / 3 shared, case 6: 45.9 -> 23.8 us, 1.933x
+Grouped KV 128 x 12 heads / 6 shared, case 1: 91.2 -> 48.8 us, 1.870x
+Grouped KV 128 x 12 heads / 6 shared, case 3: 93.0 -> 49.0 us, 1.898x
+Grouped KV 128 x 12 heads / 6 shared, case 6: 91.7 -> 48.1 us, 1.908x
+Grouped KV 128 x 16 heads / 8 shared, case 1: 122.2 -> 74.1 us, 1.648x
+Grouped KV 128 x 16 heads / 8 shared, case 3: 124.6 -> 74.9 us, 1.665x
+Grouped KV 128 x 16 heads / 8 shared, case 6: 125.4 -> 74.5 us, 1.684x
+Grouped KV 256 x 4 heads / 2 shared, case 1: 47.1 -> 28.3 us, 1.665x
+Grouped KV 256 x 4 heads / 2 shared, case 3: 47.9 -> 29.0 us, 1.651x
+Grouped KV 256 x 4 heads / 2 shared, case 6: 49.1 -> 28.2 us, 1.742x
+Grouped KV 256 x 6 heads / 3 shared, case 1: 69.8 -> 34.6 us, 2.015x
+Grouped KV 256 x 6 heads / 3 shared, case 3: 70.5 -> 34.9 us, 2.017x
+Grouped KV 256 x 6 heads / 3 shared, case 6: 72.9 -> 33.7 us, 2.163x
+Grouped KV 256 x 12 heads / 6 shared, case 1: 139.6 -> 69.7 us, 2.004x
+Grouped KV 256 x 12 heads / 6 shared, case 3: 140.5 -> 69.9 us, 2.010x
+Grouped KV 256 x 12 heads / 6 shared, case 6: 146.3 -> 67.3 us, 2.175x
+Grouped KV 256 x 16 heads / 8 shared, case 1: 186.1 -> 114.0 us, 1.632x
+Grouped KV 256 x 16 heads / 8 shared, case 3: 187.7 -> 114.5 us, 1.639x
+Grouped KV 256 x 16 heads / 8 shared, case 6: 194.5 -> 112.5 us, 1.730x
+Grouped attention, 832 partial and output tests passed.

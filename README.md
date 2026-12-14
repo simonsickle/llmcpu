@@ -1,8 +1,24 @@
 # llmcpu
 
-CPU inference for Qwen2.5 Instruct 0.5B, 1.5B and 3B, TinyLlama 1.1B Chat and TinyStories on Linux x86-64. The [AVX2](src/qwen/avx2.S), [AVX-512 BF16](src/qwen/bf16.S) and [INT8 and Q4](src/dot.S) kernels are handwritten assembly. C++ and OpenMP handle scheduling, attention and greedy decoding. The standalone engine runs without a GPU or llama.cpp.
+Offline x86-64 CPU inference with handwritten assembly. The [desktop runtime](DESKTOP.md) runs Inkling 2 Mini, Qwen4 35B A3B and Qwen3.8 27B GGUFs with [AVX2 and AVX-VNNI kernels](src/desktop/kquants.S) in a pinned llama.cpp build. The standalone Linux engine runs Qwen2.5 Instruct 0.5B, 1.5B and 3B, TinyLlama 1.1B Chat and TinyStories without llama.cpp. Its kernels include [AVX2](src/qwen/avx2.S), [AVX-512 BF16](src/qwen/bf16.S) and [INT8 and Q4](src/dot.S).
 
-## Windows 11 and Intel desktop quick start
+## Native Windows 11
+
+In PowerShell, with Python 3.11+, Git, and the Visual Studio C++ tools installed, build once and select a local model. The launcher checks `models/` and your LM Studio model directory. For a new machine, the optional fetch command in [DESKTOP.md](DESKTOP.md) installs pinned weights.
+
+```powershell
+.\scripts\build_desktop.ps1
+.\llmcpu.ps1 qwen4 "Explain how CPU caches affect model inference."
+.\llmcpu.ps1 inkling2
+```
+
+For faster launches, prepare the weights once on a local SSD. The launcher automatically reuses them. See the [desktop guide](DESKTOP.md), [cache tests](results/desktop/cache.md) and [measured CPU and RTX 4090 results](results/desktop/README.md).
+
+```powershell
+.\.venv-win\Scripts\python.exe scripts\prepare_weights.py inkling2 qwen4
+```
+
+## Standalone Qwen2.5 on Intel desktops with WSL2
 
 Use Ubuntu inside WSL2. The Core i9-13900K can run the 256-bit AVX2 build. The launcher checks which instructions the guest sees and uses AVX-VNNI for draft tokens when available. The benchmarks below were measured on a separate AMD machine.
 
@@ -158,6 +174,7 @@ The sanitizer target rebuilds with AddressSanitizer and UBSan. On hosts that tra
 ## Sources
 
 - [Qwen2.5 Instruct 0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct), [1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct) and [3B](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct) use their respective model licenses. The 3B release has separate Qwen terms. The [fetcher](scripts/fetch_qwen.py) pins source revisions and SHA-256 digests.
+- The native desktop build uses [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171) and its [MIT license](https://github.com/ggml-org/llama.cpp/blob/b13171/LICENSE).
 - [llama.cpp v1.1.1](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.1) is the optional CPU reference. The implementation of the vector exponential adapts ggml code under its [MIT license](LICENSE.ggml). The repository's [Apache 2.0 license](LICENSE) and third-party licenses are included.
 
 - [Andrej Karpathy's llama2.c](https://github.com/karpathy/llama2.c) supplied the adapted transformer and tokenizer in src/llm.c. See [MIT notice](LICENSE.llama2.c). The reference run.c used here had SHA-256 `9c4f2d5c6ae01b71726d1cc37530d71e60bff0ec7cc012565f16a43c1ca658bd`.

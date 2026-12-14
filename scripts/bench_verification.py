@@ -128,7 +128,7 @@ def render(folder, private_kv=False):
              "scores against sequential decoding at every continuation position.", "",
              "Times include synchronized target graph evaluation and exclude model load, prompt work, "
              "drafting, sample selection and piping scores to the checker. These are costs per verified "
-             "token. The [client tests](suffix.md) include rejected guesses and time to the actual result. "
+             "token. The [client tests](../../scripts/bench_desktop.py) include rejected guesses and time to the actual result. "
              "Each cell uses the median of per-run totals divided by continuation length. The reference length is one.", "",
              "| Model | Prefix | Positions | Decode workers | Wide workers | Group | Rounds | Decode ms/token | Wide ms/token | Ratio |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
