@@ -48,6 +48,11 @@ static bool pin(unsigned logical) {
 #endif
 }
 
+bool pin_record_worker(const char * value) {
+    std::vector<unsigned> cores;
+    return parse_mask(value,cores) && cores.size()==1 && pin(cores.front());
+}
+
 // Give each logical processor a separate random cycle. Measure the slowest
 // worker at each sample. No cache invalidation or system-wide counters.
 int cache_latency(int argc, char ** argv) {

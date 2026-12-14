@@ -1683,6 +1683,23 @@ class ReversibleWeights(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_lossless.layout_dispatch(kind,evidence)
 
+    def test_record_timings_require_full_sweeps_and_balanced_orders(self):
+        trial = dict(width=2048, tiles=64, bytes=576*1024, sweeps=29,
+                     output="1234abcd5678efab", rounds=[])
+        for i in range(12):
+            trial["rounds"].append(dict(order=bench_layouts.order([0,1,2],i), ns=[20,10,25]))
+        rates, speed, wins = report_cache.record_sample(trial)
+        self.assertEqual(speed,[2,.8])
+        self.assertEqual(wins,[12,0])
+        self.assertEqual(rates[0],576*1024*29/20)
+        for patch in (dict(tiles=63),dict(sweeps=28),dict(output="ok"),
+                      dict(rounds=trial["rounds"][:6]),dict(rounds=trial["rounds"][:1]*12)):
+            with self.assertRaises(ValueError):
+                report_cache.record_sample(dict(trial,**patch))
+        trial["rounds"][0]["ns"][0] = 0
+        with self.assertRaises(ValueError):
+            report_cache.record_sample(trial)
+
     def test_record_kernel_requires_consistent_repacking(self):
         base = ["llmcpu Q4_K AVX-VNNI"]
         op = "cpu-op-records"

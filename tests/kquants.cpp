@@ -2660,6 +2660,7 @@ int main(int argc, char ** argv) {
         check_delta_replay();
         return 0;
     }
+    if (argc > 1 && !std::strcmp(argv[1], "--bench-records")) return bench_record_layouts(argc,argv);
     if (argc == 2 && !std::strcmp(argv[1], "--records")) {
         if (!llmcpu_vnni()) return 2;
         ggml_cpu_init();

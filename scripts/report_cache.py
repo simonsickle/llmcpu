@@ -29,6 +29,66 @@ def latency(path):
     return sizes
 
 
+def record_sample(sample):
+    width, tiles, size, sweeps = (sample[k] for k in ("width","tiles","bytes","sweeps"))
+    if (any(type(v) != int or v <= 0 for v in (width, tiles, size, sweeps)) or
+            width % 256 or size != width//256 * tiles * 1152 or
+            sweeps != ((16<<20)+size-1)//size or len(sample["rounds"]) != 12 or
+            not re.fullmatch("[0-9a-f]{16}", sample["output"])):
+        raise ValueError("Invalid Q4_K working set, repetitions or output fingerprint")
+    times = []
+    for i, trial in enumerate(sample["rounds"]):
+        order = [(i+j)%3 for j in range(3)]
+        if i%6 >= 3:
+            order.reverse()
+        ns = trial["ns"]
+        if trial["order"] != order or len(ns) != 3 or any(type(t) != int or t <= 0 for t in ns):
+            raise ValueError("Incomplete or unbalanced Q4_K measurements")
+        times.append(ns)
+    rates = [size*sweeps / median(t) for t in zip(*times)]
+    speed = [median(t[0] / t[j] for t in times) for j in (1,2)]
+    wins = [sum(t[0] > t[j] for t in times) for j in (1,2)]
+    return rates, speed, wins
+
+
+def record_kernels(folder):
+    lines = ["## Paired Q4_K dot products", "",
+             "The original assembly, 24-bit records and paired nibbles read the same number of weight "
+             "bytes. All three use the same synthetic weights and activation. Every warm-up and timed "
+             "batch must reproduce the reference FP32 outputs and guards. Packing time is excluded.", "",
+             "Each sweep visits every eight-row tile in its layout. The first working set uses four tiles. "
+             "The others round 576 KiB, 8 MiB and 72 MiB down to whole tiles. Each sample warms its layout "
+             "and times at least 16 MiB of work. Each of the six execution orders appears twice.", "",
+             "Rates use the median time per layout and count only weight bytes. A speedup above one favors "
+             "the alternate assembly. It is the median of twelve ratios against the original in the same "
+             "round. Wins count strictly faster samples. The large set exceeds the 36 MiB shared cache. "
+             "These are single-worker measurements, with no other inference running.", ""]
+    reference = None
+    for label, mask in (("P","0x4"),("E","0x10000")):
+        data = load(folder / f"records-{mask}.json")
+        if data["mask"] != mask or data["kernels"] != ["original","records","split"]:
+            raise ValueError("Incorrect record benchmark worker or layouts")
+        lines += [f"### One {label}-core on mask `{mask}`", "",
+                  "| Width | Weight KiB | Original GB/s | Records GB/s | Paired GB/s | Records speedup | Wins | Paired speedup | Wins |",
+                  "|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        observed = {}
+        for sample in data["cases"]:
+            rates, speed, wins = record_sample(sample)
+            key = (sample["width"],sample["tiles"])
+            if key in observed:
+                raise ValueError("Duplicate record measurement")
+            observed[key] = sample["output"]
+            lines.append(f"| {key[0]:,} | {sample['bytes']/1024:,.1f} | {rates[0]:.2f} | {rates[1]:.2f} | "
+                         f"{rates[2]:.2f} | {speed[0]:.3f}× | {wins[0]}/12 | {speed[1]:.3f}× | {wins[1]}/12 |")
+        expected = {(blocks*256,kib*1024//(blocks*1152) if kib else 4)
+                    for blocks in (2,8,9,20,68) for kib in (0,576,8192,73728)}
+        if observed.keys() != expected or (reference is not None and observed != reference):
+            raise ValueError("Missing record measurement or inconsistent outputs across workers")
+        reference = observed
+        lines.append("")
+    return lines[:-1]
+
+
 def kernel_speed(path):
     data = load(path)
     workers = data["threads"]
@@ -308,6 +368,8 @@ def render(folder):
         lines += ["", *operator_times(folder / "operators")]
     if any(folder.glob("kernels-*.json")):
         lines += ["", *kernels(folder)]
+    if any(folder.glob("records-*.json")):
+        lines += ["", *record_kernels(folder)]
     lines += ["", "## Reusing expert weights", "",
               "A worker handles a task of up to 64 neurons. An inner strip limits the weights revisited "
               "for successive tokens routed to that expert. The first and last runs use the whole task. "
