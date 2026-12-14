@@ -1710,6 +1710,29 @@ class ReversibleWeights(unittest.TestCase):
         with self.assertRaises(ValueError):
             report_cache.record_sample(trial)
 
+    def test_panel_timings_count_preparation_and_validate_both_workers(self):
+        rounds = [dict(order=bench_layouts.order([0,1,2],i), ns=[8000,4000,10000]) for i in range(12)]
+        cases = [dict(width=w, rows=64, tokens=n, sweeps=(1 << 20)//(w//32*64*n),
+                      output=f"{w*n:016x}", rounds=rounds)
+                 for w in (512,1152,2048,2304,4096,8192) for n in (8,16,32,64)]
+        self.assertEqual(report_cache.panel_sample(cases[-2]), ([4,2,5],[2,.8],[12,0]))
+        for change in (dict(width=0),dict(rows=32),dict(tokens=7),dict(sweeps=0),dict(output="oops"),
+                       dict(rounds=rounds[:-1]),dict(rounds=rounds[::-1]),
+                       dict(rounds=[dict(rounds[0],ns=[20,10,False])]+rounds[1:])):
+            with self.assertRaises(ValueError):
+                report_cache.panel_sample(dict(cases[0],**change))
+        with tempfile.TemporaryDirectory() as tmp:
+            def write(mask, samples):
+                data = dict(mask=mask, kernels=["ordered","diagonal","inputs"], cases=samples)
+                (Path(tmp)/f"panels-{mask}.json").write_text(json.dumps(data), encoding="utf8")
+            write("0x4", cases)
+            write("0x10000", cases[::-1])
+            self.assertEqual(sum("2.000×" in line for line in report_cache.panel_kernels(Path(tmp))),48)
+            for bad in (cases[:-1], cases+cases[:1], [dict(cases[0],output="0"*16)]+cases[1:]):
+                write("0x10000", bad)
+                with self.assertRaises(ValueError):
+                    report_cache.panel_kernels(Path(tmp))
+
     def test_record_kernel_requires_consistent_repacking(self):
         base = ["llmcpu Q4_K AVX-VNNI"]
         op = "cpu-op-records"

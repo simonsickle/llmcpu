@@ -29,26 +29,33 @@ def latency(path):
     return sizes
 
 
-def record_sample(sample):
-    width, tiles, size, sweeps = (sample[k] for k in ("width","tiles","bytes","sweeps"))
-    if (any(type(v) != int or v <= 0 for v in (width, tiles, size, sweeps)) or
-            width % 256 or size != width//256 * tiles * 1152 or
-            sweeps != ((16<<20)+size-1)//size or len(sample["rounds"]) != 12 or
-            not re.fullmatch("[0-9a-f]{16}", sample["output"])):
-        raise ValueError("Invalid Q4_K working set, repetitions or output fingerprint")
+def timed_rounds(sample):
+    """Check two passes over all permutations. Elapsed times are in kernel order."""
+    if len(sample["rounds"]) != 12 or not re.fullmatch("[0-9a-f]{16}", sample["output"]):
+        raise ValueError("Invalid round count or output fingerprint")
     times = []
     for i, trial in enumerate(sample["rounds"]):
         order = [(i+j)%3 for j in range(3)]
         if i%6 >= 3:
             order.reverse()
         ns = trial["ns"]
-        if trial["order"] != order or len(ns) != 3 or any(type(t) != int or t <= 0 for t in ns):
-            raise ValueError("Incomplete or unbalanced Q4_K measurements")
+        if (trial["order"] != order or any(type(k) != int for k in trial["order"]) or
+                len(ns) != 3 or any(type(t) != int or t <= 0 for t in ns)):
+            raise ValueError("Incomplete or unbalanced kernel measurements")
         times.append(ns)
-    rates = [size*sweeps / median(t) for t in zip(*times)]
     speed = [median(t[0] / t[j] for t in times) for j in (1,2)]
     wins = [sum(t[0] > t[j] for t in times) for j in (1,2)]
-    return rates, speed, wins
+    return [median(t) for t in zip(*times)], speed, wins
+
+
+def record_sample(sample):
+    width, tiles, size, sweeps = (sample[k] for k in ("width","tiles","bytes","sweeps"))
+    if (any(type(v) != int or v <= 0 for v in (width, tiles, size, sweeps)) or
+            width % 256 or size != width//256 * tiles * 1152 or
+            sweeps != ((16<<20)+size-1)//size):
+        raise ValueError("Invalid Q4_K working set or repetitions")
+    ns, speed, wins = timed_rounds(sample)
+    return [size*sweeps / t for t in ns], speed, wins
 
 
 def record_kernels(folder):
@@ -84,6 +91,56 @@ def record_kernels(folder):
                     for blocks in (2,8,9,20,68) for kib in (0,576,8192,73728)}
         if observed.keys() != expected or (reference is not None and observed != reference):
             raise ValueError("Missing record measurement or inconsistent outputs across workers")
+        reference = observed
+        lines.append("")
+    return lines[:-1]
+
+
+PANEL_WIDTHS = (512, 1152, 2048, 2304, 4096, 8192)
+PANEL_TOKENS = (8, 16, 32, 64)
+
+
+def panel_sample(sample):
+    width, rows, tokens, sweeps = (sample[k] for k in ("width", "rows", "tokens", "sweeps"))
+    if (any(type(v) != int for v in (width, rows, tokens, sweeps)) or rows != 64 or
+            width not in PANEL_WIDTHS or tokens not in PANEL_TOKENS or
+            sweeps != max(1, (1 << 20) // ((width // 32) * rows * tokens))):
+        raise ValueError("Invalid Q8_0 panel shape or repetitions")
+    ns, speed, wins = timed_rounds(sample)
+    return [t / (1000 * sweeps) for t in ns], speed, wins
+
+
+def panel_kernels(folder):
+    lines = ["## Packing Q8_0 weights or inputs", "",
+             "One pinned worker evaluates 64 weight rows for the indicated number of tokens. Times in "
+             "microseconds include preparing the inputs and any weight packing on every sweep. All "
+             "three kernels start from the same Q8_0 blocks. Warm-ups and timed batches must match "
+             "the reference dot products bit for bit, including the output guards.", "",
+             "Ordered and diagonal pack eight weight rows at a time. Diagonal also carries its sums "
+             "across 96-block strips at width 8,192. Inputs groups eight activations and reads the "
+             "original weights. Each of the six execution orders runs twice. Times are medians per "
+             "sweep. Ratios are the median of twelve paired speedups over ordered. Wins count "
+             "strictly faster rounds. These warm working sets isolate the cost of each layout.", ""]
+    reference = None
+    for label, mask in (("P", "0x4"), ("E", "0x10000")):
+        data = load(folder / f"panels-{mask}.json")
+        if data["mask"] != mask or data["kernels"] != ["ordered", "diagonal", "inputs"]:
+            raise ValueError("Incorrect panel benchmark worker or layouts")
+        lines += [f"### Q8_0 packing on one {label}-core with mask `{mask}`", "",
+                  "| Width | Tokens | Ordered µs | Diagonal µs | Inputs µs | Diagonal speedup | Wins | Inputs speedup | Wins |",
+                  "|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        observed = {}
+        for sample in data["cases"]:
+            us, speed, wins = panel_sample(sample)
+            key = (sample["width"], sample["tokens"])
+            if key in observed:
+                raise ValueError("Duplicate panel measurement")
+            observed[key] = sample["output"]
+            lines.append(f"| {key[0]:,} | {key[1]} | {us[0]:.2f} | {us[1]:.2f} | {us[2]:.2f} | "
+                         f"{speed[0]:.3f}× | {wins[0]}/12 | {speed[1]:.3f}× | {wins[1]}/12 |")
+        expected = {(w, n) for w in PANEL_WIDTHS for n in PANEL_TOKENS}
+        if observed.keys() != expected or (reference is not None and observed != reference):
+            raise ValueError("Missing panel measurement or inconsistent outputs across workers")
         reference = observed
         lines.append("")
     return lines[:-1]
@@ -370,6 +427,8 @@ def render(folder):
         lines += ["", *kernels(folder)]
     if any(folder.glob("records-*.json")):
         lines += ["", *record_kernels(folder)]
+    if any(folder.glob("panels-*.json")):
+        lines += ["", *panel_kernels(folder)]
     lines += ["", "## Reusing expert weights", "",
               "A worker handles a task of up to 64 neurons. An inner strip limits the weights revisited "
               "for successive tokens routed to that expert. The first and last runs use the whole task. "
