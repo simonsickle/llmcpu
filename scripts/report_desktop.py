@@ -67,7 +67,7 @@ def load_run(path):
         expected_kind = "hybrid" if engine in SPANS else ("dspark" if inkling else "mtp")
         if (record.get("draft_budget")!=budget or record.get("draft") != expected_kind or
                 bool(record.get("draft_block"))!=engine.startswith("cpu-block") or
-                bool(record.get("draft_adaptive"))!=engine.endswith("-adaptive") or
+                record.get("draft_adaptive",False)!=("margin" if engine.endswith("-margin") else engine.endswith("-adaptive")) or
                 (engine.startswith("cpu-block") and record.get("draft")!="dspark") or
                 (cap and cap>7 and record.get("draft")!="mtp") or
                 bool((record.get("projection") or {}).get("recent"))!=recent or
@@ -220,6 +220,10 @@ def render(folder, models, engines, target=None):
                   "Recent limits only the draft vocabulary. The main model checks every proposal. "
                   "The code task completes a Python merge function without an input implementation. "
                   "See the [cost model](matrix-methods.md#when-to-stop-proposing-tokens).", ""]
+    if any(e.endswith("-margin") for e in engines):
+        lines += ["Margin times two direct steps, then pauses drafts when their cost exceeds the "
+                  "time saved on accepted tokens. Three consecutive target score gaps of at least "
+                  "two can end a pause early. The target alone still decides acceptance.", ""]
     if SPANS.keys() & set(engines):
         lines += ["Hybrid-span tries a copy, edit or numeric continuation of up to 511 tokens. "
                   "When that fails, the neural prediction head keeps its usual three- or four-token cap.", ""]

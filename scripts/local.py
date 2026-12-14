@@ -530,7 +530,9 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     if draft_adaptive:
         if not neural:
             raise ValueError("Adaptive drafting needs a bundled CPU neural drafter.")
-        env["LLMCPU_DRAFT_ADAPTIVE"] = "1"
+        if draft_adaptive=="margin" and not draft_recent:
+            raise ValueError("Use --draft-margin with --draft-recent to observe committed target scores.")
+        env["LLMCPU_DRAFT_ADAPTIVE"] = "2" if draft_adaptive=="margin" else "1"
     if draft_joint is not None:
         if not neural or not 0.001 <= draft_joint <= 1:
             raise ValueError("Use a joint threshold from 0.001 to 1 with a bundled CPU neural drafter.")
@@ -972,8 +974,11 @@ def main():
                    const="q8", help="Use prepared Inkling 2 tables. Joint shares one index for scale and codes.")
     p.add_argument("--dense-layout", choices=["bf16", "q8", "q8d", "both", "bf16-q8d"],
                    help="Use Qwen4 high-byte tables, plain (q8) or diagonal (q8d) tiles, or both")
-    p.add_argument("--draft-adaptive", action="store_true",
-                   help="Pause neural drafting during costly stretches of low acceptance")
+    pausing = p.add_mutually_exclusive_group()
+    pausing.add_argument("--draft-adaptive", action="store_true",
+                         help="Pause neural drafting during costly stretches of low acceptance")
+    pausing.add_argument("--draft-margin", dest="draft_adaptive", action="store_const", const="margin",
+                         help="Pause costly drafts and resume on confident target steps with --draft-recent")
     p.add_argument("--draft-block", action="store_true",
                    help="Score every prefix after Inkling DSpark has generated a block")
     p.add_argument("--draft-trim", action="store_true",

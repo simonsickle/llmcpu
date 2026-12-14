@@ -15,10 +15,13 @@ from local import (HEAD_DRAFTS, LOOKUP_DRAFTS, ROOT, SUFFIX_LIMIT, SUFFIX_MIN, c
 QUESTION = "What is the capital of France? Reply with the city name only."
 EXPERT_ENGINES = {"cuda-host": None, "cuda-upload": 0, "cuda-mixed": 0.5, "cuda-compute": 1}
 SPANS = {"cpu-hybrid-span": 511, "cpu-hybrid-span-recent": 511, "cpu-pack-hybrid-fit": 511}
-PACKED_DRAFTS = {"cpu-pack-recent-fit", "cpu-pack-hybrid-fit", "cpu-trim-pack-long-fit", "cpu-block-pack-fit"}
+PACKED_DRAFTS = {"cpu-pack-recent-fit", "cpu-pack-hybrid-fit", "cpu-trim-pack-long-fit", "cpu-block-pack-fit",
+                 "cpu-block-pack-fit-margin", "cpu-trim-pack-long-fit-margin"}
 # (request-local vocabulary, timing model, fixed maximum)
 PROPOSALS = {
     "cpu-hybrid-span": (False,False,None), "cpu-hybrid-span-recent": (True,False,None),
+    "cpu-block-recent-margin": (True,True,7), "cpu-trim-recent-margin": (True,True,7),
+    "cpu-block-pack-fit-margin": (True,True,7), "cpu-trim-pack-long-fit-margin": (True,True,15),
     "cpu-seven": (False,False,7), "cpu-budget": (False,True,7),
     "cpu-recent": (True,False,None), "cpu-budget-recent": (True,True,7),
     "cpu-trim": (False,True,7), "cpu-trim-recent": (True,True,7),
@@ -201,8 +204,18 @@ def evidence(engine, lines, model=None):
             pair=re.fullmatch(r"llmcpu block prefix ([1-7]) ([0-7])",line)
             if not pair or int(pair[2])>int(pair[1]):
                 raise ValueError("Invalid DSpark block prefix")
-        if ("llmcpu adaptive neural draft" in lines)!=engine.endswith("-adaptive"):
+        if ("llmcpu adaptive neural draft" in lines)!=engine.endswith(("-adaptive","-margin")):
             raise ValueError("Unexpected adaptive draft dispatch")
+        margin=engine.endswith("-margin")
+        decisions=[s for s in lines if s.startswith("llmcpu draft margin ")]
+        if (("llmcpu target margin AVX2" in lines)!=margin or bool(decisions)!=margin or
+                (margin and not all(any(s.startswith(f"llmcpu draft margin {d} ") for s in decisions) for d in (0,1)))):
+            raise ValueError("Missing or unexpected target margin dispatch")
+        for line in decisions:
+            match=re.fullmatch(r"llmcpu draft margin ([01]) (\d+) ([012])",line)
+            if (not match or int(match[2])>63 or
+                    (match[1]=="0" and (match[2]!="0" or match[3]!="0"))):
+                raise ValueError("Invalid target margin decision")
         mtp = any(s.startswith("llmcpu recent MTP AVX2 ") for s in lines)
         spark = [s for s in lines if s.startswith("llmcpu DSpark recent AVX2 ")]
         if (("llmcpu recent target logits AVX2" in lines)!=recent or (mtp or bool(spark))!=recent or
@@ -318,6 +331,8 @@ def run(model_name, variant, args):
     recent, budget, cap = PROPOSALS.get(variant,(False,False,None))
     block=variant.startswith("cpu-block")
     adaptive=(args.draft_adaptive or block and variant.endswith("-adaptive")) and backend=="cpu"
+    if variant.endswith("-margin"):
+        adaptive="margin"
     if variant in SPANS:
         draft = "hybrid"
     elif variant in PROPOSALS or draft == "auto":
@@ -333,7 +348,7 @@ def run(model_name, variant, args):
                  draft=draft or None, draft_tokens=count, draft_min=args.draft_min,
                  ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min if draft in HEAD_DRAFTS else None,
                  draft_joint=args.draft_joint if backend == "cpu" and draft in HEAD_DRAFTS else None,
-                 draft_adaptive=adaptive and draft in HEAD_DRAFTS,
+                 draft_adaptive=adaptive if draft in HEAD_DRAFTS else False,
                  draft_recent=recent, draft_budget=budget, draft_block=block, draft_trim=variant.startswith("cpu-trim"), draft_span=SPANS.get(variant), draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
                  draft_rank=args.draft_rank if draft in ("mtp", "hybrid") else None,
                  draft_candidates=args.draft_candidates if draft in ("mtp", "hybrid") else None,
@@ -355,7 +370,7 @@ def run(model_name, variant, args):
                       ctx=args.ctx, draft=draft or None, draft_tokens=count if draft else None,
                       draft_min=args.draft_min if draft in (*LOOKUP_DRAFTS, "hybrid") else None,
                       draft_p_min=args.draft_p_min if draft in HEAD_DRAFTS else None,
-                      draft_adaptive=adaptive and draft in HEAD_DRAFTS,
+                      draft_adaptive=adaptive if draft in HEAD_DRAFTS else False,
                       draft_joint=args.draft_joint if backend == "cpu" and draft in HEAD_DRAFTS else None,
                       ubatch_size=c.ubatch_size, setup_s=c.setup, weights=c.weights, first_chat=first, cells=[])
         cases = [(str(n), steps) for n in args.inputs for steps in args.outputs]

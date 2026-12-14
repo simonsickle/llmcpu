@@ -1142,6 +1142,7 @@ class ChatSession(unittest.TestCase):
 
     def test_answer_comparison_dispatches_named_draft_modes(self):
         cases = [("inkling2", "cpu-block-recent-adaptive", "dspark", 7, True, True, True, None),
+                 ("inkling2", "cpu-block-recent-margin", "dspark", 7, True, True, "margin", None),
                  ("inkling2", "cpu-block", "dspark", 7, False, True, False, None),
                  ("inkling2", "cpu-hybrid-span-recent", "hybrid", 4, True, False, False, 511),
                  ("qwen4", "cpu-hybrid-span", "hybrid", 3, False, False, False, 511),
@@ -3040,6 +3041,15 @@ class Screen(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"candidate history"):
                     bench.evidence(engine,lines,model)
                 lines += ["llmcpu recent screened target AVX2"]
+                if engine.endswith("-margin"):
+                    lines+=["llmcpu adaptive neural draft","llmcpu target margin AVX2",
+                            "llmcpu draft margin 1 5 1","llmcpu draft margin 0 0 0"]
+                    for missing in lines[-3:]:
+                        with self.assertRaisesRegex(ValueError,"margin"):
+                            bench.evidence(engine,[s for s in lines if s!=missing],model)
+                    for bad in ("1 64 0","0 3 0","1 0 3","0 0 1","1 2"):
+                        with self.assertRaisesRegex(ValueError,"margin"):
+                            bench.evidence(engine,lines+["llmcpu draft margin "+bad],model)
                 with self.assertRaisesRegex(ValueError,"live shadow"):
                     bench.evidence(engine,lines+["llmcpu masked reference candidates"],model)
             bench.evidence(engine,lines,model)

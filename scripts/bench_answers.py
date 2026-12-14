@@ -73,6 +73,8 @@ def test(model_name, engine, ctx, steps, answer_only, structured, extended=False
         draft = "dspark" if model_name == "inkling2" else "mtp"
     block = engine.startswith("cpu-block")
     adaptive = engine == "cpu-hybrid-adaptive" or (block and engine.endswith("-adaptive"))
+    if engine.endswith("-margin"):
+        adaptive="margin"
     count = cap or default_proposals(model, draft)
     threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
     with running(model, backend, threads, ctx, mask=mask, bench=True, extra=["-lv", "4"],
