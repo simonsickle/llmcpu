@@ -425,6 +425,37 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     alignas(32) static thread_local unsigned char packed[4][max_blocks*96];
     static const bool use_offsets = !std::getenv("LLMCPU_NO_OFFSETS") && enabled("activation_offsets");
     static const bool grouped = !std::getenv("LLMCPU_NO_GROUPS") && enabled("32_value_groups");
+    // One shared scale product per block, across the four-byte stripes
+    // of two or four positions. Both the exact grouping and the original
+    // GGUF row pitch are required. The -128 case falls through untouched.
+    static const int transpose=[] {
+        const char * s=std::getenv("LLMCPU_Q8_TRANSPOSE");
+        return s && *s>='1' && *s<='3' && !s[1] ? *s-'0' : 0;
+    }();
+    if (q8 && grouped && use_offsets && ((count==2 && (transpose&1)) || (count==4 && (transpose&2))) &&
+            blocks<=max_blocks && rows>=16 && rows<=INT32_MAX && stride==size_t(blocks)*34 &&
+            !(count==2 ? llmcpu_prepare_q8_transpose2(blocks,packed,vectors)
+                       : llmcpu_prepare_q8_transpose4(blocks,packed,vectors))) {
+        const auto dot=count==2 ? llmcpu_q8_transpose2 : llmcpu_q8_transpose4;
+        const auto ahead=count==2 ? llmcpu_q8_transpose2_ahead : llmcpu_q8_transpose4_ahead;
+        // Even the far end of a prefetched line lies inside this strip.
+        const int front=std::max(0,int(rows)-int((1600+stride-1)/stride));
+        float * ends[4];
+        if (front) {
+            for (int i=0; i<count; ++i) ends[i]=vectors[i].output+front;
+            ahead(blocks,ends,weights,packed,front);
+        }
+        for (int i=0; i<count; ++i) ends[i]=vectors[i].output+rows;
+        dot(blocks,ends,weights+size_t(front)*stride,packed,int(rows)-front);
+        if (count==2) {
+            static const bool trace=enabled("Q8_0_transpose2");
+            (void)trace;
+        } else {
+            static const bool trace=enabled("Q8_0_transpose4");
+            (void)trace;
+        }
+        return;
+    }
     // For one column, streaming adjacent rows in memory order helps
     // prefetch. Prepare the offsets once for the whole output strip.
     // The Q8 activation code -128 needs the original vpsignb behavior.

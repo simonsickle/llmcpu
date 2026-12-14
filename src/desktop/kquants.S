@@ -4758,6 +4758,154 @@ finish \name
 four_tokens llmcpu_q5_four,5,22
 four_tokens llmcpu_q8_four,8,34
 
+// Transpose only the activation stripes for two or four verified
+// positions. In a 128-bit half, two tokens use stripes [0,0,1,1]
+// then [2,2,3,3]. Four tokens share one stripe in that half. The
+// upper half always holds the corresponding stripes four places on.
+// All integer corrections keep the original four-product grouping.
+// (blocks, aligned workspace, token descriptors)
+.macro transpose_inputs name,tokens
+entry \name,0
+    vmovdqa ymm12,[rip+.Lflip]
+    vmovdqa ymm14,[rip+.Lmantissa_base]
+    vpxor ymm15,ymm15,ymm15
+    mov r9,[r8+16]
+    .if \tokens == 4
+        mov r10,[r8+32]
+        mov r11,[r8+48]
+    .endif
+    mov r8,[r8]
+.p2align 5
+.Lprepare_transpose\@:
+    vmovdqu ymm0,[r8+2]
+    vmovdqu ymm1,[r9+2]
+    vmovd xmm8,[r8]
+    vpinsrw xmm8,xmm8,[r9],1
+    vpunpckldq ymm4,ymm0,ymm1
+    vpunpckhdq ymm5,ymm0,ymm1
+    .if \tokens == 4
+        vmovdqu ymm2,[r10+2]
+        vmovdqu ymm3,[r11+2]
+        vpinsrw xmm8,xmm8,[r10],2
+        vpinsrw xmm8,xmm8,[r11],3
+        vpunpckldq ymm6,ymm2,ymm3
+        vpunpckhdq ymm7,ymm2,ymm3
+        vpunpcklqdq ymm0,ymm4,ymm6
+        vpunpckhqdq ymm1,ymm4,ymm6
+        vpunpcklqdq ymm2,ymm5,ymm7
+        vpunpckhqdq ymm3,ymm5,ymm7
+        vpunpcklqdq xmm8,xmm8,xmm8
+        add r10,34
+        add r11,34
+    .else
+        vmovdqa ymm0,ymm4
+        vmovdqa ymm1,ymm5
+        vpshufd xmm8,xmm8,0
+    .endif
+    vcvtph2ps ymm8,xmm8
+    vmovaps [rdx+64*\tokens],ymm8
+    .irp i,0,1,2,3
+        .if \i < \tokens
+            vpcmpeqb ymm5,ymm\i,ymm12
+            vpor ymm15,ymm15,ymm5
+            vpxor ymm4,ymm4,ymm4
+            {vex} vpdpbusd ymm4,ymm12,ymm\i
+            vpsubd ymm4,ymm14,ymm4
+            vmovdqa [rdx+64*\i],ymm\i
+            vmovdqa [rdx+64*\i+32],ymm4
+        .endif
+    .endr
+    add r8,34
+    add r9,34
+    add rdx,64*\tokens+32
+    dec ecx
+    jne .Lprepare_transpose\@
+    vpmovmskb eax,ymm15
+finish \name
+.endm
+transpose_inputs llmcpu_prepare_q8_transpose2,2
+transpose_inputs llmcpu_prepare_q8_transpose4,4
+
+// One scale vector supplies every FP32 chain for this block. Repeating
+// each group of weight bytes avoids scattering the activation sums.
+// End pointers let the hot loop count up from -rows and write the
+// separate outputs directly, with no output transpose or temporary.
+// (blocks, one end pointer per output, weights, workspace, rows)
+.macro transpose_rows name,tokens,ahead
+entry \name,1
+    vmovd xmm6,ecx
+    vmovdqa ymm14,[rip+.Lflip]
+    vmovdqa ymm15,[rip+.Lmantissa_base]
+    lea r11,[rip+ggml_table_f32_f16]
+    neg r10
+.Ltranspose_row\@:
+    .irp i,0,1,2,3
+        .if \i < \tokens
+            vxorps ymm\i,ymm\i,ymm\i
+        .endif
+    .endr
+.p2align 5
+.Ltranspose_block\@:
+    .if \ahead
+        // The caller leaves the last 1,600 bytes on the plain path.
+        prefetcht0 [r8+1536]
+    .endif
+    movzx eax,word ptr [r8]
+    vpxor ymm8,ymm14,[r8+2]
+    vbroadcastss ymm10,[r11+rax*4]
+    vmulps ymm10,ymm10,[r9+64*\tokens]
+    .irp i,0,1,2,3
+        .if \i < \tokens
+            vmovdqa ymm12,[r9+64*\i+32]
+            .if \tokens == 4
+                vpshufd ymm13,ymm8,0x55*\i
+            .else
+                vpshufd ymm13,ymm8,0x50+0xaa*\i
+            .endif
+            {vex} vpdpbusd ymm12,ymm13,[r9+64*\i]
+            vsubps ymm12,ymm12,ymm15
+            vfmadd231ps ymm\i,ymm12,ymm10
+        .endif
+    .endr
+    add r9,64*\tokens+32
+    add r8,34
+    dec ecx
+    jne .Ltranspose_block\@
+    vmovd ecx,xmm6
+    imul eax,ecx,64*\tokens+32
+    sub r9,rax
+    .irp i,0,1,2,3
+        .if \i < \tokens
+            vextractf128 xmm12,ymm\i,1
+            vaddps xmm\i,xmm12,xmm\i
+        .endif
+    .endr
+    .if \tokens == 4
+        vaddps xmm0,xmm0,xmm2
+        vaddps xmm1,xmm1,xmm3
+        vaddps xmm0,xmm0,xmm1
+    .else
+        vaddps xmm0,xmm0,xmm1
+        vmovhlps xmm12,xmm0,xmm0
+        vaddps xmm0,xmm0,xmm12
+    .endif
+    .irp i,0,1,2,3
+        .if \i < \tokens
+            mov rax,[rdx+8*\i]
+            vextractps DWORD PTR [rax+4*r10],xmm0,\i
+        .endif
+    .endr
+    inc r10
+    jne .Ltranspose_row\@
+finish \name
+.endm
+transpose_rows llmcpu_q8_transpose2,2,0
+transpose_rows llmcpu_q8_transpose4,4,0
+transpose_rows llmcpu_q8_transpose2_ahead,2,1
+transpose_rows llmcpu_q8_transpose4_ahead,4,1
+.purgem transpose_rows
+.purgem transpose_inputs
+
 // Keep the two 128-bit halves of a register on two different tokens.
 // Each pair of activations contributes 160 bytes per 32 input columns:
 // two 32-byte signed inputs, two vectors of mantissa-biased correction

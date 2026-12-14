@@ -10,6 +10,16 @@ struct llmcpu_row {
     float * output;
 };
 
+// K-major verification groups keep one FP32 scale vector per block.
+// Preparation needs 160 bytes for a pair, 288 for four, aligned to 32.
+// Pass the exclusive end of each output, and a positive row count.
+uint32_t llmcpu_prepare_q8_transpose2(int, void *, const struct llmcpu_row *);
+uint32_t llmcpu_prepare_q8_transpose4(int, void *, const struct llmcpu_row *);
+void llmcpu_q8_transpose2(int, float * const *, const void *, const void *, int);
+void llmcpu_q8_transpose4(int, float * const *, const void *, const void *, int);
+void llmcpu_q8_transpose2_ahead(int, float * const *, const void *, const void *, int);
+void llmcpu_q8_transpose4_ahead(int, float * const *, const void *, const void *, int);
+
 // Adjacent Q8_0 inputs share the two halves of a YMM register. Workspace
 // is 32-byte aligned and takes 80 bytes per input per block. Preparation
 // returns a nonzero mask when the signed-byte fallback is required.
