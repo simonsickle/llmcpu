@@ -1,6 +1,6 @@
 # Verifying several proposed tokens together
 
-Verification interleaves two or four activation vectors and shares the scale product over all input stripes. The direct reference uses unmodified single-token Q8_0 products.
+Verification interleaves activation vectors in one or two panels and shares one scale vector over the stripes in each panel. The direct reference uses unmodified single-token Q8_0 products.
 
 Each comparison feeds the target the same prompt followed by 64 predetermined input tokens. The single-token reference and each verification width see the same history, even after a mismatch. The checker compares the SHA-256 of every complete FP32 vocabulary vector and its top token. The prefix length counts the prompt only. Indices in the raw files start at zero.
 
