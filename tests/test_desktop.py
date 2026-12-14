@@ -597,6 +597,11 @@ class Evidence(unittest.TestCase):
             lines.extend((dense, moe.format(first), moe.format(second), "llmcpu profile 1 weights=2432 MAT=110"))
         result = profile_desktop.summarize(lines)
         estimates = result["decode"]["matrices"]["verification_windows"]
+        blocks = result["decode"]["matrices"]["verification_blocks"]
+        self.assertEqual(blocks[2], dict(windows=2, direct=4*2432, grouped=5*1152+2*128,
+                                         routed_direct=8*1152, routed_grouped=5*1152))
+        self.assertEqual(blocks[4], estimates[4])
+        self.assertNotIn(2, profile_desktop.verification_windows([{}, {}, {}], aligned=True))
         self.assertEqual(estimates[2], dict(windows=3, direct=6*2432, grouped=8*1152+3*128,
                                             routed_direct=12*1152, routed_grouped=8*1152))
         self.assertEqual(estimates[4], dict(windows=1, direct=4*2432, grouped=4*1152+128,
@@ -615,6 +620,15 @@ class Evidence(unittest.TestCase):
         for widths in ((1,2), (2,2)):
             with self.assertRaises(ValueError):
                 profile_desktop.verification_windows([{},{}], widths)
+
+    def test_checker_accepts_exact_little_endian_replay_tokens(self):
+        self.assertEqual(check_desktop.replay_bytes([0, 23, 1000, 41236], 2, 2),
+                         b"\0\0\0\0\x17\0\0\0\xe8\x03\0\0\x14\xa1\0\0")
+        for ids in ([0,1], [0,1,2,3,4], [-1,1,2,3], [True,1,2,3], [1,2,3,2**20]):
+            with self.assertRaises(ValueError):
+                check_desktop.replay_bytes(ids, 2, 2)
+        with self.assertRaises(ValueError):
+            check_desktop.replay_bytes([0], None, 1)
 
     def test_quantized_activation_stripes(self):
         first = "llmcpu zeros q4_K per-expert 1024 90 64 48 32 128"

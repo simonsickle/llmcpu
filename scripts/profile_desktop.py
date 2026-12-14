@@ -34,7 +34,7 @@ class WorkingSet:
         return 0
 
 
-def verification_windows(steps, widths=(2, 4, 8, 16, 32)):
+def verification_windows(steps, widths=(2, 4, 8, 16, 32), *, aligned=False):
     """Pool matching matrix calls over sliding windows of single-token graphs.
 
     The call ordinal distinguishes repeated layers with shared weights.
@@ -44,11 +44,11 @@ def verification_windows(steps, widths=(2, 4, 8, 16, 32)):
     for width in widths:
         if width < 2 or width in result:
             raise ValueError("Use distinct verification widths of at least two")
-        count = len(steps) - width + 1
-        if count < 1:
+        starts = range(0, len(steps)-width+1, width if aligned else 1)
+        if not starts or (aligned and len(steps)%width):
             continue
         direct = grouped = routed = union = 0
-        for start in range(count):
+        for start in starts:
             used = {}
             for calls in steps[start:start+width]:
                 for key, (size, mask, moe) in calls.items():
@@ -61,7 +61,7 @@ def verification_windows(steps, widths=(2, 4, 8, 16, 32)):
                         routed += total
                         union += added
                     used[key] = before | mask
-        result[width] = dict(windows=count, direct=direct, grouped=grouped,
+        result[width] = dict(windows=len(starts), direct=direct, grouped=grouped,
                              routed_direct=routed, routed_grouped=union)
     return result
 
@@ -128,6 +128,9 @@ def matrix_summary(graphs):
             result[phase].update(adjacent_routed_bytes=comparable, repeated_adjacent_routed_bytes=repeated)
         if phase == "decode":
             result[phase]["verification_windows"] = verification_windows(steps)
+            blocks = verification_windows(steps, aligned=True)
+            if blocks:
+                result[phase]["verification_blocks"] = blocks
     return result
 
 

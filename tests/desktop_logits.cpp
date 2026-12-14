@@ -3,6 +3,7 @@
 #include "llama.h"
 #include "llama-vocab.h"
 #include "ggml-backend.h"
+#include "ggml-cpu.h"
 #include "../src/desktop/structured.hpp"
 #include "../src/desktop/rows.h"
 #include <algorithm>
@@ -93,7 +94,24 @@ constexpr const char * calibration_text =
     "but they spent an hour on the ending. What will they call the song?\n"
     "Un tren sale al amanecer. La ville est encore calme. Der Weg endet am Fluss.\n";
 
-int check(const char * path, int threads, int batch_threads, int verify, int prefix, int continuation, bool calibrate) {
+using Pool = std::unique_ptr<ggml_threadpool, decltype(&ggml_threadpool_free)>;
+
+Pool replay_pool(int threads, const char * mask, bool batch) {
+    auto p = ggml_threadpool_params_default(threads);
+    if (mask) {
+        char * tail = nullptr;
+        const auto bits = std::strtoull(mask, &tail, 0);
+        if (!bits || !tail || *tail) return {nullptr, ggml_threadpool_free};
+        for (int i=0; i<std::min(64, GGML_MAX_N_THREADS); ++i) p.cpumask[i] = (bits >> i) & 1;
+    }
+    p.poll = 0; // match the two-server neural predictor
+    p.strict_cpu = batch && std::getenv("LLMCPU_REPLAY_STRICT");
+    p.paused = !batch;
+    return {ggml_threadpool_new(&p), ggml_threadpool_free};
+}
+
+int check(const char * path, int threads, int batch_threads, int verify, int prefix, int continuation,
+          bool calibrate, bool replay) {
     auto model_options = llama_model_default_params();
     model_options.n_gpu_layers = 0;
     model_options.load_mode = LLAMA_LOAD_MODE_MMAP;
@@ -115,9 +133,16 @@ int check(const char * path, int threads, int batch_threads, int verify, int pre
         params.cb_eval_user_data = &samples;
     }
     if (verify) params.n_rs_seq = std::min(verify-1, 31);
+    Pool decode_pool(nullptr, ggml_threadpool_free), batch_pool(nullptr, ggml_threadpool_free);
     std::unique_ptr<llama_context, decltype(&llama_free)> ctx(
         llama_init_from_model(model.get(), params), llama_free);
     if (!ctx) return 4;
+    if (replay) {
+        batch_pool = replay_pool(batch_threads, std::getenv("LLMCPU_REPLAY_BATCH_MASK"), true);
+        decode_pool = replay_pool(threads, std::getenv("LLMCPU_REPLAY_MASK"), false);
+        if (!batch_pool || !decode_pool) return 4;
+        llama_attach_threadpool(ctx.get(), decode_pool.get(), batch_pool.get());
+    }
     std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
         llama_batch_ext_init(ctx.get()), llama_batch_ext_free);
     if (!batch) return 5;
@@ -131,7 +156,17 @@ int check(const char * path, int threads, int batch_threads, int verify, int pre
     const auto * vocab = llama_model_get_vocab(model.get());
     const int32_t width = llama_vocab_n_tokens(vocab);
     std::vector<llama_token> ids(input.size()+16);
-    const int n = llama_tokenize(vocab, input.data(), int(input.size()), ids.data(), int(ids.size()), true, false);
+    int n;
+    if (replay) {
+        n = prefix+continuation;
+        ids.resize(n);
+        if (std::fread(ids.data(), sizeof(llama_token), n, stdin) != size_t(n) ||
+                std::fgetc(stdin) != EOF || std::ferror(stdin)) return 6;
+        for (auto id : ids) if (id < 0 || id >= width) return 6;
+        std::fprintf(stderr, "llmcpu replay %d %d\n", prefix, continuation);
+    } else {
+        n = llama_tokenize(vocab, input.data(), int(input.size()), ids.data(), int(ids.size()), true, false);
+    }
     std::vector<int> steps;
     if (calibrate) {
         if (n < 32) return 6;
@@ -195,27 +230,29 @@ int check(const char * path, int threads, int batch_threads, int verify, int pre
 } // namespace
 
 int main(int argc, char ** argv) {
+    const bool replay = argc == 8 && !std::strcmp(argv[7], "--replay");
     const bool calibrate = argc == 5 && !std::strcmp(argv[4], "--screen-basis");
     const bool grammar = argc == 3 && !std::strcmp(argv[2],"--grammar");
     const bool vocab = grammar || (argc == 3 && !std::strcmp(argv[2], "--vocab"));
-    if (argc != 4 && argc != 5 && argc != 6 && argc != 7 && !vocab) {
-        std::fprintf(stderr, "usage: check-desktop-logits MODEL.gguf (THREADS BATCH_THREADS [VERIFY_WIDTH [PREFIX [CONTINUATION]] | --screen-basis] | --vocab | --grammar)\n");
+    if (argc != 4 && argc != 5 && argc != 6 && argc != 7 && !vocab && !replay) {
+        std::fprintf(stderr, "usage: check-desktop-logits MODEL.gguf (THREADS BATCH_THREADS [VERIFY_WIDTH [PREFIX [CONTINUATION [--replay]]] | --screen-basis] | --vocab | --grammar)\n");
         return 2;
     }
 #ifdef _WIN32
     if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 2;
+    if (replay && _setmode(_fileno(stdin), _O_BINARY) == -1) return 2;
 #endif
     const int threads = vocab ? 1 : std::atoi(argv[2]);
     const int batch = vocab ? 1 : std::atoi(argv[3]);
     const int verify = argc >= 5 && !calibrate ? std::atoi(argv[4]) : 0;
     const int prefix = argc >= 6 ? std::atoi(argv[5]) : 0;
-    const int continuation = argc == 7 ? std::atoi(argv[6]) : 64;
+    const int continuation = argc >= 7 ? std::atoi(argv[6]) : 64;
     if (continuation < 1 || continuation > 512 || (argc >= 5 && !calibrate && (verify < 1 || verify > continuation)) ||
         (argc >= 6 && (prefix < 1 || prefix > 8192-continuation))) return 2;
     if (threads < 1 || threads > 256 || batch < 1 || batch > 256) return 2;
     llama_backend_init();
     ggml_backend_load_all();
-    const int code = grammar ? check_grammar(argv[1]) : vocab ? check_vocab(argv[1]) : check(argv[1], threads, batch, verify, prefix, continuation, calibrate);
+    const int code = grammar ? check_grammar(argv[1]) : vocab ? check_vocab(argv[1]) : check(argv[1], threads, batch, verify, prefix, continuation, calibrate, replay);
     llama_backend_free();
     return code;
 }

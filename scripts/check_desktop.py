@@ -1,5 +1,6 @@
 """Hash all vocabulary logits for the same 456 positions with stock and optimized CPU kernels."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -111,7 +112,15 @@ def sampler(name, out, steps):
     path.write_text(json.dumps(data, indent=2)+"\n", encoding="utf-8")
 
 
-def compute(model, engine, verify=None, prefix=None, on_row=None, *, upper=False, palette=False, dense=None, steps=64):
+def replay_bytes(tokens, prefix, steps):
+    if (prefix is None or prefix < 1 or len(tokens) != prefix+steps or
+            any(type(t) is not int or not 0 <= t < 2**20 for t in tokens)):
+        raise ValueError("Replay requires one exact prompt and continuation of valid token IDs")
+    return struct.pack(f"<{len(tokens)}i", *tokens)
+
+
+def compute(model, engine, verify=None, prefix=None, on_row=None, *, upper=False, palette=False, dense=None,
+            steps=64, replay=None):
     backend = "stock" if engine == "stock" else "cpu"
     env = os.environ.copy()
     binary = runtime(backend, None, env).with_name("check-desktop-logits" + (".exe" if os.name == "nt" else ""))
@@ -133,12 +142,21 @@ def compute(model, engine, verify=None, prefix=None, on_row=None, *, upper=False
         if (verify is None or not 1 <= verify <= steps <= 512 or not 1 <= prefix <= 8192-steps):
             raise ValueError("Verification requires a valid width, prefix and continuation within 8192 tokens")
         command.append(str(prefix))
-        if steps != 64:
+        if steps != 64 or replay is not None:
             command.append(str(steps))
     elif steps != 64:
         raise ValueError("Nonstandard verification lengths need an explicit prefix")
-    with tempfile.TemporaryFile() as log:
-        with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=log,
+    with tempfile.TemporaryFile() as log, (tempfile.TemporaryFile() if replay is not None else nullcontext()) as src:
+        if replay is not None:
+            raw = replay_bytes(replay, prefix, steps)
+            src.write(raw)
+            src.seek(0)
+            command.append("--replay")
+            for key, value in (("MASK", mask), ("BATCH_MASK", options["mask"]), ("STRICT", options["strict"])):
+                env.pop("LLMCPU_REPLAY_"+key, None)
+                if value:
+                    env["LLMCPU_REPLAY_"+key] = str(value)
+        with subprocess.Popen(command, env=env, stdin=src, stdout=subprocess.PIPE, stderr=log,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
             try:
                 if prefix is not None:
@@ -160,6 +178,11 @@ def compute(model, engine, verify=None, prefix=None, on_row=None, *, upper=False
                 raise
         log.seek(0)
         evidence = [line for line in log.read().decode(errors="replace").splitlines() if line.startswith("llmcpu ")]
+    if replay is not None:
+        if (evidence.count(f"llmcpu replay {prefix} {steps}") != 1 or prompt != raw[:4*prefix] or
+                values["input_sha256"] != hashlib.sha256(raw[4*prefix:]).hexdigest()):
+            raise RuntimeError("Checker consumed a different token sequence")
+        values.update(mask=mask, batch_mask=options["mask"], strict=options["strict"])
     trace = "\n".join(evidence)
     if backend == "stock":
         if " stock" not in trace or "AVX-VNNI" in trace:
