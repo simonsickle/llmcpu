@@ -165,6 +165,14 @@ The [cache strip](../../src/desktop/cache_attention.inc) uses the same order ins
 
 [FlashAttention](https://arxiv.org/abs/2205.14135) motivates sizing an attention tile to fast memory. [THiS](https://arxiv.org/abs/2612.12722) explores tile-major reuse across sparse query heads. The CPU path here uses the original model's selected cells and never drops an entry based on a guessed attention weight.
 
+### Sharing scales across two tokens
+
+Two tokens can use opposite 128-bit halves of one AVX2 register. For 32 weights per block the [assembly](../../src/desktop/kquants.S) duplicates the first 16 weights into both halves, computes four-byte VNNI sums for each token, then repeats with the second 16 weights. The two inputs share a vector of scale products while keeping each original accumulation and reduction order. Prepared activations take 80 bytes per token per block, down from 96. Four-token checks use two such pairs. A signed activation of −128 takes the original path.
+
+The paired kernels are experimental. `LLMCPU_Q8_DUAL=1` tests two inputs, `2` tests four and `3` tests both. In the [one-guess](layouts-fresh-dual2.md) and [three-guess](layouts-fresh-dual4.md) Qwen4 runs, all 24 pairs matched output IDs, proposed counts and accepted counts. At 32 → 64 the median paired time savings were 1.87% and 0.14%. At 256 → 64 they lost 11 of 12 pairs, with median slowdowns of 3.13% and 2.73%. The default keeps the original layout.
+
+The first experiment also found that the draft carried a hidden vector from the preceding request into position zero. This changed decisions in subsequent drafts even with prompt caching disabled. Both measured binaries clear that row before processing a new sequence. Continuations keep their predecessor. The [request test](../../scripts/check_draft_state.py) compares answers and confidence after alternating prompts.
+
 ### Sequential Q5 and Q8 rows
 
 For a block of signed weights `w` and signed byte activations `x`, use `Σ wx = Σ (w+z)x − z Σ x` with `z=16` for Q5_0 or `128` for Q8_0. Each lane sums four consecutive products. Compute eight activation corrections once for the whole strip of rows. The correction starts at the FP32 bit pattern of 12,582,912 minus the signed offset. AVX-VNNI adds the integer dot directly to these bits. A four-byte signed dot stays within ±65,536. Around 12,582,912 the FP32 spacing is exactly one, so subtracting that constant recovers the signed integer exactly. The same update runs on every block, preserving the FP32 FMA order across blocks and the final eight-lane reduction.

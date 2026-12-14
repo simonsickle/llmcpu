@@ -470,11 +470,18 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         }
         return;
     }
+    // Sharing scales improves a resident dot but can slow a long
+    // prompt with many small experts. Keep the two tests independent.
+    static const int dual=[] {
+        const char * s=std::getenv("LLMCPU_Q8_DUAL");
+        return s && *s>='1' && *s<='3' && !s[1] ? *s-'0' : 0;
+    }();
+    const bool dual4 = q8 && (dual & 2);
     while (grouped && use_offsets && count >= 4 && blocks <= max_blocks && rows >= 16 &&
-           !(q8 ? llmcpu_prepare_q8_dual4(blocks, packed, vectors)
-                 : llmcpu_prepare4_mantissa(blocks, packed, vectors, 16))) {
-        const auto fn = q8 ? llmcpu_q8_dual4 : llmcpu_q5_four;
-        if (q8) {
+           !(dual4 ? llmcpu_prepare_q8_dual4(blocks, packed, vectors)
+                    : llmcpu_prepare4_mantissa(blocks, packed, vectors, q8 ? 128 : 16))) {
+        const auto fn = dual4 ? llmcpu_q8_dual4 : q8 ? llmcpu_q8_four : llmcpu_q5_four;
+        if (dual4) {
             static const bool trace=enabled("Q8_0_dual4");
             (void)trace;
         }
@@ -489,7 +496,7 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         count -= 4;
         vectors += 4;
     }
-    if (q8 && grouped && use_offsets && count == 2 && blocks <= max_blocks && rows >= 16 &&
+    if ((dual & 1) && q8 && grouped && use_offsets && count == 2 && blocks <= max_blocks && rows >= 16 &&
             !llmcpu_prepare_q8_dual2(blocks, packed, vectors)) {
         static const bool trace=enabled("Q8_0_dual2");
         (void)trace;
