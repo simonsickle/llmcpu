@@ -323,7 +323,7 @@ The `--ubatch-size` option sets the maximum prompt microbatch between 1 and 2,04
 | `kv+cache2`, `kv+cache4` or `kv+cache8` | Qwen4 | Share 32 cells across eight prompt tokens and two, four or eight heads. |
 | `long` | Qwen4 | Pack adjacent Q8_0 rows on diagonals for batches of at least 256 tokens, carrying partial sums across wide matrices. |
 | `stream8`, `stream5` and `+ahead` | Qwen4, Inkling | Stream eight-bit rows, five-bit rows on Inkling, or add bounded prefetching. |
-| `records` | Q4_K matrices | Make an extra in-memory copy with 24-bit scale records. This can require many GiB. |
+| `records` or `split` | Q4_K matrices | Make an extra in-memory copy with 24-bit scale records. `split` also pairs two rows per byte for an [exact integer dot product](results/desktop/matrix-methods.md#keeping-the-reduction-order-while-sharing-work). Each variant can require many GiB. |
 | `delta` | Qwen4, Qwen3.8 | Reuse the updated recurrent state for the next key projection. |
 | `streams` or `sigmoid` | Qwen4 | Combine four residual streams. The latter also checks a corrected vector sigmoid against the CPU library. |
 | `depth`, `depth+planes`, `conv`, `pair` | Inkling | Fuse depth attention, change its scratch order, use the four-tap convolution or produce both normalized controller inputs together. |

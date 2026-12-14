@@ -187,7 +187,7 @@ struct mapping {
 
 // Keep the original mapping for prompt products. This optional view is
 // built only for eligible packed tensors and lives exactly as long as the
-// mapping. The byte offset of every weight is identical in both views.
+// mapping. The offset of every matrix is identical in both views.
 void prepare_records(mapping & mem, const std::vector<ggml_tensor *> & tensors, int prefix) {
     const auto * mode = std::getenv("LLMCPU_Q4_RECORDS");
     const bool split = mode && !std::strcmp(mode,"2");
