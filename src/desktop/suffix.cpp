@@ -13,8 +13,24 @@
 // the table at model load, before the first request or after a reload.
 static std::shared_ptr<const llmcpu::DecimalTokens> decimals;
 
+static std::vector<llama_token> splice_tokens(const llama_vocab * vocab, const std::string & text) {
+    std::vector<llama_token> candidate;
+    const int needed = llama_tokenize(vocab,text.data(),int(text.size()),nullptr,0,false,false);
+    if (needed >= -2 || needed < -(1<<18)) return {};
+    candidate.resize(-needed);
+    if (llama_tokenize(vocab,text.data(),int(text.size()),candidate.data(),-needed,false,false) != -needed ||
+        std::any_of(candidate.begin(), candidate.end(), [&](auto id) {
+            return id < 0 || llama_vocab_is_control(vocab,id) || llama_vocab_is_eog(vocab,id);
+        })) {
+        return {};
+    }
+    return candidate;
+}
+
 void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
     candidate.clear();
+    instruction.clear();
+    retry=0;
     prefix = prompt.size();
     if (!ctx || prefix > (1u<<18)) return;
     const auto * kind=std::getenv("LLMCPU_SUFFIX");
@@ -43,20 +59,50 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
         if (request.size() >= 48) break;
         end = start;
     }
-    auto text = series ? RangeForecast::predict(request) : edit(request);
+    auto text = series ? RangeForecast::predict(request) : std::string{};
+    if (!text.empty()) {
+        const auto trimmed=trim(request);
+        const auto pos=std::min(trimmed.find("\n\n"),trimmed.find("\r\n\r\n"));
+        instruction=trimmed.substr(0,pos);
+    } else {
+        // Explicit substitutions are useful even when no table fits.
+        text=edit(request);
+    }
     if (text.empty()) return;
-    const int needed = llama_tokenize(vocab,text.data(),int(text.size()),nullptr,0,false,false);
-    if (needed >= -2 || needed < -(1<<18)) return;
-    candidate.resize(-needed);
-    if (llama_tokenize(vocab,text.data(),int(text.size()),candidate.data(),-needed,false,false) != -needed ||
-        std::any_of(candidate.begin(), candidate.end(), [&](auto id) {
-            return id < 0 || llama_vocab_is_control(vocab,id) || llama_vocab_is_eog(vocab,id);
-        })) {
-        candidate.clear();
+    candidate=splice_tokens(vocab,text);
+    if (candidate.empty()) {
+        instruction.clear();
         return;
     }
     if (std::getenv("LLMCPU_TRACE"))
         std::fprintf(stderr, "llmcpu splice %zu candidate tokens\n",candidate.size());
+}
+
+void llmcpu::Splice::refit(llama_context * ctx, const Tokens & ids, int32_t last) {
+    if (!ctx || instruction.empty() || ids.size()<prefix || aligned(ids,last)) return;
+    const size_t emitted=ids.size()-prefix+1;
+    if (emitted<retry || emitted>(1u<<18)) return;
+    retry=emitted+8; // do not parse a long failed line after every token
+    const auto * vocab=llama_model_get_vocab(llama_get_model(ctx));
+    std::string text;
+    for (size_t j=emitted>1024 ? emitted-1024 : 0; j<emitted; ++j) {
+        const auto id=j+1<emitted ? ids[prefix+j] : last;
+        if (id<0 || llama_vocab_is_control(vocab,id) || llama_vocab_is_eog(vocab,id)) return;
+        char piece[1024];
+        const int count=llama_token_to_piece(vocab,id,piece,sizeof piece,0,false);
+        if (count<0 || text.size()+count>16384) return;
+        text.append(piece,count);
+    }
+    const auto remaining=RangeForecast::remaining(instruction,text);
+    if (remaining.empty()) return;
+    const auto fresh=splice_tokens(vocab,remaining);
+    if (fresh.empty() || emitted+fresh.size()>(1u<<18)) return;
+    // Keep the real, possibly noncanonical, committed tokenization.
+    candidate.assign(ids.begin()+prefix,ids.end());
+    candidate.push_back(last);
+    candidate.insert(candidate.end(),fresh.begin(),fresh.end());
+    if (std::getenv("LLMCPU_TRACE"))
+        std::fprintf(stderr,"llmcpu range update %zu candidate tokens\n",fresh.size());
 }
 
 void llmcpu_prepare_series(llama_context * ctx) {

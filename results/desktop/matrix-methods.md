@@ -225,6 +225,8 @@ For a matching request, the [AVX2 recurrence](../../src/desktop/kquants.S) advan
 
 The complete candidate is tokenized with the target vocabulary. Its endpoint limits how far to speculate. It cannot end generation or override a model decision, including a requested exception that breaks the progression.
 
+A second reference to a number inside the requested interval can mark an exception. The predictor stops its large block before that row. If the output departs from its guess, it can fit four new **completed** rows from the actual answer and resume within the original interval. A partial fifth line must already match the new prediction byte for byte. The planner retains the model’s real token IDs for the committed prefix. An explicit substitution can still supply an edit proposal when the range fit fails.
+
 ## When to stop proposing tokens
 
 [SpecDec++](https://arxiv.org/abs/2405.19715) treats the length as a sequential decision. [SMART](https://arxiv.org/abs/2604.09731) considers the cost of expanding a speculative tree. [Hybrid Spark](https://arxiv.org/abs/2611.05611) considers a choice between generated drafts and an existing sequence. This [desktop controller](../../src/desktop/draft_budget.hpp) uses a single path with at most seven guesses and no trained auxiliary classifier.

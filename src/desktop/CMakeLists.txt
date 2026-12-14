@@ -409,6 +409,7 @@ replace_once(DRAFT_TEXT [=[                this->params.size_n, this->params.siz
     }]=])
 replace_once(DRAFT_TEXT "*dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);" [=[
             if (splice_ctx && dp.temp == 0 && !dp.result_q) {
+                if (!splice.instruction.empty()) splice.refit(splice_ctx,*dp.prompt,dp.id_last);
                 *dp.result = splice.propose(*dp.prompt,dp.id_last,config.size_ngram,config.size_mgram);
                 if (!dp.result->empty()) continue;
             }

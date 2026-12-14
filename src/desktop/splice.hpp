@@ -17,6 +17,8 @@ struct Splice {
     struct Change { View before, after; bool whole; };
     Tokens candidate;
     size_t prefix = 0;
+    std::string instruction;
+    size_t retry = 0;
 
     static bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
     static bool word(char c) {
@@ -135,6 +137,14 @@ struct Splice {
     }
 
     void begin(llama_context * ctx, const Tokens & prompt);
+    void refit(llama_context * ctx, const Tokens & ids, int32_t last);
+
+    bool aligned(const Tokens & ids, int32_t last) const {
+        if (ids.size()<prefix) return false;
+        const size_t offset=ids.size()-prefix;
+        return offset<candidate.size() && candidate[offset]==last &&
+               std::equal(ids.begin()+prefix,ids.end(),candidate.begin());
+    }
 
     // Use committed output as an alignment anchor. An exact start can
     // grow quickly. After a disagreement require a unique match of at
@@ -143,8 +153,7 @@ struct Splice {
         const size_t n = ids.size();
         if (candidate.empty() || !limit || n < prefix || n-prefix < 1) return {};
         const size_t emitted = n-prefix+1;
-        if (emitted <= candidate.size() && candidate[emitted-1] == last &&
-            std::equal(ids.begin()+prefix,ids.end(),candidate.begin())) {
+        if (aligned(ids,last)) {
             const size_t budget = emitted >= 16 ? limit : std::min<size_t>(31,limit);
             const size_t count = std::min(budget,candidate.size()-emitted);
             return {candidate.begin()+emitted,candidate.begin()+emitted+count};

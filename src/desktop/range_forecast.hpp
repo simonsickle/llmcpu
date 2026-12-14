@@ -50,8 +50,23 @@ struct RangeForecast {
 
     // Only an index that advances by one, matches the first requested
     // number and continues in the same direction can set the length.
-    static int horizon(View instruction,const int32_t * last,int fields) {
+    // A later mention of a row inside the requested range can signal an
+    // exception. Stop the large speculative block just before it. Let
+    // the model choose the row, including whether to skip it altogether.
+    static int boundary(View tail,int first,int step,int count) {
+        for (size_t i=0; i<tail.size(); ++i) {
+            if (!digit(tail[i]) || (i && Splice::word(tail[i-1]))) continue;
+            View after=tail.substr(i);
+            const int value=decimal(after);
+            if (value<0 || (!after.empty() && Splice::word(after.front()))) continue;
+            const int distance=step*(value-first);
+            if (distance>=0 && distance<count) count=distance;
+        }
+        return count;
+    }
+    static int horizon(View instruction,const int32_t * last,int fields,bool resume) {
         int count=0;
+        int safe=max_rows;
         for (size_t i=0; i<instruction.size(); ++i) {
             if (!digit(instruction[i]) || (i && Splice::word(instruction[i-1]))) continue;
             View tail=instruction.substr(i);
@@ -66,16 +81,20 @@ struct RangeForecast {
             if (n>max_rows) continue;
             for (int k=0; k<fields; ++k) {
                 const int step=last[k]-last[k-lanes];
-                if (std::abs(step)!=1 || last[k]+step!=start || (end-start)*step<0 ||
+                const int next=last[k]+step;
+                if (std::abs(step)!=1 || (resume ? (next-start)*step<0 : next!=start) ||
+                    (end-next)*step<0 ||
                     last[k-lanes]-last[k-2*lanes]!=step) continue;
-                if (count && count!=n) return 0;
-                count=n;
+                const int length=1+(end-next)*step;
+                if (count && count!=length) return 0;
+                count=length;
+                safe=std::min(safe,boundary(tail,next,step,length));
             }
         }
-        return count;
+        return std::min(count,safe);
     }
 
-    static std::string predict(View request) {
+    static std::string predict(View request,bool resume=false) {
         if (request.size()>(1u<<20)) return {};
         request=Splice::trim(request);
         const auto split=std::min(request.find("\n\n"),request.find("\r\n\r\n"));
@@ -108,7 +127,7 @@ struct RangeForecast {
                     padded[k]=std::max(padded[k],rows[j].widths[k]);
             }
         }
-        const int n=horizon(instruction,sample+3*lanes,shape.fields);
+        const int n=horizon(instruction,sample+3*lanes,shape.fields,resume);
         if (!n) return {};
         const int degree=llmcpu_period(lanes,sample);
         if (!degree) return {};
@@ -129,9 +148,22 @@ struct RangeForecast {
         }
         if (std::getenv("LLMCPU_TRACE")) {
             std::fprintf(stderr,"llmcpu finite differences AVX2 %d %d\n",degree,lanes);
-            std::fprintf(stderr,"llmcpu requested range AVX2 %d %d\n",n,shape.fields);
+            std::fprintf(stderr,"llmcpu %s range AVX2 %d %d\n",resume ? "refitted" : "requested",n,shape.fields);
         }
         return out;
+    }
+
+    // Re-estimate all column recurrences from complete committed lines.
+    // A partially emitted line must agree byte for byte before resuming.
+    static std::string remaining(View instruction,View emitted) {
+        const auto lf=emitted.rfind('\n');
+        if (lf==View::npos || instruction.empty() || instruction.size()>4096 || emitted.size()>16384) return {};
+        auto full=predict(std::string(instruction)+"\n\n"+std::string(emitted.substr(0,lf)),true);
+        const auto partial=emitted.substr(lf+1);
+        if (partial.empty()) return full;
+        if (full.size()<=partial.size() || full.compare(0,partial.size(),partial)!=0) return {};
+        full.erase(0,partial.size());
+        return full;
     }
 };
 } // namespace llmcpu

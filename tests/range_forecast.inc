@@ -51,6 +51,24 @@ static void check_range_forecast() {
     forecast("Continue 5 to 999999\n\n1\n2\n3\n4","");
     forecast("Continue 5 to 9\n\n1,4\n2,3\n3,2\n4,1","");
     forecast("Continue 5 through 6\n\n1,2,3,4,5,6,7,8,9\n2,2,3,4,5,6,7,8,9\n3,2,3,4,5,6,7,8,9\n4,2,3,4,5,6,7,8,9","");
+    forecast("Rows 5 to 13 but revise entry 8.\n\n1\n2\n3\n4","5\n6\n7");
+    forecast("Rows 6 to 1, note 3 and 4.\n\n10\n9\n8\n7","6\n5");
+    forecast("Rows 5 to 9, skip 5.\n\n1\n2\n3\n4","");
+    forecast("Rows 5 to 9, use v6a.\n\n1\n2\n3\n4","5\n6\n7\n8\n9");
+    auto refit=[](std::string_view request,std::string_view generated,std::string_view wanted) {
+        if (F::remaining(request,generated)!=wanted) {
+            std::fprintf(stderr,"Committed sequence refit failed\n");
+            std::exit(1);
+        }
+    };
+    refit("Rows 5 to 13, skip 8.","7,14\n9,16\n10,18\n11,20\n12,22\n13,","24");
+    refit("Rows 5 to 13, skip 8.","9,16\n10,18\n11,20\n12,22\n13,2","4");
+    refit("Rows 5 to 13, skip 8.","9,16\n10,18\n11,20\n12,22\n13,3","");
+    refit("Rows 5 to 13, skip 8.","7,14\n9,16\n10,18\n11,20\n","");
+    refit("Rows 5 to 13, skip 8.","10,18\n11,20\n12,22\n13,24\n","");
+    refit("Rows 9 to 1. Change 7.","006\r\n005\r\n004\r\n003\r\n","002\r\n001");
+    refit("Rows 5 through 21.","1\n2\n3\n4\n5\n6\n","7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21");
+    refit("Rows 5 to 13.","1,2\n2,4\n3,6\n","");
     if (!valid || !rejected) std::exit(1);
     std::printf("AVX2 range forecasts passed, %u within range and %u rejected.\n",valid,rejected);
 }
