@@ -28,6 +28,7 @@ import bench_rewrite
 import bench_ranges
 import bench_replay
 import bench_switch
+import bench_shared
 import check_desktop
 import check_draft_state as fresh_state
 import profile_codes
@@ -1233,6 +1234,49 @@ class ChatSession(unittest.TestCase):
 
 
 class Pools(unittest.TestCase):
+    def test_shared_cores_rejects_unavailable_sessions(self):
+        # Reject early without checking a model or starting any subprocess.
+        for group,backend,server in ((0,"cpu",None),(10,"cpu",None),(True,"cpu",None),
+                                     (1,"stock",None),(1,"cuda",None),(1,"cpu","external")):
+            with self.assertRaisesRegex(ValueError,"share-cores"):
+                with local.running(None,backend,8,2048,server,share_cores=group):
+                    self.fail("unexpected launch")
+        with patch.object(local.os,"name","posix"), self.assertRaisesRegex(ValueError,"share-cores"):
+            with local.running(None,"cpu",8,2048,share_cores=1):
+                self.fail("unexpected launch")
+
+    def test_shared_cores_needs_overlapping_identical_requests_and_active_groups(self):
+        import copy
+        sessions = [dict(threads=8,mask="0x5555",batch={},weights="packed",group=g,
+                         trace=[f"llmcpu shared cores group {g}","llmcpu shared cores acquired"])
+                    for g in bench_shared.GROUPS]
+
+        def pair(mode):
+            offset = 1.1 if mode == "serial" else .01
+            return dict(mode=mode,pair_s=offset+1.,runs=[
+                dict(ttft_s=.4,wall_s=1.,offset_s=start,input_sha256=str(i)*64,
+                     output_sha256=str(i+2)*64,timings=dict(prompt_n=8+i,predicted_n=3,predicted_per_second=4.))
+                for i,start in enumerate([0.,offset])])
+
+        result = dict(name="qwen4",model=local.MODELS["qwen4"],sessions=sessions,inputs=[8,9],steps=3,
+                      rounds=2,trials=[[pair(m) for m in bench_shared.order(i)] for i in range(2)])
+        self.assertIn("| serial | 400.0 / 400.0 | 4.00 / 4.00 | 1.000 / 1.000 | 2.100 |",
+                      bench_shared.render(result))
+        for key,value in (("ttft_s",1.01),("output_sha256","b"*64),("offset_s",1.1),("input_sha256","a"*64)):
+            altered = copy.deepcopy(result)
+            pair_data = altered["trials"][0][1]
+            pair_data["runs"][1][key] = value
+            if key == "offset_s":
+                pair_data["pair_s"] = 2.1
+            with self.assertRaises(ValueError):
+                bench_shared.validate(altered)
+        for trace in (["llmcpu shared cores acquired"],["llmcpu shared cores group 2"],
+                      [*sessions[2]["trace"],"llmcpu shared cores wait failed"]):
+            with self.assertRaises(ValueError):
+                bench_shared.validate(dict(result,sessions=[*sessions[:2],dict(sessions[2],trace=trace)]))
+        for i in range(0,6,2):
+            self.assertEqual(bench_shared.order(i),bench_shared.order(i+1)[::-1])
+
     def test_streamed_budget_uses_bytes_per_second_and_inverse_rate(self):
         seconds, allowed, gap = report_profile.streamed_budget(3_000_000_000, 100, 125, 1000)
         self.assertAlmostEqual(seconds, 8e-6)

@@ -28,3 +28,54 @@ static inline int llmcpu_read_word(struct ggml_threadpool * tp, atomic_int * p) 
 #endif
     return atomic_load_explicit(p, memory_order_relaxed);
 }
+
+// A separate CPU server can have workers pinned to exactly these same
+// logical processors. The operating system may time-slice the two sets
+// while each set waits on the other members of its own barrier. Park
+// just the coordinator of the next graph *before* it wakes any workers.
+// The mutex contains no model state and its lifetime is one pool handle.
+#if defined(_WIN32) && !defined(GGML_USE_OPENMP)
+static void * llmcpu_gate_open(void) {
+    const char * group = getenv("LLMCPU_SHARED_GROUP");
+    const char * stock = getenv("LLMCPU_STOCK");
+    if (!group || !group[0] || group[1] || group[0]<'1' || group[0]>'9' ||
+        !stock || strcmp(stock,"0")) return NULL;
+    char name[] = "Local\\llmcpu-graph-0";
+    name[sizeof(name)-2] = group[0];
+    HANDLE gate = CreateMutexA(NULL, FALSE, name);
+    if (!gate) fprintf(stderr,"llmcpu shared cores unavailable\n");
+    else if (getenv("LLMCPU_TRACE")) fprintf(stderr,"llmcpu shared cores group %c\n",group[0]);
+    return gate;
+}
+
+static void llmcpu_gate_close(struct ggml_threadpool * tp) {
+    if (tp->llmcpu_gate) {
+        CloseHandle((HANDLE)tp->llmcpu_gate);
+        tp->llmcpu_gate = NULL;
+    }
+}
+
+static bool llmcpu_gate_enter(struct ggml_threadpool * tp, int n_threads) {
+    if (!tp->llmcpu_gate || n_threads<=1) return false;
+    const DWORD result=WaitForSingleObject((HANDLE)tp->llmcpu_gate,30000);
+    // A terminated owner leaves no partially shared state to recover.
+    if (result==WAIT_OBJECT_0 || result==WAIT_ABANDONED) {
+        if (!tp->llmcpu_gate_seen) {
+            tp->llmcpu_gate_seen = true;
+            if (getenv("LLMCPU_TRACE")) fprintf(stderr,"llmcpu shared cores acquired\n");
+        }
+        return true;
+    }
+    // Coordination is optional. Don't repeatedly wait on a stuck peer.
+    fprintf(stderr,"llmcpu shared cores wait failed\n");
+    llmcpu_gate_close(tp);
+    return false;
+}
+
+static void llmcpu_gate_leave(struct ggml_threadpool * tp) {
+    if (!ReleaseMutex((HANDLE)tp->llmcpu_gate)) {
+        fprintf(stderr,"llmcpu shared cores release failed\n");
+        llmcpu_gate_close(tp);
+    }
+}
+#endif

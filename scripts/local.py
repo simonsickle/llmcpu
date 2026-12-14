@@ -484,9 +484,14 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False,
-            tuned_ops=False):
+            tuned_ops=False, share_cores=None):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
+    env.pop("LLMCPU_SHARED_GROUP", None)
+    if share_cores is not None:
+        if os.name != "nt" or backend != "cpu" or server or type(share_cores) is not int or not 1 <= share_cores <= 9:
+            raise ValueError("Use --share-cores 1 through 9 with the bundled Windows CPU runtime.")
+        env["LLMCPU_SHARED_GROUP"] = str(share_cores)
     cuda_sequence = backend == "cuda" and draft == "extrapolate" and not server
     binary = cuda_verifier(env) if cuda_sequence else runtime(backend, server, env)
     lossless_options(model, backend, env, server=server, upper=lossless_floats, palette=palette_experts,
@@ -734,11 +739,12 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     draft_args = draft_options(model, draft, draft_tokens, draft_min, draft_span)
     client.projection = projection_options(env, model, backend, server, draft, draft_args,
                                            draft_rank, draft_candidates, draft_keep, draft_recent)
-    if neural and tuned_host():
+    if share_cores or (neural and tuned_host()):
         # The other graph may need the very same cores. Busy-waiting on
         # both pools at every handoff costs more than waking the workers.
-        cmd += ["--poll", "0", "--poll-batch", "0", "--spec-draft-threads", "8",
-                "--spec-draft-threads-batch", "8"]
+        cmd += ["--poll", "0", "--poll-batch", "0"]
+    if neural and tuned_host():
+        cmd += ["--spec-draft-threads", "8", "--spec-draft-threads-batch", "8"]
     cmd += draft_args
     cmd += load_args
     # A real first prompt already warms the model. Keep launch measurements
@@ -1013,6 +1019,8 @@ def main():
                    help="Use the greedy AVX2 scan only on the target during neural drafting")
     p.add_argument("--draft-min", type=int, default=SUFFIX_MIN, help="Minimum exact match before the optional shorter consensus search")
     p.add_argument("--draft-p-min", type=float, help="Minimum proposal confidence for MTP or DSpark")
+    p.add_argument("--share-cores", metavar="GROUP", type=int, choices=range(1,10),
+                   help="Take turns on overlapping CPU cores with other Windows sessions in group 1-9")
     p.add_argument("--low-latency", action="store_true",
                    help="Use tuned CPU kernels, prepared local tables and target-verified drafting when available")
     p.add_argument("--tuned-ops", action="store_true",
@@ -1177,7 +1185,7 @@ def main():
                 draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                 one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=screen, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
                 grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan,
-                draft_adaptive=args.draft_adaptive, fast_prefill=args.fast_prefill, tuned_ops=args.tuned_ops,
+                draft_adaptive=args.draft_adaptive, fast_prefill=args.fast_prefill, tuned_ops=args.tuned_ops, share_cores=args.share_cores,
                 lossless_floats=upper, palette_experts=palette, dense_layout=dense,
                 batch_mask=args.batch_mask, batch_min=args.batch_min, expert_rows=args.expert_rows,
                 matrix_rows=args.matrix_rows, expert_strip=args.expert_strip,
@@ -1206,7 +1214,7 @@ def main():
                                   draft_p_min=args.draft_p_min, draft_joint=args.draft_joint, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                                   projection=client.projection, ubatch_size=client.ubatch_size,
                                   screen_vocab=client.screen_vocab, screen_balance=args.screen_balance, screen_quad=args.screen_quad, draft_adaptive=args.draft_adaptive,
-                                  fast_prefill=client.fast_prefill, operators=client.operators, low_latency=args.low_latency,
+                                  fast_prefill=client.fast_prefill, operators=client.operators, low_latency=args.low_latency, share_cores=args.share_cores,
                                   lossless_floats=client.lossless_floats, palette_experts=client.palette_experts,
                                   dense_layout=client.dense_layout,
                                   ctx=args.ctx, server=client.binary.parent.name, weights=client.weights, **result)))

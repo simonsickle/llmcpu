@@ -93,6 +93,17 @@ To measure your own prompt, use the raw completion benchmark. It warms the serve
 
 Override CPU placement with `--threads`, `--mask`, `--batch-threads`, `--batch-mask` and `--batch-min`. Use `--mask 0` for OS scheduling. The affinity masks depend on processor numbering. `--expert-rows` changes the number of neurons per queued task. Within a task, `--expert-strip` controls how many rows to revisit for consecutive tokens routed to the same expert. `--matrix-rows` changes the task size for supported row-major dense products. Zero disables the corresponding subdivision.
 
+**Run more than one CPU session on the same cores.** On Windows, use the same `--share-cores` number in each cooperating terminal. Workers on overlapping affinity masks can spend seconds waiting for their teammates to get CPU time. With this option, a server waits before it wakes its workers for a multi-threaded graph. Each server keeps its own prompts, model state and token history.
+
+```powershell
+# In the first terminal
+.\llmcpu.ps1 qwen4 --low-latency --share-cores 1
+# In a second terminal
+.\llmcpu.ps1 inkling2 --low-latency --share-cores 1
+```
+
+The group number can be 1 through 9. It selects a Windows session-local mutex. Different numbers can run concurrently, which is useful on disjoint CPU masks. Both idle pools use zero polling. The mutex is released at the end of a graph, including failed graphs. If the owner exits unexpectedly, the next server can continue. A failed or 30-second wait disables coordination on that pool. An unrelated application or a server without this flag can still compete for CPU time.
+
 The [cache measurements](results/desktop/cache.md) illustrate the effect. A Qwen4 Q4_K gate projection with 2,048 inputs uses 1,152 bytes per output neuron. A 32-row strip occupies 36 KiB of weights. Eight 2,304-input Inkling rows occupy 10.125 KiB. Activations, scales and partial sums take additional space. The presets use the elapsed times of complete requests. The 32 MiB of L2 is split among eight P-cores and four E-core clusters. The shared L3 holds 36 MiB. A decode pass uses gigabytes of weights, so reuse across several inputs in one matrix operation matters more than retaining weights until the next token. The [operator profiler](scripts/report_profile.py) also simulates reuse between matrix calls. [Research on hybrid CPU scheduling](https://arxiv.org/abs/2411.19542) and [separate prompt and decode optimization](https://arxiv.org/abs/2507.18454) informed the worker experiments. All thresholds here come from this machine.
 
 **Use local SSD space for fast starts.** Preparing a model converts selected tensors to the runtime's interleaved row layout once, without requantization. Retain the original GGUFs. The optional files live in `models\.llmcpu\`, separate from all model downloads. Preparation hashes the sources and packs, then publishes the completed directory. Quick launches check file identity, length and modification time. Use `--verify` for a full content check. A changed source selects a different cache directory. Remove an unwanted pack only when its model is closed.

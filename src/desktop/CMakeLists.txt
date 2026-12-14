@@ -348,6 +348,33 @@ replace_once(MATMUL_TEXT "atomic_load_explicit(&tp->abort, memory_order_relaxed)
 replace_once(MATMUL_TEXT "int n_graph   = atomic_load_explicit(&threadpool->n_graph, memory_order_relaxed);"
     "int n_graph   = llmcpu_read_word(threadpool, &threadpool->n_graph);")
 
+# Optional cooperation between CPU-only processes on the same Windows
+# desktop. Acquire outside the worker team and release after the final
+# barrier, even when graph execution returned an error.
+if(WIN32)
+    replace_once(MATMUL_TEXT "    int llmcpu_sync;"
+        "    int llmcpu_sync;\n    void * llmcpu_gate;\n    bool llmcpu_gate_seen;")
+    replace_once(MATMUL_TEXT "        threadpool->llmcpu_sync = llmcpu_sync_mode();" [=[
+        threadpool->llmcpu_sync = llmcpu_sync_mode();
+#ifndef GGML_USE_OPENMP
+        threadpool->llmcpu_gate = llmcpu_gate_open();
+        threadpool->llmcpu_gate_seen = false;
+#endif
+]=])
+    replace_once(MATMUL_TEXT "    ggml_cond_destroy(&threadpool->cond);" [=[
+    ggml_cond_destroy(&threadpool->cond);
+    llmcpu_gate_close(threadpool);
+]=])
+    replace_once(MATMUL_TEXT "    ggml_graph_compute_kickoff(threadpool, n_threads);" [=[
+    const bool held = llmcpu_gate_enter(threadpool,n_threads);
+    ggml_graph_compute_kickoff(threadpool, n_threads);
+]=])
+    replace_once(MATMUL_TEXT "    // This is a work thread too\n    ggml_graph_compute_thread(&threadpool->workers[0]);" [=[
+    ggml_graph_compute_thread(&threadpool->workers[0]);
+    if (held) llmcpu_gate_leave(threadpool);
+]=])
+endif()
+
 # Right after ggml's activation-quantization barrier, before it tries its
 # own SGEMM. The chunk counter is already initialized by the main worker.
 set(MARKER "#if GGML_USE_LLAMAFILE\n    if (!params->use_ref && src1->type != vec_dot_type) {")
