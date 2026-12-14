@@ -171,7 +171,7 @@ Two tokens can use opposite 128-bit halves of one AVX2 register. For 32 weights 
 
 The paired kernels are experimental. `LLMCPU_Q8_DUAL=1` tests two inputs, `2` tests four and `3` tests both. In the [one-guess](layouts-fresh-dual2.md) and [three-guess](layouts-fresh-dual4.md) Qwen4 runs, all 24 pairs matched output IDs, proposed counts and accepted counts. At 32 → 64 the median paired time savings were 1.87% and 0.14%. At 256 → 64 they lost 11 of 12 pairs, with median slowdowns of 3.13% and 2.73%. The default keeps the original layout.
 
-The first experiment also found that the draft carried a hidden vector from the preceding request into position zero. This changed decisions in subsequent drafts even with prompt caching disabled. Both measured binaries clear that row before processing a new sequence. Continuations keep their predecessor. The [request test](../../scripts/check_draft_state.py) compares answers and confidence after alternating prompts.
+The first experiment also found that the draft carried a hidden vector from the preceding request into position zero. This changed decisions in subsequent drafts even with prompt caching disabled. Both measured binaries clear that row before processing a new sequence. Continuations keep their predecessor. The [request test](../../scripts/check_draft_state.py) found repeatable answer hashes, counts and confidence at six decimal places across [932 windows on 40 requests](draft-state.md), covering both Qwen models with full and recent vocabularies.
 
 ### Sequential Q5 and Q8 rows
 
