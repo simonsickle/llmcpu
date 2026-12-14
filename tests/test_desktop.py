@@ -1990,6 +1990,25 @@ class ReversibleWeights(unittest.TestCase):
             bench.operator_description(records + [dict(engine="cpu-auto")])
         self.assertEqual(bench.operator_description([dict(engine="cpu")]), [])
 
+    def test_grouped_bf16_needs_tables_and_full_group_kernels(self):
+        opts = dict(model="qwen4", transpose_mtp=3, bf12=True)
+        table = ["llmcpu mapped dense BF16 130 matrices, 285278560 bytes"]
+        pair = ["llmcpu BF16 lookup pair AVX2"]
+        triple = ["llmcpu BF16 lookup triple AVX2"]
+        check_verification.bf12_dispatch("qwen4",[],1,False,False)
+        for width, kernels in ((2,pair),(3,triple),(4,pair),(5,pair+triple),(6,triple),
+                               (7,pair+triple),(8,pair+triple)):
+            kinds = bench_layouts.data_modes(dict(opts,transpose_mtp=width-1))
+            self.assertEqual(kinds,["cpu-transpose","cpu-bf12-group"])
+            check_verification.bf12_dispatch("qwen4",table,width,True,False)
+            check_verification.bf12_dispatch("qwen4",table+kernels,width,True,True)
+            for lines in ([],kernels,table+kernels[:-1],table+kernels*2,table*2+kernels):
+                with self.assertRaises(ValueError):
+                    check_verification.bf12_dispatch("qwen4",lines,width,True,True)
+        for change in (dict(transpose_mtp=None),dict(model="qwen38"),dict(twin=True),dict(sliced=True)):
+            with self.assertRaises(ValueError):
+                bench_layouts.data_modes(dict(opts,**change))
+
     def test_sliced_q8_products_need_their_own_dispatch(self):
         trace = ["llmcpu Q8_0_slice AVX-VNNI"]
         opts = dict(model="qwen4", transpose_mtp=3, sliced=True)

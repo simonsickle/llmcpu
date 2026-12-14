@@ -50,13 +50,35 @@ def twin_dispatch(name, lines, width, mode):
         raise ValueError("Missing or unexpected two-row Q8_0 kernel")
 
 
+def bf12_dispatch(name, lines, width, mapped, active):
+    bound = [s for s in lines if s.startswith("llmcpu mapped dense BF16 ")]
+    if (type(mapped) != bool or type(active) != bool or len(bound) != int(mapped)
+            or mapped and (name != "qwen4" or not re.fullmatch(
+                r"llmcpu mapped dense BF16 [1-9]\d* matrices, [1-9]\d* bytes",bound[0]))
+            or active and (not mapped or not 2 <= width <= 64)):
+        raise ValueError("Missing or unexpected mapped BF16 tables")
+    kernels = [s for s in lines if s.startswith("llmcpu BF16 lookup ")]
+    pair, triple = "llmcpu BF16 lookup pair AVX2", "llmcpu BF16 lookup triple AVX2"
+    # Four is computed as two pairs. A final short verification group
+    # can also use the other kernel. Require every full-width kernel.
+    required = set()
+    if active:
+        if width % 3:
+            required.add(pair)
+        if width >= 3 and width != 4:
+            required.add(triple)
+    if (not required.issubset(kernels) or len(kernels) != len(set(kernels))
+            or any(not active or s not in (pair,triple) for s in kernels)):
+        raise ValueError("Missing or unexpected grouped BF16 lookup")
+
+
 def slice_dispatch(name, lines, width, sliced):
     if (type(sliced) != bool or (sliced and (name != "qwen4" or not 3 <= width <= 8))
             or lines.count("llmcpu Q8_0_slice AVX-VNNI") != int(sliced)):
         raise ValueError("Missing or unexpected carried Q8 activation slices")
 
 
-def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=False, transpose=False, twin=0, sliced=False):
+def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=False, transpose=False, twin=0, sliced=False, bf12=False):
     model = local.resolve_model(name)
     runs = []
     reference = []
@@ -64,18 +86,20 @@ def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=Fa
         options = {"LLMCPU_STABLE": str(mask), "LLMCPU_Q4_PIPE": "8" if pipe and width>1 else "0"}
         options.update(LLMCPU_Q8_TRANSPOSE=str(TRANSPOSE_BITS[width]) if transpose and width>1 else "0",
                        LLMCPU_Q8_DUAL="0", LLMCPU_Q8_TWIN=str(twin if width>1 else 0),
-                       LLMCPU_Q8_SLICE=str(int(sliced and width>1)))
+                       LLMCPU_Q8_SLICE=str(int(sliced and width>1)),
+                       LLMCPU_BF12_GROUP="3" if bf12 and width>1 else "0")
         if grouped_kv:
             options.update(LLMCPU_GROUPED_KV="1" if width > 1 else "0",
                            LLMCPU_VERIFY_BATCH="2", LLMCPU_PRIVATE_KV="2")
         with patch.dict(os.environ, options):
             record, rows = check_desktop.compute(model, "tuned", width, prefix,
-                                                 dense="q8d" if paired and width>1 else None)
+                                                 dense=("bf16" if bf12 else "q8d" if paired else None) if width>1 else None)
         pipe_dispatch(name,record["evidence"],width,pipe and width>1)
         transpose_dispatch(name,record["evidence"],width,"transpose" if transpose and width>1 else None)
         twin_dispatch(name,record["evidence"],width,twin if width>1 else 0)
         slice_dispatch(name,record["evidence"],width,sliced and width>1)
         paired_dispatch(name,record["evidence"],paired and width>1)
+        bf12_dispatch(name,record["evidence"],width,bf12 and width>1,bf12 and width>1)
         if mask and f"llmcpu verification order {mask}" not in record["evidence"]:
             raise ValueError("Requested verification order was never selected")
         if grouped_kv and (("llmcpu grouped KV F16C" in record["evidence"]) != (width>1)):
@@ -90,7 +114,7 @@ def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=Fa
               f"changed rows {len(logits)}/64, top IDs {len(tops)}/64", flush=True)
         runs.append(dict(group=width, order=mask, different_top_positions=tops, different_logit_rows=logits,
                          **record))
-    return dict(name=name, model=model.name, prefix=prefix, runs=runs, grouped_kv=grouped_kv, paired=paired, pipe=pipe, transpose=transpose, twin=twin, sliced=sliced)
+    return dict(name=name, model=model.name, prefix=prefix, runs=runs, grouped_kv=grouped_kv, paired=paired, pipe=pipe, transpose=transpose, twin=twin, sliced=sliced, bf12=bf12)
 
 
 def report(folder):
@@ -105,7 +129,7 @@ def report(folder):
              "It cannot prove that every possible generation will be identical.", "",
              "| Model | Prefix | Group width | Order | Scores compared | Changed vectors | Changed top IDs |",
              "|---|---:|---:|---|---:|---:|---:|"]
-    grouped = paired = pipe = transpose = twin = sliced = None
+    grouped = paired = pipe = transpose = twin = sliced = bf12 = None
     for path in sorted(folder.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         name, prefix, runs = data["name"], data["prefix"], data["runs"]
@@ -118,6 +142,11 @@ def report(folder):
                 lines[2:2] = ["Verification interleaves activation vectors in one or two panels and shares "
                               "one scale vector over the stripes in each panel. The direct reference "
                               "uses unmodified single-token Q8_0 products.", ""]
+            bf12 = data.get("bf12",False)
+            if bf12:
+                lines[2:2] = ["The verifier looks up the high byte of each BF16 weight and reuses the "
+                              "reconstructed value across two or three columns. The one-token path reads "
+                              "the original GGUF without a sidecar.", ""]
             sliced = data.get("sliced",False)
             if sliced:
                 lines[2:2] = ["P-cores split wide Q8_0 products into passes over up to 27 KiB of inputs. "
@@ -140,6 +169,9 @@ def report(folder):
                               "shares each FP16 key and value across two or three FP32 query heads. "
                               "Eligible multi-token runs use the larger worker pool and private "
                               "reduction with the reference partition boundaries.", ""]
+        if (type(data.get("bf12",False)) != bool or bf12 != data.get("bf12",False)
+                or bf12 and (transpose or pipe or paired or grouped)):
+            raise ValueError("Do not mix BF16 lookup with other checks")
         if paired != data.get("paired",False):
             raise ValueError("Cannot combine paired and ordinary Q8_0 checks")
         if transpose != data.get("transpose",False) or (transpose and (paired or grouped or pipe)):
@@ -166,6 +198,9 @@ def report(folder):
             transpose_dispatch(name,r["evidence"],r["group"],"transpose" if transpose and r["group"]>1 else None)
             twin_dispatch(name,r["evidence"],r["group"],twin if r["group"]>1 else 0)
             slice_dispatch(name,r["evidence"],r["group"],sliced and r["group"]>1)
+            bf12_dispatch(name,r["evidence"],r["group"],bf12 and r["group"]>1,bf12 and r["group"]>1)
+            if bf12 and r["group"]>1 and r["order"]!=15:
+                raise ValueError("BF16 lookup requires ordered reduction")
             if transpose and r["group"]>1 and r["order"]!=15:
                 raise ValueError("Transposed verification requires ordered reduction")
             pipe_dispatch(name,r["evidence"],r["group"],pipe and r["group"]>1)
@@ -201,6 +236,7 @@ if __name__ == "__main__":
     p.add_argument("--prefixes", type=int, nargs="+", default=[32, 248, 509])
     p.add_argument("--widths", type=int, nargs="+", default=[4, 8, 32])
     p.add_argument("--masks", type=int, nargs="+", default=[0, 15])
+    p.add_argument("--bf12", action="store_true", help="Check grouped BF16 lookup on Qwen4 against original weights")
     p.add_argument("--sliced", action="store_true", help="Check wide Q8_0 inputs on P-cores with --transpose --widths 3 through 8")
     p.add_argument("--twin", type=int, choices=[1,2], default=0, help="Check the two-row Q8_0 path with --transpose --widths 4")
     p.add_argument("--transpose", action="store_true", help="Check transposed Qwen4 activations at widths 2 through 8")
@@ -213,6 +249,8 @@ if __name__ == "__main__":
     if args.report:
         args.report.write_text(report(args.out), encoding="utf-8")
     else:
+        if args.bf12 and (args.models!=["qwen4"] or args.pipe or args.grouped_kv or args.paired or args.transpose):
+            p.error("Use --bf12 with Qwen4 alone and no other layout flags")
         if args.pipe and (args.models != ["qwen4"] or max(args.widths)>8):
             p.error("Joined experts require Qwen4 and --widths between 2 and 8")
         if args.sliced and (not args.transpose or args.twin or min(args.widths)<3):
@@ -222,7 +260,7 @@ if __name__ == "__main__":
         if args.transpose and (args.grouped_kv or args.paired or args.pipe or args.models != ["qwen4"]
                                or set(args.widths)-TRANSPOSE_BITS.keys()):
             p.error("Use --transpose with Qwen4 alone and --widths between 2 and 8")
-        if args.grouped_kv or args.paired or args.pipe or args.transpose:
+        if args.grouped_kv or args.paired or args.pipe or args.transpose or args.bf12:
             args.masks = [15]
         if args.paired and args.models != ["qwen4"]:
             p.error("Paired Q8_0 panels require Qwen4 alone")
@@ -238,5 +276,5 @@ if __name__ == "__main__":
                 file = args.out / f"{model}-p{prefix:03d}.json"
                 if file.exists():
                     raise FileExistsError(file)
-                result = compare(model, prefix, args.widths, args.masks, args.grouped_kv, args.paired, args.pipe, args.transpose, args.twin, args.sliced)
+                result = compare(model, prefix, args.widths, args.masks, args.grouped_kv, args.paired, args.pipe, args.transpose, args.twin, args.sliced, args.bf12)
                 file.write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")

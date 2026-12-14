@@ -47,6 +47,9 @@ def data_modes(data):
     if data.get("build_mtp") is not None and (not data.get("builds") or data.get("model") != "qwen4" or
                                                data["build_mtp"] not in (1, 3)):
         raise ValueError("Use one or three Qwen4 MTP guesses with a saved CPU build")
+    if data.get("bf12") and (data.get("sliced") or data.get("twin") or
+                             data.get("transpose_mtp") not in range(1,8)):
+        raise ValueError("Use BF16 verification lookup with one to seven guesses and no other comparisons")
     if data.get("sliced") and (data.get("twin") or data.get("transpose_mtp") not in range(2,8)):
         raise ValueError("Choose two through seven guesses for the sliced comparison")
     if data.get("twin") and data.get("transpose_mtp")!=3:
@@ -66,6 +69,8 @@ def data_modes(data):
                 any(data.get(k) for k in ("builds","draft_q40","q5","dense","combined","tiles","routed",
                                           "diagonal","core_groups","panels","operators","vocabulary","prefetch"))):
             raise ValueError("Use one to seven Qwen4 guesses to compare activation layouts")
+        if data.get("bf12"):
+            return ["cpu-transpose", "cpu-bf12-group"]
         if data.get("sliced"):
             return ["cpu-transpose", "cpu-sliced"]
         if data.get("twin"):
@@ -184,12 +189,19 @@ def validate(data):
         elif data.get("trim_mtp"):
             trim_evidence(kind,item,data["trim_mtp"])
         elif data.get("transpose_mtp"):
-            from check_verification import transpose_dispatch, twin_dispatch, slice_dispatch
+            from check_verification import bf12_dispatch, transpose_dispatch, twin_dispatch, slice_dispatch
             guesses=data["transpose_mtp"]
-            layout = "transpose" if kind in TWIN_MODES or kind=="cpu-sliced" else "dual" if kind=="cpu-dual" else None
+            layout = "transpose" if kind in TWIN_MODES or kind in ("cpu-sliced","cpu-bf12-group") else "dual" if kind=="cpu-dual" else None
             transpose_dispatch("qwen4",lines,guesses+1,layout)
             twin_dispatch("qwen4",lines,guesses+1,TWIN_MODES.get(kind,0))
             slice_dispatch("qwen4",lines,guesses+1,kind=="cpu-sliced")
+            if data.get("bf12"):
+                bf12_dispatch("qwen4",lines,guesses+1,True,kind=="cpu-bf12-group")
+                # A full run of accepted groups need not invoke the
+                # single-column dot. Both controls map the same table.
+                plain = [s for s in lines if not s.startswith(("llmcpu mapped dense BF16 ",
+                         "llmcpu BF16 high-byte lookup AVX2", "llmcpu BF16 lookup "))]
+                item = dict(item,evidence=plain)
             draft_evidence("recent",kind,item,guesses)
         elif data.get("pipe_mtp"):
             draft_evidence("recent",kind,item,data["pipe_mtp"],pipe=True)
@@ -258,6 +270,8 @@ def run(name, args):
     if guesses is not None:
         data["build_mtp"] = guesses
         draft = "recent"
+    if getattr(args, "bf12", False):
+        data["bf12"] = True
     if getattr(args, "sliced", False):
         data["sliced"] = True
     if getattr(args, "twin", False):
@@ -292,9 +306,12 @@ def run(name, args):
                 from check_verification import TRANSPOSE_BITS
                 mode=str(TRANSPOSE_BITS[guesses+1])
                 os.environ["LLMCPU_Q8_DUAL"] = mode if kind=="cpu-dual" else "0"
-                os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind in TWIN_MODES or kind=="cpu-sliced" else "0"
+                os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind in TWIN_MODES or kind in ("cpu-sliced","cpu-bf12-group") else "0"
                 os.environ["LLMCPU_Q8_TWIN"] = str(TWIN_MODES.get(kind,0))
                 os.environ["LLMCPU_Q8_SLICE"] = "1" if kind=="cpu-sliced" else "0"
+                if data.get("bf12"):
+                    dense = "bf16"
+                    os.environ["LLMCPU_BF12_GROUP"] = "3" if kind=="cpu-bf12-group" else "0"
             if data.get("trim_mtp"):
                 os.environ["LLMCPU_Q8_TRANSPOSE"] = str(TRIM_MASKS[kind])
             if kind == "cpu-pipe":
@@ -413,6 +430,14 @@ def render(files):
                  "Transpose shares a weight load between two panels with independent scale vectors. ") +
                 "Output tokens and both proposal and "
                 "acceptance counts must agree in every trial.")
+    if any(d.get("bf12") for d in records):
+        if not all(d.get("bf12") for d in records):
+            raise ValueError("Separate BF16 lookup and activation comparisons")
+        title = f"Qwen4 BF16 verification with up to {limit} guesses"
+        note = ("Both servers map the high-byte tables and transpose the same Q8_0 activations. "
+                "The control uses compact weights for individual BF16 products where applicable. "
+                "Group also shares each decoded vector between two or three positions during "
+                "verification. Every output token, proposal count and acceptance count must agree.")
     if any(d.get("sliced") for d in records):
         if not all(d.get("sliced") for d in records):
             raise ValueError("Separate sliced and ordinary comparisons")
@@ -527,6 +552,7 @@ if __name__ == "__main__":
     vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
     p.add_argument("--build-mtp", type=int, choices=[1, 3], help="Use a fixed Qwen4 MTP limit on both builds")
     vocab.add_argument("--trim-mtp", type=int, choices=[7,15], help="Compare Q8_0 layouts with cost-based Qwen4 verification lengths")
+    p.add_argument("--bf12", action="store_true", help="Compare BF16 lookup with --transpose-mtp 1 through 7")
     p.add_argument("--sliced", action="store_true", help="Compare wide Q8 panels with --transpose-mtp 2 through 7")
     p.add_argument("--twin", action="store_true", help="Compare two-row loops with --transpose-mtp 3")
     vocab.add_argument("--transpose-mtp", type=int, choices=range(1,8), help="Compare Q8_0 activation layouts with up to seven Qwen4 guesses")
