@@ -30,7 +30,7 @@ For a fresh server, the very first short Paris answer in this experiment took **
 * **Several tokens at once.** The target model checks proposed tokens before returning them. The [ordered verification tests](verification-private.md) and [longer spans](verification-private-long.md) compare every tested position to sequential CPU evaluation. A predictable edit can amortize weight reads across many accepted tokens. Ordinary conversation may waste the same work on rejected tokens.
 * **Changed arithmetic.** Prompt reductions that change summation order are explicitly optional. A small error in a score can select a different expert or token and change the rest of an answer.
 
-Separate experiments measured [Inkling's depth, convolution, normalization and controller kernels](layouts-ctrlmix.md) and [Qwen4's recurrent update](layouts-delta.md). For example, the combined Inkling kernels brought 1,024 → 64 from 10.94 to 9.05 seconds. Gains from separate trials do not add together. Each comparison lists its own controls.
+Separate experiments measured [Inkling's depth, convolution, normalization and controller kernels](layouts-ctrlmix.md) and [Qwen4's recurrent update](layouts-delta.md). For example, the combined Inkling kernels brought 1,024 → 64 from 10.94 to 9.05 seconds. In a separate [Qwen4 gate experiment](layouts-hyper.md), normalization, pipelined recurrence and the guarded vector gate together reduced median time for 1,024 → 8 from 5.05 to 4.55 seconds. All eight pairs were faster and the [full score checks](lossless-hyper.md) matched. The gate alone had a much smaller effect and needed 121–133 ms of initialization. Gains from separate trials do not add together. Each comparison lists its own controls.
 
 ## Where memory helps
 
