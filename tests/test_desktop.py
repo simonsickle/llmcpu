@@ -29,6 +29,7 @@ import bench_ranges
 import bench_replay
 import bench_switch
 import check_desktop
+import check_draft_state as fresh_state
 import check_lossless
 import prepare_dense as dense
 import prepare_palette as palette
@@ -1854,6 +1855,29 @@ class ReversibleWeights(unittest.TestCase):
                     bench_layouts.draft_evidence(method, "cpu", wrong)
             with self.assertRaises(ValueError):
                 bench_layouts.draft_evidence(method, "cpu-q40", base)
+
+    def test_mtp_request_boundaries_match_window_by_window(self):
+        sample = dict(inputs=256, outputs=8, prompt_sha256="f"*64, output_sha256="a"*64,
+                      offered=6, accepted=4, cache_n=0)
+        rows = [dict(sample, inputs=n, prompt_sha256=str(n%10)*64) for n in fresh_state.ORDER]
+        lines = []
+        for i, _ in enumerate(rows):
+            lines += [fresh_state.MARKER, f"llmcpu window 3 1 0.420000 {i+1} 19000",
+                      f"llmcpu window 3 3 1.000000 132 {i+3}"]
+        data = dict(model="qwen4", scope="recent", steps=8, limit=3, requests=rows, trace=lines)
+        self.assertIn("20 / 30", fresh_state.report([data]))
+        with self.assertRaises(ValueError):
+            fresh_state.report([data, data])
+        for change in (dict(outputs=6), dict(offered=5), dict(accepted=3), dict(cache_n=1),
+                       dict(output_sha256="d"*64), dict(prompt_sha256="e"*64), dict(inputs=256)):
+            with patch.dict(rows[-1], change), self.assertRaises(ValueError):
+                fresh_state.validate(data)
+        for trace in (lines[:-1], lines[1:], lines+[fresh_state.MARKER],
+                      lines[:-1]+["llmcpu window 3 3 0.999900 132 123"],
+                      lines[:-1]+["llmcpu window 3 4 0.200000 1 1"],
+                      lines[:-1]+["llmcpu window 3 3 nan 1 1"]):
+            with self.assertRaises(ValueError):
+                fresh_state.validate(dict(data, trace=trace))
 
     def test_same_settings_across_two_binaries(self):
         base = dict(sha256="a"*64, batch={}, threads=8, mask=None, checkpoints_disabled=True,
