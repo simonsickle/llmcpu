@@ -197,6 +197,12 @@ Inspired by [NanoSpec](https://arxiv.org/abs/2605.26444), this version uses a ro
 
 Q4_0 uses whole eight-row groups. Q6_K can refine a single row. The [draft head](../../src/desktop/projection.cpp) sorts and deduplicates the IDs, splits the work by the number of dot products and fills the gaps with negative infinity. The history is cleared at the start of each request. No candidate list is learned from other users or saved on disk. The approximation can miss a draft winner. The full target checks every proposal, so the cost of a poor list is extra work and fewer accepted tokens. The shadow test measures this separately from time to a complete answer.
 
+### Reusing the list inside a block predictor
+
+Inkling 2 DSpark projects 2,304 features against 201,024 physical rows, then adds a 256-feature correction at each of the proposed positions. The correction depends on the preceding token and has only 200,058 rows. Both matrices use Q6_K. Their common logical IDs form one sorted list. The AVX2 page selector handles the final partial page. The base projection also scores the anchor. Workers mask the unused rows including physical padding and use the original quantized dot for each selected ID.
+
+The check computes both complete products, verifies the identities and bit patterns of all retained rows independently, and passes the full scores onward. During timing the shortlist can change the prediction and every subsequent correction in a block. The target model still decides what reaches the user. This option assumes the bundled single-request, greedy CPU runner.
+
 ## Selecting experts without sorting every score
 
 For the two sparse models the router chooses eight experts out of 128 or 256. Arrange the scores in eight columns and take each column's maximum. Let `b` be the smallest of these maxima. At least eight distinct rows have scores at least `b`. No score strictly below `b` can belong to the top eight, even when the best scores are all in one column. The same argument applies with 16 columns for a ten-ID draft selection.

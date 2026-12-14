@@ -285,13 +285,15 @@ def draft_options(model, kind, count, minimum=SUFFIX_MIN):
 def projection_options(env, model, backend, server, draft, options, rank, candidates, keep, recent=False):
     env.pop("LLMCPU_DRAFT_PROJECTION", None)
     env.pop("LLMCPU_DRAFT_RECENT", None)
+    env.pop("LLMCPU_DSPARK_RECENT", None)
     if rank is None and not recent:
         if candidates is not None or keep is not None:
             raise ValueError("Choose --draft-rank for candidates or --draft-rank/--draft-recent for a reserved prefix.")
         return None
-    if (server or backend != "cpu" or model.name not in (MODELS["qwen4"], MODELS["qwen38"]) or
-            draft not in ("mtp", "hybrid")):
-        raise ValueError("A draft projection requires the bundled CPU runtime and a Qwen MTP head.")
+    spark = recent and model.name == MODELS["inkling2"] and draft in ("dspark","hybrid")
+    mtp = model.name in (MODELS["qwen4"], MODELS["qwen38"]) and draft in ("mtp","hybrid")
+    if server or backend != "cpu" or not (spark or mtp):
+        raise ValueError("Use the bundled CPU runtime with Qwen MTP or recent candidates with Inkling DSpark.")
     source = Path(options[options.index("--spec-draft-model")+1]) if "--spec-draft-model" in options else model
     n = candidates if candidates is not None else 1024
     common = keep if keep is not None else 4096
@@ -302,6 +304,8 @@ def projection_options(env, model, backend, server, draft, options, rank, candid
             raise ValueError("Use --draft-recent without --draft-rank or --draft-candidates.")
         env.pop("LLMCPU_MTP_VOCAB",None)
         env["LLMCPU_DRAFT_RECENT"] = str(common)
+        if spark:
+            env["LLMCPU_DSPARK_RECENT"] = "1"
         return dict(recent=True,keep=common)
     path = prepare_projection.verify(source, rank)
     env["LLMCPU_DRAFT_PROJECTION"] = str(path)
@@ -926,7 +930,7 @@ def main():
     p.add_argument("--draft-joint", type=float, help="Stop extending a neural draft below this cumulative confidence")
     discovery = p.add_mutually_exclusive_group()
     discovery.add_argument("--draft-recent", action="store_true",
-                           help="Choose Qwen draft candidates from this request and recent target logits")
+                           help="Choose Qwen or Inkling draft candidates from this request and recent target logits")
     discovery.add_argument("--draft-rank", type=int, choices=prepare_projection.RANKS,
                    help="Use a prepared low-rank search in the Qwen prediction head only")
     p.add_argument("--draft-candidates", type=int, help="Number of projected candidates to rescore (Q4 uses 8-row groups)")

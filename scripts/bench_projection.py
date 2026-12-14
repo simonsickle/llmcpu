@@ -1,4 +1,4 @@
-"""Check and time alternative MTP projections while the target keeps its full vocabulary."""
+"""Check and time MTP and DSpark projections while the target keeps its full vocabulary."""
 import argparse
 import json
 import os
@@ -46,13 +46,40 @@ def coverage(lines):
                 fixed=sum(x[4] for x in samples), additional=sum(x[0] == 1 and not x[4] for x in samples))
 
 
+def spark_coverage(lines):
+    # Each block has an additional base column for the committed anchor.
+    groups = {2304: [], 256: []}
+    for line in lines:
+        if not line.startswith("llmcpu DSpark check "):
+            continue
+        width, kept, diff, hit = map(int, line.split()[3:])
+        if (width not in groups or hit not in (-1,0,1) or
+                not 512 <= kept <= 200058 or not 0 <= diff <= kept):
+            raise ValueError("Invalid DSpark score comparison")
+        groups[width].append((kept,diff,hit))
+    base, bias = groups.values()
+    blocks = len(base)-len(bias)
+    if not (blocks > 0 and blocks <= len(bias) <= 7*blocks):
+        raise ValueError("Missing DSpark projection or anchor")
+    both = base+bias
+    return dict(tests=blocks, base=len(base), bias=len(bias),
+                base_kept=sum(k for k,_,_ in base), bias_kept=sum(k for k,_,_ in bias),
+                kept=sum(k for k,_,_ in both), different=sum(d for _,d,_ in both))
+
+
 def validate_shadow(record):
-    tests = coverage(record["evidence"])
+    spark = record.get("name") == "inkling2"
+    tests = (spark_coverage if spark else coverage)(record["evidence"])
     responses = [record["first_chat"], *(t for case in record["cases"] for t in case["trials"])]
     # Truncation at EOS or at the output budget may drop proposals. Each
     # pass must still emit at least one token and can use at most n_max
     # projections. This also catches repeated reports by graph workers.
     bound = record["draft_tokens"] * sum(t["timings"]["predicted_n"] for t in responses)
+    if spark:
+        offered = sum(t["timings"].get("draft_n",0) for t in responses)
+        bound //= record["draft_tokens"]
+        if tests["bias"] < offered or tests["different"]:
+            raise ValueError("Incomplete or unequal DSpark scores")
     if tests["tests"] > bound or tests != record["coverage"]:
         raise ValueError("Inconsistent shadow step count or coverage summary")
     return tests
@@ -63,12 +90,21 @@ def check_recent(record):
     if not settings or not settings.get("recent"):
         raise ValueError("Missing request-local MTP settings")
     lines = record["evidence"]
+    if record.get("name") == "inkling2":
+        bench.evidence("cpu-recent",lines)
+        if any(f"llmcpu DSpark recent AVX2 {settings['keep']} {layout}" not in lines
+               for layout in ("2304 201024","256 200058")):
+            raise ValueError("Missing DSpark candidate evidence")
+        return
     if ("llmcpu recent target logits AVX2" not in lines or
             not any(f"llmcpu recent MTP AVX2 {settings['keep']} prefix, {tile} per tile" in lines for tile in (1,8))):
         raise ValueError("Missing recent target selection or MTP dispatch evidence")
 
 
 def run(name, rank, check, args):
+    spark = name=="inkling2"
+    if spark and rank not in (0,-2):
+        raise ValueError("Use --ranks 0 -2 to compare the full and recent Inkling heads.")
     model = local.resolve_model(name)
     th, mask = local.cpu_options(model, None, None)
     flags = {"LLMCPU_PROJECTION_CHECK": "1"} if check else {}
@@ -80,7 +116,7 @@ def run(name, rank, check, args):
     if rank == -2:
         settings = dict(draft_recent=True, draft_keep=args.keep)
     with patch.dict(os.environ, flags), local.running(
-            model, "cpu", th, 4096, mask=mask, bench=True, draft="mtp", draft_tokens=args.draft_tokens,
+            model, "cpu", th, 4096, mask=mask, bench=True, draft="dspark" if spark else "mtp", draft_tokens=args.draft_tokens,
             extra=["-lv", "4"], **settings) as client:
         chat = local.chat(client, [dict(role="user", content=bench.QUESTION)], 256, display=False, cache=False)
         if chat["finish"] != "stop" or chat["text"].strip().lower().rstrip(".") != "paris":
@@ -103,7 +139,7 @@ def run(name, rank, check, args):
         raise ValueError("No projection evidence")
     if rank == -1 and not any("MTP shortlist 32768" in line for line in client.evidence):
         raise ValueError("No shortlist evidence")
-    stats = coverage(client.evidence) if check else None
+    stats = (spark_coverage if spark else coverage)(client.evidence) if check else None
     if stats:
         print(f"{name} rank {rank} {stats}", flush=True)
     result = dict(name=name, model=model.name, rank=rank, shadow=check, coverage=stats, draft_tokens=args.draft_tokens,
@@ -140,7 +176,9 @@ def report(folder):
              "| Model | Rank | Rows per step | Reserved | Fixed | Beyond fixed | Included / steps | Coverage | Different scores |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     tables = []
-    for name in ("qwen4", "qwen38"):
+    if not any(folder.glob("qwen*.json")):
+        lines = lines[:2]
+    for name in ("qwen4", "qwen38", "inkling2"):
         records = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob(f"{name}-*.json"))]
         if not records:
             continue
@@ -152,6 +190,18 @@ def report(folder):
                 check_recent(r)
             if r["shadow"]:
                 c = validate_shadow(r)
+                if name=="inkling2":
+                    lines += ["", "## Inkling 2 DSpark", "",
+                              "The draft shares one recent candidate list across two projections. The first "
+                              "also scores the anchor. The other corrects each prediction based on the preceding "
+                              "token. The check uses the full scores as inputs to later operations. "
+                              "The target still verifies each guess against its complete vocabulary.", "",
+                              f"Across {c['tests']:,} blocks, the check compared {c['base_kept']:,} base scores "
+                              f"from {c['base']:,} columns and {c['bias_kept']:,} Markov corrections from "
+                              f"{c['bias']:,} columns. It found {c['different']:,} bitwise differences. "
+                              "This test covers the retained rows only. A token outside the list can win "
+                              "the original draft, changing its proposals and the time to finish.", ""]
+                    continue
                 unique = c["tests"]-c["ambiguous"]
                 rate = f"{c['hits']/unique:.1%}" if unique else "—"
                 label = "Recent" if r["rank"] == -2 else r["rank"]
@@ -188,7 +238,7 @@ def report(folder):
                               f"{wall:.3f} | {a['median']['wall_s']/wall:.2f}× | {accepted}/{offered} | {same}/{len(ts)} |")
     if tables:
         lines += ["", "Timing runs disable the shadow comparison and use a fresh, uncached prompt each time. "
-                  "Times are medians in seconds. Speedup and ID agreement use the full MTP draft as reference. "
+                  "Times are medians in seconds. Speedup and ID agreement use the full draft as reference. "
                   "An exact retained score does not imply that the shortlist contains every winner.", "",
                   "| Model | Head | Input → output | TTFT | End | Speedup | Accepted | Same output IDs |",
                   "|---|---|---|---:|---:|---:|---:|---:|", *tables]
@@ -199,7 +249,7 @@ def report(folder):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("models", nargs="+", choices=["qwen4", "qwen38"])
+    p.add_argument("models", nargs="+", choices=["qwen4", "qwen38", "inkling2"])
     p.add_argument("--ranks", type=int, nargs="+", choices=[-2, -1, 0, *RANKS], default=[0, -1, 128, 256, 512],
                    help="0 for full draft, -1 for static shortlist, -2 for recent target candidates, positive for low rank")
     p.add_argument("--check", action="store_true", help="Retain full draft results and record projection coverage")

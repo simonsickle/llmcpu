@@ -1,4 +1,4 @@
-// Candidate search for one-token MTP graphs. Only the draft reads this
+// Candidate search for MTP and DSpark prediction graphs. Only the draft reads this
 // approximation. Candidate scores are re-evaluated with the original
 // quantized head. The target still verifies every position normally.
 #include "repack.h"
@@ -167,6 +167,69 @@ void recent_score(ggml_tensor * dst, int ith, int nth, void * opaque) {
     }
 }
 
+// The Inkling prediction model uses the same token IDs for two
+// projections. Its first matrix has physical padding, the recurrent
+// correction does not. Never ask either matrix for a row past its end.
+void spark_score(ggml_tensor * dst,int ith,int nth,void * opaque) {
+    const auto * head=static_cast<const ggml_tensor *>(opaque);
+    const auto select=std::atomic_load(&current);
+    const int width=int(head->ne[0]), rows=int(head->ne[1]);
+    const bool active=select && select->vocab==200058 && rows>=select->vocab;
+    const int total=active ? select->count(1) : rows;
+    const int begin=total*ith/nth, end=total*(ith+1)/nth;
+    if (begin==end) return;
+    if (active && !ith && std::getenv("LLMCPU_TRACE")) {
+        static thread_local int reported=0;
+        const int bit=width==256 ? 1 : 2;
+        if (!(reported&bit)) {
+            reported|=bit;
+            std::fprintf(stderr,"llmcpu DSpark recent AVX2 %d %d %d\n",select->keep,width,rows);
+        }
+    }
+    for (int column=0; column<dst->ne[1]; ++column) {
+        const auto * x=static_cast<const float *>(dst->src[0]->data)+size_t(column)*width;
+        auto * out=static_cast<float *>(dst->data)+size_t(column)*rows;
+        const Rescore rescore(head,x,out);
+        if (!active) {
+            rescore(begin,end-begin);
+            continue;
+        }
+        // Every worker owns a disjoint slice of real scores and the
+        // gaps between them. The last also masks any physical padding.
+        const int start=begin ? select->row(begin,1) : 0;
+        const int stop=end==total ? rows : select->row(end,1);
+        std::fill(out+start,out+stop,-INFINITY);
+        for (int i=begin; i<end; ++i) rescore(select->row(i,1),1);
+    }
+}
+
+void spark_check(ggml_tensor * dst,int ith,int,void * opaque) {
+    if (ith) return;
+    const auto * head=static_cast<const ggml_tensor *>(opaque);
+    const auto * subset=static_cast<const float *>(dst->src[0]->data);
+    const auto * full=static_cast<const float *>(dst->src[1]->data);
+    const auto select=std::atomic_load(&current);
+    for (int j=0; j<dst->ne[1]; ++j) {
+        int kept=0, different=0;
+        for (int i=0; i<dst->ne[0]; ++i) {
+            if (subset[i]==-INFINITY) continue;
+            ++kept;
+            if (std::memcmp(full+i,subset+i,sizeof(float))) ++different;
+        }
+        if (select && select->vocab==200058) {
+            GGML_ASSERT(kept==select->count(1));
+            for (int i=0; i<kept; ++i) GGML_ASSERT(subset[select->row(i,1)]!=-INFINITY);
+            const int best=llmcpu_unique_max(select->vocab,full);
+            std::fprintf(stderr,"llmcpu DSpark check %d %d %d %d\n",int(head->ne[0]),kept,different,
+                         best<0 ? -1 : int(subset[best]!=-INFINITY));
+        }
+        subset+=dst->ne[0];
+        full+=dst->ne[0];
+    }
+    // Feed the full scores back to the Markov chain and sampler.
+    std::memcpy(dst->data,dst->src[1]->data,ggml_nbytes(dst));
+}
+
 void score(ggml_tensor * dst, int ith, int nth, void * opaque) {
     const auto & s = get_search();
     const auto * projection = static_cast<const float *>(dst->src[0]->data);
@@ -244,12 +307,36 @@ void compare(ggml_tensor * dst, int ith, int, void *) {
 }
 } // namespace
 
+// Restrict only the local greedy DSpark graph on the supported Inkling
+// layout. Differently shaped, offloaded, adapter and training graphs
+// retain their original projections.
+ggml_tensor * llmcpu_dspark_projection(ggml_context * ctx,ggml_tensor * head,ggml_tensor * input) {
+    if (!std::getenv("LLMCPU_DSPARK_RECENT") || recent_prefix()<0 || !head || !input ||
+        !head->buffer || !head->data || head->op!=GGML_OP_NONE || head->view_src ||
+        head->type!=GGML_TYPE_Q6_K || input->type!=GGML_TYPE_F32 ||
+        !ggml_is_contiguous(input) || !ggml_is_matrix(input) || !ggml_is_matrix(head) ||
+        !ggml_is_contiguous(head) || head->ne[0]!=input->ne[0] ||
+        input->ne[1]<1 || input->ne[1]>8) return nullptr;
+    const bool correction=head->ne[0]==256 && head->ne[1]==200058;
+    const bool base=head->ne[0]==2304 && head->ne[1]==201024;
+    if (!base && !correction) return nullptr;
+    const char * type=ggml_backend_buffer_name(head->buffer);
+    if (std::strcmp(type,"CPU_Mapped") && std::strcmp(type,"CPU")) return nullptr;
+    auto * scores=ggml_custom_4d(ctx,GGML_TYPE_F32,head->ne[1],input->ne[1],1,1,
+                                 &input,1,spark_score,GGML_N_TASKS_MAX,head);
+    if (!std::getenv("LLMCPU_PROJECTION_CHECK")) return scores;
+    ggml_tensor * refs[]={scores,ggml_mul_mat(ctx,head,input)};
+    return ggml_custom_4d(ctx,GGML_TYPE_F32,head->ne[1],input->ne[1],1,1,
+                          refs,2,spark_check,1,head);
+}
+
 void llmcpu_recent_begin(llama_context * target) {
     const int prefix=recent_prefix();
     if (prefix<0) return;
     std::atomic_store(&current,std::shared_ptr<const llmcpu::RecentRows>{});
     observer.target=nullptr;
-    if (target && observer.history.reset(llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(target))),prefix))
+    if (target && observer.history.reset(llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(target))),prefix,
+                                         std::getenv("LLMCPU_DSPARK_RECENT")!=nullptr))
         observer.target=target;
 }
 

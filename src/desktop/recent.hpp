@@ -42,9 +42,9 @@ struct RecentHistory {
     std::array<std::array<int,picks>,rounds> history{};
     int vocab=0, keep=0, used=0, cursor=0;
 
-    bool reset(int n, int prefix) {
+    bool reset(int n, int prefix, bool raw=false) {
         *this={};
-        if (n<2*cols || n>cols*cols || n%8 || prefix<0 || prefix%8 ||
+        if (n<2*cols || n>cols*cols || (!raw && n%8) || prefix<0 || prefix%8 ||
             prefix>n-512-cols) return false;
         vocab=n;
         keep=prefix;
@@ -100,6 +100,9 @@ struct RecentHistory {
         for (int j=0; j<used; ++j) for (int id : history[j]) add(id);
         std::sort(ids.begin(),ids.end());
         ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
+        // Inkling has a partial final page and a non-tiled Q6_K head.
+        // Never make the last 512 control slots straddle a packed tile.
+        if (vocab%8) return out;
         for (int id : ids) if (out.tiled.empty() || out.tiled.back()!=(id&~7))
             out.tiled.push_back(id&~7);
         return out;

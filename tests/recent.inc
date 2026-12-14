@@ -2,9 +2,10 @@ static void check_recent_pages() {
     using Recent=llmcpu::RecentHistory;
     std::mt19937 r(711);
     Recent history;
-    for (int n : {2048, 5440, 248320, 1048576}) for (int keep : {0,8,512,4096}) {
+    for (int n : {2048, 5440, 200058, 248320, 1048576}) for (int keep : {0,8,512,4096}) {
         if (n<keep+1536) continue;
-        if (!history.reset(n,keep)) std::exit(2);
+        if (n%8 && history.reset(n,keep)) std::exit(2);
+        if (!history.reset(n,keep,n%8!=0)) std::exit(2);
         std::vector<float> logits(n+1);
         Recent::Page want,got;
         want.fill(INT32_MIN);
@@ -37,6 +38,10 @@ static void check_recent_pages() {
             chosen[keep+c+(want[c]&1023)*1024]=true;
         }
         for (int group : {1,8}) {
+            if (n%group) {
+                if (!ids.tiled.empty()) std::exit(2);
+                continue;
+            }
             int pos=0;
             for (int j=0; j<n; j+=group) {
                 if (!std::count(chosen.begin()+j,chosen.begin()+j+group,true)) continue;
@@ -44,7 +49,7 @@ static void check_recent_pages() {
             }
             if (ids.count(group)!=pos || ids.row(pos,group)!=n) std::exit(2);
         }
-        if (!history.reset(n,keep) || history.build({},-1).count(1)!=keep+512) std::exit(2);
+        if (!history.reset(n,keep,n%8!=0) || history.build({},-1).count(1)!=keep+512) std::exit(2);
     }
     history.reset(8192,0);
     std::vector<float> scores(8192,-10.f);

@@ -154,8 +154,10 @@ def evidence(engine, lines, model=None):
         recent, budget, _ = PROPOSALS[engine]
         if ("llmcpu draft cost window" in lines)!=budget:
             raise ValueError("Unexpected cost-based draft window")
-        if ("llmcpu recent target logits AVX2" in lines)!=recent or any(
-                s.startswith("llmcpu recent MTP AVX2 ") for s in lines)!=recent:
+        mtp = any(s.startswith("llmcpu recent MTP AVX2 ") for s in lines)
+        spark = [s for s in lines if s.startswith("llmcpu DSpark recent AVX2 ")]
+        if (("llmcpu recent target logits AVX2" in lines)!=recent or (mtp or bool(spark))!=recent or
+                (spark and (mtp or {s.rsplit(" ",2)[-2] for s in spark}!={"2304","256"}))):
             raise ValueError("Unexpected recent draft candidate set")
     if engine=="cpu-extrapolate" and "llmcpu sequence drafter" not in lines:
         raise ValueError("No evidence of the sequence drafter")
@@ -379,8 +381,6 @@ def main():
     p.add_argument("--out", type=Path, default=ROOT / "local-runs" / time.strftime("latency-%Y%m%d-%H%M%S"))
     args = p.parse_args()
     if PROPOSALS.keys() & set(args.engines):
-        if ("inkling2" in args.models and any(PROPOSALS.get(e,(False,))[0] for e in args.engines)):
-            p.error("Recent target vocabulary rows require a Qwen MTP head.")
         if any(v is not None for v in (args.draft_rank,args.draft_joint,args.draft_tokens,args.draft_candidates,
                                         args.draft_p_min,args.draft_keep)) or args.draft_adaptive:
             p.error("The named draft comparisons use their own lengths and acceptance settings.")

@@ -60,12 +60,15 @@ def load_run(path):
         recent,budget,cap=PROPOSALS[engine]
         if (record.get("draft_budget")!=budget or record.get("draft") not in ("mtp","dspark") or
                 bool((record.get("projection") or {}).get("recent"))!=recent or
-                record.get("draft_tokens")!=(cap or 3)):
+                record.get("draft_tokens")!=(cap or (4 if record["draft"]=="dspark" else 3))):
             raise ValueError(f"Inconsistent neural window or candidate set in {path}")
     if record.get("projection"):
         config=record["projection"]
         if config.get("recent"):
-            if engine not in PROPOSALS or f"recent MTP AVX2 {config['keep']} prefix," not in evidence:
+            expected = ([f"llmcpu DSpark recent AVX2 {config['keep']} {layout}"
+                         for layout in ("2304 201024","256 200058")] if record.get("draft")=="dspark"
+                        else [f"recent MTP AVX2 {config['keep']} prefix,"])
+            if engine not in PROPOSALS or any(x not in evidence for x in expected):
                 raise ValueError(f"Missing recent candidate evidence in {path}")
         elif f"llmcpu MTP projection rank {config['rank']}," not in evidence:
             raise ValueError(f"Missing low-rank projection evidence in {path}")

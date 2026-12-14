@@ -554,6 +554,7 @@ replace_once(DRAFT_TEXT [=[const llama_token id = cur_p->data[0].id;
             }
 
             if (result.size() < (size_t) params.n_min) {]=])
+include(dspark.cmake)
 set(PRIVATE_DRAFT "${CMAKE_CURRENT_BINARY_DIR}/desktop-speculative.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_DRAFT}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/recent.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/draft.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/splice.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/consensus.hpp\"\n#include <cstring>\nextern \"C\" int llmcpu_unique_max(int, const float *);\n@DRAFT_TEXT@" @ONLY)
 set_source_files_properties("${DRAFT}" TARGET_DIRECTORY llama-common PROPERTIES HEADER_FILE_ONLY TRUE)

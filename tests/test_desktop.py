@@ -459,6 +459,28 @@ class Evidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.evidence(name, lines)
 
+    def test_dspark_requires_anchor_and_checks_both_candidate_matrices(self):
+        prefix="llmcpu DSpark check "
+        base=prefix+"2304 4200 0 1"
+        bias=prefix+"256 4200 0 0"
+        lines=[base]*5+[bias]*4
+        stats=bench_projection.spark_coverage(lines)
+        self.assertEqual(stats,dict(tests=1,base=5,bias=4,base_kept=21000,
+                                    bias_kept=16800,kept=37800,different=0))
+        report=dict(name="inkling2",cases=[],draft_tokens=4,coverage=stats,evidence=lines,
+                    first_chat=dict(timings=dict(predicted_n=6,draft_n=4)))
+        self.assertEqual(bench_projection.validate_shadow(report),stats)
+        for incomplete in ([],[base],[bias],lines[1:],[base]*9+[bias]*8,
+                           [base]*2+[prefix+"512 4200 0 0"], [base]*2+[prefix+"256 200059 0 1"]):
+            with self.assertRaises(ValueError):
+                bench_projection.spark_coverage(incomplete)
+        with self.assertRaises(ValueError):
+            bench_projection.validate_shadow(dict(report,first_chat=dict(timings=dict(predicted_n=6,draft_n=5))))
+        changed=lines[1:]+[prefix+"2304 4200 1 1"]
+        with self.assertRaises(ValueError):
+            bench_projection.validate_shadow(dict(report,evidence=changed,
+                                                    coverage=bench_projection.spark_coverage(changed)))
+
     def test_projection_coverage_counts_only_unique_winners(self):
         lines = ["llmcpu projection check 1 700 0 0 0", "llmcpu projection check 0 800 3 0 1",
                  "llmcpu projection check -1 600 0 0 0", "llmcpu MTP KV catch-up"]
@@ -2362,6 +2384,15 @@ class Screen(unittest.TestCase):
             read(engine="cpu-seven",draft_budget=False,evidence=trace[:1],projection=None)
             read(engine="cpu-budget",evidence=trace[:2],projection=None)
             read(engine="cpu-recent",draft_budget=False,draft_tokens=3,evidence=trace[:1]+trace[2:])
+            spark=trace[:-1]+["llmcpu DSpark recent AVX2 4096 2304 201024",
+                              "llmcpu DSpark recent AVX2 4096 256 200058"]
+            ink=dict(model=local.MODELS["inkling2"],draft="dspark")
+            read(**ink,evidence=spark)
+            read(**ink,evidence=spark[:1]+spark[2:],engine="cpu-recent",draft_budget=False,draft_tokens=4)
+            for bad in (spark[:-1],spark[:-2]+spark[-1:],trace,spark+trace[-1:],
+                        spark[:-1]+[spark[-1].replace("200058","201024")]):
+                with self.assertRaises(ValueError):
+                    read(**ink,evidence=bad)
             for i in range(len(trace)):
                 with self.assertRaises(ValueError):
                     read(evidence=trace[:i]+trace[i+1:])
@@ -2585,6 +2616,13 @@ class Projection(unittest.TestCase):
         settings = local.projection_options(env,q,"cpu",None,"mtp",[],None,None,None,True)
         self.assertEqual(settings,dict(recent=True,keep=4096))
         self.assertEqual(env,{"LLMCPU_DRAFT_RECENT":"4096"})
+        for head in ("dspark","hybrid"):
+            self.assertEqual(local.projection_options(env,ink,"cpu",None,head,[],None,None,None,True),settings)
+            self.assertEqual(env,{"LLMCPU_DSPARK_RECENT":"1","LLMCPU_DRAFT_RECENT":"4096"})
+        with self.assertRaises(ValueError):
+            local.projection_options(env,ink,"cpu",None,"dspark",[],256,None,None)
+        with self.assertRaises(ValueError):
+            local.projection_options(env,ink,"cuda",None,"dspark",[],None,None,None,True)
         local.projection_options(env,q,"cpu",None,None,[],None,None,None)
         self.assertEqual(env,{})
         for model,server,draft,rank,n,keep in ((ink,None,"mtp",None,None,None),(q,None,None,None,None,None),
