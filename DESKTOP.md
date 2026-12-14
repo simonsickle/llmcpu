@@ -38,6 +38,13 @@ For a missing model, use the optional one-time fetch. Choose only the packages y
 
 Chat and benchmark commands never fetch a model. They start a private `llama-server` with offline mode, a random API key, one slot, a loopback-only listener, no web UI and no automatic multimodal projector. The CPU command passes `-ngl 0 --device none`. Closing the client stops its server. Keep the interactive process open for follow-ups. Use `/clear` to begin a new conversation, or `/quit` to exit.
 
+**Use the extra CPU kernels together.** The optional `--tuned-ops` switch works with `scripts/local.py`, `scripts/bench_desktop.py` and `scripts/bench_answers.py`. It selects operators for each model on the bundled CPU runtime. It needs no additional model files. Qwen4 gets the transposed verification inputs and long-prompt diagonal packing. Inkling gets the depth mixer, short controller and four-tap convolution. Both get guarded RMS reductions and sequential row reads. Qwen3.8 uses the pipelined state update and grouped attention. The [full settings](scripts/local.py) are also stored with the timing and answer checks. Stock and CUDA control runs retain their own operators.
+
+```powershell
+& $py scripts\local.py qwen4 "Explain the difference between a thread and a process." --tuned-ops
+& $py scripts\local.py inkling2 --tuned-ops
+```
+
 **Use the tested reversible formats together.** For longer conversations try `--exact-pack`. Run the package installation once during setup. The next two commands prepare and verify data from local files. Preparation leaves the original GGUFs intact. Once prepared, the same flag works for a single prompt, interactive chat, `--keep-models` or `--bench`.
 
 ```powershell
@@ -348,6 +355,8 @@ To test a single Qwen4 draft length with identical inputs and accepted guesses, 
 Use `--trim-mtp 7` or `--trim-mtp 15` in place of `--transpose-mtp 3` to compare the layouts when the controller can [change the proposal length](results/desktop/layouts-rolling15.md). The transposed paths won 31 of 32 pairs at those limits. The [per-core prompt comparison](results/desktop/layouts-worker.md) did not show a clear advantage over diagonal packing on long inputs.
 
 For Q8_0 prompts with at least 192 positions, `LLMCPU_Q8_REUSE=1` schedules successive strips of 64 output rows against the same set of inputs. Modes `2` and `3` let E-cores take smaller strips of 16 or 32 rows. A worker reuses only its own packed inputs from the same product. [All three schedules matched](results/desktop/lossless-reuse.md) at prefixes of 248, 509 and 2,041 tokens. Use `scripts/bench_layouts.py qwen4 --operators reuse reuse16 reuse32 --inputs 256 512 2048 --outputs 8 --rounds 4`.
+
+Use `--transpose-mtp 3 --twin --rounds 12` to [compare one and two output rows](results/desktop/layouts-twin.md). `LLMCPU_Q8_TWIN=1` shares the correction. Mode `2` also converts signed sums directly on wide P-core products. Both require the four-position bit of `LLMCPU_Q8_TRANSPOSE`. The one-row implementation was faster for complete requests.
 
 For separate scheduling tests use `--diagonal` to share activation broadcasts across neighboring rows, `--panels shape` to select Q8 tiles by dimension, or `--panels carry` to retain all partial sums between chunks of a long inner dimension. The BF16 staging options are `--panels weights tokens balanced`. With `--core-groups` each number is a worker count per expert for Q4_K and Q5_0/Q8_0 respectively. Zero keeps the original scheduler for that type.
 
