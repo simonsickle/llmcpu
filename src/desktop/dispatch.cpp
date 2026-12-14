@@ -442,20 +442,85 @@ extern "C" uint32_t llmcpu_prepare_q8_transpose(int blocks, void * packed, const
     }
 }
 
+// The assembler uses offsets relative to the array of output pointers.
+// Each pass starts from the same partials and walks consecutive blocks
+// in their original order. There is no horizontal reduction between passes.
+struct Q8Slice {
+    float * ends[8];
+    const unsigned char * tail;
+    size_t skip;
+    float * sums_end;
+    int phase;                  // 0 initialize, 1 accumulate, 2 reduce
+};
+static_assert(offsetof(Q8Slice,ends)==0 && offsetof(Q8Slice,tail)==64 &&
+              offsetof(Q8Slice,skip)==72 && offsetof(Q8Slice,sums_end)==80 &&
+              offsetof(Q8Slice,phase)==88);
+extern "C" {
+typedef void q8_slice_fn(int, const Q8Slice *, const void *, const void *, int);
+q8_slice_fn llmcpu_q8_slice3, llmcpu_q8_slice4, llmcpu_q8_slice5;
+q8_slice_fn llmcpu_q8_slice6, llmcpu_q8_slice7, llmcpu_q8_slice8;
+}
+
+extern "C" bool llmcpu_q8_slices(int blocks, const char * weights, int rows,
+                                 const llmcpu_row * vectors, int count, const unsigned char * panel) {
+    // Two input panels use at most 27 KiB per pass. A further 8 KiB
+    // holds 32 rows of unreduced sums, leaving space for weight loads.
+    constexpr int width[]={0,0,0,108,96,72,60,48,48};
+    constexpr int tail_pitch[]={0,0,0,96,0,96,160,288,288};
+    constexpr q8_slice_fn * kernels[]={nullptr,nullptr,nullptr,
+        llmcpu_q8_slice3,llmcpu_q8_slice4,llmcpu_q8_slice5,llmcpu_q8_slice6,
+        llmcpu_q8_slice7,llmcpu_q8_slice8};
+    if (count<3 || count>8 || blocks<=width[count] || blocks>256 || rows<1) return false;
+    const int pitch=count==3 ? 160 : 288;
+    const size_t stride=size_t(blocks)*34;
+    alignas(32) float sums[32*64];
+    Q8Slice plan{};
+    for (int base=0; base<rows;) {
+        const int n=std::min(32,rows-base);
+        for (int j=0; j<count; ++j) plan.ends[j]=vectors[j].output+base+n;
+        plan.sums_end=sums+n*64;
+        for (int k=0; k<blocks; k+=width[count]) {
+            const int length=std::min(width[count],blocks-k);
+            plan.tail=panel+blocks*pitch+k*tail_pitch[count];
+            plan.skip=(blocks-length)*34;
+            plan.phase=k==0 ? 0 : k+length<blocks ? 1 : 2;
+            kernels[count](length,&plan,weights+base*stride+k*34,panel+k*pitch,n);
+        }
+        base+=n;
+    }
+    return true;
+}
+
+static bool slice_inputs(int blocks, int count) {
+    constexpr int bytes[]={0,0,160,256,288,384,448,576,576};
+    if (count<3 || count>8 || blocks*bytes[count]<48*1024) return false;
+    static const bool active=[] {
+        const auto * s=std::getenv("LLMCPU_Q8_SLICE");
+        return s && !std::strcmp(s,"1");
+    }();
+    return active && llmcpu::worker_core()==llmcpu::WorkerCore::performance;
+}
+
 extern "C" void llmcpu_q8_prepared(int blocks, const char * weights, size_t stride, int rows,
                                     const llmcpu_row * vectors, int count, const unsigned char * panel, int twin) {
     static const llmcpu_transpose_pair twin_kernels[]={
         {llmcpu_q8_twin,llmcpu_q8_twin_ahead}, {llmcpu_q8_integer,llmcpu_q8_integer_ahead}};
-    const auto & kernel=twin ? twin_kernels[twin-1] : llmcpu_transpose_kernels[count];
-    int front=std::max(0,rows-int((1600+stride-1)/stride));
-    if (twin) front &= ~1;
-    float * ends[8];
-    if (front) {
-        for (int i=0; i<count; ++i) ends[i]=vectors[i].output+front;
-        kernel.ahead(blocks,ends,weights,panel,front);
+    if (!twin && slice_inputs(blocks,count) && stride==size_t(blocks)*34 &&
+            llmcpu_q8_slices(blocks,weights,rows,vectors,count,panel)) {
+        static const bool traced=enabled("Q8_0_slice");
+        (void)traced;
+    } else {
+        const auto & kernel=twin ? twin_kernels[twin-1] : llmcpu_transpose_kernels[count];
+        int front=std::max(0,rows-int((1600+stride-1)/stride));
+        if (twin) front &= ~1;
+        float * ends[8];
+        if (front) {
+            for (int i=0; i<count; ++i) ends[i]=vectors[i].output+front;
+            kernel.ahead(blocks,ends,weights,panel,front);
+        }
+        for (int i=0; i<count; ++i) ends[i]=vectors[i].output+rows;
+        kernel.plain(blocks,ends,weights+size_t(front)*stride,panel,rows-front);
     }
-    for (int i=0; i<count; ++i) ends[i]=vectors[i].output+rows;
-    kernel.plain(blocks,ends,weights+size_t(front)*stride,panel,rows-front);
     static std::atomic<unsigned> seen{0};
     const unsigned bit=1u<<count;
     if (!(seen.load(std::memory_order_relaxed)&bit) && !(seen.fetch_or(bit,std::memory_order_relaxed)&bit)

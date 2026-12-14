@@ -862,6 +862,25 @@ template<class T> static void check_rows(int blocks, int rows, int count, bool b
             kernel.plain(blocks,ends,contiguous.data()+split*blocks,packed,rows-split);
             compare("transposed Q8 lanes",blocks,ref,test);
         }
+        if (count>=3) {
+            std::fill(test.begin(),test.end(),-51.f);
+            const bool done=llmcpu_q8_slices(blocks,reinterpret_cast<const char *>(contiguous.data()),
+                                             rows,vectors.data(),count,packed);
+            if (done) compare("carried Q8 activation slices",blocks,ref,test);
+            else GGML_ASSERT(blocks<=108);
+            // The general llmcpu_pairs contract needs a multiple of
+            // four rows. The slice loop itself can also end on a single
+            // row after its 32-row strip. Guard the unused outputs.
+            if (done && rows==36) {
+                auto last=ref;
+                for (int j=0; j<count; ++j)
+                    std::fill_n(last.data()+1+j*output+33,3,-51.f);
+                std::fill(test.begin(),test.end(),-51.f);
+                GGML_ASSERT(llmcpu_q8_slices(blocks,reinterpret_cast<const char *>(contiguous.data()),
+                                             33,vectors.data(),count,packed));
+                compare("one-row Q8 slice tail",blocks,last,test);
+            }
+        }
         if (count==4 && rows%2==0) {
             for (int twin:{1,2}) {
                 if (twin==2) GGML_ASSERT(!llmcpu_prepare_q8_integer4(blocks,packed,vectors.data()));
@@ -2805,7 +2824,10 @@ int main(int argc, char ** argv) {
                 for (int tokens=2; tokens<=8; ++tokens) check_rows<block_q8_0>(blocks,rows,tokens,false);
         for (int blocks : {36,64,128,256})
             for (int rows : {12,20,28,68}) check_rows<block_q8_0>(blocks,rows,4,false);
-        std::puts("Q8 transposes, including two-row paths, match stock dot products and row guards.");
+        for (int blocks : {48,49,60,61,72,73,95,96,97,108,109,127,129,192,255})
+            for (int count=3; count<=8; ++count)
+                check_rows<block_q8_0>(blocks,36,count,false);
+        std::puts("Q8 transposes, including two rows and K slices, match stock dots and row guards.");
         return 0;
     }
     if (argc == 2 && !std::strcmp(argv[1], "--records")) {

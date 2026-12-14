@@ -22,6 +22,11 @@ bool llmcpu_transpose_enabled(int count);
 void llmcpu_q8_prepared(int blocks, const char * weights, size_t stride, int rows,
                         const struct llmcpu_row * vectors, int count, const unsigned char * panel, int twin);
 
+// Sliced path for a wide, contiguous product. All inputs must already
+// be validated. Uses at most 32 rows of private partial results at once.
+bool llmcpu_q8_slices(int blocks, const char * weights, int rows,
+                      const struct llmcpu_row * vectors, int count, const unsigned char * panel);
+
 // Pass the exclusive end of each output and a positive row count.
 typedef void llmcpu_transpose_fn(int, float * const *, const void *, const void *, int);
 #define LLMCPU_TRANSPOSE(n) \

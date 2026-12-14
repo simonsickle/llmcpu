@@ -4952,9 +4952,12 @@ transpose_inputs llmcpu_prepare_q8_integer4,4,1
 // End pointers let the hot loop count up from -rows and write the
 // separate outputs directly, with no output transpose or temporary.
 // (blocks, one end pointer per output, weights, workspace, rows)
-.macro transpose_rows name,main,tail,ahead,pad=0
+// A sliced product passes the output pointers at the beginning of a
+// descriptor. Keep the same eight chains between passes. Only the last
+// slice runs the reduction or touches a user's output.
+.macro transpose_rows name,main,tail,ahead,pad=0,slice=0
 entry \name,1
-    .if \tail
+    .if \tail || \slice
         // Use rdx for the second activation stream inside the loop.
         vmovq xmm13,rdx
         vpinsrd xmm13,xmm13,ecx,2
@@ -4965,8 +4968,22 @@ entry \name,1
     vmovdqa ymm15,[rip+.Lmantissa_base]
     lea r11,[rip+ggml_table_f32_f16]
     neg r10
+    .if \slice
+        shl r10,8                       // 256 bytes of partial sums per row
+    .endif
 .Ltranspose_row\@:
-    .if \tail
+    .if \slice
+        cmp DWORD PTR [rdx+88],0
+        je .Lclear_slice\@
+        mov rax,[rdx+80]
+        .irp i,0,1,2,3,4,5,6,7
+            .if \i<\main+\tail
+                vmovaps ymm\i,[rax+r10+32*\i]
+            .endif
+        .endr
+        jmp .Lhave_slice\@
+.Lclear_slice\@:
+    .elseif \tail
         imul eax,ecx,64*\main+32
         lea rdx,[r9+rax]
     .endif
@@ -4975,6 +4992,12 @@ entry \name,1
             vxorps ymm\i,ymm\i,ymm\i
         .endif
     .endr
+    .if \slice
+.Lhave_slice\@:
+        .if \tail
+            mov rdx,[rdx+64]
+        .endif
+    .endif
 .p2align 5
 .Ltranspose_block\@:
     .if \ahead
@@ -5017,7 +5040,7 @@ entry \name,1
     add r8,34
     dec ecx
     jne .Ltranspose_block\@
-    .if \tail
+    .if \tail || \slice
         vpextrd ecx,xmm13,2
         vmovq rdx,xmm13
     .else
@@ -5025,6 +5048,22 @@ entry \name,1
     .endif
     imul eax,ecx,64*\main+32
     sub r9,rax
+    .if \slice
+        add r8,[rdx+72]                 // skip the rest of this weight row
+        cmp DWORD PTR [rdx+88],2
+        je .Lfinish_slice\@
+        mov rax,[rdx+80]
+        .irp i,0,1,2,3,4,5,6,7
+            .if \i<\main+\tail
+                vmovaps [rax+r10+32*\i],ymm\i
+            .endif
+        .endr
+        add r10,256
+        jne .Ltranspose_row\@
+        jmp .Ldone_slice\@
+.Lfinish_slice\@:
+        sar r10,8
+    .endif
     // Retain the reference (0+4, 1+5, 2+6, 3+7) tree per token.
     .irp i,0,1,2,3,4,5,6,7
         .if \i<\main+\tail
@@ -5065,8 +5104,14 @@ entry \name,1
             vextractps DWORD PTR [rax+4*r10],xmm\main,\i
         .endif
     .endr
-    inc r10
+    .if \slice
+        shl r10,8
+        add r10,256
+    .else
+        inc r10
+    .endif
     jne .Ltranspose_row\@
+.Ldone_slice\@:
 finish \name
 .endm
 .macro transpose_width n,main,tail,pad=0
@@ -5080,6 +5125,12 @@ transpose_width 5,4,1
 transpose_width 6,4,2
 transpose_width 7,4,4,1
 transpose_width 8,4,4
+transpose_rows llmcpu_q8_slice3,2,1,0,0,1
+transpose_rows llmcpu_q8_slice4,4,0,0,0,1
+transpose_rows llmcpu_q8_slice5,4,1,0,0,1
+transpose_rows llmcpu_q8_slice6,4,2,0,0,1
+transpose_rows llmcpu_q8_slice7,4,4,0,1,1
+transpose_rows llmcpu_q8_slice8,4,4,0,0,1
 .purgem transpose_width
 .purgem transpose_stripe
 .purgem transpose_rows
