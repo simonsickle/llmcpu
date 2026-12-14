@@ -18,6 +18,8 @@ EXPERT_ENGINES = {"cuda-host": None, "cuda-upload": 0, "cuda-mixed": 0.5, "cuda-
 PROPOSALS = {
     "cpu-seven": (False,False,7), "cpu-budget": (False,True,7),
     "cpu-recent": (True,False,None), "cpu-budget-recent": (True,True,7),
+    "cpu-block": (False,True,7), "cpu-block-recent": (True,True,7),
+    "cpu-block-adaptive": (False,True,7), "cpu-block-recent-adaptive": (True,True,7),
 }
 QUAD_SCREENS = {"cpu-splice-quad", "cpu-scan-quad"}
 SPLICE_SCREENS = {"cpu-splice-quad": "fit", "cpu-splice-fit": "fit", "cpu-splice-sign": "sign", "cpu-splice-subspace": "subspace"}
@@ -154,6 +156,15 @@ def evidence(engine, lines, model=None):
         recent, budget, _ = PROPOSALS[engine]
         if ("llmcpu draft cost window" in lines)!=budget:
             raise ValueError("Unexpected cost-based draft window")
+        prefixes=[s for s in lines if s.startswith("llmcpu block prefix ")]
+        if bool(prefixes)!=engine.startswith("cpu-block"):
+            raise ValueError("Unexpected DSpark block selection")
+        for line in prefixes:
+            pair=re.fullmatch(r"llmcpu block prefix ([1-7]) ([0-7])",line)
+            if not pair or int(pair[2])>int(pair[1]):
+                raise ValueError("Invalid DSpark block prefix")
+        if ("llmcpu adaptive neural draft" in lines)!=engine.endswith("-adaptive"):
+            raise ValueError("Unexpected adaptive draft dispatch")
         mtp = any(s.startswith("llmcpu recent MTP AVX2 ") for s in lines)
         spark = [s for s in lines if s.startswith("llmcpu DSpark recent AVX2 ")]
         if (("llmcpu recent target logits AVX2" in lines)!=recent or (mtp or bool(spark))!=recent or
@@ -267,6 +278,8 @@ def run(model_name, variant, args):
         draft = "splice"
     draft = "hybrid" if variant == "cpu-hybrid-extend" else TARGET_SCANS.get(variant,draft)
     recent, budget, cap = PROPOSALS.get(variant,(False,False,None))
+    block=variant.startswith("cpu-block")
+    adaptive=(args.draft_adaptive or block and variant.endswith("-adaptive")) and backend=="cpu"
     if variant in PROPOSALS or draft == "auto":
         draft = "dspark" if model_name == "inkling2" else "mtp"
     count = cap or args.draft_tokens or default_proposals(model, draft)
@@ -280,8 +293,8 @@ def run(model_name, variant, args):
                  draft=draft or None, draft_tokens=count, draft_min=args.draft_min,
                  ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min if draft in HEAD_DRAFTS else None,
                  draft_joint=args.draft_joint if backend == "cpu" and draft in HEAD_DRAFTS else None,
-                 draft_adaptive=args.draft_adaptive and backend == "cpu" and draft in HEAD_DRAFTS,
-                 draft_recent=recent, draft_budget=budget, draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
+                 draft_adaptive=adaptive and draft in HEAD_DRAFTS,
+                 draft_recent=recent, draft_budget=budget, draft_block=block, draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
                  draft_rank=args.draft_rank if draft in ("mtp", "hybrid") else None,
                  draft_candidates=args.draft_candidates if draft in ("mtp", "hybrid") else None,
                  draft_keep=args.draft_keep if draft in ("mtp", "hybrid") else None,
@@ -297,12 +310,12 @@ def run(model_name, variant, args):
         print(f"  start through chat answer: {first['start_to_finish_s']:.3f}s {first['text'][:60]!r}",
               flush=True)
         record = dict(model=model.name, engine=variant, threads=threads, mask=mask, batch=c.batch,
-                      host_experts=host, projection=c.projection, screen_quad=variant in QUAD_SCREENS, draft_budget=budget, draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
+                      host_experts=host, projection=c.projection, screen_quad=variant in QUAD_SCREENS, draft_budget=budget, draft_block=block, draft_scan=variant in TARGET_SCANS, draft_extend=variant=="cpu-hybrid-extend",
                       checkpoints_disabled=c.checkpoints_disabled,
                       ctx=args.ctx, draft=draft or None, draft_tokens=count if draft else None,
                       draft_min=args.draft_min if draft in (*LOOKUP_DRAFTS, "hybrid") else None,
                       draft_p_min=args.draft_p_min if draft in HEAD_DRAFTS else None,
-                      draft_adaptive=args.draft_adaptive and backend == "cpu" and draft in HEAD_DRAFTS,
+                      draft_adaptive=adaptive and draft in HEAD_DRAFTS,
                       draft_joint=args.draft_joint if backend == "cpu" and draft in HEAD_DRAFTS else None,
                       ubatch_size=c.ubatch_size, setup_s=c.setup, weights=c.weights, first_chat=first, cells=[])
         cases = [(str(n), steps) for n in args.inputs for steps in args.outputs]
@@ -380,6 +393,8 @@ def main():
     p.add_argument("--series", action="store_true", help="Also continue a series of numbered functions")
     p.add_argument("--out", type=Path, default=ROOT / "local-runs" / time.strftime("latency-%Y%m%d-%H%M%S"))
     args = p.parse_args()
+    if any(e.startswith("cpu-block") for e in args.engines) and set(args.models)!={"inkling2"}:
+        p.error("The DSpark block policies require Inkling 2.")
     if PROPOSALS.keys() & set(args.engines):
         if any(v is not None for v in (args.draft_rank,args.draft_joint,args.draft_tokens,args.draft_candidates,
                                         args.draft_p_min,args.draft_keep)) or args.draft_adaptive:

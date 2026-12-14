@@ -191,6 +191,41 @@ static void check_draft_window() {
     w.reset();
     if (!w.skip() || w.cost.direct || w.cost.debt) std::exit(2);
     using Budget=llmcpu::DraftBudget;
+    // Enumerate every offered prefix independently. Check the zero
+    // action, censored feedback and a shorter remaining output limit.
+    {
+        Budget b;
+        std::mt19937 rng(7109);
+        int skip=0, shorten=0, full=0;
+        for (int t=0; t<8192; ++t) {
+            b.reset(Budget::inkling);
+            b.begin();
+            const int count=int(rng()%7)+1, minimum=int(rng()%(count+1));
+            double product=1., sum=1.;
+            int best=0;
+            double ratio=minimum ? -1. : sum/b.cost(0);
+            for (int j=1; j<=count; ++j) {
+                const double p=double(rng()%10001)/10000.;
+                product*=.025+.95*p;
+                sum+=product;
+                if (j>=minimum && sum/b.cost(j)>ratio) {
+                    best=j;
+                    ratio=sum/b.cost(j);
+                }
+                if (b.stop(p,j,minimum,count,true)!=(j==count)) std::exit(2);
+            }
+            if (b.best_prefix(count,minimum)!=best || b.best_prefix(count-1,0)!=count-1) std::exit(2);
+            if (!best) ++skip;
+            else if (best<count) ++shorten;
+            else ++full;
+            b.observe(best,best,16000.,b.verification(best));
+            for (int j=0; j<7; ++j)
+                if (b.position[j].seen!=int(j<best)) std::exit(2);
+        }
+        if (!skip || !shorten || !full) std::exit(2);
+        std::printf("DSpark prefixes match 8192 exhaustive searches: %d skipped, %d trimmed, %d complete.\n",
+                    skip,shorten,full);
+    }
     for (auto model : {Budget::qwen4,Budget::qwen38,Budget::inkling}) {
         Budget b;
         b.reset(model);

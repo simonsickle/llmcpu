@@ -61,7 +61,7 @@ struct DraftWindow {
     using Clock = std::chrono::steady_clock;
     using Us = std::chrono::duration<double, std::micro>;
     float threshold = 0.f;
-    bool trace = false, adaptive = false;
+    bool trace = false, adaptive = false, block = false, abstained = false;
     float mass = 1.f;
     int proposed = 0, accepted = -1;
     enum class Step { none, direct, neural };
@@ -73,6 +73,7 @@ struct DraftWindow {
 
     void reset() {
         previous = Step::none;
+        abstained = false;
         cost = {};
         budget.reset(budget.model);
         accepted = -1;
@@ -87,10 +88,12 @@ struct DraftWindow {
                 const auto elapsed = Us(now-start).count();
                 if (previous == Step::direct) cost.observe_direct(elapsed);
                 else if (proposed) cost.observe_draft(elapsed, accepted);
+                else if (abstained) cost.observe_draft(elapsed,0);
             }
             start = now;
         }
         previous = Step::none;
+        abstained = false;
         proposed = 0;
         accepted = -1;
     }
@@ -111,7 +114,7 @@ struct DraftWindow {
         mass *= p;
         if (budget.model && previous==Step::neural) {
             const int cap=limit>0 ? std::min(limit,max_guesses) : max_guesses;
-            const bool stop=budget.stop(p,count,minimum,cap);
+            const bool stop=budget.stop(p,count,minimum,cap,block);
             static const bool active=[] {
                 if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu draft cost window\n");
                 return true;
@@ -121,6 +124,14 @@ struct DraftWindow {
         }
         if (threshold <= 0 || count < minimum) return false;
         return (limit > 0 && count >= limit) || mass < threshold;
+    }
+    int trim_block(int count,int minimum) {
+        if (!block || previous!=Step::neural || !count || budget.used!=count) return count;
+        const int keep=budget.best_prefix(count,minimum);
+        abstained=keep==0;
+        if (std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu block prefix %d %d\n",count,keep);
+        return keep;
     }
     void submit(int n) {
         proposed = n;
@@ -151,6 +162,8 @@ inline DraftWindow & window() {
             if (code/10>=1 && code/10<=3 && code%10>=1 && code%10<=DraftBudget::limit) {
                 state.budget.reset(static_cast<DraftBudget::Model>(code/10));
                 state.max_guesses=code%10;
+                const char * block=std::getenv("LLMCPU_DRAFT_BLOCK");
+                state.block=state.budget.model==DraftBudget::inkling && block && block[0]=='1' && !block[1];
             }
         }
         if (state.adaptive && std::getenv("LLMCPU_TRACE"))

@@ -2387,6 +2387,28 @@ class Screen(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"draft-budget"):
                 local.proposal_budget({},Path(local.MODELS["qwen4"]),*args,True)
 
+    def test_paid_block_selection_only_for_greedy_inkling_drafts(self):
+        ink=Path(local.MODELS["inkling2"])
+        env={"LLMCPU_DRAFT_FAST":"1"}
+        local.proposal_budget(env,ink,"cpu",None,"dspark",7,None,False,True)
+        self.assertEqual(env,{"LLMCPU_DRAFT_BLOCK":"1","LLMCPU_DRAFT_BUDGET":"37"})
+        local.proposal_budget(env,ink,"cpu",None,None,7,None,False)
+        self.assertEqual(env,{})
+        with self.assertRaises(ValueError):
+            local.proposal_budget(env,Path(local.MODELS["qwen4"]),"cpu",None,"mtp",7,None,True,True)
+        with self.assertRaises(ValueError):
+            local.proposal_budget(env,ink,"cpu",None,"dspark",7,.5,True,True)
+        base=["llmcpu Q4_K AVX-VNNI","llmcpu draft cost window"]
+        good=base+["llmcpu block prefix 7 0","llmcpu block prefix 3 3"]
+        bench.evidence("cpu-block",good)
+        bench.evidence("cpu-block-adaptive",good+["llmcpu adaptive neural draft"])
+        for bad in (base,good+["llmcpu block prefix 1 2"],good+["llmcpu block prefix 0 0"],
+                    good+["llmcpu adaptive neural draft"]):
+            with self.assertRaises(ValueError):
+                bench.evidence("cpu-block",bad)
+        with self.assertRaises(ValueError):
+            bench.evidence("cpu-budget",good)
+
     def test_window_evidence_and_code_timing_require_real_dispatch(self):
         first = dict(finish="stop",text="Paris.",timings={},wall_s=1.,ttft_s=.25,visible_s=.5,
                      start_to_finish_s=4.,start_to_visible_s=3.5)

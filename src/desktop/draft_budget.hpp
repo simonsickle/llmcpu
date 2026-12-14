@@ -22,6 +22,7 @@ struct DraftBudget {
     std::array<Evidence,8> confidence{};
     std::array<Evidence,limit> position{};
     std::array<int,limit> buckets{};
+    std::array<double,limit+1> reward{1.};
     double prefix=1., progress=1., scale=1., draft=0.;
     int used=0, samples=0;
 
@@ -33,6 +34,7 @@ struct DraftBudget {
     void begin() {
         prefix=progress=1.;
         used=0;
+        reward[0]=1.;
     }
     double verification(int n) const {
         // Anchor alone, then the anchor with 1..7 guesses. Four-input
@@ -48,16 +50,18 @@ struct DraftBudget {
         // DSpark already paid for the block when scoring its first ID.
         return scale*verification(n)+draft*(model==inkling ? 1 : n);
     }
-    bool stop(double mass, int n, int minimum, int cap) {
+    bool stop(double mass, int n, int minimum, int cap, bool block=false) {
         if (model==off || n!=used+1 || n>limit || n<=0 || !(mass>=0 && mass<=1)) return false;
         const int bucket=std::min(7,int(8*mass));
         buckets[used++]=bucket;
         const double calibrated=confidence[bucket].estimate(.025+.95*mass,8.);
         prefix*=calibrated;
         progress+=prefix;
+        reward[n]=progress;
         if (n<minimum) return false;
         cap=cap>0 ? std::min(cap,limit) : limit;
         if (n>=cap) return true;
+        if (block && model==inkling) return false;
 
         // Explore *all* longer lengths. One costly position may lead to
         // a much cheaper tile boundary. Compare expected committed tokens
@@ -74,6 +78,18 @@ struct DraftBudget {
             if (reward*now>progress*cost(j)) return false;
         }
         return true;
+    }
+    // The whole DSpark graph ran before the first confidence arrived.
+    // We can now score *every* measured prefix with the same block cost.
+    // The zero-length choice still pays for the graph and one target
+    // token. Prefer the shorter wait on a tie. Ignore unscored samples.
+    int best_prefix(int count,int minimum) const {
+        if (model!=inkling || count<1 || count>limit || count!=used || minimum>count) return count;
+        int best=std::max(0,minimum);
+        for (int j=best+1; j<=count; ++j) {
+            if (reward[j]*cost(best)>reward[best]*cost(j)) best=j;
+        }
+        return best;
     }
     void observe(int offered, int accepted, double draft_us, double target_us) {
         if (model==off || offered<=0 || offered>used || accepted<0 || accepted>offered) return;

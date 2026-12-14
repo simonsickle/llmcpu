@@ -59,6 +59,9 @@ def load_run(path):
     if engine in PROPOSALS:
         recent,budget,cap=PROPOSALS[engine]
         if (record.get("draft_budget")!=budget or record.get("draft") not in ("mtp","dspark") or
+                bool(record.get("draft_block"))!=engine.startswith("cpu-block") or
+                bool(record.get("draft_adaptive"))!=engine.endswith("-adaptive") or
+                (engine.startswith("cpu-block") and record.get("draft")!="dspark") or
                 bool((record.get("projection") or {}).get("recent"))!=recent or
                 record.get("draft_tokens")!=(cap or (4 if record["draft"]=="dspark" else 3))):
             raise ValueError(f"Inconsistent neural window or candidate set in {path}")
@@ -190,6 +193,11 @@ def render(folder, models, engines, target=None):
                   "The proposal sampler retains its own score distribution. Fit and subspace variants "
                   "share a vocabulary tile between two verification columns and rescore possible winners. "
                   "Hybrid first tries token lookup, then the model's neural prediction head.", ""]
+    if any(e.startswith("cpu-block") for e in engines):
+        lines += ["Block compares every possible prefix of a generated DSpark block, including "
+                  "keeping only the committed anchor. Its cost includes draft generation for all lengths. "
+                  "Adaptive can also skip an entire future block after several expensive guesses. "
+                  "See [the prefix policy](matrix-methods.md#choosing-after-a-complete-block).", ""]
     if PROPOSALS.keys() & set(engines):
         lines += ["Auto uses three Qwen MTP or four Inkling DSpark proposals. Seven raises the cap to seven. "
                   "Budget chooses when to stop within that cap from this request’s costs and observed matches. "

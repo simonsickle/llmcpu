@@ -231,7 +231,7 @@ For a matching request, the [AVX2 recurrence](../../src/desktop/kquants.S) advan
 
 The complete candidate is tokenized with the target vocabulary. Its endpoint limits how far to speculate. It cannot end generation or override a model decision, including a requested exception that breaks the progression.
 
-A second reference to a number inside the requested interval can mark an exception. The predictor stops its large block before that row. If the output departs from its guess, it can fit four new **completed** rows from the actual answer and resume within the original interval. A partial fifth line must already match the new prediction byte for byte. The planner retains the model’s real token IDs for the committed prefix. An explicit substitution can still supply an edit proposal when the range fit fails.
+An explicit exception instruction such as “omit row 23” can mark a boundary inside the requested interval. A row count alone does not. The predictor stops its large block before that row. If the output departs from its guess, it can fit four new **completed** rows from the actual answer and resume within the original interval. A partial fifth line must already match the new prediction byte for byte. The planner retains the model’s real token IDs for the committed prefix. An explicit substitution can still supply an edit proposal when the range fit fails.
 
 ## When to stop proposing tokens
 
@@ -242,3 +242,11 @@ Let `pᵢ` estimate the chance that guess `i` agrees with the target given that 
 `C(n)` starts with desktop timing estimates for verifying an anchor with zero through seven guesses. It adds one draft step per MTP token or one DSpark block, then updates both costs with bounded moving averages. The current best logit's share among the ten leading draft scores provides a confidence signal. Eight bins update from target matches. The controller also learns match rates by position. After a rejection, later guesses never met the target on the committed history, so they contribute no samples. Each request clears the estimates.
 
 These estimates influence how much to propose. A target verification pass decides what to emit. Compare direct, fixed, and cost-based windows on the same prompts. Timing can affect draft length, so the reports retain complete output hashes and acceptance counts.
+
+### Choosing after a complete block
+
+Inkling 2 produces one block of up to seven guesses in a single DSpark call. Every score is already available when the first guess is examined. The `--draft-block` policy reads the confidence for each position, applies the request-local calibration and compares the expected progress per microsecond for every eligible prefix. The target verification cost varies with the prefix length. Every option pays the same block generation cost, including the choice to discard the entire block and compute just one target token. Ties go to the shorter prefix. The first untested token and its successors contribute no training observations.
+
+[LibraSpec](https://arxiv.org/abs/2608.08721) studies how much of an already generated block to verify. [CoRe-Draft](https://arxiv.org/abs/2612.06332) studies expected reward per verification cost across requests. This experiment applies the cost comparison to a single local request with a small enough block to enumerate directly. The native test independently scores 8,192 confidence sequences by division and checks the integer length chosen with cross products.
+
+For an end-to-end comparison, run `scripts/bench_desktop.py inkling2 --engines cpu cpu-auto cpu-budget cpu-block cpu-block-adaptive cpu-recent cpu-budget-recent cpu-block-recent cpu-block-recent-adaptive cuda --inputs 32 --outputs 64 --copy --code --trials 3`. The two adaptive variants also measure the time lost to rejected guesses to decide when to pause drafting.

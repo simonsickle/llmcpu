@@ -2,6 +2,11 @@
 # a smaller recurrent correction with the same logical vocabulary.
 # Neither patch modifies a target model graph.
 string(PREPEND DRAFT_TEXT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/spark_chain.hpp\"\n")
+replace_once(DRAFT_TEXT [=[                    llmcpu::window().done(*cur_p, int(result.size()), params.n_min, dp.n_max)) break;
+            }]=] [=[                    llmcpu::window().done(*cur_p, int(result.size()), params.n_min, dp.n_max)) break;
+            }
+            if (n_seq==1 && !dp.result_q && !params.probabilistic && llmcpu::window().block)
+                result.resize(llmcpu::window().trim_block(int(result.size()),params.n_min));]=])
 replace_once(DRAFT_TEXT "        block_state.clear();" [=[
         llmcpu::SparkScope greedy_chain(n_seq==1 && has_markov_context && !params.probabilistic);
         block_state.clear();]=])
