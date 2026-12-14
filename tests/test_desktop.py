@@ -58,7 +58,7 @@ class Streaming(unittest.TestCase):
         stats = bench.summary([result])
         self.assertAlmostEqual(stats["ttft_s"], 0.2)
         self.assertAlmostEqual(stats["wall_s"], 0.25)
-        for key in ["itl_median_ms", "itl_p95_ms", "predicted_per_second"]:
+        for key in ["itl_median_ms", "itl_p95_ms", "itl_max_ms", "predicted_per_second"]:
             self.assertIsNone(stats[key])
 
     def complete(self, **updates):
@@ -79,7 +79,24 @@ class Streaming(unittest.TestCase):
         self.assertEqual(result["wall_s"], 1.)
         self.assertEqual(result["itl_median_ms"], 125.)
         self.assertEqual(result["itl_p95_ms"], 500.)
+        self.assertEqual(result["itl_max_ms"], 500.)
         self.assertEqual(result["tokens"], [3, 4, 5, 6])
+
+    def test_longest_pause_survives_burst_delivery(self):
+        chunk=dict(content="many",tokens=list(range(31)))
+        final=dict(stop=True,content="!",tokens=[31],timings=dict(prompt_n=1,prompt_ms=17,
+                   predicted_n=32,predicted_per_second=56.))
+        with patch.object(local,"events",return_value=[(2.125,chunk),(2.625,final)]), \
+                patch.object(local.time,"perf_counter",side_effect=[2.,2.75]):
+            result=local.measure(None,[1],32)
+        stats=bench.summary([result])
+        self.assertEqual(stats["itl_p95_ms"],0.)
+        self.assertEqual(stats["itl_max_ms"],500.)
+        legacy=dict(result)
+        del legacy["itl_max_ms"]
+        self.assertNotIn("itl_max_ms",bench.summary([legacy]))
+        with self.assertRaisesRegex(ValueError,"Incomplete longest-gap"):
+            bench.summary([result,legacy])
 
     def test_fixed_length_requires_all_uncached_tokens(self):
         for change in [dict(cache_n=1), dict(predicted_n=3), dict(prompt_n=4)]:
@@ -108,6 +125,8 @@ class Streaming(unittest.TestCase):
         self.assertEqual(reply["ttft_s"], .1)
         self.assertEqual(reply["visible_s"], .3)
         self.assertEqual(reply["wall_s"], .5)
+        self.assertEqual(reply["output_chunks"],3)
+        self.assertAlmostEqual(reply["chunk_gap_max_ms"],100.)
         with patch.object(local, "events", return_value=chunks[:3]):
             with self.assertRaisesRegex(RuntimeError, "No visible answer"):
                 local.chat(None, [], 10, display=False)
@@ -719,6 +738,15 @@ class Evidence(unittest.TestCase):
             def read():
                 return bench_rewrite.report(folder,["qwen4"],engines,wide=True)
             self.assertIn("| 512 |",read())
+            for t in rows:
+                t.update(output_chunks=612,chunk_gap_max_ms=1700.)
+            path.write_text(json.dumps(record))
+            self.assertIn("| 612 | 1700.0 |",read())
+            for change in (dict(output_chunks=0),dict(output_chunks=1),dict(chunk_gap_max_ms=-1),
+                           dict(chunk_gap_max_ms=40000),dict(chunk_gap_max_ms=None)):
+                with patch.dict(rows[-1],change), self.assertRaisesRegex(ValueError,"streaming pause"):
+                    path.write_text(json.dumps(record))
+                    read()
             rows[-1]["verified_batches"]=[513]
             path.write_text(json.dumps(record))
             with self.assertRaisesRegex(ValueError,"target verification batches"):

@@ -295,6 +295,7 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
     if wide:
         lines[-2] += " Largest batch |"
         lines[-1] += "---:|"
+    pauses=[]
     for name in models:
         runs = {}
         for engine in engines:
@@ -350,6 +351,18 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                                           v["finish"]!=base["finish"] or v["text"]!=base["text"]
                                           for v,base in zip(trials,control,strict=True)):
                         raise ValueError("Sequence proposal changed a CPU answer")
+                if any("output_chunks" in t or "chunk_gap_max_ms" in t for t in trials):
+                    for t in trials:
+                        chunks=t.get("output_chunks")
+                        delay=t.get("chunk_gap_max_ms")
+                        if (type(chunks) is not int or chunks<1 or "chunk_gap_max_ms" not in t or
+                                (delay is not None if chunks==1 else delay is None or
+                                 not 0<=delay<=1000*(t["wall_s"]-t["ttft_s"])+1e-6)):
+                            raise ValueError("Invalid streaming pause")
+                    longest=[t["chunk_gap_max_ms"] for t in trials]
+                    gap="—" if None in longest else f"{statistics.median(longest):.1f}"
+                    chunks=statistics.median(t["output_chunks"] for t in trials)
+                    pauses.append(f"| {name} | {case} | {engine} | {chunks:g} | {gap} |")
                 passed = sum(t["passed"] for t in trials)
                 same = "—"
                 if engine != "cpu" and control:
@@ -370,6 +383,12 @@ def report(folder, models, engines, long_spans=False, answer_only=False,sequence
                 if wide:
                     largest=max((n for t in trials for n in t.get("verified_batches",[])),default=0)
                     lines[-1]+=f" {largest or '—'} |"
+    if pauses:
+        lines += ["", "## Pauses during streaming", "",
+                  "A chat event can contain more than one token. These medians include nonempty reasoning "
+                  "and answer chunks. The longest pause in each request excludes the initial wait for "
+                  "the first chunk and the final acknowledgement. A single chunk has no interval.", "",
+                  "| Model | Task | Engine | Output chunks | Longest pause ms |","|---|---|---|---:|---:|",*pauses]
     return "\n".join(lines)+"\n"
 
 

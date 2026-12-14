@@ -226,6 +226,10 @@ def workload(client, size):
 
 def summary(trials):
     fields = ("wall_s", "ttft_s", "visible_s", "itl_median_ms", "itl_p95_ms")
+    if any("itl_max_ms" in t for t in trials):
+        if not all("itl_max_ms" in t for t in trials):
+            raise ValueError("Incomplete longest-gap samples")
+        fields += ("itl_max_ms",)
     stats = {k: statistics.median(t[k] for t in trials) if all(t[k] is not None for t in trials) else None
              for k in fields}
     for k in ("prompt_ms", "predicted_per_second"):

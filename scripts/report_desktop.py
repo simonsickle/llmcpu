@@ -96,6 +96,11 @@ def load_run(path):
             intervals = trial["itl_median_ms"], trial["itl_p95_ms"], times["predicted_per_second"]
             good = (all(v is None for v in intervals) if key[1] == 1 else
                     None not in intervals and 0 <= intervals[0] <= intervals[1] and intervals[2] > 0)
+            if "itl_max_ms" in trial:
+                longest = trial["itl_max_ms"]
+                good = good and (longest is None if key[1]==1 else
+                                 longest is not None and intervals[1] <= longest <=
+                                 1000*(trial["wall_s"]-trial["ttft_s"])+1e-6)
             if (times.get("cache_n", 0) or times["prompt_n"] != cell["input_tokens"]
                     or times["predicted_n"] != key[1]
                     or not 0 < trial["ttft_s"] <= trial["wall_s"]
@@ -298,11 +303,18 @@ def render(folder, models, engines, target=None):
                          f" | {wall[0]/wall[1]:.2f}× | {extra}{same}/{len(ids[0])} |")
         reference_name = "cpu" if "cpu" in engines else engines[0]
         compare_ids = runs[engines.index(reference_name)][1]
+        max_gap = any("itl_max_ms" in cell["median"] for _,cells in runs for cell in cells.values())
+        gap_heading = " Gap max ms |" if max_gap else ""
+        gap_rule = "---:|" if max_gap else ""
+        if max_gap:
+            lines += ["", "Gap max is the median of the longest pauses between token IDs in each request. "
+                      "A few long verification passes can be invisible at the 95th percentile. "
+                      "An em dash marks one-token answers or measurements without this field."]
         lines += ["", "Ratios divide the first named engine's elapsed time by the second's. "
                   f"Same IDs counts paired {engines[0]} and {engines[1]} trials with matching hashes of "
                   "the entire output token sequence. Other backends can differ in floating-point rounding.", "",
-                  f"| Engine | In → out | TTFT ms | Visible ms | Gap p50 ms | Gap p95 ms | Decode tokens/s | End s | Min–max s | IDs matching {reference_name} |",
-                  "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+                  f"| Engine | In → out | TTFT ms | Visible ms | Gap p50 ms | Gap p95 ms |{gap_heading} Decode tokens/s | End s | Min–max s | IDs matching {reference_name} |",
+                  f"|---|---|---:|---:|---:|---:|{gap_rule}---:|---:|---:|---:|"]
         for key in reference:
             for engine, (_, cells) in zip(engines, runs):
                 cell = cells[key]
@@ -312,8 +324,10 @@ def render(folder, models, engines, target=None):
                                    for t, u in zip(cell["trials"], compare_ids[key]["trials"]))
                 agreement = "—" if engine == reference_name else f"{matching_ids}/{len(ends)}"
                 visible = "—" if s["visible_s"] is None else f"{s['visible_s']*1000:.1f}"
-                intervals = ("— | — | —" if cell["output_tokens"] == 1 else
-                             f"{s['itl_median_ms']:.1f} | {s['itl_p95_ms']:.1f} | {s['predicted_per_second']:.2f}")
+                delays = ("itl_median_ms","itl_p95_ms") + (("itl_max_ms",) if max_gap else ())
+                values = ["—" if s.get(k) is None else f"{s[k]:.1f}" for k in delays]
+                values.append("—" if s["predicted_per_second"] is None else f"{s['predicted_per_second']:.2f}")
+                intervals = " | ".join(values)
                 lines.append(f"| {engine} | {label(cell)} | {s['ttft_s']*1000:.1f} | {visible} | "
                              f"{intervals} | {s['wall_s']:.3f} | "
                              f"{min(ends):.3f}–{max(ends):.3f} | {agreement} |")

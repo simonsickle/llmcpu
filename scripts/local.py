@@ -713,13 +713,20 @@ def chat(client, messages, steps, *, display=True, cache=True, answer_only=False
     data.update(temperature=0, max_tokens=steps, cache_prompt=cache)
     answer = []
     first = visible = timings = reason = None
+    last_chunk = longest = None
+    chunks = 0
     start = time.perf_counter()
     for when, chunk in events(client, "/v1/chat/completions", data):
         for choice in chunk.get("choices", []):
             delta = choice["delta"]
             piece = delta.get("content") or ""
-            if first is None and (piece or delta.get("reasoning_content")):
-                first = when - start
+            if piece or delta.get("reasoning_content"):
+                if first is None:
+                    first = when - start
+                if last_chunk is not None:
+                    longest = max(longest or 0., (when-last_chunk)*1000.)
+                last_chunk = when
+                chunks += 1
             if visible is None and piece.strip():
                 visible = when - start
             if display and piece:
@@ -747,7 +754,7 @@ def chat(client, messages, steps, *, display=True, cache=True, answer_only=False
         if reason == "length":
             print("Stopped at the output limit. Increase --steps for longer answers.", file=sys.stderr)
     return dict(text="".join(answer), ttft_s=first, visible_s=visible, wall_s=wall,
-                finish=reason, timings=timings)
+                finish=reason, timings=timings, output_chunks=chunks, chunk_gap_max_ms=longest)
 
 
 def measure(client, prompt, steps, expected=None):
@@ -783,6 +790,7 @@ def measure(client, prompt, steps, expected=None):
     return dict(timings=times, tokens=ids, ttft_s=arrivals[0], visible_s=visible, wall_s=elapsed,
                 itl_median_ms=statistics.median(gaps) if gaps else None,
                 itl_p95_ms=gaps[math.ceil(.95*len(gaps))-1] if gaps else None,
+                itl_max_ms=gaps[-1] if gaps else None,
                 text="".join(text))
 
 
@@ -797,6 +805,7 @@ def benchmark(client, prompt, steps, repeat):
                 median_wall_s=statistics.median(t["wall_s"] for t in trials),
                 median_itl_ms=statistics.median(t["itl_median_ms"] for t in trials) if steps > 1 else None,
                 median_p95_itl_ms=statistics.median(t["itl_p95_ms"] for t in trials) if steps > 1 else None,
+                median_max_itl_ms=statistics.median(t["itl_max_ms"] for t in trials) if steps > 1 else None,
                 median_tps=statistics.median(t["timings"]["predicted_per_second"] for t in trials) if steps > 1 else None,
                 median_wall_tps=statistics.median(steps / t["wall_s"] for t in trials))
 

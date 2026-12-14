@@ -50,7 +50,7 @@ Chat and benchmark commands never fetch a model. They start a private `llama-ser
 
 Inkling uses compact FP32 words and the joint Q8_0 expert dictionary. Qwen4 uses compact FP32 words and the BF16 tables. These add 1.81 GiB and 0.27 GiB respectively on top of the ordinary packs. Qwen3.8 uses its normal pack and requires no additional files. See the [byte and score checks](results/desktop/reversible.md) and [balanced timing trials](results/desktop/layouts-combined.md). Extra files and startup checks can be a poor trade for a single short response. The flag selects only weight layouts. It does not enable speculative decoding, partial vocabulary scoring or regrouped prompt sums.
 
-To measure your own prompt, use the raw completion benchmark. It warms the server once and returns JSON with token counts, token IDs, text, median time to first token, first visible text, median and p95 gaps between tokens, full latency and throughput. The output includes the prompt IDs, so keep private runs local.
+To measure your own prompt, use the raw completion benchmark. It warms the server once and returns JSON with token counts, token IDs, text, median time to first token, first visible text, median, p95 and maximum gaps between tokens, full latency and throughput. The output includes the prompt IDs, so keep private runs local.
 
 ```powershell
 .\llmcpu.ps1 qwen4 "A guide to reading a query plan" --steps 128 --bench 3
@@ -429,7 +429,7 @@ Run timings serially on an otherwise idle machine. The `stock-tuned` comparison 
 
 The switch benchmark issues nine independent questions, three per model. It compares three CPU servers held open, one fully offloaded CUDA model at a time, and an optional partial GPU allocation for three servers. The split configuration is sized for this 24 GiB card. Avoid that mode on a smaller or busy GPU.
 
-The client times first token arrival, first nonblank text, gaps between token deliveries and completion of the entire stream. Tokens bundled in one event have zero intervening delay. Chat time to first output can include a reasoning delta. Time to first visible text excludes reasoning. Process measurements start immediately before server setup and end after the answer stream, excluding client interpreter startup, weight preparation and server teardown. A fresh process can still read pages from the operating system file cache.
+The client times first token arrival, first nonblank text, gaps between token deliveries and completion of the entire stream. Tokens bundled in one event have zero intervening delay. A large verification block can leave a long pause even when the 95th percentile is zero. New reports include the median of each request’s longest gap. The rewrite benchmark measures gaps between nonempty chat chunks, which can each contain several tokens. Chat time to first output can include a reasoning delta. Time to first visible text excludes reasoning. Process measurements start immediately before server setup and end after the answer stream, excluding client interpreter startup, weight preparation and server teardown. A fresh process can still read pages from the operating system file cache.
 
 The separate `--command` trial includes Python startup, model discovery and the time until the answer reaches standard output. It reports process exit separately. Windows [working set and fault counts](https://learn.microsoft.com/en-us/windows/win32/memory/working-set) include shared pages and soft faults. A fault can be resolved from RAM.
 
