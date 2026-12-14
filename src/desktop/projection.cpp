@@ -6,6 +6,7 @@
 #include "llama-mmap.h"
 #include "llama.h"
 #include "recent.hpp"
+#include "slab8.hpp"
 #include <memory>
 #include <algorithm>
 #include <array>
@@ -204,6 +205,42 @@ static void spark_panel(const ggml_tensor * head,ggml_tensor * dst,
     }
 }
 
+// At eight positions the pinned CPU runtime switches to a different
+// reduction tree. Match its block-level rounding for the sparse case
+// and for uncategorized requests that need every physical row.
+static void spark_tiled(const ggml_tensor * head,ggml_tensor * dst,
+                        const llmcpu::RecentRows * ids,int begin,int end) {
+    constexpr int blocks=9, columns=8;
+    const int rows=int(head->ne[1]);
+    const int start=ids && begin ? ids->row(begin,1) : begin;
+    const int stop=ids ? (end==ids->count(1) ? rows : ids->row(end,1)) : end;
+    const auto * w=static_cast<const char *>(head->data);
+    const auto * src=static_cast<const float *>(dst->src[0]->data);
+    const auto quantize=ggml_get_type_traits_cpu(GGML_TYPE_Q8_K)->from_float;
+    llmcpu::Slab8 panel[blocks];
+    alignas(64) block_q8_K activation[blocks];
+    float * out[columns];
+    for (int j=0; j<columns; ++j) {
+        quantize(src+size_t(j)*blocks*QK_K,activation,blocks*QK_K);
+        for (int k=0; k<blocks; ++k) panel[k].put(j,activation[k]);
+        out[j]=static_cast<float *>(dst->data)+size_t(j)*rows;
+        if (ids) std::fill(out[j]+start,out[j]+stop,-INFINITY);
+    }
+    for (int i=begin; i<end; ++i) {
+        const int row=ids ? ids->row(i,1) : i;
+        float sums[columns];
+        llmcpu_q6k_tiled8(blocks,sums,w+size_t(row)*head->nb[1],panel);
+        for (int j=0; j<columns; ++j) out[j][row]=sums[j];
+    }
+    if (!begin && ids) {
+        static const bool traced=[] {
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu DSpark tiled AVX-VNNI 8\n");
+            return true;
+        }();
+        (void)traced;
+    }
+}
+
 // The Inkling prediction model uses the same token IDs for two
 // projections. Its first matrix has physical padding, the recurrent
 // correction does not. Never ask either matrix for a row past its end.
@@ -222,6 +259,10 @@ void spark_score(ggml_tensor * dst,int ith,int nth,void * opaque) {
             reported|=bit;
             std::fprintf(stderr,"llmcpu DSpark recent AVX2 %d %d %d\n",select->keep,width,rows);
         }
+    }
+    if (width==2304 && dst->ne[1]==8 && llmcpu_tiled_eligible(head,dst->src[0])) {
+        spark_tiled(head,dst,active ? select.get() : nullptr,begin,end);
+        return;
     }
     static const bool panel=[] {
         const auto * mode=std::getenv("LLMCPU_DSPARK_PANEL");
@@ -365,6 +406,9 @@ ggml_tensor * llmcpu_dspark_projection(ggml_context * ctx,ggml_tensor * head,ggm
     const bool correction=head->ne[0]==256 && head->ne[1]==200058;
     const bool base=head->ne[0]==2304 && head->ne[1]==201024;
     if (!base && !correction) return nullptr;
+    // Forced tiling below the eight-column threshold is a diagnostic
+    // setting. Keep ggml's complete head for those uncommon shapes.
+    if (input->ne[1]!=8 && llmcpu_tiled_eligible(head,input)) return nullptr;
     const char * type=ggml_backend_buffer_name(head->buffer);
     if (std::strcmp(type,"CPU_Mapped") && std::strcmp(type,"CPU")) return nullptr;
     auto * scores=ggml_custom_4d(ctx,GGML_TYPE_F32,head->ne[1],input->ne[1],1,1,

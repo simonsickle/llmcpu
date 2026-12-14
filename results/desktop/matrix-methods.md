@@ -205,6 +205,8 @@ The check computes both complete products, verifies the identities and bit patte
 
 For four guesses, the anchor brings the base projection to five columns. `LLMCPU_DSPARK_PANEL=1` lets those five columns share the AVX-VNNI unpack of each retained weight row with `--draft dspark --draft-recent`. The kernel keeps five integer accumulators in parallel and carries five FP32 sums across the nine Q6_K blocks. The one-column Markov corrections still run sequentially. The separate `LLMCPU_Q6_FIVE=1` switch uses this kernel for eligible regular five-column products. Use `check-kquants --bench` to compare it with a four-column and a one-column dot.
 
+With seven guesses the anchor brings the width to eight. Here the pinned CPU implementation switches to a tiled product. Using the single-column order gave 113,508 differing FP32 values in one 318,810-score test even though the delivered tokens agreed. The sparse routine now asks the complete kernel about tiling eligibility. In the tiled case it reduces each 256-weight block to one signed integer per input, converts the eight integers together, multiplies by the weight scale and then applies the activation scale. It uses the same fused or separate final multiply and add as the compiled reference. Even the largest possible block sum has magnitude at most `256 × 32 × 128 × 128 = 134,217,728`, within a signed 32-bit integer.
+
 The [greedy transition check](latency-spark.md) measures another part of the draft graph. It compares every predecessor ID before timing the direct AVX2 maximum search.
 
 ## Selecting experts without sorting every score

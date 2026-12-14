@@ -1,3 +1,5 @@
+#include "slab8.hpp"
+
 // Compare the folded integer identity against every legal code and scale,
 // then compare complete FP32 outputs with the pinned, compiled ggml kernel.
 extern "C" void llmcpu_fold6_eight(int, void *, const void *, void *);
@@ -38,7 +40,7 @@ static void check_fold6() {
     auto ref = std::make_unique<tiled_ws>();
     std::mt19937 gen(9973);
     struct Case { int m, n, blocks, rows, tokens; };
-    for (Case shape : {Case{8,1,1,24,4}, {16,3,3,48,16}, {24,7,68,24,4}, {32,17,9,48,64},
+    for (Case shape : {Case{8,1,1,24,4}, {16,3,3,48,16}, {24,7,68,24,4}, {8,8,1,24,8}, {24,8,9,24,8}, {32,17,9,48,64},
                        {56,37,20,24,12}, {96,128,3,96,128}, {200,255,9,192,256}, {248,136,2,96,64}}) {
         const int m=shape.m, n=shape.n, b=shape.blocks, pitch=m+5;
         std::vector<block_q6_K> weights(m*b);
@@ -71,6 +73,24 @@ static void check_fold6() {
                 tiled_repack_src1(&y,j,1,true);
                 for (int i=0; i<m; i+=16)
                     tiled_run_microtile<16,false,32,true>(a,y,i,j,1,0,ref->acc,256);
+            }
+        }
+        // Reconstruct a noncontiguous selection in the order the
+        // assembly emits it. Match the compiled reference epilogue.
+        std::vector<llmcpu::Slab8> slabs(b);
+        for (int j=0; j+8<=n; j+=8) {
+            for (int k=0; k<b; ++k) for (int t=0; t<8; ++t)
+                slabs[k].put(t,x[(j+t)*b+k]);
+            for (int i=0; i<m; ++i) {
+                float values[10]={};
+                values[0]=-713.f;
+                values[9]=819.f;
+                llmcpu_q6k_tiled8(b,values+1,weights.data()+i*b,slabs.data());
+                if (values[0]!=-713.f || values[9]!=819.f ||
+                    std::memcmp(values+1,ref->acc+i*256+j,8*sizeof(float))) {
+                    std::fprintf(stderr,"Q6_K slab mismatch at row %d, input %d, K=%d\n",i,j,b*256);
+                    std::exit(2);
+                }
             }
         }
         ggml_context * ctx=ggml_init({ggml_tensor_overhead()*5,nullptr,true});
@@ -117,5 +137,5 @@ static void check_fold6() {
         }
         ggml_free(ctx);
     }
-    std::puts("Folded Q6_K matches all 16,384 code/scale pairs and compiled tiled FP32 outputs, including padded tails.");
+    std::puts("Folded Q6_K matches all 16,384 code/scale pairs and compiled tiled FP32 outputs, including eight-column slabs and padded tails.");
 }

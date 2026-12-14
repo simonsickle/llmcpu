@@ -83,6 +83,13 @@ replace_once(TILED_TEXT "while (current_chunk < nchunk0 * nchunk1) {" [=[
     if (src0->type == GGML_TYPE_Q6_K && llmcpu_tiled6(params, dst, ws, sizeof(*ws))) return;
     while (current_chunk < nchunk0 * nchunk1) {
 ]=])
+# A sparse projection must use the rounding order of the complete
+# product. Ask the same compiled tiled driver about its shape and flags.
+string(APPEND TILED_TEXT [=[
+extern "C" bool llmcpu_tiled_eligible(const ggml_tensor * w, const ggml_tensor * x) {
+    return ggml_tiled_supported(w,x) && ggml_tiled_min_batch(x->ne[1]);
+}
+]=])
 set(PRIVATE_TILED "${CMAKE_CURRENT_BINARY_DIR}/desktop-tiled.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_TILED}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n@TILED_TEXT@" @ONLY)
 set_source_files_properties("${TILED}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)

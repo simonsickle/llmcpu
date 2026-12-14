@@ -4436,6 +4436,66 @@ entry llmcpu_q6k_eight,1
     reduce_rows 4,5,6,7,16
 finish llmcpu_q6k_eight
 
+// Tiled Q6_K rounds after each complete integer block. Unlike the
+// row-major kernel above, the lanes below are eight independent input
+// positions by the time we convert to float. Each input slab holds
+// eight Q8_K blocks and a second, contiguous copy of their scales.
+.macro q6_tile8 name,fused
+entry \name,0
+    mov r10d,292
+    lea r11,[r9+3*292]
+    lea rax,[r9+4*292]
+    vxorps ymm0,ymm0,ymm0
+    vmovups [rdx],ymm0
+    vmovdqa ymm15,[rip+.Lsix_high]
+.p2align 5
+.Ltile8_slab\@:
+    vpmovsxbw ymm8,[r8+192]
+    vpxor ymm14,ymm14,ymm14
+    quad6_bias 0,r9
+    quad6_bias 1,r9+r10
+    quad6_bias 2,r9+2*r10
+    quad6_bias 3,r11
+    quad6_bias 4,rax
+    quad6_bias 5,rax+r10
+    quad6_bias 6,rax+2*r10
+    quad6_bias 7,r11+4*r10
+    quad6_half 0,0x00,1
+    quad6_half 1,0x11,1
+    // Each complete dot is at most 256 * 32 * 128 * 128 in
+    // magnitude, so these horizontal integer sums are exact.
+    vphaddd ymm0,ymm0,ymm1
+    vphaddd ymm2,ymm2,ymm3
+    vphaddd ymm4,ymm4,ymm5
+    vphaddd ymm6,ymm6,ymm7
+    vphaddd ymm0,ymm0,ymm2
+    vphaddd ymm4,ymm4,ymm6
+    vperm2i128 ymm1,ymm0,ymm4,0x31
+    vperm2i128 ymm0,ymm0,ymm4,0x20
+    vpaddd ymm0,ymm0,ymm1
+    vpbroadcastw xmm1,[r8+208]
+    vcvtph2ps ymm1,xmm1
+    vcvtdq2ps ymm0,ymm0
+    vmulps ymm0,ymm0,ymm1
+    .if \fused
+        vmovups ymm1,[r9+2336]
+        vfmadd213ps ymm0,ymm1,[rdx]
+    .else
+        vmulps ymm0,ymm0,[r9+2336]
+        vaddps ymm0,ymm0,[rdx]
+    .endif
+    vmovups [rdx],ymm0
+    add r8,210
+    add r9,2368
+    add r11,2368
+    add rax,2368
+    dec ecx
+    jne .Ltile8_slab\@
+finish \name
+.endm
+q6_tile8 llmcpu_q6k_slab8,0
+q6_tile8 llmcpu_q6k_slab8_fma,1
+
 // Eight tokens per output neuron. Amortize Q5_0's fifth-bit expansion
 // and the half-to-float conversion over all eight independent accumulators.
 // Four and eight tokens use the mantissa-biased activation records.

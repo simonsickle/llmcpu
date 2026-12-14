@@ -9,6 +9,7 @@ static constexpr bool tiled_fma = false;
 #endif
 #include "ggml-cpu-impl.h"
 #include "tiles.hpp"
+#include "slab8.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -21,6 +22,13 @@ void llmcpu_fold6_eight(int, void *, const void *, void *);
 void llmcpu_fold6_inputs(int, void *, const void *, size_t);
 void llmcpu_fold6_tile(int, float *, const void *, const void *, int);
 void llmcpu_fold6_fma(int, float *, const void *, const void *, int);
+void llmcpu_q6k_slab8(int, float *, const void *, const void *);
+void llmcpu_q6k_slab8_fma(int, float *, const void *, const void *);
+}
+
+extern "C" void llmcpu_q6k_tiled8(int blocks, float * out, const void * weights, const void * activations) {
+    const auto kernel=tiled_fma ? llmcpu_q6k_slab8_fma : llmcpu_q6k_slab8;
+    kernel(blocks,out,weights,activations);
 }
 
 namespace {
