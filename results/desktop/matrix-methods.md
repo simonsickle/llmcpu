@@ -162,6 +162,8 @@ At widths two through eight, each worker reads the same immutable assignment lis
 
 The [native test](../../tests/expert_pipe.inc) compares 2,359,296 intermediate FP32 outputs using padded strides, masked experts, one through eight tokens and four worker counts. The [decode comparisons](lossless-pipe.md) covered 47,677,440 model scores. The [grouped comparisons](verification-pipe.md) added 190,709,760 paired scores over two prompt histories at widths 2, 3, 4, 5, 7 and 8. Every compared bit matched. These products still move the selected weights through the cache. Reducing the number of barriers cannot remove that cost.
 
+In [eight interleaved rounds per case](layouts-pipe.md), keeping an expert on one worker saved 3.82% at 32 → 64, winning all eight pairs. The median first token was 248 ms, the generation rate was 22.18 tokens/s and the request took 3.091 s. At 512 → 64 the median paired saving shrank to 0.36%, with five wins. This mode only changes the one-token graph in that comparison. The different first-token times for prompts longer than one token reflect run-to-run variation.
+
 ### Qwen4 sparse attention
 
 [Qwen4's row-list builder](https://github.com/ggml-org/llama.cpp/blob/88405c1afe4557e6e90e078650d94d61a3a568aa/src/models/qwen4exp.cpp) collects pools of keys selected by a group of queries. Its downstream operations depend on the set of pool IDs and which entries are visible. This gives two useful bounds.
