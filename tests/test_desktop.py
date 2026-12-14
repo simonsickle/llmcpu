@@ -1212,6 +1212,9 @@ class ChatSession(unittest.TestCase):
                  ("qwen4", "cpu-trim-pack-span-long-fit", "hybrid", 15, True, False, False, 511),
                  ("qwen38", "cpu-trim-span-long-recent", "hybrid", 15, True, False, False, 511),
                  ("inkling2", "cpu-block-pack-span-fit", "hybrid", 7, True, True, False, 511),
+                 ("inkling2", "cpu-block-pack-span-fit-adaptive", "hybrid", 7, True, True, True, 511),
+                 ("inkling2", "cpu-block-pack-span-fit-margin", "hybrid", 7, True, True, "margin", 511),
+                 ("qwen4", "cpu-trim-pack-span-long-fit-margin", "hybrid", 15, True, False, "margin", 511),
                  ("inkling2", "cpu-pack-recent-fit", "dspark", 4, True, False, False, None)]
         for name, engine, draft, count, recent, block, adaptive, span in cases:
             model = Path(local.MODELS[name])
@@ -3344,6 +3347,10 @@ class Screen(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"candidate history"):
                     bench.evidence(engine,lines,model)
                 lines += ["llmcpu recent screened target AVX2"]
+                if engine.endswith("-adaptive"):
+                    with self.assertRaisesRegex(ValueError,"adaptive draft"):
+                        bench.evidence(engine,lines,model)
+                    lines += ["llmcpu adaptive neural draft"]
                 if engine.endswith("-margin"):
                     lines+=["llmcpu adaptive neural draft","llmcpu target margin AVX2",
                             "llmcpu draft margin 1 5 1","llmcpu draft margin 0 0 0"]

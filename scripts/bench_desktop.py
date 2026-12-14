@@ -14,7 +14,9 @@ from local import (HEAD_DRAFTS, LOOKUP_DRAFTS, ROOT, SUFFIX_LIMIT, SUFFIX_MIN, c
 
 QUESTION = "What is the capital of France? Reply with the city name only."
 EXPERT_ENGINES = {"cuda-host": None, "cuda-upload": 0, "cuda-mixed": 0.5, "cuda-compute": 1}
-PACKED_SPANS = {"cpu-trim-pack-span-fit": 7, "cpu-trim-pack-span-long-fit": 15, "cpu-block-pack-span-fit": 7}
+PACKED_SPANS = {"cpu-trim-pack-span-fit": 7, "cpu-trim-pack-span-long-fit": 15, "cpu-block-pack-span-fit": 7,
+                "cpu-trim-pack-span-long-fit-margin": 15, "cpu-block-pack-span-fit-margin": 7,
+                "cpu-block-pack-span-fit-adaptive": 7}
 SPANS = dict.fromkeys(("cpu-hybrid-span", "cpu-hybrid-span-recent", "cpu-pack-hybrid-fit",
                        "cpu-trim-span-long-recent", *PACKED_SPANS), 511)
 PACKED_DRAFTS = {*PACKED_SPANS, "cpu-pack-recent-fit", "cpu-pack-hybrid-fit", "cpu-trim-pack-long-fit", "cpu-block-pack-fit",
