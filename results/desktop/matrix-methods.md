@@ -213,6 +213,8 @@ The [assembly](../../src/desktop/kquants.S) flips both sign bits with one XOR pe
 
 The worker prepares 40 bytes per 32 inputs once and can reuse them for many isolated vocabulary tiles. When any input byte is −128, the [dispatcher](../../src/desktop/dispatch.cpp) uses the original signed-byte routine. Negating that byte does not fit in an int8. The [native check](../../tests/q40.inc) compares both routes against the original CPU routine, including the output guards. In the [projection test](../../scripts/bench_projection.py), `--q40 --check` leaves the full head on the original implementation and compares the retained candidate scores with that independent result.
 
+The [Qwen4 head comparison](projection-q40.md) checked 13,355,400 selected scores from two selection methods with zero bit differences. The recent list contained 422 of 445 original draft winners. In the timed comparison, both heads used the new assembly. The recent list took 1.890 s versus 2.176 s for the full head on code. All 12 corresponding target outputs had identical token IDs. That difference measures the effect of the candidate list.
+
 ### Reusing the list inside a block predictor
 
 Inkling 2 DSpark projects 2,304 features against 201,024 physical rows, then adds a 256-feature correction at each of the proposed positions. The correction depends on the preceding token and has only 200,058 rows. Both matrices use Q6_K. Their common logical IDs form one sorted list. The AVX2 page selector handles the final partial page. The base projection also scores the anchor. Workers mask the unused rows including physical padding and use the original quantized dot for each selected ID.
