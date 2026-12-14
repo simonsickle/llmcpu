@@ -8,7 +8,7 @@ TTFT measures the first token ID received. Visible measures the first non-whites
 
 Each fresh server first answers “What is the capital of France? Reply with the city name only.” through the chat template, stopping naturally. Launch times include model loading. The server skips its dummy warm-up on all engines. File caches remain under OS control. One-time setup and weight preparation are separate.
 
-The screened splice variants share the vocabulary unpack across pairs of proposed positions and compute separate score bounds. Only the target can accept a proposal. See the [paired verification procedure](../../scripts/check_screen.py).
+The screened splice variants share the vocabulary unpack across pairs of proposed positions and compute separate score bounds. Only the target can accept a proposal. See the [paired verification checks](screen-paired.md).
 
 Sign uses fitted three-bit estimates. Sign-mixed starts with the mixed estimates. Both read one additional bit per coordinate only for rows that survive the first bound. A second bound selects rows for the original dot product. These runs require greedy decoding. See [residual bound checks](screen-sign.md).
 
