@@ -19,6 +19,7 @@
 #include <cpuid.h>
 #endif
 
+static_assert(sizeof(block_q4_0x8) == 144 && offsetof(block_q4_0x8, qs) == 16);
 static_assert(QK_K == 256 && sizeof(block_q4_Kx8) == 1152 && offsetof(block_q4_Kx8, qs) == 128);
 static_assert(sizeof(block_q6_K) == 210 && offsetof(block_q6_K, scales) == 192);
 static_assert(sizeof(block_q8_K) == 292 && offsetof(block_q8_K, bsums) == 260);
@@ -62,6 +63,7 @@ void llmcpu_q5x4_offset(int, float *, const void *, const void *, int, const voi
 void llmcpu_q8x4_offset(int, float *, const void *, const void *, int, const void *);
 void llmcpu_q5x4_offset_pair(int, float *, const void *, const void *, int, const void *);
 void llmcpu_q8x4_offset_pair(int, float *, const void *, const void *, int, const void *);
+void stock_q40(int, float *, size_t, const void *, const void *, int, int);
 void stock_q4k(int, float *, size_t, const void *, const void *, int, int);
 void stock_q4k_batch(int, float *, size_t, const void *, const void *, int, int);
 void stock_q6k(int, float *, size_t, const void *, size_t, const void *, size_t, int);
@@ -521,6 +523,33 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
                 single(blocks, v.output+i, weights + i*stride, v.input);
         }
     }
+}
+
+extern "C" bool llmcpu_use_q40() {
+    static const bool use = [] {
+        const char * flag = std::getenv("LLMCPU_Q40");
+        return flag && std::atoi(flag)==1 && enabled("Q4_0");
+    }();
+    return use;
+}
+
+extern "C" void ggml_gemv_q4_0_8x8_q8_0(int n, float * s, size_t bs, const void * w,
+                                        const void * a, int nr, int nc) {
+    // The shadow graph must still run the original full projection.
+    static const bool shadow = std::getenv("LLMCPU_PROJECTION_CHECK") != nullptr;
+    if (!shadow && nr==1 && nc>0 && nc%8==0 && n>0 && n%32==0 && n<=8192 && llmcpu_use_q40()) {
+        alignas(64) static thread_local unsigned char input[8192/32*40];
+        if (!llmcpu_prepare_q40(n/32,input,a)) {
+            static const bool traced=[] {
+                if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu Q4_0 matrix AVX-VNNI\n");
+                return true;
+            }();
+            (void)traced;
+            llmcpu_q40(n/32,s,w,input,nc/8);
+            return;
+        }
+    }
+    stock_q40(n,s,bs,w,a,nr,nc);
 }
 
 extern "C" void ggml_gemv_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void * w,

@@ -6,6 +6,7 @@
 #include "llama-mmap.h"
 #include "llama.h"
 #include "recent.hpp"
+#include "rows.h"
 #include "slab8.hpp"
 #include <memory>
 #include <algorithm>
@@ -112,6 +113,8 @@ struct Rescore {
     const ggml_type_traits_cpu * traits;
     float * out;
     int width, group;
+    bool q40 = false;
+    alignas(32) unsigned char prepared[8192/32*40];
     alignas(32) unsigned char activation[8192/256*sizeof(block_q8_K)];
 
     Rescore(const ggml_tensor * matrix, const float * input, float * scores)
@@ -119,11 +122,24 @@ struct Rescore {
           width(int(matrix->ne[0])), group(!std::strcmp(ggml_backend_buffer_name(matrix->buffer),"CPU_REPACK") ? 8 : 1) {
         static_assert(sizeof(block_q8_0)*256 <= sizeof activation);
         ggml_get_type_traits_cpu(traits->vec_dot_type)->from_float(input, activation, width);
+        if (group==8 && matrix->type==GGML_TYPE_Q4_0 && llmcpu_use_q40() &&
+            !llmcpu_prepare_q40(width/32,prepared,activation)) {
+            // One conversion per worker and position, even for thousands
+            // of isolated tiles of eight nonconsecutive vocabulary rows.
+            static const bool traced=[] {
+                if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu Q4_0 shortlist AVX-VNNI\n");
+                return true;
+            }();
+            (void)traced;
+            q40=true;
+        }
     }
     void operator()(int offset, int count) const {
         if (count<=0) return;
         const auto * w=static_cast<const char *>(head->data);
-        if (group==8) {
+        if (q40) {
+            llmcpu_q40(width/32,out+offset,w+offset*head->nb[1],prepared,count/8);
+        } else if (group==8) {
             ggml_gemv_q4_0_8x8_q8_0(width, out+offset, 0, w+offset*head->nb[1], activation, 1, count);
         } else {
             for (int j=offset; j<offset+count; ++j)

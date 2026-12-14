@@ -92,6 +92,7 @@ void llmcpu_q5_eight(int, float *, const void *, const void *);
 void llmcpu_q8_eight(int, float *, const void *, const void *);
 void llmcpu_q5x4_pair(int, float *, const void *, const void *, int, const void *);
 void llmcpu_q8x4_pair(int, float *, const void *, const void *, int, const void *);
+void stock_q40(int, float *, size_t, const void *, const void *, int, int);
 void stock_q4k(int, float *, size_t, const void *, const void *, int, int);
 void stock_q4k_batch(int, float *, size_t, const void *, const void *, int, int);
 void stock_q6k(int, float *, size_t, const void *, size_t, const void *, size_t, int);
@@ -2485,6 +2486,7 @@ static void check_matrix_plans() {
 #include "cache_attention.inc"
 #include "hyper.inc"
 #include "recent.inc"
+#include "q40.inc"
 #include "topk.inc"
 #include "qsa.inc"
 #include "screen_rows.inc"
@@ -2494,6 +2496,12 @@ int main(int argc, char ** argv) {
         check_consensus();
         check_series();
         check_draft_window();
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--q40")) {
+        if (!llmcpu_vnni()) return 2;
+        ggml_cpu_init();
+        check_q40(true);
         return 0;
     }
     if (argc == 2 && !std::strcmp(argv[1], "--lists")) {
@@ -2628,6 +2636,7 @@ int main(int argc, char ** argv) {
     check_upper(argc == 2);
     check_dense_layout(argc == 2, true);
     if (llmcpu_vnni()) {
+        check_q40(false);
         check_fold6();
         check_dense_layout(argc == 2, false);
         check_dense_layout(argc == 2, false, true);

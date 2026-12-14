@@ -483,6 +483,103 @@ finish llmcpu_recent_pages,0
 .Lrecent_score: .fill 8,4,0xfffffc00
 .Lrecent_step:  .fill 8,4,1
 
+// Q4_0x8 stores two signed nibbles per byte. Flip both sign bits to
+// obtain unsigned codes in [0,15]. All eight outputs then share the
+// same correction -8 * sum(x). An activation of -128 requires the
+// original signed-byte behavior. Report it before writing any logits.
+// (positive block count, 40-byte records, original Q8_0 activation)
+entry llmcpu_prepare_q40,0,0
+    vpxor ymm5,ymm5,ymm5
+    mov eax,0x08080808
+    vmovd xmm4,eax
+    vpbroadcastd ymm4,xmm4
+.p2align 5
+.Lq40_input:
+    vmovdqu ymm0,[r8+2]
+    vpcmpeqb ymm1,ymm0,[rip+.Lflip]
+    vpor ymm5,ymm5,ymm1
+    vmovdqu [rdx],ymm0
+    vpxor ymm1,ymm1,ymm1
+    {vex} vpdpbusd ymm1,ymm4,ymm0
+    vextracti128 xmm2,ymm1,1
+    vpaddd xmm1,xmm1,xmm2
+    vpshufd xmm2,xmm1,0x4e
+    vpaddd xmm1,xmm1,xmm2
+    vpshufd xmm2,xmm1,0xb1
+    vpaddd xmm1,xmm1,xmm2
+    vmovdqa xmm3,[rip+.Lmantissa_base]
+    vpsubd xmm1,xmm3,xmm1
+    vmovd [rdx+36],xmm1
+    vpbroadcastw xmm2,[r8]
+    vcvtph2ps xmm2,xmm2
+    vmovss [rdx+32],xmm2
+    add rdx,40
+    add r8,34
+    dec ecx
+    jne .Lq40_input
+    vpmovmskb eax,ymm5
+finish llmcpu_prepare_q40,0
+
+// (positive block count, scores, Q4_0x8 weights, prepared input, tiles)
+entry llmcpu_q40,1
+    mov r11,r9
+    mov eax,0x88888888
+    vmovd xmm12,eax
+    vpbroadcastd ymm12,xmm12
+    vmovdqa ymm13,[rip+.Lnibbles]
+    vpcmpeqw ymm14,ymm14,ymm14
+    vpsrlw ymm14,ymm14,15
+    vmovaps ymm15,[rip+.Lmantissa_base]
+.Lq40_tile:
+    mov r9,r11
+    mov eax,ecx
+    vxorps ymm0,ymm0,ymm0
+.p2align 5
+.Lq40_step:
+    vpxor ymm1,ymm1,ymm1
+    vpxor ymm2,ymm2,ymm2
+    vpxor ymm3,ymm3,ymm3
+    vpxor ymm4,ymm4,ymm4
+    .irp j,0,1
+        vpxor ymm5,ymm12,[r8+16+64*\j]
+        vpxor ymm6,ymm12,[r8+48+64*\j]
+        vpbroadcastq ymm7,[r9+8*\j]
+        vpbroadcastq ymm8,[r9+16+8*\j]
+        vpand ymm9,ymm13,ymm5
+        vpand ymm10,ymm13,ymm6
+        {vex} vpdpbusd ymm1,ymm9,ymm7
+        {vex} vpdpbusd ymm2,ymm10,ymm7
+        vpandn ymm5,ymm13,ymm5
+        vpandn ymm6,ymm13,ymm6
+        {vex} vpdpbusd ymm3,ymm5,ymm8
+        {vex} vpdpbusd ymm4,ymm6,ymm8
+    .endr
+    vcvtph2ps ymm5,[r8]
+    vpermq ymm5,ymm5,0xd8
+    vbroadcastss ymm6,[r9+32]
+    vmulps ymm5,ymm5,ymm6
+    vpbroadcastd ymm7,[r9+36]
+    // The high products are multiples of 16. Each half-row totals
+    // at most 16*15*128 = 30720, so the signed pack is lossless.
+    vpsrad ymm3,ymm3,4
+    vpsrad ymm4,ymm4,4
+    vpaddd ymm1,ymm1,ymm3
+    vpaddd ymm2,ymm2,ymm4
+    vpackssdw ymm1,ymm1,ymm2
+    {vex} vpdpwssd ymm7,ymm1,ymm14
+    vsubps ymm7,ymm7,ymm15
+    vfmadd231ps ymm0,ymm7,ymm5
+    add r8,144
+    add r9,40
+    dec eax
+    jne .Lq40_step
+    vpermq ymm0,ymm0,0xd8
+    vmovups [rdx],ymm0
+    add rdx,32
+    dec r10d
+    jne .Lq40_tile
+finish llmcpu_q40
+
 // A Q4_Kx8 tile keeps eight consecutive bytes of a row together. Broadcast
 // one qword for rows 0..3 and 4..7. Low and high nibbles use different
 // activations. Four independent dot chains reuse every weight load.

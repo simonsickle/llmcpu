@@ -2744,6 +2744,20 @@ class Projection(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     local.projection_options(env, qwen, "cpu", None, "mtp", options, rank, n, keep)
 
+    def test_q40_shadow_keeps_the_original_reference(self):
+        kernel = "llmcpu Q4_0 AVX-VNNI"
+        full = "llmcpu Q4_0 matrix AVX-VNNI"
+        subset = "llmcpu Q4_0 shortlist AVX-VNNI"
+        record = dict(name="qwen4", rank=-2, q40=True, shadow=True, evidence=[kernel,subset])
+        bench_projection.check_q40(record)
+        bench_projection.check_q40(dict(record,rank=256))
+        bench_projection.check_q40(dict(record,rank=0,shadow=False,evidence=[kernel,full]))
+        bench_projection.check_q40(dict(record,q40=False,evidence=[]))
+        for changes in (dict(evidence=[kernel,full,subset]), dict(evidence=[kernel]), dict(name="inkling2"),
+                        dict(q40=False), dict(rank=0), dict(rank=-1), dict(evidence=[subset])):
+            with self.assertRaisesRegex(ValueError,"Q4_0"):
+                bench_projection.check_q40(dict(record,**changes))
+
     def test_recent_projection_is_isolated_from_target_and_external_servers(self):
         q = Path(local.MODELS["qwen4"])
         ink = Path(local.MODELS["inkling2"])

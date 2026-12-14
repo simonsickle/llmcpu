@@ -110,13 +110,30 @@ def check_recent(record):
         raise ValueError("Missing recent target selection or MTP dispatch evidence")
 
 
+def check_q40(record):
+    lines = record["evidence"]
+    candidate = "llmcpu Q4_0 shortlist AVX-VNNI" in lines
+    direct = "llmcpu Q4_0 matrix AVX-VNNI" in lines
+    if not record.get("q40"):
+        if candidate or direct:
+            raise ValueError("Unexpected Q4_0 assembly")
+        return
+    if (record["name"] != "qwen4" or record["rank"] == -1 or
+            "llmcpu Q4_0 AVX-VNNI" not in lines or candidate != (record["rank"] != 0) or
+            (record["shadow"] and direct) or (record["rank"] == 0 and not direct)):
+        raise ValueError("Missing Q4_0 dispatch or altered full shadow projection")
+
+
 def run(name, rank, check, args):
     spark = name=="inkling2"
     if spark and rank not in (0,-2):
         raise ValueError("Use --ranks 0 -2 to compare the full and recent Inkling heads.")
     model = local.resolve_model(name)
     th, mask = local.cpu_options(model, None, None)
-    flags = {"LLMCPU_PROJECTION_CHECK": "1"} if check else {}
+    q40 = getattr(args,"q40",False)
+    flags = {"LLMCPU_Q40": "1" if q40 else "0"}
+    if check:
+        flags["LLMCPU_PROJECTION_CHECK"] = "1"
     panel = "separate"
     if spark:
         five = getattr(args,"panel",False) and rank == -2
@@ -157,9 +174,10 @@ def run(name, rank, check, args):
     stats = (spark_coverage if spark else coverage)(client.evidence) if check else None
     if stats:
         print(f"{name} rank {rank} {stats}", flush=True)
-    result = dict(name=name, model=model.name, rank=rank, shadow=check, coverage=stats, draft_tokens=args.draft_tokens,
+    result = dict(name=name, model=model.name, rank=rank, shadow=check, q40=q40, coverage=stats, draft_tokens=args.draft_tokens,
                   projection=client.projection, batch=client.batch, threads=th, mask=mask, setup_s=client.setup,
                   weights=client.weights, first_chat=chat, cases=cases, evidence=client.evidence)
+    check_q40(result)
     if rank == -2:
         if spark:
             result["panel"] = panel
@@ -199,8 +217,16 @@ def report(folder):
         records = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob(f"{name}-*.json"))]
         if not records:
             continue
+        if any(r.get("q40") for r in records):
+            if not all(r.get("q40") for r in records):
+                raise ValueError("Mixed Q4_0 settings for one comparison")
+            lines[2:2] = ["The [Q4_0 assembly](matrix-methods.md#one-correction-for-eight-draft-rows) "
+                          "shares the signed-nibble correction across eight rows. The shadow test retains "
+                          "the original full projection as the reference. Timing enables the new kernel "
+                          "on the full head and on selected rows.", ""]
         for r in records:
             bench.evidence("cpu", r["evidence"])
+            check_q40(r)
             if r["model"] != local.MODELS[name] or r["name"] != name:
                 raise ValueError("Inconsistent model")
             if r["rank"] == -2:
@@ -278,6 +304,7 @@ if __name__ == "__main__":
     p.add_argument("--check", action="store_true", help="Retain full draft results and record projection coverage")
     p.add_argument("--candidates", type=int, default=1024)
     p.add_argument("--keep", type=int, default=4096)
+    p.add_argument("--q40", action="store_true", help="Use the signed-nibble Q4_0x8 projection on Qwen4")
     p.add_argument("--panel", action="store_true", help="Share the Q6_K unpack across an anchor and four guesses")
     p.add_argument("--draft-tokens", type=int, default=3)
     p.add_argument("--inputs", nargs="+", default=["32", "copy", "series", "zh", "ja", "es", "ru", "code"])
@@ -293,6 +320,8 @@ if __name__ == "__main__":
                 any(t not in ("copy", "edit", "series", *PASSAGES) and
                     (not t.isdecimal() or not 1 <= int(t) <= 2048) for t in args.inputs)):
             p.error("Choose valid input and output sizes, 1–7 draft tokens and positive trials.")
+        if args.q40 and (args.models != ["qwen4"] or -1 in args.ranks):
+            p.error("Use --q40 with Qwen4 and full, recent or projected candidates.")
         if args.panel and (args.models!=["inkling2"] or -2 not in args.ranks or args.draft_tokens!=4):
             p.error("Use --panel with Inkling, recent candidates and four predictions.")
         args.out.mkdir(parents=True, exist_ok=True)

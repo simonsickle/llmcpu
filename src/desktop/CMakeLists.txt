@@ -42,10 +42,10 @@ function(replace_once var marker replacement)
 endfunction()
 
 # Rename definitions only in their original translation units, leaving all
-# callers and upstream files untouched. Both kernels have C linkage.
+# callers and upstream files untouched. These kernels have C linkage.
 set(CPU "${LLAMA}/ggml/src/ggml-cpu")
 set_source_files_properties("${CPU}/arch/x86/repack.cpp" TARGET_DIRECTORY ggml-cpu
-    PROPERTIES COMPILE_DEFINITIONS "ggml_gemv_q4_K_8x8_q8_K=stock_q4k;ggml_gemm_q4_K_8x8_q8_K=stock_q4k_batch")
+    PROPERTIES COMPILE_DEFINITIONS "ggml_gemv_q4_0_8x8_q8_0=stock_q40;ggml_gemv_q4_K_8x8_q8_K=stock_q4k;ggml_gemm_q4_K_8x8_q8_K=stock_q4k_batch")
 set_source_files_properties("${CPU}/arch/x86/quants.c" TARGET_DIRECTORY ggml-cpu
     PROPERTIES COMPILE_DEFINITIONS "ggml_vec_dot_q6_K_q8_K=stock_q6k;ggml_vec_dot_q5_0_q8_0=stock_q5;ggml_vec_dot_q8_0_q8_0=stock_q8")
 set(ASM_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kquants.S")

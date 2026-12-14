@@ -201,6 +201,18 @@ Inspired by [NanoSpec](https://arxiv.org/abs/2605.26444), this version uses a ro
 
 Q4_0 uses whole eight-row groups. Q6_K can refine a single row. The [draft head](../../src/desktop/projection.cpp) sorts and deduplicates the IDs, splits the work by the number of dot products and fills the gaps with negative infinity. The history is cleared at the start of each request. No candidate list is learned from other users or saved on disk. The approximation can miss a draft winner. The full target checks every proposal, so the cost of a poor list is extra work and fewer accepted tokens. The shadow test measures this separately from time to a complete answer.
 
+### One correction for eight draft rows
+
+The Qwen4 prediction head uses Q4_0. Its CPU layout interleaves eight rows. For each group of 32 weights a signed four-bit value `w` is stored as a two's-complement nibble. Flipping the high bit of each nibble gives the unsigned value `u = w + 8`. All eight rows can share one correction computed from the activation `x`.
+
+```text
+Σ wᵢ xᵢ = Σ uᵢ xᵢ − 8 Σ xᵢ
+```
+
+The [assembly](../../src/desktop/kquants.S) flips both sign bits with one XOR per vector. AVX-VNNI handles the low and high nibbles separately, leaving the high ones shifted left four bits until after the integer dot. Every high product is divisible by 16. After shifting back, each half-row fits in a signed 16-bit lane because `16 × 15 × 128 = 30,720`. A word dot with ones combines the two halves and the correction inside the exact integer range of a float32 mantissa. Each resulting dot enters the same block-scale product and FMA sequence as before.
+
+The worker prepares 40 bytes per 32 inputs once and can reuse them for many isolated vocabulary tiles. When any input byte is −128, the [dispatcher](../../src/desktop/dispatch.cpp) uses the original signed-byte routine. Negating that byte does not fit in an int8. The [native check](../../tests/q40.inc) compares both routes against the original CPU routine, including the output guards. In the [projection test](../../scripts/bench_projection.py), `--q40 --check` leaves the full head on the original implementation and compares the retained candidate scores with that independent result.
+
 ### Reusing the list inside a block predictor
 
 Inkling 2 DSpark projects 2,304 features against 201,024 physical rows, then adds a 256-feature correction at each of the proposed positions. The correction depends on the preceding token and has only 200,058 rows. Both matrices use Q6_K. Their common logical IDs form one sorted list. The AVX2 page selector handles the final partial page. The base projection also scores the anchor. Workers mask the unused rows including physical padding and use the original quantized dot for each selected ID.

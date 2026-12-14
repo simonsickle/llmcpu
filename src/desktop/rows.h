@@ -10,6 +10,12 @@ struct llmcpu_row {
     float * output;
 };
 
+// Q4_0x8 GEMV. Preparation needs 40 bytes per 32 input values.
+// A nonzero return requires ggml's signed-byte fallback.
+bool llmcpu_use_q40(void);
+uint32_t llmcpu_prepare_q40(int blocks, void * packed, const void * q8);
+void llmcpu_q40(int blocks, float * scores, const void * w, const void * packed, int tiles);
+
 // A graph may cross two 256-position KV pages. Count the sampled anchor.
 #define LLMCPU_VERIFY_LIMIT 512
 int llmcpu_masked_pages(int pages, const uint16_t * mask);
