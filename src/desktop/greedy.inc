@@ -27,14 +27,29 @@ static bool llmcpu_watch_rows() {
     return enabled;
 }
 
-static void llmcpu_update_grammar(common_sampler * s) {
-    if (!llmcpu_watch_rows()) return;
+static bool llmcpu_grammar_active(const common_sampler * s) {
     bool active = s->grmr && llmcpu_plain_greedy(s,true) && s->params.logit_bias.empty();
     if (active && s->rbudget) {
         const auto state = common_reasoning_budget_get_state(s->rbudget);
         active = state == REASONING_BUDGET_IDLE || state == REASONING_BUDGET_DONE;
     }
-    llmcpu_grammar_watch(s,active ? s->grmr : nullptr);
+    return active;
+}
+
+static void llmcpu_update_grammar(common_sampler * s) {
+    if (!llmcpu_watch_rows()) return;
+    // A schema-draft verification can roll back. Bind that sampler at
+    // the actual target decode, after the decision to restore it.
+    static const bool deferred=std::getenv("LLMCPU_SUFFIX")!=nullptr;
+    if (!deferred) llmcpu_grammar_watch(s,llmcpu_grammar_active(s) ? s->grmr : nullptr);
+}
+
+// Bind the exact sampler to the thread running this target decode.
+// The server can use different threads for drafting and evaluation.
+// Rebuild from the live grammar after any rejection or rollback.
+void llmcpu_bind_schema_rows(const common_sampler * s, llama_token anchor, const llama_tokens & draft) {
+    const auto * sampler = s && llmcpu_grammar_active(s) ? s->grmr : nullptr;
+    llmcpu_stage_grammar(s, sampler, anchor, draft);
 }
 
 // The queue can move work between threads. Make and consume the guess

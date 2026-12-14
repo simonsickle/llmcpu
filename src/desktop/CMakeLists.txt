@@ -261,7 +261,7 @@ replace_once(MATMUL_TEXT "if (ggml_compute_forward_mul_mat_tiled(params, dst))"
 replace_once(MATMUL_TEXT "if (ggml_compute_forward_mul_mat_id_tiled(params, dst,"
     "if (!llmcpu_stable(ne12, 1) && ggml_compute_forward_mul_mat_id_tiled(params, dst,")
 replace_once(MATMUL_TEXT "ggml_compute_forward_mul_mat(params, tensor);" [=[
-                if (tensor->ne[0] < 65536 || tensor->ne[1] != 1 ||
+                if (tensor->ne[0] < 65536 || tensor->ne[1] > 16 ||
                     !llmcpu_structured_rows(params, tensor))
                     ggml_compute_forward_mul_mat(params, tensor);
 ]=])
@@ -796,6 +796,21 @@ replace_once(SERVER_TEXT "if (incomplete) {" [=[
                 send_partial_response(slot, fragment, false);
             }
 ]=])
+replace_once(SERVER_TEXT "ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());" [=[
+            static const bool schema_rows = [] {
+                const char * mode = std::getenv("LLMCPU_SUFFIX");
+                return mode && !std::strcmp(mode,"schema") && std::getenv("LLMCPU_GRAMMAR_ROWS");
+            }();
+            if (schema_rows) {
+                extern void llmcpu_bind_schema_rows(const common_sampler *, llama_token, const llama_tokens &);
+                const auto * slot=slots.size()==1 && params_base.n_parallel==1 ? &slots.front() : nullptr;
+                if (slot && !slot->spec_is_replay)
+                    llmcpu_bind_schema_rows(slot->smpl.get(),slot->sampled,slot->spec_draft);
+                else
+                    llmcpu_bind_schema_rows(nullptr,LLAMA_TOKEN_NULL,{});
+            }
+            ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
+]=])
 replace_once(SERVER_TEXT "common_speculative_draft(spec.get());" [=[
                 static const bool schema = [] {
                     const char * mode = std::getenv("LLMCPU_SUFFIX");
@@ -979,6 +994,9 @@ replace_once(CONTEXT_TEXT "const auto status = graph_compute(res->get_gf(), ubat
             cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT && cparams.causal_attn &&
             (!loras || loras->empty()) && std::getenv("LLMCPU_GRAMMAR_ROWS"))
         verify.selection = llmcpu_grammar_plan(model.output,&model.vocab);
+    if (verify.flags==15 && verify.tokens>=2 && verify.tokens<=16 && !cparams.training &&
+        (!loras || loras->empty()) && std::getenv("LLMCPU_GRAMMAR_ROWS"))
+        verify.selection=llmcpu_grammar_batch(model.output,&model.vocab,ubatch.token,verify.tokens);
     static const bool records = [] {
         const char * p = std::getenv("LLMCPU_Q4_RECORDS");
         return p && p[0]=='1' && p[1]==0;

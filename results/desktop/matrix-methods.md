@@ -167,7 +167,15 @@ This path reads contiguous GGUF rows and uses the same scales as the reference. 
 
 The [structured row selector](../../src/desktop/structured.cpp) uses the actual grammar state to find legal IDs before scoring. A first-byte index only narrows the work for supported positive ASCII cases. The original grammar tests every candidate. Ambiguous states, unsupported sampling options and dense masks retain the full projection. The target computes the same logits on legal rows and places negative infinity elsewhere. The check mode compares against the complete mask and the [row test](../../tests/structured_rows.inc) checks sparse dot products and state reset. A valid schema says nothing about whether the answer is true.
 
+### Checking one grammar per proposed position
+
+For a proposed sequence of up to 15 IDs, each output column assumes that all proposals before it were accepted. The first column uses the real grammar. Each later column uses a private copy advanced by one more legal token. A rejected proposal ends the usable prefix. A final free-text value can use a dense column alongside the sparse ones.
+
+The runtime checks the actual input IDs against the sampled token and all staged proposals before using these row lists. A different order, shorter batch or replay takes the full path. Some chat templates reserve control tokens in other grammar branches. Those IDs cannot be guessed, while a printable key in the current branch remains eligible. The [sampler tests](../../tests/grammar.inc) exercise both cases.
+
 ## Using recent target scores to propose tokens
+
+The [multilingual probe](projection-recent.md) compares the retained scores with the full draft and reports time to completion for four prompt types.
 
 Inspired by [NanoSpec](https://arxiv.org/abs/2605.26444), this version uses a rolling list for the **draft only**. The target sampler has already evaluated every vocabulary score. The [selector](../../src/desktop/recent.hpp) treats the non-reserved scores as a matrix with 1,024 columns. One signed integer per column keeps 22 high score bits in monotonic order and a ten-bit row number. The entire set fits in 4 KiB. The top 192 column winners at each of the last 16 steps are combined with the last 2,048 context tokens, the current anchor, a common prefix and the final 512 IDs.
 

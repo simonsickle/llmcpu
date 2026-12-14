@@ -197,6 +197,23 @@ class ConstrainedAnswers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench_grammar.trace(base+lines,engine)
 
+    def test_legality_must_be_checked_for_each_draft_position(self):
+        base = ["llmcpu Q4_K AVX-VNNI"]
+        mask = "llmcpu grammar mask 248320 17"
+        checked = "llmcpu grammar verified 248320 17"
+        row = "llmcpu grammar rows 248320 17"
+        verified = "llmcpu schema rows verified 3 1"
+        timed = "llmcpu schema rows timed 3 1"
+        bench_grammar.trace(base+[mask,mask,checked,checked,verified],"schema-check")
+        bench_grammar.trace(base+[row,row,timed],"schema-rows")
+        for extra,kind in (([mask,checked,verified],"schema-check"),
+                           ([row,row],"schema-rows"),([row,row,verified],"schema-rows"),
+                           ([row,row,timed],"rows"),([row,row,timed[:-1]+"0"],"schema-rows"),
+                           ([row,row,timed.replace("3 1","1 1")],"schema-rows"),
+                           ([row,row,timed.replace("3 1","17 1")],"schema-rows")):
+            with self.assertRaises(ValueError):
+                bench_grammar.trace(base+extra,kind)
+
     def test_target_verified_schema_and_delivery_trace(self):
         model=Path(local.MODELS["qwen4"])
         self.assertEqual(local.default_proposals(model,"schema"),15)

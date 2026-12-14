@@ -75,11 +75,51 @@ static int check_grammar(const char * path) {
     };
     literal(R"(root ::= " "? "\"averageTemperature\":" " "? [0-9]+)", " \"averageTemperature\":");
     literal(R"(root ::= "path_A" | "path_B")","path_");
+    // A template may reserve a control ID far beyond an ASCII run.
+    literal(R"(root ::= "fieldName" <[0]>)","fieldName");
     literal(R"(root ::= "yes" | "no")","");
     literal(R"(root ::= [^a]+)","");
     literal(R"(root ::= "x"? "y"?)","");
     literal(R"(root ::= [\u00c0-\u00ff]+)","");
     GGML_ASSERT(llmcpu_literal_draft(nullptr,0,2).empty());
+    auto batch = [&](const char * grammar, const char * text, bool dense) {
+        std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> parser(
+            llama_sampler_init_grammar(vocab,grammar,"root"),llama_sampler_free);
+        GGML_ASSERT(parser);
+        auto draft=vocab->tokenize(text,false,false);
+        const auto comma=vocab->tokenize(",",false,false).back();
+        std::vector<llama_token> input{comma};
+        input.insert(input.end(),draft.begin(),draft.end());
+        const int n=int(input.size());
+        GGML_ASSERT(n>=2 && n<=16);
+        llmcpu_stage_grammar(parser.get(),parser.get(),comma,draft);
+        GGML_ASSERT(!llmcpu_grammar_plan(&head,vocab));
+        const auto * plan=llmcpu_grammar_batch(&head,vocab,input.data(),n);
+        GGML_ASSERT(plan && (plan[n-1].ids==nullptr)==dense);
+        if (dense) GGML_ASSERT(plan[n-1].count==head.ne[1]);
+        for (int j=0; j<n-1; ++j)
+            GGML_ASSERT(plan[j].check && plan[j].ids &&
+                        std::binary_search(plan[j].ids,plan[j].ids+plan[j].count,input[j+1]));
+        // Reject partial views, a different anchor, and any changed proposal.
+        GGML_ASSERT(!llmcpu_grammar_batch(&head,vocab,input.data(),n-1));
+        for (auto & token : input) {
+            token^=1;
+            GGML_ASSERT(!llmcpu_grammar_batch(&head,vocab,input.data(),n));
+            token^=1;
+        }
+        // An inadmissible first piece must never advance the live sampler.
+        auto wrong=draft;
+        wrong[0]=comma;
+        llmcpu_stage_grammar(parser.get(),parser.get(),comma,wrong);
+        GGML_ASSERT(!llmcpu_grammar_batch(&head,vocab,input.data(),n));
+        llmcpu_stage_grammar(parser.get(),parser.get(),comma,draft);
+        GGML_ASSERT(llmcpu_grammar_batch(&head,vocab,input.data(),n));
+        llmcpu_grammar_clear(parser.get());
+        GGML_ASSERT(!llmcpu_grammar_batch(&head,vocab,input.data(),n));
+    };
+    batch(R"(root ::= "nextMeasurement:" [0-9]+)", "nextMeasurement:",false);
+    batch(R"(root ::= "finalAnswer:" .+)", "finalAnswer:",true);
+    batch(R"(root ::= "fieldName" <[0]>)", "fieldName",true);
     GGML_ASSERT(checks>0 && fallback>0);
     std::printf("%u vocabulary rows, %d exact masks, %d complete projections\n",vocab->n_tokens(),checks,fallback);
     return 0;

@@ -82,12 +82,40 @@ struct Current {
     IDs ids;
     llmcpu_selection plan{};
     bool ready = false;
+    IDs inputs;
+    std::array<IDs,15> rows;
+    std::array<llmcpu_selection,16> batch{};
 };
 thread_local Current state;
+
+bool select_rows(Current & current, const llama_grammar & grammar,
+                 const std::array<bool,uncertain+1> & first, IDs & ids, bool check) {
+    const auto & vocab = *grammar.vocab;
+    size_t count = 0;
+    for (size_t i=0; i<first.size(); ++i) if (first[i]) count+=current.index[i].size();
+    if (!count || count > vocab.n_tokens()/8) return false;
+    ids.clear();
+    ids.reserve(count);
+    for (size_t i=0; i<first.size(); ++i) if (first[i]) {
+        const auto & group = current.index[i];
+        ids.insert(ids.end(),group.begin(),group.end());
+    }
+    filter(grammar,ids);
+    std::sort(ids.begin(),ids.end());
+    if (check) {
+        IDs all(vocab.n_tokens());
+        std::iota(all.begin(),all.end(),0);
+        filter(grammar,all);
+        GGML_ASSERT(all == ids);
+        std::fprintf(stderr,"llmcpu grammar mask %u %zu\n",vocab.n_tokens(),ids.size());
+    }
+    return !ids.empty();
+}
 } // namespace
 
 void llmcpu_grammar_clear(const void * owner) {
     if (owner == state.owner) {
+        state.inputs.clear();
         state.owner = nullptr;
         state.ready = false;
         state.vocab = nullptr;
@@ -96,6 +124,7 @@ void llmcpu_grammar_clear(const void * owner) {
 
 void llmcpu_grammar_watch(const void * owner, const llama_sampler * sampler) {
     auto & current = state;
+    current.inputs.clear();
     current.ready = false;
     if (owner != current.owner) current.vocab = nullptr;
     current.owner = owner;
@@ -108,28 +137,10 @@ void llmcpu_grammar_watch(const void * owner, const llama_sampler * sampler) {
         group_by_first(current.index,vocab);
         current.vocab = &vocab;
     }
-    size_t count = 0;
-    for (size_t i=0; i<first.size(); ++i) if (first[i]) count+=current.index[i].size();
-    if (!count || count > vocab.n_tokens()/8) return;
-    auto & ids = current.ids;
-    ids.clear();
-    ids.reserve(count);
-    for (size_t i=0; i<first.size(); ++i) if (first[i]) {
-        const auto & group = current.index[i];
-        ids.insert(ids.end(),group.begin(),group.end());
-    }
-    filter(*g,ids);
-    std::sort(ids.begin(),ids.end());
     const char * setting = std::getenv("LLMCPU_GRAMMAR_ROWS");
     const bool check = setting && !std::strcmp(setting,"check");
-    if (check) {
-        IDs all(vocab.n_tokens());
-        std::iota(all.begin(),all.end(),0);
-        filter(*g,all);
-        GGML_ASSERT(all == ids);
-        std::fprintf(stderr,"llmcpu grammar mask %u %zu\n",vocab.n_tokens(),ids.size());
-    }
-    if (ids.empty()) return;
+    auto & ids = current.ids;
+    if (!select_rows(current,*g,first,ids,check)) return;
     current.plan = {nullptr,ids.data(),int(ids.size()),int(vocab.n_tokens()),check};
     current.ready = true;
 }
@@ -140,6 +151,58 @@ const llmcpu_selection * llmcpu_grammar_plan(const ggml_tensor * output, const l
     return &state.plan;
 }
 
+// An ordered verification graph consumes [last, d0, d1, ...]. Its
+// column j predicts the next token after j accepted proposals. Advance
+// only a copy of the grammar, and only along IDs it admits. If the
+// target rejects an earlier proposal, all later scores are discarded.
+void llmcpu_stage_grammar(const void * owner, const llama_sampler * sampler,
+                          llama_token anchor, const std::vector<llama_token> & draft) {
+    auto & current=state;
+    llmcpu_grammar_watch(owner,sampler);
+    if (draft.empty()) return; // the usual single-output plan
+    // No direct plan may leak into a split/partial speculative batch.
+    const bool ready=current.ready;
+    current.ready=false;
+    if (!ready || anchor<0 || draft.size()>=current.batch.size()) return;
+    const auto * g=llmcpu_grammar_state(sampler);
+    if (!g) return;
+    auto shadow=*g; // the original sampler owns the immutable rules
+    const int n=int(draft.size())+1;
+    const int vocab=current.plan.vocab;
+    const bool check=current.plan.check;
+    current.batch[0]=current.plan;
+    for (int j=1; j<n; ++j) {
+        const auto & prev=current.batch[j-1];
+        const llama_token id=draft[j-1];
+        if (id<0 || id>=vocab || !std::binary_search(prev.ids,prev.ids+prev.count,id) ||
+            g->vocab->is_control(id) || g->vocab->is_eog(id) || llama_grammar_is_opaque(shadow,id)) return;
+        llama_grammar_accept_impl(shadow,id);
+        auto & ids=current.rows[j-1];
+        std::array<bool,uncertain+1> first{};
+        if (initial_set(shadow,first) && select_rows(current,shadow,first,ids,check)) {
+            current.batch[j]={nullptr,ids.data(),int(ids.size()),vocab,check};
+        } else if (j==n-1) {
+            // The token after a fixed key can be unconstrained text.
+            // Keep its entire output matrix while pruning the literal.
+            current.batch[j]={nullptr,nullptr,vocab,vocab,check};
+        } else {
+            return;
+        }
+    }
+    current.inputs.push_back(anchor);
+    current.inputs.insert(current.inputs.end(),draft.begin(),draft.end());
+}
+
+const llmcpu_selection * llmcpu_grammar_batch(const ggml_tensor * output, const llama_vocab * vocab,
+                                             const llama_token * ids, int count) {
+    auto & current=state;
+    if (!output || !ids || !vocab || vocab!=current.vocab || count<2 ||
+        count!=int(current.inputs.size()) || output->ne[1]!=current.plan.vocab ||
+        !std::equal(current.inputs.begin(),current.inputs.end(),ids)) return nullptr;
+    for (int j=0; j<count; ++j) current.batch[j].weight=output;
+    return current.batch.data();
+}
+
 // An object key often has just one possible next printable character.
 // There may still be many legal tokens, since the tokenizer can cut the
 // literal in different places. Walk a copy of the character automaton,
@@ -147,8 +210,10 @@ const llmcpu_selection * llmcpu_grammar_plan(const ggml_tensor * output, const l
 // committed until the target checks it, including the last token of a
 // run whose piece could have continued into the following field.
 std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_token last, int limit) {
+    // A template can reserve opaque control tokens in distant branches.
+    // Reject such IDs locally, while still predicting ordinary ASCII keys.
     if (!g || !g->vocab || g->awaiting_trigger || g->partial_utf8.n_remain ||
-        !g->opaque_tokens.empty() || limit < 1 || last < 0 || uint32_t(last)>=g->vocab->n_tokens())
+        limit < 1 || last < 0 || uint32_t(last)>=g->vocab->n_tokens())
         return {};
     const auto & vocab = *g->vocab;
     const auto & piece = vocab.token_to_piece(last);
@@ -181,6 +246,7 @@ std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_tok
     auto ids = vocab.tokenize(text,false,false);
     if (ids.size()>size_t(limit)) ids.resize(limit);
     for (const auto id : ids)
-        if (id<0 || uint32_t(id)>=vocab.n_tokens() || vocab.is_control(id) || vocab.is_eog(id)) return {};
+        if (id<0 || uint32_t(id)>=vocab.n_tokens() || vocab.is_control(id) || vocab.is_eog(id) ||
+            llama_grammar_is_opaque(*g,id)) return {};
     return ids;
 }

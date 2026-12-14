@@ -14,6 +14,13 @@ void llmcpu_grammar_watch(const void * owner, const llama_sampler * sampler);
 void llmcpu_grammar_clear(const void * owner);
 const llmcpu_selection * llmcpu_grammar_plan(const ggml_tensor * output, const llama_vocab * vocab);
 
+// The plan is borrowed by one synchronous target evaluation. A batch
+// requires the original sampled anchor followed by exactly these IDs.
+void llmcpu_stage_grammar(const void * owner, const llama_sampler * sampler,
+                          llama_token anchor, const std::vector<llama_token> & draft);
+const llmcpu_selection * llmcpu_grammar_batch(const ggml_tensor * output, const llama_vocab * vocab,
+                                             const llama_token * ids, int count);
+
 // Suggest ordinary token IDs for a predictable literal. Only the target
 // sampler may advance the real grammar or accept these IDs.
 std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_token last, int limit);

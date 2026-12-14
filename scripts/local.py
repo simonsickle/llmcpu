@@ -401,12 +401,12 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         env["LLMCPU_TEST_IDS"] = "1"
     if draft=="schema" and (backend!="cpu" or server or screen_vocab or check_screen or create or
             env.get("LLMCPU_STABLE","15")!="15" or model.name not in MODELS.values()):
-        raise ValueError("Schema drafts require ordered verification with the bundled CPU and full vocabulary.")
+        raise ValueError("Schema drafts require the bundled CPU and ordered verification without vocabulary screening.")
     if grammar_rows:
-        if (backend != "cpu" or server or draft or model.name not in MODELS.values() or screen_vocab or
+        if (backend != "cpu" or server or draft not in (None,"schema") or model.name not in MODELS.values() or screen_vocab or
                 check_screen or create or any(a not in ("-lv", "4") for a in extra) or
                 grammar_rows not in (True, "check")):
-            raise ValueError("Grammar row selection requires a supported single-slot CPU model without drafts or screening.")
+            raise ValueError("Grammar row selection requires a supported single-slot CPU model with direct or schema decoding.")
         env["LLMCPU_GRAMMAR_ROWS"] = "check" if grammar_rows == "check" else "1"
     if screen_vocab or check_screen:
         if (server or backend != "cpu" or model.name not in MODELS.values() or
@@ -929,7 +929,7 @@ def main():
     p.add_argument("--context-file", type=Path, help="Prepend a local UTF-8 document to the conversation")
     p.add_argument("--schema", type=Path, help="Constrain chat output to a local JSON Schema")
     p.add_argument("--grammar-rows", action="store_true",
-                   help="Compute only admissible output rows during constrained greedy CPU decoding")
+                   help="Compute legal output rows for constrained greedy CPU decoding, including schema drafts")
     p.add_argument("--cache-document", action="store_true",
                    help="Save a reusable, unencrypted local checkpoint of the reference document")
     p.add_argument("--keep-models", nargs="+", choices=list(MODELS), default=[],

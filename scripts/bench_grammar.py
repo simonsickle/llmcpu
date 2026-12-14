@@ -60,8 +60,25 @@ def digest(prompt, schema):
     return hashlib.sha256(json.dumps([prompt,schema],sort_keys=True).encode()).hexdigest()
 
 
+def schema_rows(lines, engine):
+    widths = []
+    for line in lines:
+        if not line.startswith("llmcpu schema rows "):
+            continue
+        m = re.fullmatch(r"llmcpu schema rows (timed|verified) (\d+) ([01])", line)
+        if (not m or not 2 <= int(m[2]) <= 16 or
+                engine != {"timed":"schema-rows", "verified":"schema-check"}[m[1]]):
+            raise ValueError("Invalid schema row dispatch")
+        widths.append((int(m[2]),int(m[3])))
+    if not widths and engine in ("schema-rows","schema-check"):
+        raise ValueError("No multi-position schema projection")
+    return widths
+
+
 def trace(lines, engine):
     evidence("cuda" if engine == "cuda" else "cpu",lines)
+    grouped = schema_rows(lines,engine)
+    engine = {"schema-rows":"rows","schema-check":"check"}.get(engine,engine)
     counts = {"mask": [], "verified": [], "rows": []}
     for line in lines:
         if not line.startswith("llmcpu grammar "):
@@ -77,6 +94,8 @@ def trace(lines, engine):
     expected = {"check":{"mask","verified"},"rows":{"rows"}}.get(engine,set())
     if active != expected or any(len({n for n,_ in v}) > 1 for v in counts.values()):
         raise ValueError(f"Expected {expected} for {engine}, saw {active}")
+    if sum(n-full for n,full in grouped)>len(counts["verified"] or counts["rows"]):
+        raise ValueError("Missing legal projections from a schema batch")
     if engine=="check":
         masks = iter(counts["mask"])
         if any(pair not in masks for pair in counts["verified"]):
@@ -93,17 +112,22 @@ def run(name, args):
     threads, mask = cpu_options(model,None,None)
     cases = [t for t in tasks() if t[0] in args.cases]
     records = {}
-    engines = ["cpu","rows","check"] + (["schema"] if args.schema_draft else []) + (["cuda"] if args.cuda else [])
+    timed = ["cpu","rows"] + (["schema"] if args.schema_draft else [])
+    checks = ["check"]
+    if args.schema_rows:
+        timed.append("schema-rows")
+        checks.append("schema-check")
+    engines = timed + checks + (["cuda"] if args.cuda else [])
     warm_tokens = {}
     with contextlib.ExitStack() as stack:
         clients = {}
         for engine in engines:
             cuda = engine=="cuda"
-            mode = {"check":"check","rows":True}.get(engine,False)
+            mode = {"check":"check","rows":True,"schema-check":"check","schema-rows":True}.get(engine,False)
             c = stack.enter_context(running(model,"cuda" if cuda else "cpu",8 if cuda else threads,
                                              args.ctx,mask=None if cuda else mask,bench=True,extra=["-lv","4"],
                                              grouped=not cuda,grammar_rows=mode,
-                                             draft="schema" if engine=="schema" else None, draft_tokens=15,
+                                             draft="schema" if engine.startswith("schema") else None, draft_tokens=15,
                                              record_ids=args.schema_draft and not cuda))
             clients[engine] = c
             records[engine] = dict(weights=c.weights,batch=c.batch,trials=[])
@@ -118,11 +142,11 @@ def run(name, args):
                 order = ["cpu","rows"] if not i%2 else ["rows","cpu"]
                 if args.schema_draft:
                     from bench_layouts import order as rotate
-                    order = rotate(["cpu","rows","schema"],i)
+                    order = rotate(timed,i)
                 if args.cuda:
                     order.append("cuda")
                 if i == 0:
-                    order.append("check")
+                    order.extend(checks)
                 for engine in order:
                     r = chat(clients[engine],[dict(role="user",content=prompt)],args.steps,
                              schema=schema,cache=False,display=False,answer_only=args.answer_only,record_limit=True)
@@ -135,6 +159,7 @@ def run(name, args):
         records[kind]["evidence"] = (delivered(records[kind], c.evidence, warm_tokens[kind])
                                      if args.schema_draft and kind!="cuda" else c.evidence)
     return dict(model=name,gguf=model.name,ctx=args.ctx,steps=args.steps,rounds=args.rounds,schema_draft=args.schema_draft,
+                schema_rows=args.schema_rows,
                 answer_only=args.answer_only,threads=threads,mask=mask,cases=[t[0] for t in cases],records=records)
 
 
@@ -143,7 +168,11 @@ def validate(data):
     if (data["gguf"] != MODELS[data["model"]] or data["rounds"]<1 or
             (data["answer_only"] and data["model"]!="inkling2") or
             ("schema" in records)!=data.get("schema_draft",False) or
-            set(records)-{"cpu","check","rows","schema","cuda"} or not {"cpu","check","rows"} <= set(records)):
+            set(records)&{"schema-rows","schema-check"} != (
+                {"schema-rows","schema-check"} if data.get("schema_rows") else set()) or
+            (data.get("schema_rows") and not data.get("schema_draft")) or
+            set(records)-{"cpu","check","rows","schema","schema-rows","schema-check","cuda"} or
+            not {"cpu","check","rows"} <= set(records)):
         raise ValueError("Missing grammar control or incorrect model")
     reference = records["cpu"]
     tasks_by_name = {name:(prompt,schema,answer) for name,prompt,schema,answer in tasks()}
@@ -156,11 +185,11 @@ def validate(data):
         trace(d["evidence"],kind)
         if kind!="cuda" and (d["weights"]!=reference["weights"] or d["batch"]!=reference["batch"]):
             raise ValueError("CPU settings changed")
-        if kind=="schema":
+        if kind.startswith("schema"):
             widths=[int(line.split()[-1]) for line in d["evidence"] if line.startswith("llmcpu schema draft ")]
             if not widths or min(widths)<1 or max(widths)>15 or "llmcpu verification order 15" not in d["evidence"]:
                 raise ValueError("No evidence of target-verified grammar proposals")
-        n = 1 if kind=="check" else data["rounds"]
+        n = 1 if kind in ("check","schema-check") else data["rounds"]
         if [(r["case"],r["round"]) for r in d["trials"]] != [(c,i+1) for c in cases for i in range(n)]:
             raise ValueError("Missing or duplicated grammar trials")
         for t in d["trials"]:
@@ -212,20 +241,28 @@ def render(files):
                          "of the active grammar. The target checks each proposed token with the full vocabulary. "
                          f"It accepted {accepted:,} of {attempts:,} proposals. The delivered token ID hashes "
                          "matched direct CPU decoding on every request, including reasoning and end tokens.")
+        if "schema-rows" in records:
+            grouped = schema_rows(records["schema-check"]["evidence"],"schema-check")
+            legal = trace(records["schema-check"]["evidence"],"schema-check")["verified"]
+            template += (f" The combined check verified {len(grouped):,} speculative batches containing "
+                         f"{sum(n for n,_ in grouped):,} positions. It kept the full vocabulary for "
+                         f"{sum(full for _,full in grouped):,} unrestricted final positions. "
+                         f"Across direct steps and batches it checked {sum(k for _,k in legal):,} "
+                         "selected scores against the full projection.")
         lines.extend([f"## {data['model']}","",f"Checked {len(checks['mask']):,} complete grammar masks "
                       f"and {kept:,} legal scores across {len(pairs):,} selected steps. "
                       f"Those steps used {kept/total:.2%} of {total:,} rows.{template}","",
                       "| Task | Engine | Pass | Tokens in → out | TTFT ms | Visible ms | Tokens/s | End s | Paired savings |",
                       "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
         for key in data["cases"]:
-            for engine in ("cpu","rows","schema","cuda"):
+            for engine in ("cpu","rows","schema","schema-rows","cuda"):
                 if engine not in records:
                     continue
                 values = [r for r in records[engine]["trials"] if r["case"]==key]
                 if engine=="cpu":
                     baseline = values
                 times = [v["timings"] for v in values]
-                savings = "—" if engine not in ("rows","schema") else f"{median(1-r['wall_s']/b['wall_s'] for r,b in zip(values,baseline,strict=True)):.2%}"
+                savings = "—" if engine not in ("rows","schema","schema-rows") else f"{median(1-r['wall_s']/b['wall_s'] for r,b in zip(values,baseline,strict=True)):.2%}"
                 visible = ("—" if any(r["visible_s"] is None for r in values)
                            else f"{median(r['visible_s'] for r in values)*1000:.1f}")
                 t = median(m["predicted_n"] for m in times)
@@ -245,6 +282,7 @@ def main():
     parser.add_argument("--cases",nargs="+",choices=keys,default=keys)
     parser.add_argument("--cuda",action="store_true")
     parser.add_argument("--schema-draft",action="store_true",help="Check delivered CPU token IDs with target-verified literal drafts")
+    parser.add_argument("--schema-rows",action="store_true",help="Also check legal rows at each verified draft position")
     parser.add_argument("--answer-only",action="store_true")
     parser.add_argument("--rounds",type=int,default=4)
     parser.add_argument("--steps",type=int,default=1024)
@@ -252,6 +290,8 @@ def main():
     parser.add_argument("--out",type=Path,default=ROOT/"local-runs"/time.strftime("grammar-%Y%m%d-%H%M%S"))
     parser.add_argument("--report",type=Path)
     args = parser.parse_args()
+    if args.schema_rows:
+        args.schema_draft = True
     if args.report:
         args.report.write_text(render([args.out/(m+".json") for m in args.models]),encoding="utf-8")
         return
