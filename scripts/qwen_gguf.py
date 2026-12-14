@@ -13,7 +13,7 @@ import numpy as np
 
 
 def convert(folder, output):
-    config = json.loads((folder / "config.json").read_text())
+    config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
     if (config["model_type"] != "qwen2" or not config["tie_word_embeddings"]
             or config["use_sliding_window"] or config["hidden_act"] != "silu"):
         raise ValueError("Expected tied, dense Qwen2.5")
@@ -50,7 +50,7 @@ def convert(folder, output):
     w.add_rope_dimension_count(d // heads)
     w.add_rope_freq_base(config["rope_theta"])
     w.add_file_type(int(gguf.LlamaFileType.MOSTLY_BF16))
-    tokenizer = json.loads((folder / "tokenizer.json").read_text())
+    tokenizer = json.loads((folder / "tokenizer.json").read_text(encoding="utf-8"))
     pieces = [f"[PAD{i}]" for i in range(vocab)]
     types = [4] * vocab
     for s, idx in tokenizer["model"]["vocab"].items():
@@ -68,7 +68,7 @@ def convert(folder, output):
     w.add_bos_token_id(config["bos_token_id"])
     w.add_add_bos_token(False)
     w.add_pad_token_id(151643)
-    w.add_chat_template(json.loads((folder / "tokenizer_config.json").read_text())["chat_template"])
+    w.add_chat_template(json.loads((folder / "tokenizer_config.json").read_text(encoding="utf-8"))["chat_template"])
 
     def put(key, name, shape):
         source, offset, info = tensors.pop(key)

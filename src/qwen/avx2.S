@@ -138,13 +138,13 @@ bf2 bf2_prompt_dict,1,1
 // pair in the AVX2 path is 2*15*128, safely inside the signed 16-bit range.
 // AVX-VNNI uses the VEX encoding. WSL may mask that extension.
 .text
-.macro qdot reg,src,kind
+.macro qdot reg,src,act,kind
     .if \kind == 1
-        {vex} vpdpbusd ymm\reg,ymm\src,ymm9
+        {vex} vpdpbusd ymm\reg,ymm\src,ymm\act
     .elseif \kind == 2
-        {evex} vpdpbusd ymm\reg,ymm\src,ymm9
+        {evex} vpdpbusd ymm\reg,ymm\src,ymm\act
     .else
-        vpmaddubsw ymm\src,ymm\src,ymm9
+        vpmaddubsw ymm\src,ymm\src,ymm\act
         vpmaddwd ymm\src,ymm\src,ymm13
         vpaddd ymm\reg,ymm\reg,ymm\src
     .endif
@@ -157,7 +157,11 @@ bf2 bf2_prompt_dict,1,1
     push rbx
     mov rbx,rsi
     mov r11,rdx
-    vbroadcastss ymm15,xmm0
+    .if \kind == 1
+        vmovss [rsp-36],xmm0
+    .else
+        vbroadcastss ymm15,xmm0
+    .endif
     mov eax,0x0f0f0f0f
     vmovd xmm8,eax
     vpbroadcastd ymm8,xmm8
@@ -173,24 +177,66 @@ bf2 bf2_prompt_dict,1,1
     .irp i,0,1,2,3
         vxorps ymm\i,ymm\i,ymm\i
     .endr
+    .if \kind == 1
+        // One of the four FP32 partial sums lives in the SysV red zone
+        // so both halves of each Q4 byte can share a single weight load.
+        vmovups [rsp-32],ymm3
+    .endif
 .p2align 5
 .Lgroup\@:
     vpbroadcastd ymm4,[rcx+4*rax]
     vmovdqa ymm5,ymm4
     vmovdqa ymm6,ymm4
     vmovdqa ymm7,ymm4
-    .irp q,0,1,2,3
-        .irp i,4,5,6,7
-            vmovdqu ymm10,[rsi+r10+128+256*\q+32*(\i-4)]
-            vpand ymm11,ymm10,ymm8
-            vpsrld ymm12,ymm10,4
-            vpand ymm12,ymm12,ymm8
-            vpbroadcastd ymm9,[rdx+8*\q]
-            qdot \i,11,\kind
-            vpbroadcastd ymm9,[rdx+8*\q+4]
-            qdot \i,12,\kind
+    .if \kind == 1
+        // Accumulate high nibbles at 16x in four independent VNNI
+        // chains. An arithmetic shift after the last stripe is exact:
+        // the largest magnitude is 16*240*128, always divisible by 16.
+        .irp i,11,12,13,14
+            vpxor ymm\i,ymm\i,ymm\i
         .endr
-    .endr
+        .irp q,0,1,2,3
+            vpbroadcastd ymm9,[rdx+8*\q]
+            vpbroadcastd ymm15,[rdx+8*\q+4]
+            .irp i,4,5,6,7
+                vmovdqu ymm10,[rsi+r10+128+256*\q+32*(\i-4)]
+                vpand ymm3,ymm10,ymm8
+                vpandn ymm10,ymm8,ymm10
+                qdot \i,3,9,\kind
+                .if \i == 4
+                    qdot 11,10,15,\kind
+                .elseif \i == 5
+                    qdot 12,10,15,\kind
+                .elseif \i == 6
+                    qdot 13,10,15,\kind
+                .else
+                    qdot 14,10,15,\kind
+                .endif
+            .endr
+        .endr
+        .irp i,11,12,13,14
+            vpsrad ymm\i,ymm\i,4
+        .endr
+        vpaddd ymm4,ymm4,ymm11
+        vpaddd ymm5,ymm5,ymm12
+        vpaddd ymm6,ymm6,ymm13
+        vpaddd ymm7,ymm7,ymm14
+    .else
+        .irp q,0,1,2,3
+            // The same eight activations feed all 32 rows in this stripe.
+            // Keep both broadcasts live across the four dot-product chains.
+            vpbroadcastd ymm9,[rdx+8*\q]
+            vpbroadcastd ymm14,[rdx+8*\q+4]
+            .irp i,4,5,6,7
+                vmovdqu ymm10,[rsi+r10+128+256*\q+32*(\i-4)]
+                vpand ymm11,ymm10,ymm8
+                vpsrld ymm12,ymm10,4
+                vpand ymm12,ymm12,ymm8
+                qdot \i,11,9,\kind
+                qdot \i,12,14,\kind
+            .endr
+        .endr
+    .endif
     .irp i,4,5,6,7
         vcvtdq2ps ymm\i,ymm\i
     .endr
@@ -201,12 +247,21 @@ bf2 bf2_prompt_dict,1,1
     vfmadd231ps ymm0,ymm4,ymm10
     vfmadd231ps ymm1,ymm5,ymm11
     vfmadd231ps ymm2,ymm6,ymm12
-    vfmadd231ps ymm3,ymm7,ymm14
+    .if \kind == 1
+        vfmadd213ps ymm7,ymm14,[rsp-32]
+        vmovups [rsp-32],ymm7
+    .else
+        vfmadd231ps ymm3,ymm7,ymm14
+    .endif
     add rsi,1152
     add rdx,32
     inc rax
     cmp rax,r8
     jne .Lgroup\@
+    .if \kind == 1
+        vmovups ymm3,[rsp-32]
+        vbroadcastss ymm15,[rsp-36]
+    .endif
     .irp i,0,1,2,3
         vmulps ymm\i,ymm\i,ymm15
         vmovups [rdi+r10+32*\i],ymm\i
