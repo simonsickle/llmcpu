@@ -43,7 +43,14 @@ def data_modes(data):
     if data.get("build_mtp") is not None and (not data.get("builds") or data.get("model") != "qwen4" or
                                                data["build_mtp"] not in (1, 3)):
         raise ValueError("Use one or three Qwen4 MTP guesses with a saved CPU build")
+    transpose = data.get("transpose_mtp")
     guesses = data.get("pipe_mtp")
+    if transpose is not None:
+        if (transpose not in (1,3) or guesses is not None or data.get("model")!="qwen4" or
+                any(data.get(k) for k in ("builds","draft_q40","q5","dense","combined","tiles","routed",
+                                          "diagonal","core_groups","panels","operators","vocabulary","prefetch"))):
+            raise ValueError("Use one or three Qwen4 guesses to compare activation layouts")
+        return ["cpu","cpu-dual","cpu-transpose"]
     if guesses is not None:
         if (guesses not in (1, 3, 7) or data.get("model") != "qwen4" or
                 any(data.get(k) for k in ("builds","draft_q40","q5","dense","combined","tiles","routed",
@@ -138,6 +145,11 @@ def validate(data):
             evidence("cpu", lines)
             if data.get("build_mtp"):
                 draft_evidence("recent", kind, item, data["build_mtp"])
+        elif data.get("transpose_mtp"):
+            from check_verification import transpose_dispatch
+            guesses=data["transpose_mtp"]
+            transpose_dispatch("qwen4",lines,guesses+1,{"cpu-dual":"dual","cpu-transpose":"transpose"}.get(kind))
+            draft_evidence("recent",kind,item,guesses)
         elif data.get("pipe_mtp"):
             draft_evidence("recent",kind,item,data["pipe_mtp"],pipe=True)
         elif data.get("draft_q40"):
@@ -168,7 +180,7 @@ def validate(data):
                 raise ValueError("Unbalanced launch order")
             for t in trials:
                 raw = t["timings"]
-                if data.get("draft_q40") or data.get("build_mtp") or data.get("pipe_mtp"):
+                if data.get("draft_q40") or data.get("build_mtp") or data.get("pipe_mtp") or data.get("transpose_mtp"):
                     counts = raw.get("draft_n", 0), raw.get("draft_n_accepted", 0)
                     if (counts[0] <= 0 or not 0 <= counts[1] <= min(counts[0], key[1])
                             or (draft_counts is not None and counts != draft_counts)):
@@ -201,6 +213,9 @@ def run(name, args):
     if guesses is not None:
         data["build_mtp"] = guesses
         draft = "recent"
+    if getattr(args, "transpose_mtp", None) is not None:
+        data["transpose_mtp"] = guesses = args.transpose_mtp
+        draft = "recent"
     if getattr(args, "pipe_mtp", None) is not None:
         data["pipe_mtp"] = guesses = args.pipe_mtp
         draft = "recent"
@@ -221,6 +236,10 @@ def run(name, args):
             if not baseline or guesses:
                 os.environ.update(kernel_env("cpu" if args.vocabulary or draft else kind, args.tiles, args.panels))
             options = {}
+            if data.get("transpose_mtp"):
+                mode=str((guesses+1)//2)
+                os.environ["LLMCPU_Q8_DUAL"] = mode if kind=="cpu-dual" else "0"
+                os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind=="cpu-transpose" else "0"
             if kind == "cpu-pipe":
                 os.environ["LLMCPU_Q4_PIPE"] = str(guesses + 1)
             if draft:
@@ -310,6 +329,16 @@ def render(files):
                 ". The cpu-q40 server uses the signed-nibble AVX-VNNI projection. "
                 "The cpu control uses the original dot products. All trials of each case must agree on "
                 "the proposed and accepted counts and on every output token. Neither runs shadow scoring.")
+    limit = records[0].get("transpose_mtp")
+    if any(d.get("transpose_mtp") != limit for d in records):
+        raise ValueError("Mixed MTP lengths in the activation comparison")
+    if limit:
+        title = "Qwen4 activation layouts under speculative decoding"
+        note = (f"All servers offer up to {limit} guesses from the same recent vocabulary. "
+                f"The full verification group has {limit+1} positions. The original keeps one vector "
+                "per token. Dual shares scales between two halves. Transpose shares one vector of "
+                "scale products across every four-byte stripe. Output tokens and both proposal and "
+                "acceptance counts must agree in every trial.")
     limit = records[0].get("pipe_mtp")
     if any(d.get("pipe_mtp") != limit for d in records):
         raise ValueError("Mixed MTP lengths in the joined expert comparison")
@@ -394,6 +423,7 @@ if __name__ == "__main__":
     vocab = p.add_mutually_exclusive_group()
     vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
     p.add_argument("--build-mtp", type=int, choices=[1, 3], help="Use a fixed Qwen4 MTP limit on both builds")
+    vocab.add_argument("--transpose-mtp", type=int, choices=[1,3], help="Compare Q8_0 activation layouts with one or three Qwen4 guesses")
     vocab.add_argument("--pipe-mtp", type=int, choices=[1, 3, 7], help="Isolate joined experts with fixed Qwen4 MTP guesses")
     vocab.add_argument("--draft-q40", choices=["full", "recent"], help="Isolate Q4_0 projection in Qwen4 MTP")
     vocab.add_argument("--vocabulary", choices=VOCABULARY, help="Compare original, screened and balanced greedy searches")

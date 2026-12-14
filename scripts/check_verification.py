@@ -27,12 +27,23 @@ def pipe_dispatch(name, lines, width, active):
         raise ValueError("Missing or unexpected joined Q4_K expert dispatch")
 
 
-def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=False):
+def transpose_dispatch(name, lines, width, layout):
+    marks = [s for s in lines if s.startswith(("llmcpu Q8_0_transpose", "llmcpu Q8_0_dual"))]
+    if layout is not None and (layout not in ("transpose","dual") or width not in (2,4) or name!="qwen4"):
+        raise ValueError("Transposed input checks require two or four Qwen4 positions")
+    expected = [f"llmcpu Q8_0_{layout}{width} AVX-VNNI"] if layout else []
+    if marks != expected:
+        raise ValueError("Missing or unexpected Q8_0 activation layout")
+
+
+def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=False, transpose=False):
     model = local.resolve_model(name)
     runs = []
     reference = []
     for width, mask in [(1, 0), *((w, m) for w in widths for m in masks)]:
         options = {"LLMCPU_STABLE": str(mask), "LLMCPU_Q4_PIPE": "8" if pipe and width>1 else "0"}
+        options.update(LLMCPU_Q8_TRANSPOSE=str(width//2) if transpose and width>1 else "0",
+                       LLMCPU_Q8_DUAL="0")
         if grouped_kv:
             options.update(LLMCPU_GROUPED_KV="1" if width > 1 else "0",
                            LLMCPU_VERIFY_BATCH="2", LLMCPU_PRIVATE_KV="2")
@@ -40,6 +51,7 @@ def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=Fa
             record, rows = check_desktop.compute(model, "tuned", width, prefix,
                                                  dense="q8d" if paired and width>1 else None)
         pipe_dispatch(name,record["evidence"],width,pipe and width>1)
+        transpose_dispatch(name,record["evidence"],width,"transpose" if transpose and width>1 else None)
         paired_dispatch(name,record["evidence"],paired and width>1)
         if mask and f"llmcpu verification order {mask}" not in record["evidence"]:
             raise ValueError("Requested verification order was never selected")
@@ -55,7 +67,7 @@ def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=Fa
               f"changed rows {len(logits)}/64, top IDs {len(tops)}/64", flush=True)
         runs.append(dict(group=width, order=mask, different_top_positions=tops, different_logit_rows=logits,
                          **record))
-    return dict(name=name, model=model.name, prefix=prefix, runs=runs, grouped_kv=grouped_kv, paired=paired, pipe=pipe)
+    return dict(name=name, model=model.name, prefix=prefix, runs=runs, grouped_kv=grouped_kv, paired=paired, pipe=pipe, transpose=transpose)
 
 
 def report(folder):
@@ -70,7 +82,7 @@ def report(folder):
              "It cannot prove that every possible generation will be identical.", "",
              "| Model | Prefix | Group width | Order | Scores compared | Changed vectors | Changed top IDs |",
              "|---|---:|---:|---|---:|---:|---:|"]
-    grouped = paired = pipe = None
+    grouped = paired = pipe = transpose = None
     for path in sorted(folder.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         name, prefix, runs = data["name"], data["prefix"], data["runs"]
@@ -78,6 +90,11 @@ def report(folder):
             grouped = data.get("grouped_kv",False)
             paired = data.get("paired",False)
             pipe = data.get("pipe",False)
+            transpose = data.get("transpose",False)
+            if transpose:
+                lines[2:2] = ["Verification interleaves two or four activation vectors and shares "
+                              "the scale product over all input stripes. The direct reference "
+                              "uses unmodified single-token Q8_0 products.", ""]
             if pipe:
                 lines[2:2] = ["Joined Q4_K experts run the gate, up, activation and down projections on one worker. "
                               "The one-token reference uses separate operations. Each grouped run must dispatch "
@@ -93,6 +110,8 @@ def report(folder):
                               "reduction with the reference partition boundaries.", ""]
         if paired != data.get("paired",False):
             raise ValueError("Cannot combine paired and ordinary Q8_0 checks")
+        if transpose != data.get("transpose",False) or (transpose and (paired or grouped or pipe)):
+            raise ValueError("Cannot mix transposed verification with other checks")
         if pipe != data.get("pipe",False):
             raise ValueError("Cannot combine joined and separate expert checks")
         if grouped != data.get("grouped_kv",False):
@@ -106,6 +125,9 @@ def report(folder):
                     or any(r[k] != runs[0][k] for k in ("input_sha256", "prefix_sha256", "width", "threads"))):
                 raise ValueError(f"Invalid measurements in {path}")
             seen.add(key)
+            transpose_dispatch(name,r["evidence"],r["group"],"transpose" if transpose and r["group"]>1 else None)
+            if transpose and r["group"]>1 and r["order"]!=15:
+                raise ValueError("Transposed verification requires ordered reduction")
             pipe_dispatch(name,r["evidence"],r["group"],pipe and r["group"]>1)
             if pipe and r["group"]>1 and r["order"]!=15:
                 raise ValueError("Joined experts require ordered verification")
@@ -139,6 +161,7 @@ if __name__ == "__main__":
     p.add_argument("--prefixes", type=int, nargs="+", default=[32, 248, 509])
     p.add_argument("--widths", type=int, nargs="+", default=[4, 8, 32])
     p.add_argument("--masks", type=int, nargs="+", default=[0, 15])
+    p.add_argument("--transpose", action="store_true", help="Check transposed Qwen4 activations at widths 2 and 4")
     p.add_argument("--pipe", action="store_true", help="Check joined Qwen4 experts for widths 2 through 8")
     p.add_argument("--paired", action="store_true", help="Verify offline paired Q8_0 panels against original Qwen4 weights")
     p.add_argument("--grouped-kv", action="store_true", help="Verify ordered groups against individual query heads")
@@ -150,7 +173,10 @@ if __name__ == "__main__":
     else:
         if args.pipe and (args.models != ["qwen4"] or max(args.widths)>8):
             p.error("Joined experts require Qwen4 and --widths between 2 and 8")
-        if args.grouped_kv or args.paired or args.pipe:
+        if args.transpose and (args.grouped_kv or args.paired or args.pipe or args.models != ["qwen4"]
+                               or set(args.widths)-{2,4}):
+            p.error("Use --transpose with Qwen4 alone and --widths 2 4")
+        if args.grouped_kv or args.paired or args.pipe or args.transpose:
             args.masks = [15]
         if args.paired and args.models != ["qwen4"]:
             p.error("Paired Q8_0 panels require Qwen4 alone")
@@ -166,5 +192,5 @@ if __name__ == "__main__":
                 file = args.out / f"{model}-p{prefix:03d}.json"
                 if file.exists():
                     raise FileExistsError(file)
-                result = compare(model, prefix, args.widths, args.masks, args.grouped_kv, args.paired, args.pipe)
+                result = compare(model, prefix, args.widths, args.masks, args.grouped_kv, args.paired, args.pipe, args.transpose)
                 file.write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")
