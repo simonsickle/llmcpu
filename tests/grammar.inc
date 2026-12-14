@@ -42,6 +42,10 @@ static int check_grammar(const char * path) {
     };
     example(R"(root ::= "[" [0-9]+ ("," [0-9]+)* "]")","[1,16,49]",true);
     example(R"(root ::= "yes" | "no" | "never")","never",true);
+    example(R"(root ::= " " ("key" | "17" | " ")?)"," key",true);
+    example(R"(root ::= " " .+)"," coffee",false);
+    example(R"(root ::= " " [\u00c0-\u00ff]+)"," \xc3\xa9",false);
+    example(R"(root ::= " " [0-9]+ | "!" | "\n")"," 120",true);
     example(R"(root ::= [A-Z] [a-z]+ [!?])","Hello!",-1);
     example(R"(root ::= [^0-9]+)","coffee",false);
     example(R"(root ::= .+)","any",false);
@@ -156,6 +160,7 @@ static int check_grammar(const char * path) {
         GGML_ASSERT(!llmcpu_grammar_batch(&head,vocab,input.data(),n));
     };
     batch(R"(root ::= "nextMeasurement:" [0-9]+)", "nextMeasurement:",false);
+    batch(R"(root ::= (" " | "\n" [ ]{0,8})? "\"value\":" " "? [0-9]+)", "\n  \"value\": ",false);
     batch(R"(root ::= "finalAnswer:" .+)", "finalAnswer:",true);
     batch(R"(root ::= "fieldName" <[0]>)", "fieldName",true);
     GGML_ASSERT(checks>0 && fallback>0);

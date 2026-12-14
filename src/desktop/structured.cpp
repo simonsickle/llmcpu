@@ -41,8 +41,9 @@ bool initial_set(const llama_grammar & g, std::array<bool,uncertain+1> & first) 
     return true;
 }
 
-void group_by_first(Buckets & index, const llama_vocab & vocab) {
+void group_by_first(Buckets & index, Buckets & spaced, const llama_vocab & vocab) {
     for (auto & group : index) group.clear();
+    for (auto & group : spaced) group.clear();
     for (uint32_t i=0; i<vocab.n_tokens(); ++i) {
         const auto & piece = vocab.token_to_piece(i);
         if (vocab.is_eog(i)) {
@@ -60,6 +61,12 @@ void group_by_first(Buckets & index, const llama_vocab & vocab) {
             else if (ch >= uncertain) continue;
         }
         index[ch].push_back(i);
+        if (ch==' ') {
+            // Never split a UTF-8 sequence. A bare space, a noncanonical
+            // first character or a multibyte suffix goes to the evaluator.
+            const auto next=piece[0]==' ' && piece.size()>1 ? static_cast<unsigned char>(piece[1]) : 0;
+            spaced[next>0 && next<uncertain ? next : uncertain].push_back(i);
+        }
     }
 }
 
@@ -79,7 +86,7 @@ void filter(const llama_grammar & g, IDs & ids) {
 struct Current {
     const void * owner = nullptr;
     const llama_vocab * vocab = nullptr;
-    Buckets index;
+    Buckets index, spaced;
     IDs ids;
     llmcpu_selection plan{};
     bool ready = false;
@@ -94,12 +101,30 @@ bool select_rows(Current & current, const llama_grammar & grammar,
     const auto & vocab = *grammar.vocab;
     size_t count = 0;
     for (size_t i=0; i<first.size(); ++i) if (first[i]) count+=current.index[i].size();
+    // A single space can introduce nearly every word in the vocabulary.
+    // Walk the grammar past it only when this would otherwise be a full
+    // projection. Tokenize nothing and keep the live sampler untouched.
+    std::array<bool,uncertain+1> second{};
+    const bool split=first[' '] && count>vocab.n_tokens()/8;
+    if (split) {
+        auto shadow=grammar;
+        llama_grammar_accept_str(shadow," ");
+        if (!initial_set(shadow,second)) return false;
+        count-=current.index[' '].size();
+        for (size_t i=0; i<second.size(); ++i) if (second[i]) count+=current.spaced[i].size();
+    }
     if (!count || count > vocab.n_tokens()/8) return false;
     ids.clear();
     ids.reserve(count);
-    for (size_t i=0; i<first.size(); ++i) if (first[i]) {
-        const auto & group = current.index[i];
-        ids.insert(ids.end(),group.begin(),group.end());
+    for (size_t i=0; i<first.size(); ++i) {
+        if (first[i] && !(split && i==' ')) {
+            const auto & group=current.index[i];
+            ids.insert(ids.end(),group.begin(),group.end());
+        }
+        if (second[i]) {
+            const auto & group=current.spaced[i];
+            ids.insert(ids.end(),group.begin(),group.end());
+        }
     }
     filter(grammar,ids);
     std::sort(ids.begin(),ids.end());
@@ -135,7 +160,7 @@ void llmcpu_grammar_watch(const void * owner, const llama_sampler * sampler) {
     const auto & vocab = *g->vocab;
     if (vocab.n_tokens()<65536 || vocab.n_tokens()>1048576) return;
     if (&vocab != current.vocab) {
-        group_by_first(current.index,vocab);
+        group_by_first(current.index,current.spaced,vocab);
         current.vocab = &vocab;
     }
     const char * setting = std::getenv("LLMCPU_GRAMMAR_ROWS");
