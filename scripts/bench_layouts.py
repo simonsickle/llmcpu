@@ -43,6 +43,13 @@ def data_modes(data):
     if data.get("build_mtp") is not None and (not data.get("builds") or data.get("model") != "qwen4" or
                                                data["build_mtp"] not in (1, 3)):
         raise ValueError("Use one or three Qwen4 MTP guesses with a saved CPU build")
+    guesses = data.get("pipe_mtp")
+    if guesses is not None:
+        if (guesses not in (1, 3, 7) or data.get("model") != "qwen4" or
+                any(data.get(k) for k in ("builds","draft_q40","q5","dense","combined","tiles","routed",
+                                          "diagonal","core_groups","panels","operators","vocabulary","prefetch"))):
+            raise ValueError("Isolate joined experts with one, three or seven Qwen4 guesses")
+        return ["cpu", "cpu-pipe"]
     if data.get("builds"):
         if (any(data.get(k) for k in ("q5", "dense", "combined", "tiles", "routed", "diagonal",
                 "core_groups", "panels", "operators", "vocabulary", "prefetch", "draft_q40"))
@@ -94,11 +101,15 @@ def vocabulary_evidence(method, kind, lines):
         evidence("cpu-"+method, lines)
 
 
-def draft_evidence(method, kind, item, count=3):
+def draft_evidence(method, kind, item, count=3, pipe=False):
     from bench_projection import check_q40, check_recent
     recent = method == "recent"
     record = dict(item, name="qwen4", rank=-2 if recent else 0, q40=kind=="cpu-q40", shadow=False)
     lines = record["evidence"]
+    if pipe:
+        from check_verification import pipe_dispatch
+        pipe_dispatch("qwen4",lines,count+1,kind == "cpu-pipe")
+        lines = [s for s in lines if not s.startswith("llmcpu Q4_K expert pipeline ")]
     layout_dispatch("cpu", lines)
     check_q40(record)
     if (item.get("draft_tokens") != count or item.get("projection") != (dict(recent=True, keep=4096) if recent else None)
@@ -127,6 +138,8 @@ def validate(data):
             evidence("cpu", lines)
             if data.get("build_mtp"):
                 draft_evidence("recent", kind, item, data["build_mtp"])
+        elif data.get("pipe_mtp"):
+            draft_evidence("recent",kind,item,data["pipe_mtp"],pipe=True)
         elif data.get("draft_q40"):
             draft_evidence(data["draft_q40"], kind, item)
         elif data.get("vocabulary"):
@@ -155,7 +168,7 @@ def validate(data):
                 raise ValueError("Unbalanced launch order")
             for t in trials:
                 raw = t["timings"]
-                if data.get("draft_q40") or data.get("build_mtp"):
+                if data.get("draft_q40") or data.get("build_mtp") or data.get("pipe_mtp"):
                     counts = raw.get("draft_n", 0), raw.get("draft_n_accepted", 0)
                     if (counts[0] <= 0 or not 0 <= counts[1] <= min(counts[0], key[1])
                             or (draft_counts is not None and counts != draft_counts)):
@@ -188,6 +201,9 @@ def run(name, args):
     if guesses is not None:
         data["build_mtp"] = guesses
         draft = "recent"
+    if getattr(args, "pipe_mtp", None) is not None:
+        data["pipe_mtp"] = guesses = args.pipe_mtp
+        draft = "recent"
     if baseline:
         data["builds"] = True
         binaries = {"base": baseline.resolve(strict=True), "test": local.runtime("cpu", None, {})}
@@ -205,6 +221,8 @@ def run(name, args):
             if not baseline or guesses:
                 os.environ.update(kernel_env("cpu" if args.vocabulary or draft else kind, args.tiles, args.panels))
             options = {}
+            if kind == "cpu-pipe":
+                os.environ["LLMCPU_Q4_PIPE"] = str(guesses + 1)
             if draft:
                 for key in ("LLMCPU_PROJECTION_CHECK", "LLMCPU_MTP_VOCAB", "LLMCPU_DRAFT_RECENT",
                             "LLMCPU_DRAFT_PROJECTION"):
@@ -292,6 +310,15 @@ def render(files):
                 ". The cpu-q40 server uses the signed-nibble AVX-VNNI projection. "
                 "The cpu control uses the original dot products. All trials of each case must agree on "
                 "the proposed and accepted counts and on every output token. Neither runs shadow scoring.")
+    limit = records[0].get("pipe_mtp")
+    if any(d.get("pipe_mtp") != limit for d in records):
+        raise ValueError("Mixed MTP lengths in the joined expert comparison")
+    if limit:
+        title = "joined Qwen4 experts under speculative decoding"
+        note = (f"Both servers propose up to {limit} tokens using recent candidates. The cpu-pipe server "
+                f"keeps each expert on one worker through verification widths up to {limit+1}. "
+                "The control uses separate graph operations. Both must give identical outputs, "
+                "proposal counts and accepted counts for every repetition of a case.")
     if builds:
         title = "two CPU builds"
         note = ("Base is an earlier CPU executable. Test is the current executable. Both use the same "
@@ -367,6 +394,7 @@ if __name__ == "__main__":
     vocab = p.add_mutually_exclusive_group()
     vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
     p.add_argument("--build-mtp", type=int, choices=[1, 3], help="Use a fixed Qwen4 MTP limit on both builds")
+    vocab.add_argument("--pipe-mtp", type=int, choices=[1, 3, 7], help="Isolate joined experts with fixed Qwen4 MTP guesses")
     vocab.add_argument("--draft-q40", choices=["full", "recent"], help="Isolate Q4_0 projection in Qwen4 MTP")
     vocab.add_argument("--vocabulary", choices=VOCABULARY, help="Compare original, screened and balanced greedy searches")
     vocab.add_argument("--compare-vocab", dest="vocabulary", nargs="+", choices=VOCABULARY,

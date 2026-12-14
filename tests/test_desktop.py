@@ -1843,6 +1843,23 @@ class ReversibleWeights(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.layout_evidence("cpu-joint",lines[:i]+lines[i+1:])
 
+    def test_mtp_experts_require_a_full_group(self):
+        logs = ["llmcpu Q4_K AVX-VNNI","llmcpu recent target logits AVX2",
+                "llmcpu recent MTP AVX2 4096 prefix, 8 per tile"]
+        for n in (1,3,7):
+            data = dict(model="qwen4",pipe_mtp=n)
+            self.assertEqual(bench_layouts.data_modes(data),["cpu","cpu-pipe"])
+            item = dict(evidence=logs,draft_tokens=n,projection=dict(recent=True,keep=4096))
+            bench_layouts.draft_evidence("recent","cpu",item,n,pipe=True)
+            joined = dict(item,evidence=logs+[f"llmcpu Q4_K expert pipeline AVX-VNNI {n+1}"])
+            bench_layouts.draft_evidence("recent","cpu-pipe",joined,n,pipe=True)
+            for mode,wrong in (("cpu",joined),("cpu-pipe",item)):
+                with self.assertRaises(ValueError):
+                    bench_layouts.draft_evidence("recent",mode,wrong,n,pipe=True)
+        for bad in (dict(builds=True),dict(model="inkling2"),dict(pipe_mtp=4),dict(operators=["pipe"])):
+            with self.assertRaises(ValueError):
+                bench_layouts.data_modes(dict(data,**bad))
+
     def test_isolate_mtp_dot_at_fixed_acceptance(self):
         for opts in (dict(model="inkling2"), dict(draft_q40="partial"), dict(operators=["rms"]),
                      dict(vocabulary="fit"), dict(prefetch=True)):
