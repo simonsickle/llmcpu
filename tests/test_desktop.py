@@ -1710,6 +1710,27 @@ class ReversibleWeights(unittest.TestCase):
         with self.assertRaises(ValueError):
             report_cache.record_sample(trial)
 
+    def test_worker_panels_require_width_preset_and_runtime_dispatch(self):
+        base = ["llmcpu Q4_K AVX-VNNI"]
+        used = ["llmcpu diagonal prompt AVX-VNNI", "llmcpu carried K panel AVX-VNNI"]
+        for name, mode in (("core16","1"),("core32","2")):
+            kind = "cpu-op-"+name
+            self.assertEqual(check_lossless.modes("qwen4",operators=[name]), ["cpu",kind])
+            env = check_lossless.kernel_env(kind)
+            self.assertEqual(env["LLMCPU_Q8_CORES"],mode)
+            self.assertEqual(env["LLMCPU_K_CHUNK"],"1")
+            trace = ["llmcpu Q8 per-core panels mode "+mode]
+            check_lossless.layout_dispatch(kind,base+used+trace,prompt=32)
+            for variant, lines in (("cpu",base+trace),(kind,base+used),(kind,base+trace),
+                                   (kind,base+used+trace+trace),(kind,base+used+
+                                   ["llmcpu Q8 per-core panels mode "+str(3-int(mode))])):
+                with self.assertRaises(ValueError):
+                    check_lossless.layout_dispatch(variant,lines,prompt=32)
+        for name,ops in (("inkling2",["core16"]),("qwen38",["core32"]),("qwen4",["core16+long"]),
+                         ("qwen4",["core32+core16"])):
+            with self.assertRaises(ValueError):
+                check_lossless.modes(name,operators=ops)
+
     def test_panel_timings_count_preparation_and_validate_both_workers(self):
         rounds = [dict(order=bench_layouts.order([0,1,2],i), ns=[8000,4000,10000]) for i in range(12)]
         cases = [dict(width=w, rows=64, tokens=n, sweeps=(1 << 20)//(w//32*64*n),
