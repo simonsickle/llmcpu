@@ -1890,18 +1890,24 @@ class ReversibleWeights(unittest.TestCase):
                 check_screen.recent_coverage(dict(data,**bad))
 
     def test_q8_token_layouts_require_the_selected_width_and_kernel(self):
-        for n in (1,3):
+        self.assertEqual(set(check_verification.TRANSPOSE_BITS.values()), {1<<i for i in range(7)})
+        for n in range(1,8):
             config = dict(model="qwen4", transpose_mtp=n)
-            self.assertEqual(bench_layouts.data_modes(config),["cpu","cpu-dual","cpu-transpose"])
-            for key in ("transpose","dual"):
+            if n in (1,3):
+                self.assertEqual(bench_layouts.data_modes(config),["cpu","cpu-dual","cpu-transpose"])
+            else:
+                self.assertEqual(bench_layouts.data_modes(config),["cpu","cpu-transpose"])
+                with self.assertRaises(ValueError):
+                    check_verification.transpose_dispatch("qwen4",[f"llmcpu Q8_0_dual{n+1} AVX-VNNI"],n+1,"dual")
+            for key in (("transpose","dual") if n in (1,3) else ("transpose",)):
                 trace = [f"llmcpu Q8_0_{key}{n+1} AVX-VNNI"]
                 check_verification.transpose_dispatch("qwen4",trace,n+1,key)
                 check_verification.transpose_dispatch("qwen4",[],n+1,None)
-                for model, lines, width, mode in (("qwen4",trace,n+1,None), ("qwen4",trace,5-n,key),
+                for model, lines, width, mode in (("qwen4",trace,n+1,None), ("qwen4",trace,2 if n>1 else 4,key),
                         ("qwen4",trace*2,n+1,key), ("qwen4",[],n+1,key), ("inkling2",trace,n+1,key)):
                     with self.assertRaises(ValueError):
                         check_verification.transpose_dispatch(model, lines, width, mode)
-            for patch in (dict(model="inkling2"), dict(transpose_mtp=7), dict(pipe_mtp=n),
+            for patch in (dict(model="inkling2"), dict(transpose_mtp=8),dict(transpose_mtp=0),dict(pipe_mtp=n),
                           dict(operators=["rms"]),dict(builds=True)):
                 with self.assertRaises(ValueError):
                     bench_layouts.data_modes(dict(config,**patch))

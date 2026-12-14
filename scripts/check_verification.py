@@ -27,10 +27,16 @@ def pipe_dispatch(name, lines, width, active):
         raise ValueError("Missing or unexpected joined Q4_K expert dispatch")
 
 
+# Pair and four-position experiments predate support for odd groups.
+# Each run enables only the width being checked, even at the last short group.
+TRANSPOSE_BITS = {2: 1, 4: 2, 3: 4, 5: 8, 6: 16, 7: 32, 8: 64}
+
+
 def transpose_dispatch(name, lines, width, layout):
     marks = [s for s in lines if s.startswith(("llmcpu Q8_0_transpose", "llmcpu Q8_0_dual"))]
-    if layout is not None and (layout not in ("transpose","dual") or width not in (2,4) or name!="qwen4"):
-        raise ValueError("Transposed input checks require two or four Qwen4 positions")
+    if layout is not None and (layout not in ("transpose","dual") or width not in TRANSPOSE_BITS or
+                               name!="qwen4" or (layout=="dual" and width not in (2,4))):
+        raise ValueError("Unsupported Qwen4 activation layout or width")
     expected = [f"llmcpu Q8_0_{layout}{width} AVX-VNNI"] if layout else []
     if marks != expected:
         raise ValueError("Missing or unexpected Q8_0 activation layout")
@@ -42,7 +48,7 @@ def compare(name, prefix, widths, masks, grouped_kv=False, paired=False, pipe=Fa
     reference = []
     for width, mask in [(1, 0), *((w, m) for w in widths for m in masks)]:
         options = {"LLMCPU_STABLE": str(mask), "LLMCPU_Q4_PIPE": "8" if pipe and width>1 else "0"}
-        options.update(LLMCPU_Q8_TRANSPOSE=str(width//2) if transpose and width>1 else "0",
+        options.update(LLMCPU_Q8_TRANSPOSE=str(TRANSPOSE_BITS[width]) if transpose and width>1 else "0",
                        LLMCPU_Q8_DUAL="0")
         if grouped_kv:
             options.update(LLMCPU_GROUPED_KV="1" if width > 1 else "0",
@@ -92,8 +98,8 @@ def report(folder):
             pipe = data.get("pipe",False)
             transpose = data.get("transpose",False)
             if transpose:
-                lines[2:2] = ["Verification interleaves two or four activation vectors and shares "
-                              "the scale product over all input stripes. The direct reference "
+                lines[2:2] = ["Verification interleaves activation vectors in one or two panels and shares "
+                              "one scale vector over the stripes in each panel. The direct reference "
                               "uses unmodified single-token Q8_0 products.", ""]
             if pipe:
                 lines[2:2] = ["Joined Q4_K experts run the gate, up, activation and down projections on one worker. "
@@ -161,7 +167,7 @@ if __name__ == "__main__":
     p.add_argument("--prefixes", type=int, nargs="+", default=[32, 248, 509])
     p.add_argument("--widths", type=int, nargs="+", default=[4, 8, 32])
     p.add_argument("--masks", type=int, nargs="+", default=[0, 15])
-    p.add_argument("--transpose", action="store_true", help="Check transposed Qwen4 activations at widths 2 and 4")
+    p.add_argument("--transpose", action="store_true", help="Check transposed Qwen4 activations at widths 2 through 8")
     p.add_argument("--pipe", action="store_true", help="Check joined Qwen4 experts for widths 2 through 8")
     p.add_argument("--paired", action="store_true", help="Verify offline paired Q8_0 panels against original Qwen4 weights")
     p.add_argument("--grouped-kv", action="store_true", help="Verify ordered groups against individual query heads")
@@ -174,8 +180,8 @@ if __name__ == "__main__":
         if args.pipe and (args.models != ["qwen4"] or max(args.widths)>8):
             p.error("Joined experts require Qwen4 and --widths between 2 and 8")
         if args.transpose and (args.grouped_kv or args.paired or args.pipe or args.models != ["qwen4"]
-                               or set(args.widths)-{2,4}):
-            p.error("Use --transpose with Qwen4 alone and --widths 2 4")
+                               or set(args.widths)-TRANSPOSE_BITS.keys()):
+            p.error("Use --transpose with Qwen4 alone and --widths between 2 and 8")
         if args.grouped_kv or args.paired or args.pipe or args.transpose:
             args.masks = [15]
         if args.paired and args.models != ["qwen4"]:

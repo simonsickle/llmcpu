@@ -46,11 +46,11 @@ def data_modes(data):
     transpose = data.get("transpose_mtp")
     guesses = data.get("pipe_mtp")
     if transpose is not None:
-        if (transpose not in (1,3) or guesses is not None or data.get("model")!="qwen4" or
+        if (transpose not in range(1,8) or guesses is not None or data.get("model")!="qwen4" or
                 any(data.get(k) for k in ("builds","draft_q40","q5","dense","combined","tiles","routed",
                                           "diagonal","core_groups","panels","operators","vocabulary","prefetch"))):
-            raise ValueError("Use one or three Qwen4 guesses to compare activation layouts")
-        return ["cpu","cpu-dual","cpu-transpose"]
+            raise ValueError("Use one to seven Qwen4 guesses to compare activation layouts")
+        return ["cpu","cpu-dual","cpu-transpose"] if transpose in (1,3) else ["cpu","cpu-transpose"]
     if guesses is not None:
         if (guesses not in (1, 3, 7) or data.get("model") != "qwen4" or
                 any(data.get(k) for k in ("builds","draft_q40","q5","dense","combined","tiles","routed",
@@ -237,7 +237,8 @@ def run(name, args):
                 os.environ.update(kernel_env("cpu" if args.vocabulary or draft else kind, args.tiles, args.panels))
             options = {}
             if data.get("transpose_mtp"):
-                mode=str((guesses+1)//2)
+                from check_verification import TRANSPOSE_BITS
+                mode=str(TRANSPOSE_BITS[guesses+1])
                 os.environ["LLMCPU_Q8_DUAL"] = mode if kind=="cpu-dual" else "0"
                 os.environ["LLMCPU_Q8_TRANSPOSE"] = mode if kind=="cpu-transpose" else "0"
             if kind == "cpu-pipe":
@@ -336,8 +337,10 @@ def render(files):
         title = "Qwen4 activation layouts under speculative decoding"
         note = (f"All servers offer up to {limit} guesses from the same recent vocabulary. "
                 f"The full verification group has {limit+1} positions. The original keeps one vector "
-                "per token. Dual shares scales between two halves. Transpose shares one vector of "
-                "scale products across every four-byte stripe. Output tokens and both proposal and "
+                "per token. " + ("Dual shares scales between two halves. " if limit in (1,3) else "") +
+                ("Transpose shares one vector of scale products across every four-byte stripe. " if limit in (1,3) else
+                 "Transpose shares a weight load between two panels with independent scale vectors. ") +
+                "Output tokens and both proposal and "
                 "acceptance counts must agree in every trial.")
     limit = records[0].get("pipe_mtp")
     if any(d.get("pipe_mtp") != limit for d in records):
@@ -423,7 +426,7 @@ if __name__ == "__main__":
     vocab = p.add_mutually_exclusive_group()
     vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
     p.add_argument("--build-mtp", type=int, choices=[1, 3], help="Use a fixed Qwen4 MTP limit on both builds")
-    vocab.add_argument("--transpose-mtp", type=int, choices=[1,3], help="Compare Q8_0 activation layouts with one or three Qwen4 guesses")
+    vocab.add_argument("--transpose-mtp", type=int, choices=range(1,8), help="Compare Q8_0 activation layouts with up to seven Qwen4 guesses")
     vocab.add_argument("--pipe-mtp", type=int, choices=[1, 3, 7], help="Isolate joined experts with fixed Qwen4 MTP guesses")
     vocab.add_argument("--draft-q40", choices=["full", "recent"], help="Isolate Q4_0 projection in Qwen4 MTP")
     vocab.add_argument("--vocabulary", choices=VOCABULARY, help="Compare original, screened and balanced greedy searches")
