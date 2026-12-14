@@ -56,7 +56,20 @@ struct DraftBudget {
         // DSpark already paid for the block when scoring its first ID.
         return scale*verification(n)+draft*(model==inkling ? 1 : n);
     }
-    bool stop(double mass, int n, int minimum, int cap, bool block=false) {
+    // Once a guess exists, discarding it saves verification but none of
+    // the work already spent drafting. Include that same elapsed time
+    // in every denominator. The target always supplies the anchor.
+    int best_mtp(int count,int minimum,double paid) const {
+        if ((model!=qwen4 && model!=qwen38) || count<=0 || count>limit ||
+            count!=used || minimum>count || !(paid>=0) || !std::isfinite(paid)) return count;
+        int best=std::max(0,minimum);
+        for (int j=best+1; j<=count; ++j) {
+            if (reward[j]*(paid+scale*verification(best)) >
+                reward[best]*(paid+scale*verification(j))) best=j;
+        }
+        return best;
+    }
+    bool stop(double mass, int n, int minimum, int cap, bool block=false, bool trim=false) {
         if (model==off || n!=used+1 || n>capacity(model) || n<=0 || !(mass>=0 && mass<=1)) return false;
         const int bucket=std::min(7,int(8*mass));
         buckets[used++]=bucket;
@@ -72,8 +85,9 @@ struct DraftBudget {
         // Explore *all* longer lengths. One costly position may lead to
         // a much cheaper tile boundary. Compare expected committed tokens
         // per microsecond by cross multiplication, with no divide.
-        double next=prefix, reward=progress;
-        const double now=cost(n);
+        double next=prefix, projected=progress;
+        const int best=trim ? best_mtp(n,minimum,n*draft) : n;
+        const double now=best==n ? cost(n) : scale*verification(best)+n*draft;
         for (int j=n+1; j<=cap; ++j) {
             // A clean run of seven is informative about the next token.
             // Retain the short-window prior for the first tile. Beyond
@@ -84,8 +98,8 @@ struct DraftBudget {
             // tapering its contribution with distance.
             const double alpha=.5/(j-n);
             next*=base+alpha*(calibrated-base);
-            reward+=next;
-            if (reward*now>progress*cost(j)) return false;
+            projected+=next;
+            if (projected*now>reward[best]*cost(j)) return false;
         }
         return true;
     }
@@ -101,7 +115,7 @@ struct DraftBudget {
         }
         return best;
     }
-    void observe(int offered, int accepted, double draft_us, double target_us) {
+    void observe(int offered, int accepted, double draft_us, double target_us, bool trimmed=false) {
         if (model==off || offered<=0 || offered>used || accepted<0 || accepted>offered) return;
         // After the first rejection, no later token was tested on its
         // committed prefix. It is censored data, not a negative example.
@@ -109,9 +123,13 @@ struct DraftBudget {
             confidence[buckets[j]].add(j<accepted);
             position[j].add(j<accepted);
         }
-        if (!(draft_us>0 && target_us>0) || !std::isfinite(draft_us) || !std::isfinite(target_us)) return;
+        observe_time(offered,trimmed ? used : offered,draft_us,target_us);
+    }
+    void observe_time(int offered,int made,double draft_us,double target_us) {
+        if (model==off || offered<0 || offered>made || made<=0 || made>capacity(model) ||
+            !(draft_us>0 && target_us>0) || !std::isfinite(draft_us) || !std::isfinite(target_us)) return;
         const double gain=samples<3 ? .45 : .16;
-        const double per=draft_us/(model==inkling ? 1 : offered);
+        const double per=draft_us/(model==inkling ? 1 : made);
         draft+=gain*(std::clamp(per,.4*draft,1.8*draft)-draft);
         const double ratio=target_us/verification(offered);
         scale+=gain*(std::clamp(ratio,.7*scale,1.3*scale)-scale);

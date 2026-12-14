@@ -193,6 +193,60 @@ static void check_draft_window() {
     w.reset();
     if (!w.skip() || w.cost.direct || w.cost.debt) std::exit(2);
     using Budget=llmcpu::DraftBudget;
+    // Enumerate MTP prefixes using a single paid drafting interval.
+    // No proposal beyond the first disagreement may supply a label.
+    {
+        Budget b;
+        std::mt19937 rng(41189);
+        int no_guess=0, partial=0, all=0;
+        for (auto model : {Budget::qwen4,Budget::qwen38}) for (int i=0; i<8192; ++i) {
+            b.reset(model);
+            b.begin();
+            const int n=1+int(rng()%15), minimum=int(rng()%(n+1));
+            const double paid=500.+rng()%170000;
+            double prefix=1., gain=1., best_ratio=-1.;
+            int best=-1;
+            b.scale=.4+double(rng()%140)/100.;
+            for (int j=0; j<=n; ++j) {
+                if (j) {
+                    const double p=double(rng()%10001)/10000.;
+                    prefix*=.025+.95*p;
+                    gain+=prefix;
+                    b.stop(p,j,minimum,n,false,true);
+                }
+                const double ratio=gain/(paid+b.scale*b.verification(j));
+                if (j>=minimum && ratio>best_ratio) {
+                    best=j;
+                    best_ratio=ratio;
+                }
+            }
+            if (b.best_mtp(n,minimum,paid)!=best || b.best_mtp(n,minimum,-1)!=n ||
+                b.best_mtp(n-1,0,paid)!=n-1 || b.best_mtp(n,n+1,paid)!=n ||
+                b.best_mtp(n,minimum,NAN)!=n) std::exit(2);
+            if (!best) ++no_guess;
+            else if (best<n) ++partial;
+            else ++all;
+            const double original=b.draft;
+            const int kept=int(rng()%(best+1));
+            if (best) b.observe(best,kept,n*original,b.scale*b.verification(best),true);
+            else b.observe_time(0,n,n*original,b.scale*b.verification(0));
+            if (b.draft!=original || b.samples!=1) std::exit(2);
+            for (int j=0; j<n; ++j)
+                if (b.position[j].seen!=int(j<best && j<=kept)) std::exit(2);
+        }
+        if (!no_guess || !partial || !all) std::exit(2);
+        std::printf("MTP prefixes match 16384 exhaustive searches: %d skipped, %d trimmed, %d complete.\n",
+                    no_guess,partial,all);
+        llmcpu::DraftWindow state;
+        state.trim=true;
+        if (!state.configure_budget(17)) std::exit(2);
+        state.begin();
+        if (state.skip()) std::exit(2);
+        state.budget.stop(0.,1,0,7,false,true);
+        if (state.trim_mtp(1,0)!=0 || !state.abstained) std::exit(2);
+        state.reset();
+        if (state.abstained || state.budget.used || state.trim_mtp(3,0)!=3) std::exit(2);
+    }
     // Enumerate every offered prefix independently. Check the zero
     // action, censored feedback and a shorter remaining output limit.
     {
