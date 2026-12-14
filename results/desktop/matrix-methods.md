@@ -243,6 +243,12 @@ Let `pᵢ` estimate the chance that guess `i` agrees with the target given that 
 
 These estimates influence how much to propose. A target verification pass decides what to emit. Compare direct, fixed, and cost-based windows on the same prompts. Timing can affect draft length, so the reports retain complete output hashes and acceptance counts.
 
+### Longer MTP predictions
+
+The Qwen heads can now offer up to 15 guesses. The default cost window still ends at seven. With `--draft-budget --draft-tokens 15`, the planner estimates longer verification times from the [eight- and sixteen-position costs](verification-pools.md) and scales them as the request runs. Further positions have little history, so their prior for the chance of a match is `0.55 + 0.36p`, where `p` is the current probability of matching the whole prefix. This is a scheduling heuristic. The target still evaluates the complete proposed window and stops accepting at the first disagreement.
+
+Use `scripts/bench_desktop.py qwen4 qwen38 --engines cpu-budget cpu-budget-long cpu-budget-recent cpu-budget-long-recent cpu-fifteen cuda --inputs 32 --outputs 64 --copy --code --trials 3` to compare the two budgets with a fixed maximum of 15 and the same models on CUDA.
+
 ### Choosing after a complete block
 
 Inkling 2 produces one block of up to seven guesses in a single DSpark call. Every score is already available when the first guess is examined. The `--draft-block` policy reads the confidence for each position, applies the request-local calibration and compares the expected progress per microsecond for every eligible prefix. The target verification cost varies with the prefix length. Every option pays the same block generation cost, including the choice to discard the entire block and compute just one target token. Ties go to the shorter prefix. The first untested token and its successors contribute no training observations.

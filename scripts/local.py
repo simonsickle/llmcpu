@@ -220,6 +220,14 @@ def draft_replay(model, tokens, env):
     return min(tokens, requested, limit)
 
 
+def proposal_limit(model, kind):
+    if kind in LOOKUP_DRAFTS:
+        return SUFFIX_LIMIT
+    if kind in ("mtp","hybrid") and model.name in (MODELS["qwen4"],MODELS["qwen38"]):
+        return 15
+    return 7
+
+
 def proposal_budget(env, model, backend, server, draft, count, joint, enabled, block=False):
     env.pop("LLMCPU_DRAFT_BUDGET", None)
     env.pop("LLMCPU_DRAFT_BLOCK", None)
@@ -229,12 +237,12 @@ def proposal_budget(env, model, backend, server, draft, count, joint, enabled, b
         return
     known = {MODELS[k]: i for i,k in enumerate(("qwen4","qwen38","inkling2"),1)}
     if (backend != "cpu" or server or draft not in HEAD_DRAFTS or model.name not in known or
-            joint is not None or not 1 <= count <= 7):
+            joint is not None or not 1 <= count <= proposal_limit(model,draft)):
         raise ValueError("Use --draft-budget on a local CPU neural draft without --draft-joint.")
     # The fast single-candidate shortcut discards runner-up scores.
     env.pop("LLMCPU_DRAFT_FAST",None)
     env.pop("LLMCPU_DRAFT_JOINT",None)
-    env["LLMCPU_DRAFT_BUDGET"] = str(10*known[model.name]+count)
+    env["LLMCPU_DRAFT_BUDGET"] = str((100 if count>7 else 10)*known[model.name]+count)
     if block:
         env["LLMCPU_DRAFT_BLOCK"] = "1"
 
@@ -262,6 +270,8 @@ def extension_options(env, backend, server, draft, enabled):
 def draft_options(model, kind, count, minimum=SUFFIX_MIN):
     if kind is None:
         return []
+    if kind in HEAD_DRAFTS and not 1 <= count <= proposal_limit(model,kind):
+        raise ValueError(f"Use 1-{proposal_limit(model,kind)} proposals with {kind} on this model.")
     if kind in LOOKUP_DRAFTS:
         return ["--spec-type", "ngram-simple", "--spec-ngram-simple-size-n", str(minimum),
                 "--spec-ngram-simple-size-m", str(count)]
@@ -879,7 +889,7 @@ def main():
     p.add_argument("--weights", choices=weight_cache.MODES, default="auto",
                    help="Use prepared SSD weights automatically, or force a loading strategy")
     p.add_argument("--draft", choices=[*HEAD_DRAFTS, *LOOKUP_DRAFTS], help="Optional target-verified proposals")
-    p.add_argument("--draft-tokens", type=int, help=f"Proposals per pass, up to {SUFFIX_LIMIT} for lookup drafts or 7 for neural drafts")
+    p.add_argument("--draft-tokens", type=int, help=f"Proposals per pass, up to {SUFFIX_LIMIT} for lookup, 15 for Qwen MTP or 7 for Inkling DSpark")
     p.add_argument("--draft-extend", action="store_true",
                    help="Extend hybrid neural proposals when the recent token history agrees")
     p.add_argument("--draft-scan", action="store_true",
@@ -1007,8 +1017,8 @@ def main():
     args.draft_budget = args.draft_budget or args.draft_block
     if args.draft_tokens is None:
         args.draft_tokens = 7 if args.draft_budget else default_proposals(model, args.draft)
-    if not 1 <= args.draft_tokens <= (SUFFIX_LIMIT if args.draft in LOOKUP_DRAFTS else 7):
-        p.error(f"Use 1-7 draft tokens, or up to {SUFFIX_LIMIT} for lookup drafts.")
+    if not 1 <= args.draft_tokens <= proposal_limit(model,args.draft):
+        p.error(f"Use 1-{proposal_limit(model,args.draft)} draft tokens with this configuration.")
     if not 1 <= args.draft_min <= 32:
         p.error("Use 1-32 matching tokens for suffix proposals.")
     if args.batch_threads is not None and not 1 <= args.batch_threads <= 256:

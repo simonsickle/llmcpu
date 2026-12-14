@@ -10,7 +10,12 @@ namespace llmcpu {
 // the reference desktop, including the anchor and verification overhead.
 struct DraftBudget {
     enum Model { off=0, qwen4=1, qwen38=2, inkling=3 };
-    static constexpr int limit=7;
+    static constexpr int block_limit=7, limit=15;
+    // The block head is trained for at most seven guesses. MTP can
+    // keep stepping, but each additional proposal costs a draft pass.
+    static constexpr int capacity(Model which) {
+        return which==inkling ? block_limit : which==off ? 0 : limit;
+    }
     struct Evidence {
         int hits=0, seen=0;
         void add(bool yes) { hits+=int(yes); ++seen; }
@@ -37,11 +42,12 @@ struct DraftBudget {
         reward[0]=1.;
     }
     double verification(int n) const {
-        // Anchor alone, then the anchor with 1..7 guesses. Four-input
-        // tiles mean marginal cost need not increase monotonically.
-        static constexpr int ms[3][8]={
-            {47,60,72,80,89,96,106,116},
-            {205,236,258,266,291,313,340,365},
+        // Anchor alone, then 1..7 guesses. Four-input tiles mean marginal
+        // cost need not increase monotonically. The second half is a
+        // prior extrapolated from 8- and 16-position verification.
+        static constexpr int ms[3][16]={
+            {47,60,72,80,89,96,106,116,126,135,144,152,163,171,179,186},
+            {205,236,258,266,291,313,340,365,390,412,433,452,476,498,518,533},
             {54,82,95,116,129,145,157,170}
         };
         return ms[model-1][n]*1000.;
@@ -51,7 +57,7 @@ struct DraftBudget {
         return scale*verification(n)+draft*(model==inkling ? 1 : n);
     }
     bool stop(double mass, int n, int minimum, int cap, bool block=false) {
-        if (model==off || n!=used+1 || n>limit || n<=0 || !(mass>=0 && mass<=1)) return false;
+        if (model==off || n!=used+1 || n>capacity(model) || n<=0 || !(mass>=0 && mass<=1)) return false;
         const int bucket=std::min(7,int(8*mass));
         buckets[used++]=bucket;
         const double calibrated=confidence[bucket].estimate(.025+.95*mass,8.);
@@ -59,7 +65,7 @@ struct DraftBudget {
         progress+=prefix;
         reward[n]=progress;
         if (n<minimum) return false;
-        cap=cap>0 ? std::min(cap,limit) : limit;
+        cap=cap>0 ? std::min(cap,capacity(model)) : capacity(model);
         if (n>=cap) return true;
         if (block && model==inkling) return false;
 
@@ -69,7 +75,11 @@ struct DraftBudget {
         double next=prefix, reward=progress;
         const double now=cost(n);
         for (int j=n+1; j<=cap; ++j) {
-            const double base=position[j-1].estimate(.72-.022*(j-1),6.);
+            // A clean run of seven is informative about the next token.
+            // Retain the short-window prior for the first tile. Beyond
+            // it, borrow only confidence observed within this request.
+            const double prior=j<=block_limit ? .72-.022*(j-1) : .55+.36*prefix;
+            const double base=position[j-1].estimate(prior,6.);
             // Use the current margin as weak short-range evidence,
             // tapering its contribution with distance.
             const double alpha=.5/(j-n);
@@ -84,7 +94,7 @@ struct DraftBudget {
     // The zero-length choice still pays for the graph and one target
     // token. Prefer the shorter wait on a tie. Ignore unscored samples.
     int best_prefix(int count,int minimum) const {
-        if (model!=inkling || count<1 || count>limit || count!=used || minimum>count) return count;
+        if (model!=inkling || count<1 || count>block_limit || count!=used || minimum>count) return count;
         int best=std::max(0,minimum);
         for (int j=best+1; j<=count; ++j) {
             if (reward[j]*cost(best)>reward[best]*cost(j)) best=j;

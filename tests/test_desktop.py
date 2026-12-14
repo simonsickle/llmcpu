@@ -2383,9 +2383,32 @@ class Screen(unittest.TestCase):
             local.proposal_budget(env,model,"cpu",None,draft,3,None,False)
             self.assertNotIn("LLMCPU_DRAFT_BUDGET",env)
         for args in (("cpu",None,"edit",3,None),("cuda",None,"mtp",3,None),("cpu","other","mtp",2,None),
-                     ("cpu",None,"hybrid",3,.3),("cpu",None,"mtp",8,None)):
+                     ("cpu",None,"hybrid",3,.3),("cpu",None,"mtp",16,None)):
             with self.assertRaisesRegex(ValueError,"draft-budget"):
                 local.proposal_budget({},Path(local.MODELS["qwen4"]),*args,True)
+
+    def test_long_drafts_keep_the_trained_block_limit(self):
+        for i,key in enumerate(("qwen4","qwen38"),1):
+            model=Path(local.MODELS[key])
+            for kind in ("mtp","hybrid"):
+                for n in range(8,16):
+                    env={}
+                    local.proposal_budget(env,model,"cpu",None,kind,n,None,True)
+                    self.assertEqual(env,{"LLMCPU_DRAFT_BUDGET":str(i*100+n)})
+                with self.assertRaisesRegex(ValueError,"1-15"):
+                    local.draft_options(model,kind,16)
+        ink=Path(local.MODELS["inkling2"])
+        for kind in ("dspark","hybrid"):
+            with self.assertRaisesRegex(ValueError,"draft-budget"):
+                local.proposal_budget({},ink,"cpu",None,kind,8,None,True)
+            with self.assertRaisesRegex(ValueError,"1-7"):
+                local.draft_options(ink,kind,8)
+        trace=["llmcpu Q4_K AVX-VNNI","llmcpu draft cost window","llmcpu MTP cost cap 15"]
+        bench.evidence("cpu-budget-long",trace)
+        with self.assertRaisesRegex(ValueError,"MTP cost cap"):
+            bench.evidence("cpu-budget",trace)
+        with self.assertRaisesRegex(ValueError,"MTP cost cap"):
+            bench.evidence("cpu-budget-long",trace[:2])
 
     def test_paid_block_selection_only_for_greedy_inkling_drafts(self):
         ink=Path(local.MODELS["inkling2"])

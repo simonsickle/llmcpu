@@ -71,6 +71,17 @@ struct DraftWindow {
     int max_guesses=DraftBudget::limit;
     Clock::time_point start, ready;
 
+    bool configure_budget(int code) {
+        // Preserve the original two-digit model/count encoding.
+        const int base=code>=100 ? 100 : 10;
+        const int which=code/base, count=code%base;
+        if (which<1 || which>3 || count<1 || ((base==100)!=(count>7))) return false;
+        const auto model=static_cast<DraftBudget::Model>(which);
+        if (count>DraftBudget::capacity(model)) return false;
+        budget.reset(model);
+        max_guesses=count;
+        return true;
+    }
     void reset() {
         previous = Step::none;
         abstained = false;
@@ -115,6 +126,13 @@ struct DraftWindow {
         if (budget.model && previous==Step::neural) {
             const int cap=limit>0 ? std::min(limit,max_guesses) : max_guesses;
             const bool stop=budget.stop(p,count,minimum,cap,block);
+            if (count==8) {
+                static const bool long_run=[] {
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu MTP passed seven\n");
+                    return true;
+                }();
+                (void)long_run;
+            }
             static const bool active=[] {
                 if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu draft cost window\n");
                 return true;
@@ -158,10 +176,9 @@ inline DraftWindow & window() {
         state.trace = std::getenv("LLMCPU_TRACE_DRAFT") != nullptr;
         state.adaptive = std::getenv("LLMCPU_DRAFT_ADAPTIVE") != nullptr;
         if (const auto * value=std::getenv("LLMCPU_DRAFT_BUDGET")) {
-            const int code=std::atoi(value);
-            if (code/10>=1 && code/10<=3 && code%10>=1 && code%10<=DraftBudget::limit) {
-                state.budget.reset(static_cast<DraftBudget::Model>(code/10));
-                state.max_guesses=code%10;
+            if (state.configure_budget(std::atoi(value))) {
+                if (state.max_guesses>7 && std::getenv("LLMCPU_TRACE"))
+                    std::fprintf(stderr,"llmcpu MTP cost cap %d\n",state.max_guesses);
                 const char * block=std::getenv("LLMCPU_DRAFT_BLOCK");
                 state.block=state.budget.model==DraftBudget::inkling && block && block[0]=='1' && !block[1];
             }

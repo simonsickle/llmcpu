@@ -62,6 +62,7 @@ def load_run(path):
                 bool(record.get("draft_block"))!=engine.startswith("cpu-block") or
                 bool(record.get("draft_adaptive"))!=engine.endswith("-adaptive") or
                 (engine.startswith("cpu-block") and record.get("draft")!="dspark") or
+                (cap and cap>7 and record.get("draft")!="mtp") or
                 bool((record.get("projection") or {}).get("recent"))!=recent or
                 record.get("draft_tokens")!=(cap or (4 if record["draft"]=="dspark" else 3))):
             raise ValueError(f"Inconsistent neural window or candidate set in {path}")
@@ -204,6 +205,9 @@ def render(folder, models, engines, target=None):
                   "Recent limits only the draft vocabulary. The main model checks every proposal. "
                   "The code task completes a Python merge function without an input implementation. "
                   "See the [cost model](matrix-methods.md#when-to-stop-proposing-tokens).", ""]
+    if {"cpu-fifteen","cpu-budget-long","cpu-budget-long-recent"}.intersection(engines):
+        lines += ["Fifteen allows up to 15 sequential Qwen proposals. Budget-long can stop before that "
+                  "cap. The draft must earn back every extra step through accepted target tokens.", ""]
     if PACKED.intersection(engines):
         lines += ["CPU-exact uses the [reversible layouts](reversible.md) selected by `--exact-pack`. "
                   "Inkling combines compact FP32 words with the joint Q8_0 dictionaries. "

@@ -249,6 +249,35 @@ static void check_draft_window() {
         b.reset(model);
         if (b.samples || b.position[0].seen || b.confidence[7].hits || b.scale!=1.) std::exit(2);
     }
+    for (int code : {-1,0,10,18,28,38,99,101,107,116,216,308,315,415}) {
+        llmcpu::DraftWindow invalid;
+        if (invalid.configure_budget(code) || invalid.budget.model!=Budget::off) std::exit(2);
+    }
+    for (int which : {1,2}) for (int cap=1; cap<=15; ++cap) {
+        llmcpu::DraftWindow long_run;
+        if (!long_run.configure_budget((cap<=7 ? 10 : 100)*which+cap) ||
+            long_run.max_guesses!=cap || long_run.budget.model!=which) std::exit(2);
+        auto & b=long_run.budget;
+        for (int j=1; j<=cap; ++j) {
+            if (b.stop(1.,j,cap,cap)!=(j==cap) || !(b.cost(j)>b.cost(j-1))) std::exit(2);
+        }
+        b.observe(cap,cap-1,cap*6000.,b.verification(cap));
+        if (b.position[cap-1].seen!=1 || b.position[cap-1].hits) std::exit(2);
+        b.reset(b.model);
+        // Strong local evidence can justify every length including 15.
+        for (int i=0; i<128; ++i) {
+            b.confidence[7].add(true);
+            for (auto & pos:b.position) pos.add(true);
+        }
+        for (int j=1; j<=cap; ++j) {
+            if (b.stop(1.,j,1,cap)!=(j==cap)) {
+                std::fprintf(stderr,"Unexpected stop model %d, cap %d, j %d\n",which,cap,j);
+                std::exit(2);
+            }
+        }
+        b.begin();
+        if (!b.stop(0.,1,1,cap)) std::exit(2);
+    }
     w.adaptive=false;
     w.threshold=0;
     w.budget.reset(Budget::qwen4);

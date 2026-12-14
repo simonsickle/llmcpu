@@ -18,6 +18,8 @@ EXPERT_ENGINES = {"cuda-host": None, "cuda-upload": 0, "cuda-mixed": 0.5, "cuda-
 PROPOSALS = {
     "cpu-seven": (False,False,7), "cpu-budget": (False,True,7),
     "cpu-recent": (True,False,None), "cpu-budget-recent": (True,True,7),
+    "cpu-fifteen": (False,False,15), "cpu-budget-long": (False,True,15),
+    "cpu-budget-long-recent": (True,True,15),
     "cpu-block": (False,True,7), "cpu-block-recent": (True,True,7),
     "cpu-block-adaptive": (False,True,7), "cpu-block-recent-adaptive": (True,True,7),
 }
@@ -153,7 +155,10 @@ def evidence(engine, lines, model=None):
     if engine in TARGET_SCANS and "llmcpu neural target greedy AVX2" not in lines:
         raise ValueError("Missing neural target greedy scan")
     if engine in PROPOSALS:
-        recent, budget, _ = PROPOSALS[engine]
+        recent, budget, cap = PROPOSALS[engine]
+        caps=[s for s in lines if s.startswith("llmcpu MTP cost cap ")]
+        if caps!=([f"llmcpu MTP cost cap {cap}"] if budget and cap and cap>7 else []):
+            raise ValueError("Unexpected MTP cost cap")
         if ("llmcpu draft cost window" in lines)!=budget:
             raise ValueError("Unexpected cost-based draft window")
         prefixes=[s for s in lines if s.startswith("llmcpu block prefix ")]
@@ -395,6 +400,8 @@ def main():
     args = p.parse_args()
     if any(e.startswith("cpu-block") for e in args.engines) and set(args.models)!={"inkling2"}:
         p.error("The DSpark block policies require Inkling 2.")
+    if "inkling2" in args.models and any((PROPOSALS[e][2] or 0)>7 for e in PROPOSALS.keys() & set(args.engines)):
+        p.error("The fifteen-token comparisons require a Qwen MTP head.")
     if PROPOSALS.keys() & set(args.engines):
         if any(v is not None for v in (args.draft_rank,args.draft_joint,args.draft_tokens,args.draft_candidates,
                                         args.draft_p_min,args.draft_keep)) or args.draft_adaptive:
@@ -418,8 +425,10 @@ def main():
         p.error("Use a prompt microbatch of 1-2048 tokens.")
     if not 1 <= args.draft_min <= 32 or (args.draft_tokens is not None and not 1 <= args.draft_tokens <= SUFFIX_LIMIT):
         p.error(f"Use 1-32 matching tokens and 1-{SUFFIX_LIMIT} proposal tokens.")
-    if args.draft_tokens and args.draft_tokens > 7 and any(e in TARGET_SCANS or e.endswith(("-auto", "-hybrid")) for e in args.engines):
-        p.error("Use at most 7 MTP or DSpark proposal tokens.")
+    neural_cap=7 if "inkling2" in args.models else 15
+    if args.draft_tokens and args.draft_tokens > neural_cap and any(
+            e in TARGET_SCANS or e.endswith(("-auto", "-hybrid", "-hybrid-extend")) for e in args.engines):
+        p.error(f"Use at most {neural_cap} neural proposal tokens with these models.")
     args.out.mkdir(parents=True, exist_ok=True)
     print(args.out, flush=True)
     for engine in args.engines:
