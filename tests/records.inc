@@ -1,6 +1,38 @@
 extern "C" void llmcpu_record_pack(int, void *, const void *);
 extern "C" void llmcpu_q4k_records(int, float *, const void *, const void *, int);
 
+// Vary each byte over its full domain. The surrounding bytes stay
+// nonzero so a shuffle that reads the overlap cannot pass silently.
+static void check_scale_fields() {
+    block_q4_Kx8 w{};
+    std::memset(&w, 0xa5, sizeof w);
+    llmcpu_header header;
+    for (int slot=0; slot<96; ++slot) {
+        for (int v=0; v<256; ++v) {
+            w.scales[slot] = uint8_t(v);
+            llmcpu_q4k_headers(1, &header, &w);
+            uint16_t values[4][3][16];
+            std::memcpy(values, header.expanded+64, sizeof values);
+            for (int pair=0; pair<4; ++pair) {
+                for (int half=0; half<2; ++half) {
+                    const auto * p = w.scales+pair*24+half*12;
+                    for (int lane=0; lane<8; ++lane) {
+                        constexpr int order[8]={0,1,4,5,2,3,6,7};
+                        const int r=order[lane], i=r%4;
+                        const int s=r<4 ? p[i]&63 : ((p[i]>>6)<<4) | (p[i+8]&15);
+                        const int m=r<4 ? p[i+4]&63 : ((p[i+4]>>6)<<4) | (p[i+8]>>4);
+                        GGML_ASSERT(values[pair][half][lane*2] == s);
+                        GGML_ASSERT(values[pair][half][lane*2+1] == s);
+                        GGML_ASSERT(values[pair][2][lane*2+half] == m);
+                    }
+                }
+            }
+        }
+        w.scales[slot] = 0xa5;
+    }
+    std::puts("Q4_K scale and minimum fields match at all 96 byte positions and 256 values.");
+}
+
 // Independent unpack of ggml's original 12-byte scale/minimum records.
 // The packing and dot-product kernels must not hide each other's mistakes.
 static void check_records(int blocks, int tiles, const std::vector<block_q4_Kx8> & src,

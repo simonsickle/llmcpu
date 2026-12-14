@@ -599,32 +599,27 @@ finish llmcpu_q40
 .endm
 
 .macro scales off
-    // Unpack two 12-byte records in parallel. Each 128-bit lane contains
-    // s[0..3], m[0..3] (upper bits encode s/m[4..7]) and four nibble pairs.
-    // The final load extends four bytes into this block's quantized data.
-    vmovdqu xmm8,[r8+32+\off]
-    vinserti128 ymm8,ymm8,[r8+44+\off],1
-    // Duplicate s and m, then select an exact bit position per dword.
-    // For the second copy, moving bits 6..7 to 4..5 and masking the
-    // low nibble leaves space for the corresponding four bits of c.
-    vpshufd ymm9,ymm8,0x50
+    // Two 12-byte scale records straddle the lane boundary. Load four
+    // bytes early so each record stays inside one 128-bit lane. The
+    // first load overlaps the FP16 deltas, the last the quantized bytes.
+    vmovdqu ymm8,[r8+28+\off]
+    vpshufb ymm9,ymm8,[rip+.Lscale_fields]
+    vpshufb ymm8,ymm8,[rip+.Lscale_pairs]
+    // Duplicate the packed fields and extract the two high bits for
+    // neurons 4..7. A shift of 32 clears unused nibble lanes.
     vpsrlvd ymm9,ymm9,[rip+.Lscale_shift]
-    vpand ymm9,ymm9,[rip+.Lscale_mask]
-    vpshufd ymm8,ymm8,0xaa
-    // Shifts of 32 zero the dwords that already have all six bits.
     vpsrlvd ymm8,ymm8,[rip+.Lnibble_shift]
+    vpand ymm9,ymm9,[rip+.Lscale_mask]
     vpand ymm8,ymm8,[rip+.Lnibbles]
     vpor ymm8,ymm8,ymm9
-    // The two 128-bit lanes of vpackssdw leave neurons in the order
-    // 0,1,4,5,2,3,6,7. Permute the shared scale records once instead of
-    // reordering every token's low and high dot products separately.
-    vpshufb ymm8,ymm8,[rip+.Lpacked_order]
-    vextracti128 xmm9,ymm8,1
 
-    vpunpckhbw xmm10,xmm8,xmm9
-    vpmovzxbw ymm10,xmm10
-    vpunpcklbw xmm8,xmm8,xmm8
-    vpunpcklbw xmm9,xmm9,xmm9
+    // Each half is now eight scales followed by eight minima. Assemble
+    // adjacent minima in parallel with scale duplication. Both shuffles
+    // use vpackssdw's neuron order 0,1,4,5,2,3,6,7.
+    vpermq ymm10,ymm8,0xdd
+    vpshufb ymm8,ymm8,[rip+.Lscale_repeat]
+    vpshufb ymm10,ymm10,[rip+.Lminimum_words]
+    vextracti128 xmm9,ymm8,1
     vpmovzxbw ymm8,xmm8
     vpmovzxbw ymm9,xmm9
 .endm
@@ -6085,9 +6080,21 @@ llmcpu_previous:
     .rept 2
         .byte 0,1,2,4,5,6,8,9,10,12,13,14,255,255,255,255
     .endr
-.Lpacked_order:
+.Lscale_fields:
+    .byte 4,5,6,7, 4,5,6,7, 8,9,10,11, 8,9,10,11
+    .byte 0,1,2,3, 0,1,2,3, 4,5,6,7, 4,5,6,7
+.Lscale_pairs:
+    .fill 4,4,0x0f0e0d0c
+    .fill 4,4,0x0b0a0908
+.Lminimum_words:
+    .byte 0,255,8,255,1,255,9,255,4,255,12,255,5,255,13,255
+    .byte 2,255,10,255,3,255,11,255,6,255,14,255,7,255,15,255
+.Ls108:
+    .byte 0,255,0,255,1,255,1,255,4,255,4,255,5,255,5,255
+    .byte 2,255,2,255,3,255,3,255,6,255,6,255,7,255,7,255
+.Lscale_repeat:
     .rept 2
-        .byte 0,1,4,5,2,3,6,7,8,9,12,13,10,11,14,15
+        .byte 0,0,1,1,4,4,5,5,2,2,3,3,6,6,7,7
     .endr
 .Lscale_shift:
     .rept 4

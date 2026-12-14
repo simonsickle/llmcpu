@@ -2631,6 +2631,7 @@ int main(int argc, char ** argv) {
     check_splice();
     check_series();
     check_matrix_plans();
+    check_scale_fields();
     ggml_cpu_init(); // populate the stock kernel's half-to-float lookup table
     check_depth(false);
     check_controller(false);
