@@ -647,13 +647,13 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
 
 
 def trace_evidence(data):
-    # llama.cpp can write its timestamp before a private kernel writes to
-    # stderr and finish the log entry on a different line. Match just the
-    # logger prefix so incidental mentions in other messages stay excluded.
+    # llama.cpp writes the timestamp, severity and body separately. A
+    # kernel can interleave after either of the first two writes. Strip
+    # only that exact prefix, never a message containing the marker.
     trace = []
     for line in data.decode(errors="replace").splitlines():
         if "llmcpu " in line and not line.startswith("llmcpu "):
-            line = re.sub(r"^[0-9]+\.[0-9]{2}\.[0-9]{3}\.[0-9]{3} [DIWE] (?=llmcpu )","",line)
+            line = re.sub(r"^[0-9]+\.[0-9]{2}\.[0-9]{3}\.[0-9]{3} (?:[DIWE] )?(?=llmcpu )","",line)
         if (line.startswith("llmcpu ") or "offloaded " in line or
                 "using device CUDA" in line or "model buffer size" in line or
                 "MoE cache size =" in line or "llama_moe_cache:" in line):

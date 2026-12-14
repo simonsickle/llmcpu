@@ -1765,12 +1765,13 @@ class ReversibleWeights(unittest.TestCase):
 class Screen(unittest.TestCase):
     def test_private_log_after_unfinished_logger_prefix(self):
         raw = (b"llmcpu 3-bit screen AVX-VNNI\r\n"
+               b"0.00.453.887 llmcpu rollback window 31\r\n"
                b"0.00.453.888 I llmcpu rollback window 7\r\n"
                b"1.01.456.111 W srv: llmcpu rollback window 1\n"
                b"0.00.222.333 I using device CUDA0\n"
                b"prompt llmcpu screen check 0 0 0 0 0 0\n")
         self.assertEqual(local.trace_evidence(raw),["llmcpu 3-bit screen AVX-VNNI",
-                        "llmcpu rollback window 7","0.00.222.333 I using device CUDA0"])
+                        "llmcpu rollback window 31","llmcpu rollback window 7","0.00.222.333 I using device CUDA0"])
 
     @unittest.skipUnless(importlib.util.find_spec("numpy"), "screen preparation requires NumPy")
     def test_code_layout_and_error_bound(self):

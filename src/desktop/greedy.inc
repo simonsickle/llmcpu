@@ -126,7 +126,7 @@ void llmcpu_bind_target(const common_sampler * s, llama_context * ctx) {
     if (eligible && std::getenv("LLMCPU_SCREEN_BATCH")) {
         static const bool logged = [ctx] {
             if (std::getenv("LLMCPU_TRACE"))
-                std::fprintf(stderr,"llmcpu rollback window %u\n",llama_n_rs_seq(ctx));
+                std::fprintf(stderr,"\nllmcpu rollback window %u\n",llama_n_rs_seq(ctx));
             return true;
         }();
         (void)logged;
