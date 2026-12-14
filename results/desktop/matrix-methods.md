@@ -189,6 +189,20 @@ The [cache strip](../../src/desktop/cache_attention.inc) uses the same order ins
 
 [FlashAttention](https://arxiv.org/abs/2205.14135) motivates sizing an attention tile to fast memory. [THiS](https://arxiv.org/abs/2612.12722) explores tile-major reuse across sparse query heads. The CPU path here uses the original model's selected cells and never drops an entry based on a guessed attention weight.
 
+### Sharing a reversible BF16 lookup
+
+A 98-byte record holds 64 low bytes, 32 bytes of four-bit high-byte indices and one two-byte offset into a table of paired dictionaries. The selected dictionaries recover the original high bytes. This representation uses 23.44% fewer bytes before table storage. The [new loops](../../src/desktop/kquants.S) reconstruct the FP32 operands in registers and reuse each one across two or three proposed positions. Each position retains four independent accumulators and the single-token reduction order. Four positions use two pairs.
+
+The [fixed-history comparison](verification-bf12.md) checked 333,742,080 Qwen4 scores against ordinary one-token evaluation. All score vectors and all winners matched at seven widths and three prefix lengths. Both timing variants used the compact files and the same Q8_0 transposition. Every output ID and the numbers of guesses offered and accepted also matched.
+
+| Draft cap | Grouped wins out of 12 | 32 → 64 end s, original → grouped | 256 → 64 end s, original → grouped |
+|---|---:|---:|---:|
+| [1](layouts-bf12-mtp1.md) | 7 | 2.420 → 2.388 | 3.693 → 3.733 |
+| [2](layouts-bf12-mtp2.md) | 6 | 2.322 → 2.252 | 3.494 → 3.552 |
+| [3](layouts-bf12-mtp3.md) | 10 | 2.230 → 2.181 | 3.657 → 3.593 |
+
+The third cap won every 256-token pairing. The smaller caps lost time on that prompt. The runs used fixed caps and offer limited evidence for adaptive requests that switch widths as the answer progresses.
+
 ### Sharing scales across two tokens
 
 Two tokens can use opposite 128-bit halves of one AVX2 register. For 32 weights per block the [assembly](../../src/desktop/kquants.S) duplicates the first 16 weights into both halves, computes four-byte VNNI sums for each token, then repeats with the second 16 weights. The two inputs share a vector of scale products while keeping each original accumulation and reduction order. Prepared activations take 80 bytes per token per block, down from 96. Four-token checks use two such pairs. A signed activation of −128 takes the original path.

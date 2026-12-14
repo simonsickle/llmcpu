@@ -372,6 +372,8 @@ Use `--transpose-mtp 3 --twin --rounds 12` to [compare one and two output rows](
 
 `--transpose-mtp 3 --sliced --rounds 8` tests splitting the inner dimension into [smaller inputs and partial sums](results/desktop/matrix-methods.md#fitting-wide-inputs-in-l1). `LLMCPU_Q8_SLICE=1` enables it for wide P-core products with transposed inputs. It matched the original scores and lost more complete requests than it won.
 
+For an [ordered BF16 lookup across multiple guesses](results/desktop/matrix-methods.md#sharing-a-reversible-bf16-lookup), run `scripts/bench_layouts.py qwen4 --transpose-mtp 3 --bf12 --inputs 32 256 --outputs 64 --rounds 6`. With the BF16 sidecar and ordered verification, `LLMCPU_BF12_GROUP=1` enables pairs, `2` enables triples and `3` enables both. Test scores with `scripts/check_verification.py qwen4 --bf12 --prefixes 1 248 509 --widths 2 3 4 5 7 8 16`.
+
 For separate scheduling tests use `--diagonal` to share activation broadcasts across neighboring rows, `--panels shape` to select Q8 tiles by dimension, or `--panels carry` to retain all partial sums between chunks of a long inner dimension. The BF16 staging options are `--panels weights tokens balanced`. With `--core-groups` each number is a worker count per expert for Q4_K and Q5_0/Q8_0 respectively. Zero keeps the original scheduler for that type.
 
 ## What the assembly changes
