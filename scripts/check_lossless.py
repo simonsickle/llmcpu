@@ -32,7 +32,7 @@ def schedule_options(p):
     probe.add_argument("--core-groups", nargs="+", help="Compare cores per Q4 and Q5/Q8 expert, e.g. 1x0 0x1 1x1")
     probe.add_argument("--panels", nargs="+", help="Compare Q8_0 tiles such as 64x32x2, shape or carry, long prompts with long, offline layout with stored, or BF16 staging with weights tokens balanced")
     probe.add_argument("--operators", nargs="+",
-                       help="RMS work distribution (rows), certified sum (rms), sequential Q5/Q8 dots (stream5 or stream8, optionally with ahead), Q4 metadata (records), sparse expert selection (router), joined Qwen4 experts (pipe), grouped attention (kv), Qwen4 sparse attention (union, fullset or qsa), cache strips (kv+cache2, kv+cache4 or kv+cache8), long Qwen4 panels (long), Qwen recurrence (delta), Qwen4 four-stream mixing (streams or sigmoid) or Inkling depth, depth+planes, pair, conv, gate, rank, short, gate+index joined by +")
+                       help="RMS work distribution (rows), certified sum (rms), sequential Q5/Q8 dots (stream5 or stream8, optionally with ahead), Q4 metadata (records) or paired nibbles (split), sparse expert selection (router), joined Qwen4 experts (pipe), grouped attention (kv), Qwen4 sparse attention (union, fullset or qsa), cache strips (kv+cache2, kv+cache4 or kv+cache8), long Qwen4 panels (long), Qwen recurrence (delta), Qwen4 four-stream mixing (streams or sigmoid) or Inkling depth, depth+planes, pair, conv, gate, rank, short, gate+index joined by +")
 
 
 def operator_set(label):
@@ -45,9 +45,10 @@ def operator_set(label):
         raise ValueError("Use planes with depth to store each depth query in a separate plane")
     if "index" in parts and not (CONTROLLER.keys() & set(parts)):
         raise ValueError("Use index with gate, rank or short to verify the controller tanh")
-    if (len(set(parts)) != len(parts) or not set(parts) <= (INKLING_OPS.keys() | CONTROLLER.keys() | QSA.keys() | QSA_TILES.keys() | {"long","rows","rms","records","delta","kv","streams","sigmoid","router","pipe","stream5","stream8","ahead"})
+    if (len(set(parts)) != len(parts) or not set(parts) <= (INKLING_OPS.keys() | CONTROLLER.keys() | QSA.keys() | QSA_TILES.keys() | {"long","rows","rms","records","split","delta","kv","streams","sigmoid","router","pipe","stream5","stream8","ahead"})
             or len(CONTROLLER.keys() & set(parts)) > 1 or len(QSA.keys() & set(parts)) > 1
             or ("streams" in parts and "sigmoid" in parts)
+            or ("records" in parts and "split" in parts)
             or ("rows" in parts and "rms" in parts)):
         raise ValueError("Choose distinct operators with at most one implementation each for RMS, QSA and the controller")
     return frozenset(parts)
@@ -172,7 +173,7 @@ def kernel_env(kind, tiles=None, panels=None):
     env["LLMCPU_STREAM_ROWS"] = str(int("stream8" in chosen)+2*int("stream5" in chosen)+4*int("ahead" in chosen))
     env["LLMCPU_Q4_PIPE"] = "1" if "pipe" in chosen else "0"
     env["LLMCPU_TOP_K"] = "1" if "router" in chosen else "0"
-    env["LLMCPU_Q4_RECORDS"] = "1" if "records" in chosen else "0"
+    env["LLMCPU_Q4_RECORDS"] = "2" if "split" in chosen else "1" if "records" in chosen else "0"
     env["LLMCPU_RMS"] = "2" if "rms" in chosen else "1" if "rows" in chosen else "0"
     return env
 
@@ -234,9 +235,10 @@ def layout_dispatch(kind, lines, tiles=None, panels=None, prompt=None):
         m = re.fullmatch(r"llmcpu sigmoid check ready (\d+\.\d+) ms",checks[0])
         if not m or float(m[1]) <= 0:
             raise ValueError(f"Missing complete sigmoid check for {kind}")
-    records = config["LLMCPU_Q4_RECORDS"] == "1"
+    records = int(config["LLMCPU_Q4_RECORDS"])
     copies = [s for s in lines if s.startswith("llmcpu repacked ") and "Q4_K records" in s]
-    if len(copies) != int(records) or lines.count("llmcpu Q4_K records AVX-VNNI") != int(records):
+    if (len(copies) != int(records != 0) or lines.count("llmcpu Q4_K records AVX-VNNI") != int(records == 1)
+            or lines.count("llmcpu Q4_K split AVX-VNNI") != int(records == 2)):
         raise ValueError(f"Unevidenced or unexpected Q4 record kernel for {kind}")
     if records:
         m = re.fullmatch(r"llmcpu repacked ([1-9]\d*) Q4_K records, ([1-9]\d*) bytes, (\d+\.\d+) ms",copies[0])
@@ -415,6 +417,8 @@ def describe_layouts(variants):
                  "local scalar function. Possible exceptions use the scalar call."),
         ("records","Records rearranges four six-bit Q4_K fields into three bytes in a separate RAM copy "
                    "for generation. The original prompt mapping stays intact."),
+        ("split","Split pairs nibbles from two Q4_K rows at one input coordinate. A full-byte dot minus the "
+                 "low-nibble dot recovers the other row. Its decode copy includes the same compact scale records."),
         ("kv","KV widens each cached half-precision vector once for two or three query heads. "
               "The attention partitions and per-head FP32 reduction order stay fixed."),
         ("ahead","Ahead prefetches two weight lines 1,536 bytes ahead within each worker strip."),

@@ -1690,6 +1690,15 @@ class ReversibleWeights(unittest.TestCase):
         for name in ("inkling2","qwen4","qwen38"):
             self.assertEqual(check_lossless.modes(name,operators=["records"]),["cpu",op])
         self.assertEqual(check_lossless.kernel_env(op)["LLMCPU_Q4_RECORDS"],"1")
+        split = "cpu-op-split"
+        alternate = [trace[0],"llmcpu Q4_K split AVX-VNNI"]
+        self.assertEqual(check_lossless.kernel_env(split)["LLMCPU_Q4_RECORDS"],"2")
+        check_lossless.layout_dispatch(split,base+alternate)
+        for variant,wrong in ((split,trace),(op,alternate),(split,alternate+trace[1:]),("cpu",alternate)):
+            with self.assertRaises(ValueError):
+                check_lossless.layout_dispatch(variant,base+wrong)
+        with self.assertRaises(ValueError):
+            check_lossless.operator_set("split+records")
         self.assertEqual(check_lossless.kernel_env("cpu")["LLMCPU_Q4_RECORDS"],"0")
         check_lossless.layout_dispatch(op,base+trace)
         for hits in ([],trace[:1],trace[1:],trace*2,[trace[0].replace("4608","4607"),trace[1]],

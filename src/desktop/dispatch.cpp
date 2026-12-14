@@ -31,6 +31,7 @@ static_assert(sizeof(llmcpu_row) == 16 && offsetof(llmcpu_row, input) == 0);
 extern "C" {
 void llmcpu_q4k(int, float *, const void *, const void *, int);
 void llmcpu_q4k_records(int, float *, const void *, const void *, int);
+void llmcpu_q4k_split(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_quad_prepared(int, float *, const void *, const void *, int, void *);
 void llmcpu_q6k_five(int, float *, const void *, const void *, int);
@@ -586,13 +587,16 @@ extern "C" void ggml_gemv_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void 
             const size_t at = uintptr_t(w)-uintptr_t(view->original);
             const size_t bytes = size_t(n/QK_K)*(nc/8)*sizeof(block_q4_Kx8);
             if (at < view->bytes && bytes <= view->bytes-at) {
-                static const bool shown = [] {
-                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu Q4_K records AVX-VNNI\n");
-                    return true;
-                }();
-                (void) shown;
                 const auto * records = static_cast<const uint8_t *>(view->packed);
-                llmcpu_q4k_records(n/QK_K,s,records+at,a,nc/8);
+                if (view->split) {
+                    static const bool shown = enabled("Q4_K split");
+                    (void) shown;
+                    llmcpu_q4k_split(n/QK_K,s,records+at,a,nc/8);
+                } else {
+                    static const bool shown = enabled("Q4_K records");
+                    (void) shown;
+                    llmcpu_q4k_records(n/QK_K,s,records+at,a,nc/8);
+                }
                 return;
             }
         }

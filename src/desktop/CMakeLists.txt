@@ -1062,7 +1062,7 @@ replace_once(CONTEXT_TEXT "const auto status = graph_compute(res->get_gf(), ubat
         verify.selection=llmcpu_grammar_batch(model.output,&model.vocab,ubatch.token,verify.tokens);
     static const bool records = [] {
         const char * p = std::getenv("LLMCPU_Q4_RECORDS");
-        return p && p[0]=='1' && p[1]==0;
+        return p && (p[0]=='1' || p[0]=='2') && p[1]==0;
     }();
     if (records && ubatch.n_tokens == 1 && !cparams.training && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT) {
         extern const llmcpu_records * llmcpu_record_view(const decltype(model.tensors_by_name) &);

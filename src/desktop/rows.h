@@ -41,6 +41,7 @@ struct llmcpu_records {
     const void * original;
     const void * packed;
     size_t bytes;
+    bool split;
 };
 struct llmcpu_verify_range {
     int start;

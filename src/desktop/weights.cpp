@@ -37,6 +37,7 @@
 
 extern "C" bool llmcpu_vnni();
 extern "C" void llmcpu_record_pack(int, void *, const void *);
+extern "C" void llmcpu_split_pack(int, void *, const void *);
 extern "C" unsigned llmcpu_touch(unsigned, const void *, size_t);
 extern "C" void llmcpu_pack(int, void *, const void *, size_t, int);
 
@@ -189,7 +190,8 @@ struct mapping {
 // mapping. The byte offset of every weight is identical in both views.
 void prepare_records(mapping & mem, const std::vector<ggml_tensor *> & tensors, int prefix) {
     const auto * mode = std::getenv("LLMCPU_Q4_RECORDS");
-    if (!mode || std::strcmp(mode,"1") || mem.creating || !llmcpu_vnni() ||
+    const bool split = mode && !std::strcmp(mode,"2");
+    if (!mode || (!split && std::strcmp(mode,"1")) || mem.creating || !llmcpu_vnni() ||
         mem.bytes > SIZE_MAX-63 || !room_for(mem.bytes)) return;
     const auto start = std::chrono::steady_clock::now();
     constexpr int chunk = 4096;
@@ -219,7 +221,8 @@ void prepare_records(mapping & mem, const std::vector<ggml_tensor *> & tensors, 
                 const auto k = next.fetch_add(1,std::memory_order_relaxed);
                 if (k >= tasks.size()) break;
                 const auto & job = tasks[k];
-                llmcpu_record_pack(job.blocks,target+job.offset,src+job.offset);
+                const auto pack = split ? llmcpu_split_pack : llmcpu_record_pack;
+                pack(job.blocks,target+job.offset,src+job.offset);
             }
         };
         std::array<std::thread,7> helpers;
@@ -233,7 +236,7 @@ void prepare_records(mapping & mem, const std::vector<ggml_tensor *> & tensors, 
         worker();
         for (auto & helper : helpers) if (helper.joinable()) helper.join();
         mem.decode = std::move(copy);
-        mem.records = {mem.base,target,mem.bytes};
+        mem.records = {mem.base,target,mem.bytes,split};
         const double ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         std::fprintf(stderr,"llmcpu repacked %zu Q4_K records, %zu bytes, %.2f ms\n",total/stride,mem.bytes,ms);
     } catch (const std::bad_alloc &) {
