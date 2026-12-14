@@ -2654,6 +2654,28 @@ static void check_matrix_plans() {
             for (int end : next) if (end != n) std::exit(2);
         }
     }
+    for (int trial=0; trial<1200; ++trial) {
+        const int m=64*(2+int(gen()%61)), n=1+int(gen()%2100);
+        const int step=16<<(trial%3), workers=1+int(gen()%32);
+        llmcpu::InputPlan plan(m,n,step);
+        std::vector<int> last(m/step);
+        auto visit=[&](int row,int rows,int first,int end) {
+            if (row<0 || row%step || rows<step || rows>64 || rows%step || row+rows>m ||
+                    first%32 || end!=std::min(n,first+32) || first>=end) std::exit(2);
+            for (int i=row; i<row+rows; i+=step) {
+                if (last[i/step]!=first) std::exit(2);
+                last[i/step]=end;
+            }
+        };
+        for (int i=0; i<workers; ++i) plan.visit(i,1,visit);
+        for (int j=workers; j<plan.jobs;) {
+            const int take=gen()%2 ? 1 : 64/step;
+            plan.visit(j,take,visit);
+            j+=take;
+        }
+        for (int end:last) if (end!=n) std::exit(2);
+    }
+    std::puts("Input panel queues cover 1200 randomized shapes with unequal worker claims.");
     for (int trial=0; trial<2400; ++trial) {
         const int unit=trial%2 ? 8 : 24;
         const int m=8*(1+int(gen()%370)), n=1+int(gen()%600);

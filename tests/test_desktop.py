@@ -1710,6 +1710,24 @@ class ReversibleWeights(unittest.TestCase):
         with self.assertRaises(ValueError):
             report_cache.record_sample(trial)
 
+    def test_panel_reuse_needs_a_hit_in_the_expected_queue(self):
+        base = ["llmcpu Q4_K AVX-VNNI"]
+        for op, mode in (("reuse","1"),("reuse16","2"),("reuse32","3")):
+            kind = "cpu-op-"+op
+            hit = ["llmcpu Q8 reused input panel mode "+mode]
+            self.assertEqual(check_lossless.kernel_env(kind)["LLMCPU_Q8_REUSE"],mode)
+            self.assertEqual(check_lossless.modes("qwen4",operators=[op]), ["cpu",kind])
+            check_lossless.layout_dispatch(kind,base+hit,prompt=192)
+            for variant, lines, n in (("cpu",base+hit,248),(kind,base,509),(kind,base+hit,32),
+                                     (kind,base+hit*2,512),(kind,base+hit,None)):
+                with self.assertRaises(ValueError):
+                    check_lossless.layout_dispatch(variant,lines,prompt=n)
+        for name,ops in (("inkling2",["reuse"]),("qwen38",["reuse32"]),("qwen4",["reuse+reuse16"])):
+            with self.assertRaises(ValueError):
+                check_lossless.modes(name,operators=ops)
+        check_lossless.layout_dispatch("cpu-op-long+reuse",base+["llmcpu Q8 reused input panel mode 1",
+            "llmcpu diagonal prompt AVX-VNNI","llmcpu carried K panel AVX-VNNI"],prompt=512)
+
     def test_worker_panels_require_width_preset_and_runtime_dispatch(self):
         base = ["llmcpu Q4_K AVX-VNNI"]
         used = ["llmcpu diagonal prompt AVX-VNNI", "llmcpu carried K panel AVX-VNNI"]

@@ -19,6 +19,7 @@ CONTROLLER = {"gate": "1", "rank": "2", "short": "3"}
 QSA = {"union": "1", "fullset": "2", "qsa": "3"}
 QSA_TILES = {"cache2": "2", "cache4": "4", "cache8": "8"}
 CORE_PANELS = {"core16": "1", "core32": "2"}
+INPUT_PLANS = {"reuse": "1", "reuse16": "2", "reuse32": "3"}
 INKLING_OPS = {
     "depth": ("LLMCPU_DEPTH_MIX", "llmcpu depth mix AVX2-FMA"),
     "planes": ("LLMCPU_DEPTH_PLANES", "llmcpu depth planes AVX2"),
@@ -33,11 +34,13 @@ def schedule_options(p):
     probe.add_argument("--core-groups", nargs="+", help="Compare cores per Q4 and Q5/Q8 expert, e.g. 1x0 0x1 1x1")
     probe.add_argument("--panels", nargs="+", help="Compare Q8_0 tiles such as 64x32x2, shape or carry, long prompts with long, offline layout with stored, or BF16 staging with weights tokens balanced")
     probe.add_argument("--operators", nargs="+",
-                       help="RMS work distribution (rows), certified sum (rms), sequential Q5/Q8 dots (stream5 or stream8, optionally with ahead), Q4 metadata (records) or paired nibbles (split), sparse expert selection (router), joined Qwen4 experts (pipe), grouped attention (kv), Qwen4 sparse attention (union, fullset or qsa), cache strips (kv+cache2, kv+cache4 or kv+cache8), Qwen4 panels (long, core16 or core32), Qwen recurrence (delta), Qwen4 four-stream mixing (streams or sigmoid) or Inkling depth, depth+planes, pair, conv, gate, rank, short, gate+index joined by +")
+                       help="RMS work distribution (rows), certified sum (rms), sequential Q5/Q8 dots (stream5 or stream8, optionally with ahead), Q4 metadata (records) or paired nibbles (split), sparse expert selection (router), joined Qwen4 experts (pipe), grouped attention (kv), Qwen4 sparse attention (union, fullset or qsa), cache strips (kv+cache2, kv+cache4 or kv+cache8), Qwen4 panels (long, core16 or core32), shared inputs (reuse, reuse16 or reuse32), Qwen recurrence (delta), Qwen4 four-stream mixing (streams or sigmoid) or Inkling depth, depth+planes, pair, conv, gate, rank, short, gate+index joined by +")
 
 
 def operator_set(label):
     parts = label.split("+")
+    if len(INPUT_PLANS.keys() & set(parts)) > 1:
+        raise ValueError("Choose one Q8 input reuse schedule")
     if len((CORE_PANELS.keys() | {"long"}) & set(parts)) > 1:
         raise ValueError("Use one of long, core16 or core32 for Q8 panels")
     if QSA_TILES.keys() & set(parts) and ("kv" not in parts or len(QSA_TILES.keys() & set(parts))!=1):
@@ -48,7 +51,7 @@ def operator_set(label):
         raise ValueError("Use planes with depth to store each depth query in a separate plane")
     if "index" in parts and not (CONTROLLER.keys() & set(parts)):
         raise ValueError("Use index with gate, rank or short to verify the controller tanh")
-    if (len(set(parts)) != len(parts) or not set(parts) <= (INKLING_OPS.keys() | CONTROLLER.keys() | QSA.keys() | QSA_TILES.keys() | CORE_PANELS.keys() | {"long","rows","rms","records","split","delta","kv","streams","sigmoid","router","pipe","stream5","stream8","ahead"})
+    if (len(set(parts)) != len(parts) or not set(parts) <= (INKLING_OPS.keys() | CONTROLLER.keys() | QSA.keys() | QSA_TILES.keys() | CORE_PANELS.keys() | INPUT_PLANS.keys() | {"long","rows","rms","records","split","delta","kv","streams","sigmoid","router","pipe","stream5","stream8","ahead"})
             or len(CONTROLLER.keys() & set(parts)) > 1 or len(QSA.keys() & set(parts)) > 1
             or ("streams" in parts and "sigmoid" in parts)
             or ("records" in parts and "split" in parts)
@@ -79,7 +82,7 @@ def modes(name, q5=False, dense=False, combined=False, tiles=None, routed=False,
             raise ValueError("Only Qwen4 uses joined Q4_K experts")
         if name not in ("qwen4","inkling2") and any("router" in s for s in settings):
             raise ValueError("Expert routing requires a sparse model")
-        if name != "qwen4" and any(s & (QSA.keys() | QSA_TILES.keys() | CORE_PANELS.keys() | {"long"}) for s in settings):
+        if name != "qwen4" and any(s & (QSA.keys() | QSA_TILES.keys() | CORE_PANELS.keys() | INPUT_PLANS.keys() | {"long"}) for s in settings):
             raise ValueError("Use the QSA indexer and Q8 panel presets with Qwen4")
         if name != "qwen4" and any(s & {"streams","sigmoid"} for s in settings):
             raise ValueError("Four-stream mixing applies to Qwen4 only")
@@ -166,6 +169,7 @@ def kernel_env(kind, tiles=None, panels=None):
     chosen = operator_set(kind[7:]) if kind.startswith("cpu-op-") else set()
     if "long" in chosen:
         env.update(LLMCPU_DIAGONAL="5", LLMCPU_K_CHUNK="1")
+    env["LLMCPU_Q8_REUSE"] = next((INPUT_PLANS[k] for k in chosen if k in INPUT_PLANS), "0")
     env["LLMCPU_Q8_CORES"] = next((CORE_PANELS[k] for k in chosen if k in CORE_PANELS), "0")
     if env["LLMCPU_Q8_CORES"] != "0":
         env["LLMCPU_K_CHUNK"] = "1"
@@ -287,6 +291,12 @@ def layout_dispatch(kind, lines, tiles=None, panels=None, prompt=None):
     if config["LLMCPU_DIAGONAL"]=="5" and (prompt is None or prompt < 1):
         raise ValueError("Missing input width for the long-prompt threshold")
     use_long = config["LLMCPU_DIAGONAL"]=="5" and prompt>=256
+    reuse = config["LLMCPU_Q8_REUSE"]
+    hits = [s for s in lines if s.startswith("llmcpu Q8 reused input panel mode ")]
+    if reuse != "0" and (prompt is None or prompt < 192):
+        raise ValueError("Use at least 192 input tokens to exercise the Q8 input queue")
+    if hits != ([f"llmcpu Q8 reused input panel mode {reuse}"] if reuse != "0" else []):
+        raise ValueError(f"Missing or unexpected Q8 input reuse for {kind}")
     mode = config["LLMCPU_Q8_CORES"]
     per_core = mode != "0"
     traces = [s for s in lines if s.startswith("llmcpu Q8 per-core panels mode ")]
@@ -394,6 +404,11 @@ def describe_layouts(variants):
     if any(n.startswith("stage-") for n in names):
         notes.append("Stage labels identify the BF16 operand widened once per tile. "
                      "Balanced retains tokens through width 512 and weights for wider matrices.")
+    if INPUT_PLANS.keys() & ops:
+        notes.append("Reuse visits consecutive output strips for the same 32-token input panel. "
+                     "Workers keep the last prepared panel within one matrix call. Reuse16 and "
+                     "reuse32 also give E-cores groups of 16 or 32 output rows, while P-cores can "
+                     "claim up to 64 rows at once. Each trace requires an actual reuse.")
     if CORE_PANELS.keys() & ops:
         notes.append("Core16 and core32 use diagonal Q8_0 panels on P-cores except for eight inputs "
                      "at widths 1,024 through 2,304. There they pack the inputs. On E-cores they "

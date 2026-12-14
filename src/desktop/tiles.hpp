@@ -37,6 +37,25 @@ struct MatrixPlan {
         return {row,col,std::min(step,m-row),std::min(cols,n-col)};
     }
 };
+// Consecutive tickets refer to the same token panel until the last
+// neuron. Each worker initially owns its thread index. A single fetch_add
+// then reserves one or more tickets without changing the reduction order.
+struct InputPlan {
+    int tokens, unit, groups, jobs;
+    InputPlan(int m, int n, int step) : tokens(n), unit(step), groups(m/step),
+                                       jobs(groups*((n+31)/32)) {}
+    template<class Run>
+    void visit(int begin, int span, Run run) const {
+        const int end=std::min(begin+span,jobs);
+        while (begin<end) {
+            const int r=begin%groups, col=begin/groups*32;
+            const int part=std::min(end-begin,groups-r);
+            run(r*unit,part*unit,col,std::min(tokens,col+32));
+            begin+=part;
+        }
+    }
+};
+
 enum class WorkerCore { unknown, performance, efficiency };
 enum class PanelLayout { original, diagonal, inputs };
 WorkerCore worker_core();

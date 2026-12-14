@@ -99,10 +99,13 @@ static bool split_wide(int blocks, int count) {
 // All packers use an unsigned zero point of 128. Preserve the eight FP32
 // chains of the original single-token calculation through the last FMA.
 template<bool Diagonal = false, typename Pack>
-static bool ordered_product(int blocks, int64_t rows, int count, const llmcpu_row * vectors, Pack pack) {
+static bool ordered_product(int blocks, int64_t rows, int count, const llmcpu_row * vectors,
+                            Pack pack, bool prepared=false) {
     auto & panel = prompt_scratch();
-    for (int t=0; t<count; ++t)
-        if (llmcpu_prepare32_mantissa(blocks, panel.inputs+t*96*blocks, vectors[t].input, 128)) return false;
+    if (!prepared) {
+        for (int t=0; t<count; ++t)
+            if (llmcpu_prepare32_mantissa(blocks, panel.inputs+t*96*blocks, vectors[t].input, 128)) return false;
+    }
     const bool carry = Diagonal && split_wide(blocks,count);
     for (int64_t i=0; i<rows; i+=8) {
         pack(panel.weights, i);
@@ -134,7 +137,8 @@ static bool ordered_product(int blocks, int64_t rows, int count, const llmcpu_ro
 }
 
 static bool ordered_panel(ggml_type type, int64_t width, int64_t rows, int count,
-                          const char * w, size_t stride, const llmcpu_row * vectors, int64_t tokens) {
+                          const char * w, size_t stride, const llmcpu_row * vectors, int64_t tokens,
+                          bool prepared=false) {
     if ((type != GGML_TYPE_Q5_0 && type != GGML_TYPE_Q8_0) || width < 32 ||
         width > max_panel_blocks*32 || width%32 || rows < 8 || rows%8 || rows > INT32_MAX ||
         count < 1 || count > 64 || stride < size_t(width/32)*ggml_type_size(type)) return false;
@@ -151,8 +155,10 @@ static bool ordered_panel(ggml_type type, int64_t width, int64_t rows, int count
             auto * inputs=prompt_scratch().inputs;
             // Two four-column panels use 576 bytes per block. Validate
             // the last group as well before the first user-visible store.
-            for (int first=0; first<count; first+=8)
-                if (llmcpu_prepare_q8_transpose(blocks,inputs+first*72*blocks,vectors+first,8)) return false;
+            if (!prepared) {
+                for (int first=0; first<count; first+=8)
+                    if (llmcpu_prepare_q8_transpose(blocks,inputs+first*72*blocks,vectors+first,8)) return false;
+            }
             for (int first=0; first<count; first+=8)
                 llmcpu_q8_prepared(blocks,w,stride,int(rows),vectors+first,8,inputs+first*72*blocks);
         }
@@ -177,12 +183,12 @@ static bool ordered_panel(ggml_type type, int64_t width, int64_t rows, int count
         const auto pack = type == GGML_TYPE_Q5_0 ? llmcpu_diagonal_w5 : llmcpu_diagonal_w8;
         return ordered_product<true>(int(width/32),rows,count,vectors,[&](void * out, int64_t i) {
             pack(int(width/32),out,w+i*stride,stride);
-        });
+        },prepared);
     }
     const auto pack = type == GGML_TYPE_Q5_0 ? llmcpu_prompt_w5 : llmcpu_prompt_w8;
     return ordered_product(int(width/32),rows,count,vectors,[&](void * out, int64_t i) {
         pack(int(width/32),out,w+i*stride,stride);
-    });
+    },prepared);
 }
 
 extern "C" bool llmcpu_ordered_panel(ggml_type type, int64_t width, int64_t rows, int count,
@@ -475,6 +481,11 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     const auto * schedule = params->threadpool && type == GGML_TYPE_Q8_0 && !use_tiles &&
             !(llmcpu_panel_mode() & 1) && k <= max_panel_blocks && m <= INT32_MAX && n <= 8192 &&
             llmcpu_ordered_enabled(type,false) ? llmcpu::q8_schedule(int(k)*32,int(m),int(n)) : nullptr;
+    // The input cache is local to this matrix call and this worker.
+    // Only the column queue can opt in. Its panels always have the same
+    // length for a given start and all its strips are at least 16 rows.
+    int reuse_mode=0;
+    int64_t previous=-1;
     auto tile = [&](int64_t row, int64_t rows, int64_t start, int64_t end) {
         // Reuse a prepared eight-row group across consecutive inputs.
         // Reject a complete panel before the first store if ggml's
@@ -542,8 +553,19 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
                     vectors[j].input = static_cast<const char *>(b) + (start+j)*step;
                     vectors[j].output = static_cast<float *>(c) + (start+j)*ldc + row;
                 }
+                const bool hit=reuse_mode && previous==start;
+                previous=-1;
                 if (!ordered_panel(type, k*block, rows, count,
-                        static_cast<const char *>(a)+row*stride, stride, vectors,n)) break;
+                        static_cast<const char *>(a)+row*stride, stride, vectors,n,hit)) break;
+                if (reuse_mode) previous=start;
+                if (hit) {
+                    static const bool traced=[&] {
+                        if (std::getenv("LLMCPU_TRACE"))
+                            std::fprintf(stderr,"llmcpu Q8 reused input panel mode %d\n",reuse_mode);
+                        return true;
+                    }();
+                    (void)traced;
+                }
                 start += count;
             }
         }
@@ -574,6 +596,29 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     const bool queued = n >= llmcpu_batch_min() || (llmcpu_stable(n, 1) && llmcpu_get_verify().kv_splits);
     if (grain && params->threadpool && queued && m <= INT32_MAX && n <= 65536) {
         const int64_t cols = (n+31)/32;
+        // The shared pool starts at nth. Every worker must agree on
+        // the ticket size, but faster cores may claim several together.
+        static const int mode=[] {
+            const auto * s=std::getenv("LLMCPU_Q8_REUSE");
+            return s && s[0]>='1' && s[0]<='3' && !s[1] ? s[0]-'0' : 0;
+        }();
+        if (mode && type==GGML_TYPE_Q8_0 && grain==64 && m>=128 && m%64==0 &&
+                n>=192 && !use_tiles && !(llmcpu_panel_mode()&1) && k<=max_panel_blocks &&
+                llmcpu_ordered_enabled(type,false)) {
+            const int unit=mode==1 ? 64 : mode==2 ? 16 : 32;
+            if (m/unit*cols < INT32_MAX-4LL*(params->nth+1)) {
+                const llmcpu::InputPlan plan(int(m),int(n),unit);
+                const int batch=mode==1 || llmcpu::worker_core()==llmcpu::WorkerCore::efficiency ? 1 : 64/unit;
+                reuse_mode=mode;
+                plan.visit(params->ith,1,tile);
+                for (;;) {
+                    const int j=ggml_threadpool_chunk_add(params->threadpool,batch);
+                    if (j>=plan.jobs) break;
+                    plan.visit(j,batch,tile);
+                }
+                return true;
+            }
+        }
         const int64_t jobs = (m+grain-1)/grain * cols;
         if (jobs < INT32_MAX-params->nth) {
             for (int job=params->ith; job < jobs; job=ggml_threadpool_chunk_add(params->threadpool, 1)) {
