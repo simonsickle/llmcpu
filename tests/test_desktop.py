@@ -508,6 +508,19 @@ class Evidence(unittest.TestCase):
             bench_projection.validate_shadow(dict(report,evidence=changed,
                                                     coverage=bench_projection.spark_coverage(changed)))
 
+    def test_spark_panels_require_matching_order_and_width(self):
+        prefix = ["llmcpu Q4_K AVX-VNNI", "llmcpu recent target logits AVX2",
+                  "llmcpu DSpark recent AVX2 4096 2304 201024", "llmcpu DSpark recent AVX2 4096 256 200058"]
+        for kind,n,line in (("five",4,"llmcpu DSpark panel AVX-VNNI 5"),
+                            ("tiled",7,"llmcpu DSpark tiled AVX-VNNI 8")):
+            r=dict(name="inkling2",panel=kind,draft_tokens=n,projection=dict(keep=4096,recent=True),
+                   evidence=prefix+[line])
+            bench_projection.check_recent(r)
+            for bad in (dict(evidence=prefix), dict(draft_tokens=n-1), dict(panel="separate"),
+                        dict(evidence=prefix+[line,line])):
+                with self.assertRaisesRegex(ValueError,"DSpark panel"):
+                    bench_projection.check_recent(dict(r,**bad))
+
     def test_projection_coverage_counts_only_unique_winners(self):
         lines = ["llmcpu projection check 1 700 0 0 0", "llmcpu projection check 0 800 3 0 1",
                  "llmcpu projection check -1 600 0 0 0", "llmcpu MTP KV catch-up"]

@@ -95,6 +95,15 @@ def check_recent(record):
         if any(f"llmcpu DSpark recent AVX2 {settings['keep']} {layout}" not in lines
                for layout in ("2304 201024","256 200058")):
             raise ValueError("Missing DSpark candidate evidence")
+        kind = record.get("panel", "separate")
+        actual = [line for line in lines if line.startswith(("llmcpu DSpark panel ", "llmcpu DSpark tiled "))]
+        layout = {"five": (4, "llmcpu DSpark panel AVX-VNNI 5"),
+                  "tiled": (7, "llmcpu DSpark tiled AVX-VNNI 8")}
+        if kind == "separate":
+            if actual:
+                raise ValueError("Unexpected DSpark panel")
+        elif kind not in layout or (record["draft_tokens"], actual) != (layout[kind][0], [layout[kind][1]]):
+            raise ValueError("Missing or unexpected DSpark panel")
         return
     if ("llmcpu recent target logits AVX2" not in lines or
             not any(f"llmcpu recent MTP AVX2 {settings['keep']} prefix, {tile} per tile" in lines for tile in (1,8))):
@@ -108,6 +117,12 @@ def run(name, rank, check, args):
     model = local.resolve_model(name)
     th, mask = local.cpu_options(model, None, None)
     flags = {"LLMCPU_PROJECTION_CHECK": "1"} if check else {}
+    panel = "separate"
+    if spark:
+        five = getattr(args,"panel",False) and rank == -2
+        flags["LLMCPU_DSPARK_PANEL"] = "1" if five else "0"
+        if rank == -2:
+            panel = "five" if five else "tiled" if args.draft_tokens == 7 else "separate"
     if rank and not check and os.environ.get("LLMCPU_PROJECTION_CHECK"):
         raise ValueError("Clear the projection shadow flag before timing.")
     if rank == -1:
@@ -146,6 +161,8 @@ def run(name, rank, check, args):
                   projection=client.projection, batch=client.batch, threads=th, mask=mask, setup_s=client.setup,
                   weights=client.weights, first_chat=chat, cases=cases, evidence=client.evidence)
     if rank == -2:
+        if spark:
+            result["panel"] = panel
         check_recent(result)
     if check:
         validate_shadow(result)
@@ -201,6 +218,12 @@ def report(folder):
                               f"{c['bias']:,} columns. It found {c['different']:,} bitwise differences. "
                               "This test covers the retained rows only. A token outside the list can win "
                               "the original draft, changing its proposals and the time to finish.", ""]
+                    if r.get("panel") in ("five","tiled"):
+                        method = ("five inputs with the original row-major reduction" if r["panel"] == "five"
+                                  else "eight inputs with one integer reduction per 256 weights")
+                        lines += [f"The base projection verified {method}. "
+                                  "The [kernel notes](matrix-methods.md#reusing-the-list-inside-a-block-predictor) "
+                                  "explain why the two shapes round in a different order.", ""]
                     continue
                 unique = c["tests"]-c["ambiguous"]
                 rate = f"{c['hits']/unique:.1%}" if unique else "—"
@@ -255,6 +278,7 @@ if __name__ == "__main__":
     p.add_argument("--check", action="store_true", help="Retain full draft results and record projection coverage")
     p.add_argument("--candidates", type=int, default=1024)
     p.add_argument("--keep", type=int, default=4096)
+    p.add_argument("--panel", action="store_true", help="Share the Q6_K unpack across an anchor and four guesses")
     p.add_argument("--draft-tokens", type=int, default=3)
     p.add_argument("--inputs", nargs="+", default=["32", "copy", "series", "zh", "ja", "es", "ru", "code"])
     p.add_argument("--outputs", type=int, default=64)
@@ -269,6 +293,8 @@ if __name__ == "__main__":
                 any(t not in ("copy", "edit", "series", *PASSAGES) and
                     (not t.isdecimal() or not 1 <= int(t) <= 2048) for t in args.inputs)):
             p.error("Choose valid input and output sizes, 1–7 draft tokens and positive trials.")
+        if args.panel and (args.models!=["inkling2"] or -2 not in args.ranks or args.draft_tokens!=4):
+            p.error("Use --panel with Inkling, recent candidates and four predictions.")
         args.out.mkdir(parents=True, exist_ok=True)
         for name in args.models:
             for rank in args.ranks:
