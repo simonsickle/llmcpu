@@ -628,6 +628,44 @@ class Evidence(unittest.TestCase):
         self.assertEqual(len({(m, k) for m, k, _, _ in items}), 9)
         self.assertTrue(all(a[0] != b[0] for a, b in zip(items, items[1:])))
 
+    def test_sequence_output_and_delivered_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            engines=["cpu","cpu-extrapolate"]
+            tasks=list(bench_rewrite.tasks(sequences=True))
+            self.assertEqual([t[0] for t in tasks],["labels","squares","exception"])
+            self.assertIn("Port_009,4132",tasks[0][2])
+            self.assertIn("30,900",tasks[1][2])
+            self.assertNotIn("Station 17 ",tasks[2][2])
+            for variant in engines:
+                rows=[]
+                for case,prompt,expected in tasks:
+                    self.assertNotIn(expected,prompt)
+                    self.assertFalse(bench_rewrite.check(case,dict(text=expected+"x",finish="stop"),expected))
+                    rows.append(dict(case=case,trial=1,passed=True,text=expected,finish="stop",
+                        prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),output_sha256="3"*64,
+                        timings=dict(prompt_n=144,predicted_n=256,predicted_per_second=30),
+                        ttft_s=0.3,visible_s=0.31,wall_s=9))
+                evidence=["llmcpu Q4_K AVX-VNNI"]
+                if variant!="cpu":
+                    evidence+=["llmcpu sequence drafter","llmcpu finite differences AVX2 2 4"]
+                record=dict(model=local.MODELS["qwen4"],variant=variant,steps=640,ctx=4096,
+                            trials=rows,sequences=True,evidence=evidence)
+                path=folder/("qwen4-"+variant+".json")
+                path.write_text(json.dumps(record))
+            def read():
+                return bench_rewrite.report(folder,["qwen4"],engines,sequences=True)
+            self.assertIn("| exception | cpu-extrapolate | 1/1 | 1/1 |",read())
+            rows[1]["output_sha256"]="4"*64
+            path.write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError,"changed a CPU answer"):
+                read()
+            rows[1]["output_sha256"]="3"*64
+            evidence.pop()
+            path.write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError,"Missing numerical"):
+                read()
+
     def test_long_edits_check_both_changes_and_preserve_line_breaks(self):
         [(header, _, revision), (late, _, corrected)] = list(bench_rewrite.tasks(True))
         self.assertEqual(header, "revision")

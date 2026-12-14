@@ -173,6 +173,30 @@ def digest(ids):
     return hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode()).hexdigest()
 
 
+def delivered(record, lines, warm):
+    """Check delivery count, keep ID hashes and remove the per-token trace from reports."""
+    ids = []
+    trace = []
+    for line in lines:
+        if not line.startswith("llmcpu delivered "):
+            trace.append(line)
+            continue
+        match=re.fullmatch(r"llmcpu delivered (\d+)",line)
+        if not match or int(match[1]) >= 1048576:
+            raise ValueError("Invalid delivered token")
+        ids.append(int(match[1]))
+    start=warm
+    for r in record["trials"]:
+        end=start+r["timings"]["predicted_n"]
+        if end>len(ids):
+            raise ValueError(f"Short token delivery trace at {r['case']} ({end} > {len(ids)})")
+        r["output_sha256"]=digest(ids[start:end])
+        start=end
+    if start!=len(ids):
+        raise ValueError("Unexpected extra delivered tokens")
+    return trace
+
+
 def workload(client, size):
     # Build deterministic, tokenizer-specific lengths from a log excerpt.
     # The actual timed request sends text so the runtime pays tokenization cost.

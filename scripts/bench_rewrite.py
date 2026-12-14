@@ -9,7 +9,7 @@ import statistics
 import time
 
 from bench_answers import normalized
-from bench_desktop import QUESTION
+from bench_desktop import QUESTION, delivered
 from local import LOOKUP_DRAFTS, MODELS, ROOT, SUFFIX_MIN, chat, cpu_options, default_proposals, resolve_model, running
 from report_scenarios import evidence
 
@@ -39,7 +39,33 @@ Before leaving we returned the gate key, signed the register and put the copies 
         yield case,prompt,expected
 
 
-def tasks(long_spans=False):
+def sequence_tasks():
+    def rows(prompt, row, numbers):
+        source="\n".join(row(i) for i in range(1,9))
+        return prompt+"\n\n"+source,"\n".join(row(i) for i in numbers)
+
+    yield ("labels", *rows(
+        "Continue this CSV port map for ports 9 through 40 inclusive. Increment the register address by 4. "
+        "Return only the new lines without a header. Preserve the zero padding.",
+        lambda i:f"Port_{i:03d},{4096+4*i}", range(9,41)))
+    yield ("squares", *rows(
+        "Continue the comma-separated table of n and n squared for n from 9 to 30 inclusive. "
+        "Return only the new lines without a header.",
+        lambda i:f"{i},{i*i}", range(9,31)))
+    yield ("exception", *rows(
+        "Continue these numbered station labels from 9 to 30 inclusive but omit station 17 entirely. "
+        "Each station opens 3 minutes later than the previous number and closes after 2 minutes. "
+        "Omitting 17 does not change the timing of the others. Return only the new lines.",
+        lambda i:f"Station {i} opens at minute {3*i+2} and closes at minute {3*i+4}.",
+        [i for i in range(9,31) if i!=17]))
+
+
+def tasks(long_spans=False,sequences=False):
+    if sequences:
+        if long_spans:
+            raise ValueError("Use a single task set")
+        yield from sequence_tasks()
+        return
     if long_spans:
         yield from long_tasks()
         return
@@ -102,10 +128,10 @@ def check(case, result, expected):
     text = result["text"].strip()
     if result["finish"] != "stop":
         return False
-    fenced = re.fullmatch(r"\x60{3}(?:python|py|text)?\s*\n(.*?)\n\x60{3}", text, re.DOTALL | re.I)
+    fenced = re.fullmatch(r"\x60{3}(?:python|py|text|csv)?\s*\n(.*?)\n\x60{3}", text, re.DOTALL | re.I)
     if fenced:
         text = fenced[1].strip()
-    if case in ("replace", "schedule", "revision", "late"):
+    if case in ("replace", "schedule", "revision", "late", "labels", "squares", "exception"):
         return text.splitlines() == expected.strip().splitlines()
     try:
         return ast.dump(ast.parse(text)) == ast.dump(ast.parse(expected))
@@ -115,6 +141,7 @@ def check(case, result, expected):
 
 def run(name, variant, args):
     answer_only = getattr(args, "answer_only", False)
+    sequences = getattr(args, "sequences", False)
     if answer_only and name != "inkling2":
         raise ValueError("Visible answer continuation requires Inkling 2.")
     model = resolve_model(name)
@@ -129,12 +156,12 @@ def run(name, variant, args):
     threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
     data = []
     with running(model, backend, threads, args.ctx, mask=mask, draft=draft or None, bench=True,
-                 draft_tokens=count, draft_min=SUFFIX_MIN, draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"]) as c:
+                 record_ids=sequences and backend=="cpu", draft_tokens=count, draft_min=SUFFIX_MIN, draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"]) as c:
         warm = chat(c, [dict(role="user", content=QUESTION)], 512, display=False, cache=False)
         if warm["finish"] != "stop" or normalized(warm["text"]) != "paris":
             raise ValueError("Warm-up failed")
         for rep in range(args.trials):
-            for case, prompt, expected in tasks(args.long_spans):
+            for case, prompt, expected in tasks(args.long_spans,sequences):
                 result = chat(c, [dict(role="user", content=prompt)], args.steps, display=False,
                               cache=False, answer_only=answer_only, record_limit=True)
                 if result["timings"].get("cache_n", 0):
@@ -144,15 +171,17 @@ def run(name, variant, args):
                                  prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(), **result))
                 print(f"{name} {variant} {case} first {result['ttft_s']:.3f}s "
                       f"end {result['wall_s']:.3f}s {'pass' if passed else 'FAIL'}", flush=True)
+    if sequences and backend=="cpu":
+        c.evidence=delivered(dict(trials=data),c.evidence,warm["timings"]["predicted_n"])
     evidence(variant, c.evidence)
     return dict(model=model.name, variant=variant, ctx=args.ctx, steps=args.steps, long_spans=args.long_spans,
-                answer_only=answer_only, threads=threads,
+                answer_only=answer_only, sequences=sequences, threads=threads,
                 mask=mask, batch=c.batch, weights=c.weights, evidence=c.evidence,
                 draft_tokens=count if draft else None, draft_min=SUFFIX_MIN if draft else None,
                 trials=data)
 
 
-def report(folder, models, engines, long_spans=False, answer_only=False):
+def report(folder, models, engines, long_spans=False, answer_only=False,sequences=False):
     if answer_only and list(models) != ["inkling2"]:
         raise ValueError("Visible answer continuation requires Inkling 2.")
     description = ("These tasks use one survey report. Both change a revision letter in the title. "
@@ -161,16 +190,24 @@ def report(folder, models, engines, long_spans=False, answer_only=False):
                    "an engine name sets the maximum number of proposed tokens. " if long_spans else
                    "The client asks for a variable rename, a phrase replacement in field notes, two changed "
                    "default values in Python and ten new schedule entries. ")
+    if sequences:
+        description = ("The tasks extend a port map with padded row numbers, a table of squares and a schedule "
+                       "that deliberately skips one station. Each row must match, including the stopping point. "
+                       "Only the prompts are sent to the model. The reference outputs stay in the checker. "
+                       "The extrapolate drafter tests four rows for constant first or second differences. "
+                       "The target model checks every suggested token. ")
     if answer_only:
         description += ("In every run Inkling starts in a visible answer block containing one space. "
                         "This can change the answer and the amount of computation the model does. ")
-    lines = ["# Time to complete a rewrite", "",
+    lines = ["# Time to complete a sequence" if sequences else "# Time to complete a rewrite", "",
              description + "All engines use full uncached chat prompts after a short warm-up. "
              "Answers stop naturally up to the same token cap. The checker compares Python syntax trees "
              "without executing the output. For prose it checks every line. A single outer Markdown fence "
              "is allowed. The latency columns show medians, including unsuccessful attempts. "
              "Matches count identical visible text and stop reason against the corresponding CPU trial. "
-             "Hidden tokens are excluded from that comparison and included in time to completion. "
+             "Hidden tokens are excluded from that comparison and included in time to completion. " +
+             ("For each CPU proposal method the complete delivered token IDs, including hidden tokens, "
+              "must also match direct CPU decoding. " if sequences else "") +
              "A response with no visible text at the output cap fails and leaves the visible median blank.", "",
              "| Model | Task | Engine | Passed | Matches | Prompt tokens | Output tokens | First s | Visible s | End s | Tokens/s | Accepted / offered |",
              "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -181,12 +218,18 @@ def report(folder, models, engines, long_spans=False, answer_only=False):
             evidence(engine, r["evidence"])
             if (r["model"] != MODELS[name] or r["variant"] != engine or
                     r.get("long_spans",False) != long_spans or r.get("answer_only",False) != answer_only or
+                    r.get("sequences",False) != sequences or
                     (engine in LONG_ENGINES and r["draft_tokens"] != int(engine.rsplit("-",1)[1]))):
                 raise ValueError("Wrong model, engine, task set or draft limit")
-            if {t["case"] for t in r["trials"]} != {c for c,_,_ in tasks(long_spans)}:
+            if {t["case"] for t in r["trials"]} != {c for c,_,_ in tasks(long_spans,sequences)}:
                 raise ValueError("Incomplete or mixed rewrite cases")
+            if sequences and engine.startswith("cpu-extrapolate"):
+                probes=[line for line in r["evidence"] if line.startswith("llmcpu finite differences AVX2 ")]
+                if not probes or any(not re.fullmatch(r"llmcpu finite differences AVX2 [12] [1-9]\d*",p) or
+                                     not 2<=int(p.split()[-1])<=128 for p in probes):
+                    raise ValueError("Missing numerical proposal evidence")
             runs[engine] = r
-        for case, prompt, expected in tasks(long_spans):
+        for case, prompt, expected in tasks(long_spans,sequences):
             control = [t for t in runs.get("cpu",{}).get("trials",[]) if t["case"] == case]
             baseline = None
             for engine, record in runs.items():
@@ -210,6 +253,12 @@ def report(folder, models, engines, long_spans=False, answer_only=False):
                                 not t["ttft_s"] <= t["visible_s"] <= t["wall_s"])) or
                             not 0 <= times.get("draft_n_accepted", 0) <= times.get("draft_n", 0)):
                         raise ValueError("Invalid rewrite evidence")
+                if sequences and engine.startswith("cpu"):
+                    if not control or any(not re.fullmatch("[0-9a-f]{64}",v.get("output_sha256","")) or
+                                          v["output_sha256"]!=base.get("output_sha256") or
+                                          v["finish"]!=base["finish"] or v["text"]!=base["text"]
+                                          for v,base in zip(trials,control,strict=True)):
+                        raise ValueError("Sequence proposal changed a CPU answer")
                 passed = sum(t["passed"] for t in trials)
                 same = "—"
                 if engine != "cpu" and control:
@@ -235,7 +284,9 @@ def main():
     parser.add_argument("models", nargs="+", choices=list(MODELS))
     parser.add_argument("--engines", nargs="+", default=["cpu", "cpu-suffix", "cpu-edit", "cuda"],
                         choices=["stock", "cpu", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-extrapolate", "cpu-hybrid-extend", "cpu-auto", "cpu-hybrid", "cuda", "cuda-auto", *LONG_ENGINES])
-    parser.add_argument("--long-spans", action="store_true", help="Compare a long copy with a late second edit")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--sequences", action="store_true", help="Check linear and quadratic tables with a held-out exception")
+    group.add_argument("--long-spans", action="store_true", help="Compare a long copy with a late second edit")
     parser.add_argument("--answer-only", action="store_true", help="Use Inkling's visible answer continuation")
     parser.add_argument("--ctx", type=int, default=4096)
     parser.add_argument("--steps", type=int, default=1024)
@@ -246,7 +297,7 @@ def main():
     if args.answer_only and args.models != ["inkling2"]:
         parser.error("--answer-only requires a separate Inkling 2 comparison.")
     if args.report:
-        args.report.write_text(report(args.out, args.models, args.engines, args.long_spans, args.answer_only), encoding="utf-8")
+        args.report.write_text(report(args.out, args.models, args.engines, args.long_spans, args.answer_only, args.sequences), encoding="utf-8")
         return
     if not 0 < args.steps <= args.ctx-768 or args.trials < 1:
         parser.error("Use a positive trial count and leave at least 768 tokens for prompts.")

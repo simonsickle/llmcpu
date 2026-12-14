@@ -9,7 +9,7 @@ from statistics import median
 import time
 
 from bench_answers import examples, normalized
-from bench_desktop import QUESTION, evidence
+from bench_desktop import QUESTION, delivered, evidence
 from local import MODELS, ROOT, chat, cpu_options, resolve_model, running
 
 
@@ -86,29 +86,6 @@ def trace(lines, engine):
 
 def identity(reply):
     return (reply["text"],reply["finish"],reply["timings"]["prompt_n"],reply["timings"]["predicted_n"])
-
-
-def delivered(record, lines, warm):
-    ids = []
-    trace = []
-    for line in lines:
-        if not line.startswith("llmcpu delivered "):
-            trace.append(line)
-            continue
-        match=re.fullmatch(r"llmcpu delivered (\d+)",line)
-        if not match or int(match[1]) >= 1048576:
-            raise ValueError("Invalid delivered token")
-        ids.append(int(match[1]))
-    start=warm
-    for r in record["trials"]:
-        end=start+r["timings"]["predicted_n"]
-        if end>len(ids):
-            raise ValueError(f"Short token delivery trace at {r['case']} ({end} > {len(ids)})")
-        r["output_sha256"]=hashlib.sha256(json.dumps(ids[start:end],separators=(",",":")).encode()).hexdigest()
-        start=end
-    if start!=len(ids):
-        raise ValueError("Unexpected extra delivered tokens")
-    return trace
 
 
 def run(name, args):
