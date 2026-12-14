@@ -327,6 +327,8 @@ The [Qwen4 comparison](latency-trim.md#qwen4) used three requests per case, with
 
 In the 15-token trim process the server shortened 94 of 263 windows, including 15 emptied windows. It sent 716 of 810 guessed tokens on to verification. These trace counts include the startup chat and may precede an output-length cap. The table uses only the timed requests and counts the proposals actually offered.
 
+The [dense Qwen3.8 27B run](latency-trim.md#qwen38) also matched the direct CPU output IDs on all 60 draft requests. At 32 → 64, the longer budget without trimming improved generation from 4.88 to 11.05 tokens/s and cut the median total from 13.731 to 6.335 s. First token stayed near 650 ms. On code the longer trimmed draft cut 19.942 to 8.042 s. Copying matched all 132 guesses it offered in three runs and cut 11.128 to 3.086 s. The 4090 finished that same copy in 0.973 s. Its output agreed with the CPU there and diverged on the other three cases. The longer drafts deliver bursts, with a median inter-token gap near zero but a 95th percentile of 500 ms on the trimmed copy case.
+
 ### Choosing after a complete block
 
 Inkling 2 produces one block of up to seven guesses in a single DSpark call. Every score is already available when the first guess is examined. The `--draft-block` policy reads the confidence for each position, applies the request-local calibration and compares the expected progress per microsecond for every eligible prefix. The target verification cost varies with the prefix length. Every option pays the same block generation cost, including the choice to discard the entire block and compute just one target token. Ties go to the shorter prefix. The first untested token and its successors contribute no training observations.

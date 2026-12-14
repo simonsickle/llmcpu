@@ -92,3 +92,84 @@ Ratios divide the first named engine's elapsed time by the second's. Same IDs co
 | cpu-trim-long-recent | 256 → 64 | 90 | 165 | 54.5% | 3/3 | +13.9% |
 | cpu-trim-long-recent | 21 code → 96 | 218 | 246 | 88.6% | 3/3 | +50.0% |
 | cpu-trim-long-recent | 88 copy → 48 | 126 | 129 | 97.7% | 3/3 | +55.2% |
+
+## qwen38
+
+GGUF `Qwen3.8-27B-Q4_K_M.gguf`, context window of 4,096 tokens.
+
+All engines disable reusable prompt checkpoints and the server's RAM prompt cache.
+
+| Fresh process | Ready s | First token s | First visible text s | Finished s | Answer |
+|---|---:|---:|---:|---:|---|
+| cpu | 0.311 | 2.200 | 2.200 | 2.401 | Paris |
+| cpu-recent | 0.480 | 2.589 | 2.589 | 2.859 | Paris |
+| cpu-budget-recent | 0.445 | 2.372 | 2.372 | 2.715 | Paris |
+| cpu-trim-recent | 0.413 | 2.303 | 2.303 | 2.631 | Paris |
+| cpu-budget-long-recent | 0.423 | 2.939 | 2.939 | 3.504 | Paris |
+| cpu-trim-long-recent | 0.432 | 2.442 | 2.442 | 2.765 | Paris |
+| cuda | 5.523 | 5.573 | 5.573 | 5.599 | Paris |
+
+| Tokens in → out | cpu end s | cpu-recent end s | cpu-budget-recent end s | cpu-trim-recent end s | cpu-budget-long-recent end s | cpu-trim-long-recent end s | cuda end s | cpu / cpu-recent | cpu / cuda | Same IDs |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 32 → 64 | 13.731 | 6.809 | 6.509 | 6.838 | 6.335 | 6.479 | 1.257 | 2.02× | 10.92× | 3/3 |
+| 256 → 64 | 16.828 | 11.001 | 11.529 | 11.613 | 11.160 | 11.039 | 1.323 | 1.53× | 12.72× | 3/3 |
+| 21 code → 96 | 19.942 | 8.508 | 8.538 | 8.187 | 8.136 | 8.042 | 1.872 | 2.34× | 10.65× | 3/3 |
+| 88 copy → 48 | 11.128 | 4.792 | 3.467 | 3.527 | 3.099 | 3.086 | 0.973 | 2.32× | 11.44× | 3/3 |
+
+Gap max is the median of the longest pauses between token IDs in each request. A few long verification passes can be invisible at the 95th percentile. An em dash marks one-token answers or measurements without this field.
+
+Ratios divide the first named engine's elapsed time by the second's. Same IDs counts paired cpu and cpu-recent trials with matching hashes of the entire output token sequence. Other backends can differ in floating-point rounding.
+
+| Engine | In → out | TTFT ms | Visible ms | Gap p50 ms | Gap p95 ms | Gap max ms | Decode tokens/s | End s | Min–max s | IDs matching cpu |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| cpu | 32 → 64 | 644.1 | 644.1 | 203.7 | 219.7 | 223.7 | 4.88 | 13.731 | 13.479–13.736 | — |
+| cpu-recent | 32 → 64 | 642.3 | 642.3 | 0.1 | 278.7 | 328.8 | 10.17 | 6.809 | 6.535–7.277 | 3/3 |
+| cpu-budget-recent | 32 → 64 | 739.4 | 739.4 | 0.0 | 282.4 | 368.4 | 10.99 | 6.509 | 6.368–6.951 | 3/3 |
+| cpu-trim-recent | 32 → 64 | 647.7 | 647.7 | 0.0 | 286.1 | 552.2 | 10.20 | 6.838 | 6.586–7.187 | 3/3 |
+| cpu-budget-long-recent | 32 → 64 | 652.4 | 652.4 | 0.0 | 281.1 | 377.0 | 11.05 | 6.335 | 6.320–6.603 | 3/3 |
+| cpu-trim-long-recent | 32 → 64 | 660.8 | 660.8 | 0.0 | 280.7 | 342.7 | 10.81 | 6.479 | 6.444–6.744 | 3/3 |
+| cuda | 32 → 64 | 36.8 | 36.8 | 19.3 | 19.5 | 23.1 | 51.64 | 1.257 | 1.257–1.260 | 0/3 |
+| cpu | 256 → 64 | 3883.0 | 3883.0 | 203.8 | 217.9 | 222.6 | 4.87 | 16.828 | 16.813–16.852 | — |
+| cpu-recent | 256 → 64 | 4015.5 | 4015.5 | 0.1 | 282.0 | 445.6 | 9.02 | 11.001 | 10.900–11.901 | 3/3 |
+| cpu-budget-recent | 256 → 64 | 4046.6 | 4046.6 | 0.1 | 322.5 | 405.5 | 8.42 | 11.529 | 10.961–12.028 | 3/3 |
+| cpu-trim-recent | 256 → 64 | 4042.3 | 4042.3 | 0.1 | 299.6 | 427.3 | 8.62 | 11.613 | 11.168–11.634 | 3/3 |
+| cpu-budget-long-recent | 256 → 64 | 3881.3 | 3881.3 | 0.1 | 289.5 | 416.8 | 8.74 | 11.160 | 11.066–11.644 | 3/3 |
+| cpu-trim-long-recent | 256 → 64 | 3878.0 | 3878.0 | 0.1 | 285.9 | 351.9 | 8.83 | 11.039 | 11.010–11.398 | 3/3 |
+| cuda | 256 → 64 | 101.5 | 101.5 | 19.3 | 19.6 | 22.9 | 51.58 | 1.323 | 1.310–1.327 | 0/3 |
+| cpu | 21 code → 96 | 522.0 | 522.0 | 201.8 | 216.9 | 220.9 | 4.92 | 19.942 | 19.791–19.944 | — |
+| cpu-recent | 21 code → 96 | 522.8 | 522.8 | 0.0 | 255.7 | 288.7 | 12.14 | 8.508 | 8.329–8.991 | 3/3 |
+| cpu-budget-recent | 21 code → 96 | 512.4 | 512.4 | 0.0 | 327.2 | 535.3 | 12.12 | 8.538 | 8.055–9.289 | 3/3 |
+| cpu-trim-recent | 21 code → 96 | 507.0 | 507.0 | 0.0 | 319.6 | 396.8 | 12.36 | 8.187 | 8.133–8.581 | 3/3 |
+| cpu-budget-long-recent | 21 code → 96 | 516.1 | 516.1 | 0.0 | 325.3 | 439.1 | 12.47 | 8.136 | 7.936–8.698 | 3/3 |
+| cpu-trim-long-recent | 21 code → 96 | 523.3 | 523.3 | 0.0 | 332.3 | 450.2 | 12.64 | 8.042 | 7.990–8.800 | 3/3 |
+| cuda | 21 code → 96 | 34.2 | 34.2 | 19.3 | 19.6 | 22.8 | 51.64 | 1.872 | 1.870–1.881 | 0/3 |
+| cpu | 88 copy → 48 | 1563.3 | 1563.3 | 202.7 | 218.1 | 220.2 | 4.91 | 11.128 | 11.010–11.253 | — |
+| cpu-recent | 88 copy → 48 | 1519.6 | 1519.6 | 0.0 | 268.1 | 450.2 | 14.36 | 4.792 | 4.488–4.958 | 3/3 |
+| cpu-budget-recent | 88 copy → 48 | 1500.6 | 1500.6 | 0.0 | 332.4 | 340.0 | 24.10 | 3.467 | 3.443–3.591 | 3/3 |
+| cpu-trim-recent | 88 copy → 48 | 1505.2 | 1505.2 | 0.0 | 330.8 | 351.5 | 23.81 | 3.527 | 3.469–3.606 | 3/3 |
+| cpu-budget-long-recent | 88 copy → 48 | 1514.4 | 1514.4 | 0.0 | 508.8 | 536.4 | 29.77 | 3.099 | 3.058–3.108 | 3/3 |
+| cpu-trim-long-recent | 88 copy → 48 | 1525.7 | 1525.7 | 0.0 | 499.8 | 535.5 | 30.23 | 3.086 | 3.057–3.106 | 3/3 |
+| cuda | 88 copy → 48 | 59.5 | 59.5 | 19.3 | 19.7 | 22.8 | 51.45 | 0.973 | 0.960–0.977 | 3/3 |
+
+| Proposals | In → out | Accepted | Offered | Acceptance | Same IDs as cpu | Time saved |
+|---|---|---:|---:|---:|---:|---:|
+| cpu-recent | 32 → 64 | 117 | 210 | 55.7% | 3/3 | +50.4% |
+| cpu-recent | 256 → 64 | 108 | 240 | 45.0% | 3/3 | +34.6% |
+| cpu-recent | 21 code → 96 | 189 | 279 | 67.7% | 3/3 | +57.3% |
+| cpu-recent | 88 copy → 48 | 105 | 105 | 100.0% | 3/3 | +56.9% |
+| cpu-budget-recent | 32 → 64 | 123 | 210 | 58.6% | 3/3 | +52.6% |
+| cpu-budget-recent | 256 → 64 | 108 | 249 | 43.4% | 3/3 | +31.5% |
+| cpu-budget-recent | 21 code → 96 | 204 | 347 | 58.8% | 3/3 | +57.2% |
+| cpu-budget-recent | 88 copy → 48 | 123 | 123 | 100.0% | 3/3 | +68.8% |
+| cpu-trim-recent | 32 → 64 | 123 | 207 | 59.4% | 3/3 | +50.2% |
+| cpu-trim-recent | 256 → 64 | 108 | 240 | 45.0% | 3/3 | +31.0% |
+| cpu-trim-recent | 21 code → 96 | 204 | 330 | 61.8% | 3/3 | +58.9% |
+| cpu-trim-recent | 88 copy → 48 | 123 | 123 | 100.0% | 3/3 | +68.3% |
+| cpu-budget-long-recent | 32 → 64 | 123 | 213 | 57.7% | 3/3 | +53.9% |
+| cpu-budget-long-recent | 256 → 64 | 108 | 252 | 42.9% | 3/3 | +33.7% |
+| cpu-budget-long-recent | 21 code → 96 | 207 | 360 | 57.5% | 3/3 | +59.2% |
+| cpu-budget-long-recent | 88 copy → 48 | 132 | 132 | 100.0% | 3/3 | +72.2% |
+| cpu-trim-long-recent | 32 → 64 | 123 | 207 | 59.4% | 3/3 | +52.8% |
+| cpu-trim-long-recent | 256 → 64 | 108 | 240 | 45.0% | 3/3 | +34.4% |
+| cpu-trim-long-recent | 21 code → 96 | 207 | 351 | 59.0% | 3/3 | +59.7% |
+| cpu-trim-long-recent | 88 copy → 48 | 132 | 132 | 100.0% | 3/3 | +72.3% |
