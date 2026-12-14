@@ -4707,6 +4707,158 @@ finish \name
 four_tokens llmcpu_q5_four,5,22
 four_tokens llmcpu_q8_four,8,34
 
+// Keep the two 128-bit halves of a register on two different tokens.
+// Each pair of activations contributes 160 bytes per 32 input columns:
+// two 32-byte signed inputs, two vectors of mantissa-biased correction
+// terms and ONE scale vector shared by both halves of each dot.
+// (blocks, aligned workspace, two or four input/output descriptors)
+.macro dual_prepare name,pairs
+entry \name,0,2
+    vmovdqa ymm14,[rip+.Lflip]
+    vmovdqa ymm15,[rip+.Lmantissa_base]
+    vpxor ymm13,ymm13,ymm13
+    .if \pairs == 2
+        mov r11d,2
+    .endif
+.Ldual_next\@:
+    mov r9,[r8]
+    mov r10,[r8+16*\pairs]
+    mov eax,ecx
+.p2align 5
+.Ldual_prep\@:
+    vmovdqu xmm0,[r9+2]
+    vmovdqu xmm1,[r9+18]
+    vinserti128 ymm0,ymm0,[r10+2],1
+    vinserti128 ymm1,ymm1,[r10+18],1
+    vpcmpeqb ymm2,ymm0,ymm14
+    vpcmpeqb ymm3,ymm1,ymm14
+    vpor ymm13,ymm13,ymm2
+    vpor ymm13,ymm13,ymm3
+    vpxor ymm2,ymm2,ymm2
+    vpxor ymm3,ymm3,ymm3
+    {vex} vpdpbusd ymm2,ymm14,ymm0
+    {vex} vpdpbusd ymm3,ymm14,ymm1
+    vpsubd ymm2,ymm15,ymm2
+    vpsubd ymm3,ymm15,ymm3
+    vpbroadcastw xmm4,[r9]
+    vpbroadcastw xmm5,[r10]
+    vpunpcklqdq xmm4,xmm4,xmm5
+    vcvtph2ps ymm4,xmm4
+    vmovdqa [rdx],ymm0
+    vmovdqa [rdx+32],ymm1
+    vmovdqa [rdx+64],ymm2
+    vmovdqa [rdx+96],ymm3
+    vmovaps [rdx+128],ymm4
+    add r9,34
+    add r10,34
+    add rdx,160*\pairs
+    dec eax
+    jne .Ldual_prep\@
+    .if \pairs == 2
+        imul eax,ecx,320
+        sub rdx,rax
+        add rdx,160
+        add r8,16
+        dec r11d
+        jne .Ldual_next\@
+    .endif
+    vpmovmskb eax,ymm13
+finish \name,2
+.endm
+dual_prepare llmcpu_prepare_q8_dual2,1
+dual_prepare llmcpu_prepare_q8_dual4,2
+
+// Broadcast one weight half to both tokens. The product of the two
+// binary16 scales is reused by the low and high halves. For two tokens,
+// hold both correction vectors across all four adjacent weight rows.
+.macro dual_row addr,a,b,c,d,pairs
+    vbroadcasti128 ymm8,[\addr+2]
+    vbroadcasti128 ymm9,[\addr+18]
+    vpxor ymm8,ymm8,ymm15
+    vpxor ymm9,ymm9,ymm15
+    vpbroadcastw xmm10,[\addr]
+    vcvtph2ps ymm10,xmm10
+    .if \pairs == 1
+        vmovdqa ymm11,ymm12
+        {vex} vpdpbusd ymm11,ymm8,[r9]
+        vmovdqa ymm8,ymm13
+        {vex} vpdpbusd ymm8,ymm9,[r9+32]
+        vmulps ymm10,ymm10,[r9+128]
+        vsubps ymm11,ymm11,ymm14
+        vsubps ymm8,ymm8,ymm14
+        vfmadd231ps ymm\a,ymm11,ymm10
+        vfmadd231ps ymm\b,ymm8,ymm10
+    .else
+        .irp p,0,160
+            vmovdqa ymm11,[r9+\p+64]
+            vmovdqa ymm12,[r9+\p+96]
+            {vex} vpdpbusd ymm11,ymm8,[r9+\p]
+            {vex} vpdpbusd ymm12,ymm9,[r9+\p+32]
+            vmulps ymm13,ymm10,[r9+\p+128]
+            vsubps ymm11,ymm11,ymm14
+            vsubps ymm12,ymm12,ymm14
+            .if \p
+                vfmadd231ps ymm\c,ymm11,ymm13
+                vfmadd231ps ymm\d,ymm12,ymm13
+            .else
+                vfmadd231ps ymm\a,ymm11,ymm13
+                vfmadd231ps ymm\b,ymm12,ymm13
+            .endif
+        .endr
+    .endif
+.endm
+
+// (blocks, eight results, unmodified Q8_0 rows, prepared input, row stride)
+.macro dual_product name,pairs
+entry \name,1
+    .irp i,0,1,2,3,4,5,6,7
+        vxorps ymm\i,ymm\i,ymm\i
+    .endr
+    vmovdqa ymm15,[rip+.Lflip]
+    vmovdqa ymm14,[rip+.Lmantissa_base]
+.p2align 5
+.Ldual_product\@:
+    .if \pairs == 1
+        lea rax,[r8+2*r10]
+        vmovdqa ymm12,[r9+64]
+        vmovdqa ymm13,[r9+96]
+        dual_row r8,0,1,0,0,1
+        dual_row r8+r10,2,3,0,0,1
+        dual_row rax,4,5,0,0,1
+        dual_row rax+r10,6,7,0,0,1
+    .else
+        dual_row r8,0,1,2,3,2
+        dual_row r8+r10,4,5,6,7,2
+    .endif
+    add r8,34
+    add r9,160*\pairs
+    dec ecx
+    jne .Ldual_product\@
+    // Same (4+4), (2+2), (1+1) tree as reduce_rows. For four
+    // tokens the inputs were paired (0,2), (1,3). Restore row order.
+    vaddps ymm0,ymm1,ymm0
+    vaddps ymm2,ymm3,ymm2
+    vaddps ymm4,ymm5,ymm4
+    vaddps ymm6,ymm7,ymm6
+    vshufps ymm8,ymm0,ymm2,0x44
+    vshufps ymm9,ymm0,ymm2,0xee
+    vshufps ymm10,ymm4,ymm6,0x44
+    vshufps ymm11,ymm4,ymm6,0xee
+    vaddps ymm8,ymm8,ymm9
+    vaddps ymm10,ymm10,ymm11
+    vhaddps ymm0,ymm8,ymm10
+    .if \pairs == 2
+        vpermq ymm0,ymm0,0xd8
+    .endif
+    vmovups [rdx],ymm0
+finish \name
+.endm
+dual_product llmcpu_q8_dual2,1
+dual_product llmcpu_q8_dual4,2
+.purgem dual_prepare
+.purgem dual_row
+.purgem dual_product
+
 // Transpose the two upper bits of the row and four-byte column indices.
 // For the lowest bit, blend pairs of rows instead. Stripe j, lane i has
 // neuron i XOR (j & 1) and reduction term (j & ~1) + (i & 1). Adjacent

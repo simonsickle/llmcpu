@@ -760,6 +760,34 @@ template<class T> static void check_rows(int blocks, int rows, int count, bool b
     serial();
     run();
     compare("offset rows", blocks, ref, test);
+    if (!five && (count==2 || count==4) && blocks<=256) {
+        alignas(32) static unsigned char temp[4*256*80+64];
+        const int bytes=80*count*blocks;
+        const auto prepare=count==2 ? llmcpu_prepare_q8_dual2 : llmcpu_prepare_q8_dual4;
+        const auto kernel=count==2 ? llmcpu_q8_dual2 : llmcpu_q8_dual4;
+        std::memset(temp,0xa5,bytes+64);
+        auto packed=temp+32;
+        GGML_ASSERT(!prepare(blocks,packed,vectors.data()));
+        std::fill(test.begin(),test.end(),-51.f);
+        for (int i=0; i<rows; i+=8/count) {
+            float out[10] = {123.f};
+            out[9] = -123.f;
+            kernel(blocks,out+1,w.data()+i*pitch,packed,int(stride));
+            GGML_ASSERT(out[0] == 123.f && out[9] == -123.f);
+            for (int t=0; t<count; ++t) for (int r=0; r<8/count; ++r)
+                vectors[t].output[i+r] = out[1+(count==2 ? 4*t+r : 4*r+t)];
+        }
+        compare("two-token Q8 lanes",blocks,ref,test);
+        for (int t=0; t<count; ++t) for (int lane : {0,15,16,31}) {
+            auto & v=x[t*pitch+blocks-1].qs[lane];
+            const auto saved=v;
+            v=-128;
+            GGML_ASSERT(prepare(blocks,packed,vectors.data()));
+            v=saved;
+        }
+        for (int i=0;i<32;++i)
+            GGML_ASSERT(temp[i]==0xa5 && temp[32+bytes+i]==0xa5);
+    }
     if (count==1 && blocks%4==0 && blocks<=256) {
         alignas(32) unsigned char input[256*96];
         std::vector<T> contiguous(blocks*rows);

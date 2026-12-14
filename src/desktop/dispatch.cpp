@@ -471,8 +471,13 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         return;
     }
     while (grouped && use_offsets && count >= 4 && blocks <= max_blocks && rows >= 16 &&
-           !llmcpu_prepare4_mantissa(blocks, packed, vectors, q8 ? 128 : 16)) {
-        const auto fn = q8 ? llmcpu_q8_four : llmcpu_q5_four;
+           !(q8 ? llmcpu_prepare_q8_dual4(blocks, packed, vectors)
+                 : llmcpu_prepare4_mantissa(blocks, packed, vectors, 16))) {
+        const auto fn = q8 ? llmcpu_q8_dual4 : llmcpu_q5_four;
+        if (q8) {
+            static const bool trace=enabled("Q8_0_dual4");
+            (void)trace;
+        }
         for (int64_t i=0; i<rows; i+=2) {
             float out[8];
             fn(blocks, out, weights + i*stride, packed, int(stride));
@@ -483,6 +488,18 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         }
         count -= 4;
         vectors += 4;
+    }
+    if (q8 && grouped && use_offsets && count == 2 && blocks <= max_blocks && rows >= 16 &&
+            !llmcpu_prepare_q8_dual2(blocks, packed, vectors)) {
+        static const bool trace=enabled("Q8_0_dual2");
+        (void)trace;
+        for (int64_t i=0; i<rows; i+=4) {
+            float out[8];
+            llmcpu_q8_dual2(blocks, out, weights+i*stride, packed, int(stride));
+            std::memcpy(vectors[0].output+i, out, 16);
+            std::memcpy(vectors[1].output+i, out+4, 16);
+        }
+        return;
     }
     static const bool triple = !std::getenv("LLMCPU_NO_THREE");
     if (triple && grouped && use_offsets && count == 3 && blocks <= max_blocks && rows >= 16 &&

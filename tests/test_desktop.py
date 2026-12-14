@@ -1869,8 +1869,21 @@ class ReversibleWeights(unittest.TestCase):
         for change in (dict(threads=4), dict(sha256="a"*64), dict(sha256="b"), dict(checkpoints_disabled=False)):
             with patch.dict(other,change), self.assertRaises(ValueError):
                 bench_layouts.validate(data)
-        for change in (dict(settings={"test":{"flags":1}}), dict(draft_q40="full"), dict(tiles="small")):
+        for change in (dict(settings={"test":{"flags":1}}), dict(draft_q40="full"), dict(tiles="small"),
+                       dict(build_mtp=2), dict(build_mtp=3,model="inkling2"), dict(build_mtp=1,builds=False)):
             with patch.dict(data,change), self.assertRaises(ValueError):
+                bench_layouts.validate(data)
+        for n in (1,3):
+            data["build_mtp"]=n
+            for row in trials:
+                for t in row:
+                    t["timings"].update(draft_n=5, draft_n_accepted=3)
+            for entry in (base,other):
+                entry.update(draft_tokens=n, projection=dict(recent=True,keep=4096),
+                             evidence=["llmcpu Q4_K AVX-VNNI", "llmcpu recent target logits AVX2",
+                                       "llmcpu recent MTP AVX2 4096 prefix, 8 per tile"])
+            bench_layouts.validate(data)
+            with patch.dict(other,dict(draft_tokens=n+2)), self.assertRaises(ValueError):
                 bench_layouts.validate(data)
 
     def test_balanced_layout_order_and_identical_outputs(self):

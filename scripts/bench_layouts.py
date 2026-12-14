@@ -40,6 +40,9 @@ VOCABULARY = ("subspace", "fit", "sign", "mixed", "sign-mixed", "affine", "affin
 
 def data_modes(data):
     method = data.get("vocabulary")
+    if data.get("build_mtp") is not None and (not data.get("builds") or data.get("model") != "qwen4" or
+                                               data["build_mtp"] not in (1, 3)):
+        raise ValueError("Use one or three Qwen4 MTP guesses with a saved CPU build")
     if data.get("builds"):
         if (any(data.get(k) for k in ("q5", "dense", "combined", "tiles", "routed", "diagonal",
                 "core_groups", "panels", "operators", "vocabulary", "prefetch", "draft_q40"))
@@ -91,14 +94,14 @@ def vocabulary_evidence(method, kind, lines):
         evidence("cpu-"+method, lines)
 
 
-def draft_evidence(method, kind, item):
+def draft_evidence(method, kind, item, count=3):
     from bench_projection import check_q40, check_recent
     recent = method == "recent"
     record = dict(item, name="qwen4", rank=-2 if recent else 0, q40=kind=="cpu-q40", shadow=False)
     lines = record["evidence"]
     layout_dispatch("cpu", lines)
     check_q40(record)
-    if (item.get("draft_tokens") != 3 or item.get("projection") != (dict(recent=True, keep=4096) if recent else None)
+    if (item.get("draft_tokens") != count or item.get("projection") != (dict(recent=True, keep=4096) if recent else None)
             or any(s.startswith(("llmcpu projection check ", "llmcpu MTP shortlist ",
                                  "llmcpu MTP projection rank ")) for s in lines)
             or ("llmcpu recent target logits AVX2" in lines) != recent):
@@ -122,6 +125,8 @@ def validate(data):
         lines = item["evidence"]
         if data.get("builds"):
             evidence("cpu", lines)
+            if data.get("build_mtp"):
+                draft_evidence("recent", kind, item, data["build_mtp"])
         elif data.get("draft_q40"):
             draft_evidence(data["draft_q40"], kind, item)
         elif data.get("vocabulary"):
@@ -150,7 +155,7 @@ def validate(data):
                 raise ValueError("Unbalanced launch order")
             for t in trials:
                 raw = t["timings"]
-                if data.get("draft_q40"):
+                if data.get("draft_q40") or data.get("build_mtp"):
                     counts = raw.get("draft_n", 0), raw.get("draft_n_accepted", 0)
                     if (counts[0] <= 0 or not 0 <= counts[1] <= min(counts[0], key[1])
                             or (draft_counts is not None and counts != draft_counts)):
@@ -179,6 +184,10 @@ def run(name, args):
     if draft:
         data["draft_q40"] = draft
     baseline = getattr(args, "baseline", None)
+    guesses = getattr(args, "build_mtp", None)
+    if guesses is not None:
+        data["build_mtp"] = guesses
+        draft = "recent"
     if baseline:
         data["builds"] = True
         binaries = {"base": baseline.resolve(strict=True), "test": local.runtime("cpu", None, {})}
@@ -193,7 +202,7 @@ def run(name, args):
         clients = {}
         for kind in variants:
             upper, palette, dense = LAYOUTS.get(storage(kind), ORIGINAL_LAYOUT)
-            if not baseline:
+            if not baseline or guesses:
                 os.environ.update(kernel_env("cpu" if args.vocabulary or draft else kind, args.tiles, args.panels))
             options = {}
             if draft:
@@ -201,7 +210,7 @@ def run(name, args):
                             "LLMCPU_DRAFT_PROJECTION"):
                     os.environ.pop(key, None)
                 os.environ["LLMCPU_Q40"] = "1" if kind == "cpu-q40" else "0"
-                options = dict(draft="mtp", draft_tokens=3, draft_recent=draft=="recent", extra=["-lv", "4"])
+                options = dict(draft="mtp", draft_tokens=guesses or 3, draft_recent=draft=="recent", extra=["-lv", "4"])
             screen = args.vocabulary if kind != "cpu" and args.vocabulary else False
             if isinstance(screen,list):
                 screen = kind[4:]
@@ -216,7 +225,7 @@ def run(name, args):
             data["sessions"][kind] = dict(weights=c.weights, threads=threads, mask=mask, batch=c.batch,
                                           checkpoints_disabled=c.checkpoints_disabled)
             if draft:
-                data["sessions"][kind].update(draft_tokens=3, projection=c.projection)
+                data["sessions"][kind].update(draft_tokens=guesses or 3, projection=c.projection)
             if baseline:
                 data["sessions"][kind]["sha256"] = hashes[kind]
             print(f"{name} {kind} loaded", flush=True)
@@ -289,6 +298,12 @@ def render(files):
                 "launcher options. The individual trial files include SHA-256 hashes of both executables.")
         if len({tuple(d["sessions"][k]["sha256"] for k in ("base", "test")) for d in records}) != 1:
             raise ValueError("Do not mix different builds in one comparison")
+        guesses = records[0].get("build_mtp")
+        if any(d.get("build_mtp") != guesses for d in records):
+            raise ValueError("Mixed MTP lengths in a build comparison")
+        if guesses:
+            note += (f" The Qwen4 MTP limit is {guesses}. Both use recent candidates and a 4,096-token prefix. "
+                     "The proposed and accepted token counts must agree across all trials of each case.")
     lines = [f"# Interleaved measurements of {title}", "",
              "Each layout has a warm server. They share the original memory-mapped files and use the same "
              "worker placement. Only one runs a request at a time. Every round uses the same text, "
@@ -351,6 +366,7 @@ if __name__ == "__main__":
     p.add_argument("--prefetch", action="store_true", help="Add sparse Q8_0 prefetch to the Qwen4 vocabulary comparison")
     vocab = p.add_mutually_exclusive_group()
     vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
+    p.add_argument("--build-mtp", type=int, choices=[1, 3], help="Use a fixed Qwen4 MTP limit on both builds")
     vocab.add_argument("--draft-q40", choices=["full", "recent"], help="Isolate Q4_0 projection in Qwen4 MTP")
     vocab.add_argument("--vocabulary", choices=VOCABULARY, help="Compare original, screened and balanced greedy searches")
     vocab.add_argument("--compare-vocab", dest="vocabulary", nargs="+", choices=VOCABULARY,

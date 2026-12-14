@@ -10,6 +10,14 @@ struct llmcpu_row {
     float * output;
 };
 
+// Adjacent Q8_0 inputs share the two halves of a YMM register. Workspace
+// is 32-byte aligned and takes 80 bytes per input per block. Preparation
+// returns a nonzero mask when the signed-byte fallback is required.
+uint32_t llmcpu_prepare_q8_dual2(int blocks, void * packed, const struct llmcpu_row * inputs);
+uint32_t llmcpu_prepare_q8_dual4(int blocks, void * packed, const struct llmcpu_row * inputs);
+void llmcpu_q8_dual2(int blocks, float * out, const void * weights, const void * packed, int stride);
+void llmcpu_q8_dual4(int blocks, float * out, const void * weights, const void * packed, int stride);
+
 // Q4_0x8 GEMV. Preparation needs 40 bytes per 32 input values.
 // A nonzero return requires ggml's signed-byte fallback.
 bool llmcpu_use_q40(void);
