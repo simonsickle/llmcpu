@@ -347,6 +347,8 @@ The [time controller](../../src/desktop/draft.hpp) times two direct steps, then 
 
 The AVX2 scan retains the two largest observed scores of the last committed position. Three consecutive gaps of at least two logit units can end a pause early. The rule never authorizes an output. It can overestimate confidence when a screen omits the true second choice. The [Inkling comparison](latency-margin-inkling2.md) includes ordinary, timed and margin-based scheduling. The margin helped with the longer ordinary prompt. The speedup on code came mainly from proposing blocks in the first place. All 60 CPU runs with drafts matched the direct CPU token IDs.
 
+On [Qwen4](latency-margin-qwen4.md), adding the margin to the packed, fitted 15-guess method reduced median first-token time for 32 → 64 from 321 to 271 ms. The final token arrived later, at 2.382 instead of 2.239 seconds. The change also reduced the median for 256 → 64 by 88 ms, within the variation of these three trials. The 48 CPU token comparisons all passed. These timing results do not justify enabling pauses on every request.
+
 ### Measuring the cost on an actual continuation
 
 For a group of width `w`, the anchor token is guaranteed. Let `p` be the conditional probability that each next guess is correct given that all earlier ones were correct. The expected number of committed positions is `1 + p + … + p^(w−1)`. The [research on expert bytes and bandwidth](https://arxiv.org/abs/2610.34440) motivates separating weight reuse from measured time. We solve for the smallest `p` that pays for either the extra logical bytes or the extra target graph time. The latter also includes matrix arithmetic and synchronization.
