@@ -489,6 +489,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     if grouped and backend == "cpu" and not server:
         env["LLMCPU_POOL_ASLEEP"] = "1"
     neural = backend == "cpu" and not server and draft in HEAD_DRAFTS
+    if not neural or model.name!=MODELS["inkling2"]:
+        env.pop("LLMCPU_DSPARK_CHAIN",None)
     proposal_budget(env,model,backend,server,draft,draft_tokens,draft_joint,draft_budget)
     extension_options(env,backend,server,draft,draft_extend)
     if draft_adaptive:

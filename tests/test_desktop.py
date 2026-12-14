@@ -21,6 +21,7 @@ import bench_layouts
 import bench_tiles
 import bench_verification
 import bench_projection
+import bench_spark
 import bench_startup
 import bench_rewrite
 import bench_switch
@@ -458,6 +459,31 @@ class Evidence(unittest.TestCase):
         for name in ("cuda-host", "cuda-upload", "cuda-compute"):
             with self.assertRaises(ValueError):
                 bench.evidence(name, lines)
+
+    def test_dspark_graph_switch_rejects_mismatched_choices_and_missing_evidence(self):
+        timings=dict(prompt_n=32,predicted_n=8,prompt_ms=320,predicted_per_second=20,
+                     draft_n=5,draft_n_accepted=4)
+        trial=dict(wall_s=.72,ttft_s=.32,visible_s=.32,itl_median_ms=0,itl_p95_ms=120,itl_max_ms=155,
+                   timings=timings,output_sha256="a"*64)
+        cell=dict(case="32",inputs=32,outputs=8,trials=[trial],median=bench.summary([trial]),
+                  input_sha256="b"*64)
+        flags=dict(off=[],direct=["llmcpu DSpark greedy AVX2"],
+                   check=["llmcpu DSpark transition checked 200058"]*3)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for mode,extra in flags.items():
+                data=dict(model=local.MODELS["inkling2"],name="inkling2",draft_tokens=4,
+                          cases=[cell],projection=None,rank=0,chain=mode,shadow=False,
+                          weights="auto",batch={},threads=8,mask=None,
+                          evidence=["llmcpu Q4_K AVX-VNNI"]+extra)
+                (root/f"{mode}.json").write_text(json.dumps(data))
+            self.assertIn("matched 3 intermediate choices",bench_spark.render(root))
+            with self.assertRaises(ValueError):
+                bench_spark.validate(dict(data,evidence=data["evidence"][:1]))
+            timings["draft_n_accepted"]=3
+            (root/"check.json").write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                bench_spark.render(root)
 
     def test_dspark_requires_anchor_and_checks_both_candidate_matrices(self):
         prefix="llmcpu DSpark check "
