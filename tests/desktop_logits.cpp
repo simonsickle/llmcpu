@@ -106,7 +106,7 @@ int check(const char * path, int threads, int batch_threads, int verify, int pre
     // Long prefixes exercise changes in the QSA pool set at 2,048
     // visible cells. Keep the original allocation for shorter probes.
     params.n_ctx = std::max(1024, prefix+continuation);
-    params.n_batch = params.n_ubatch = 256;
+    params.n_batch = params.n_ubatch = continuation > 256 ? 512 : 256;
     params.n_threads = threads;
     params.n_threads_batch = batch_threads;
     HeadSamples samples;
@@ -210,7 +210,7 @@ int main(int argc, char ** argv) {
     const int verify = argc >= 5 && !calibrate ? std::atoi(argv[4]) : 0;
     const int prefix = argc >= 6 ? std::atoi(argv[5]) : 0;
     const int continuation = argc == 7 ? std::atoi(argv[6]) : 64;
-    if (continuation < 1 || continuation > 256 || (argc >= 5 && !calibrate && (verify < 1 || verify > continuation)) ||
+    if (continuation < 1 || continuation > 512 || (argc >= 5 && !calibrate && (verify < 1 || verify > continuation)) ||
         (argc >= 6 && (prefix < 1 || prefix > 8192-continuation))) return 2;
     if (threads < 1 || threads > 256 || batch < 1 || batch > 256) return 2;
     llama_backend_init();

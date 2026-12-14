@@ -10,16 +10,16 @@ if (llmcpu_stable(neq1, 8) && !use_ref && !kv_rows && neq3 == 1 &&
     dst->src[3]->type == GGML_TYPE_F16 && dst->src[3]->ne[1] >= neq1 &&
     dst->src[3]->ne[0] >= nek1 && dst->src[3]->nb[0] == sizeof(uint16_t)) {
     const auto range = llmcpu_get_verify();
-    // A draft may span the next 256-position KV page. Trim it only
+    // A draft may span two more 256-position KV pages. Trim them only
     // when every additional key is explicitly masked for this query.
     auto extent = [&](int64_t index) -> int64_t {
         const int64_t cap = ((int64_t(range.start) + index)/256 + 1)*256;
-        if (cap+256 != nek1) return nek1;
+        if (cap <= 0 || (cap+256 != nek1 && cap+512 != nek1)) return nek1;
+        const int pages = int((nek1-cap)/256);
         const auto * mask = dst->src[3];
         for (int64_t h = 0; h < mask->ne[2]; ++h) {
             const auto * p = (const uint16_t *) ((const char *) mask->data + index*mask->nb[1] + h*mask->nb[2]);
-            for (int64_t c = cap; c < nek1; ++c)
-                if (p[c] != 0xfc00) return nek1; // FP16 negative infinity
+            if (!llmcpu_masked_pages(pages, p+cap)) return nek1;
         }
         return cap;
     };

@@ -1680,6 +1680,32 @@ static void check_argmax(bool bench) {
     std::puts("Greedy scan found the unique maximum or requested fallback for ties and exceptional inputs.");
 }
 
+static void check_masked_pages() {
+    if (llmcpu_masked_pages(0,nullptr) || llmcpu_masked_pages(-1,nullptr) ||
+        llmcpu_masked_pages(3,nullptr)) std::exit(1);
+    for (int pages : {1,2}) for (int shift : {1,7,16,31}) {
+        const int n=pages*256;
+        std::vector<uint16_t> data(n+shift+1,0xfc00);
+        auto * mask=data.data()+shift;
+        mask[-1]=mask[n]=0;
+        if (!llmcpu_masked_pages(pages,mask)) std::exit(1);
+        for (int i=0; i<n; ++i) {
+            // Include every possible one-bit error, both signed zeros,
+            // both NaN signs, positive infinity, and a large finite bias.
+            for (int bit=0; bit<16; ++bit) {
+                mask[i]=uint16_t(0xfc00^(1u<<bit));
+                if (llmcpu_masked_pages(pages,mask)) std::exit(1);
+            }
+            for (int word : {0,0x8000,0x7fff,0xffff,0x7c00,0xfbff}) {
+                mask[i]=uint16_t(word);
+                if (llmcpu_masked_pages(pages,mask)) std::exit(1);
+            }
+            mask[i]=0xfc00;
+        }
+    }
+    std::printf("AVX2 attention masks, 67,584 single-word perturbations passed.\n");
+}
+
 static void check_periods() {
     std::mt19937 rng(928371);
     if (llmcpu_period(0,nullptr)) std::exit(1);
@@ -2342,6 +2368,7 @@ int main(int argc, char ** argv) {
     }
     if (argc == 2 && !std::strcmp(argv[1], "--kv")) {
         ggml_cpu_init();
+        check_masked_pages();
         check_grouped_graphs();
         check_grouped_kv(true);
         return 0;
@@ -2424,6 +2451,7 @@ int main(int argc, char ** argv) {
     check_top_rows(false);
     check_qsa(false);
     check_screen_lists(false);
+    check_masked_pages();
     check_grouped_graphs();
     check_grouped_kv(false);
     check_cache_attention(false);

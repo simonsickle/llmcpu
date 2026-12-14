@@ -4566,6 +4566,36 @@ entry llmcpu_qsa_ids,0,0
     jne .Lqsa_ids
 finish llmcpu_qsa_ids,0
 
+// Verify one or two trailing KV pages before reducing the query as
+// a shorter decode. Only the exact FP16 -infinity encoding may vanish.
+// A finite bias, signed zero, +inf or NaN keeps the original extent.
+entry llmcpu_masked_pages,0,0
+    xor eax,eax
+    lea r8d,[rcx-1]
+    cmp r8d,1
+    ja .Lpages_done
+    vpcmpeqd ymm4,ymm4,ymm4
+    vpsllw ymm4,ymm4,10
+    shl ecx,2
+.p2align 5
+.Lpages_more:
+    vpcmpeqw ymm0,ymm4,[rdx]
+    vpcmpeqw ymm1,ymm4,[rdx+32]
+    vpcmpeqw ymm2,ymm4,[rdx+64]
+    vpcmpeqw ymm3,ymm4,[rdx+96]
+    vpand ymm0,ymm0,ymm1
+    vpand ymm2,ymm2,ymm3
+    vpand ymm0,ymm0,ymm2
+    vpmovmskb r8d,ymm0
+    cmp r8d,-1
+    jne .Lpages_done
+    add rdx,128
+    dec ecx
+    jne .Lpages_more
+    mov eax,1
+.Lpages_done:
+finish llmcpu_masked_pages,0
+
 entry llmcpu_qsa_mask,0,0
 .p2align 5
 .Lqsa_mask:

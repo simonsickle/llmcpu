@@ -10,9 +10,9 @@ struct llmcpu_row {
     float * output;
 };
 
-// One verification graph can cross at most one 256-position KV page
-// boundary. Include the sampled anchor in this count.
-#define LLMCPU_VERIFY_LIMIT 256
+// A graph may cross two 256-position KV pages. Count the sampled anchor.
+#define LLMCPU_VERIFY_LIMIT 512
+int llmcpu_masked_pages(int pages, const uint16_t * mask);
 int llmcpu_batch_min(void);
 // The submitting thread identifies an all-logit verification graph.
 // Carry its range through the worker pool along with the current graph.

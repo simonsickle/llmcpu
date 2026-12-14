@@ -124,7 +124,7 @@ static void check_grouped_kv(bool benchmark) {
 }
 
 // Exercise the actual ggml views for sparse QSA groups and private
-// verification across a 256-key page boundary. A single worker means
+// verification across one or two 256-key pages. A single worker means
 // the reference and grouped paths both use one ordered softmax chunk.
 static void check_grouped_graphs() {
 #ifdef _WIN32
@@ -140,8 +140,11 @@ static void check_grouped_graphs() {
     std::mt19937 gen(8817);
     int cases=0;
     for (int width : {128,256}) for (int repeat : {2,3})
-        for (int tokens : {1,2,9,16}) for (int streams : {1,3}) {
-        const int heads=repeat*2, length=512, prefix=248;
+        for (int tokens : {1,2,9,16,265}) for (int streams : {1,3}) {
+        // A continuation from position 248 through 512 makes its first
+        // queries skip two pages, its middle queries one and its last none.
+        if (tokens==265 && (streams!=1 || width!=128 || repeat!=2)) continue;
+        const int heads=repeat*2, length=tokens==265 ? 768 : 512, prefix=248;
         auto * ctx=ggml_init({8u<<20,nullptr,false});
         auto * graph=ggml_new_graph_custom(ctx,8,false);
         auto plan=ggml_graph_plan(graph,1,pool);

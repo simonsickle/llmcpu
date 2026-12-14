@@ -19,7 +19,7 @@ def timings(run):
     workers = run["batch_threads"]
     parts = run["threads"]
     steps = run["positions"]
-    if (not 1 <= parts < workers or steps not in (64,128,256) or not 1 <= prefix <= 1024-steps or
+    if (not 1 <= parts < workers or steps not in (64,128,256,512) or not 1 <= prefix <= 1024-steps or
             width < 1 or steps % width):
         raise ValueError("Expected more prompt workers and a group dividing the continuation")
     lines = run["evidence"]
@@ -72,7 +72,7 @@ def validate(data):
 
 
 def sequence(widths, rounds, steps=64):
-    if (not widths or steps not in (64,128,256) or len(set(widths)) != len(widths)
+    if (not widths or steps not in (64,128,256,512) or len(set(widths)) != len(widths)
             or any(w < 2 or steps % w for w in widths)):
         raise ValueError("Use distinct verification widths dividing the continuation")
     yield 0,1,"decode"
@@ -186,7 +186,7 @@ if __name__ == "__main__":
     p.add_argument("--private-kv", action="store_true", help="Pair private and shared attention under each worker count")
     p.add_argument("--prefixes", type=int, nargs="+", default=[248,509])
     p.add_argument("--widths", type=int, nargs="+", default=[4,8,32])
-    p.add_argument("--steps", type=int, choices=[64,128,256], default=64)
+    p.add_argument("--steps", type=int, choices=[64,128,256,512], default=64)
     p.add_argument("--rounds", type=int, default=2)
     p.add_argument("--out", type=Path, default=local.ROOT/"local-runs"/time.strftime("verify-pool-%Y%m%d-%H%M%S"))
     p.add_argument("--report", type=Path)

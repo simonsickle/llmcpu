@@ -130,7 +130,7 @@ def compute(model, engine, verify=None, prefix=None, on_row=None, *, upper=False
     if verify is not None:
         command.append(str(verify))
     if prefix is not None:
-        if (verify is None or not 1 <= verify <= steps <= 256 or not 1 <= prefix <= 8192-steps):
+        if (verify is None or not 1 <= verify <= steps <= 512 or not 1 <= prefix <= 8192-steps):
             raise ValueError("Verification requires a valid width, prefix and continuation within 8192 tokens")
         command.append(str(prefix))
         if steps != 64:

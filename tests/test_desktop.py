@@ -885,13 +885,19 @@ class Pools(unittest.TestCase):
     def test_wide_verification_limits_and_page_crossing(self):
         plan = list(bench_verification.sequence([64,128,256],2,256))
         self.assertEqual(len(plan),13)
-        for widths,steps in (([64,128],64),([0],256),([128],129),([2,2],128),([24],256)):
+        self.assertEqual(len(list(bench_verification.sequence([128,256,512],1,512))),7)
+        for widths,steps in (([1024],1024),([512],256),([64,128],64),([0],256),([128],129),([2,2],128),([24],256)):
             with self.assertRaises(ValueError):
                 list(bench_verification.sequence(widths,1,steps))
         run = dict(group=128, positions=256, threads=12, batch_threads=24, prefix=509, pool="wide",
                    evidence=["llmcpu verification order 15", "llmcpu verification pool 24 workers, 12 KV splits from 2 tokens",
                              "llmcpu verification group 509 128 12345", "llmcpu verification group 637 128 23456"])
         self.assertEqual(bench_verification.timings(run),[12.345,23.456])
+        large = dict(run,group=512,positions=512,evidence=run["evidence"][:2]+[
+            "llmcpu verification group 509 512 45678"])
+        self.assertEqual(bench_verification.timings(large),[45.678])
+        with self.assertRaises(ValueError):
+            bench_verification.timings(dict(large,prefix=513))
         for changes in (dict(prefix=769),dict(group=256),dict(positions=128)):
             with self.assertRaises(ValueError):
                 bench_verification.timings(dict(run,**changes))
