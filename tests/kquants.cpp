@@ -1655,7 +1655,42 @@ static void check_dense_layout(bool bench, bool bf, bool diagonal=false) {
         params.nth=7;
         run();
         compare(name, k, ref, actual);
-        if (bf && llmcpu_dense_tiles(w)) std::exit(2);
+        if (bf) {
+            const auto * packed=llmcpu_dense_tiles(w);
+            GGML_ASSERT(packed==&data);
+            // Exercise interleaved records and 2/3-column tails at
+            // nonadjacent input and output strides. Compare with the
+            // ordered single-column upstream dot before timing.
+            const int pitch=rows+7, step=k+3;
+            for (int tokens : {2,3,4,5,6,7,8,13}) {
+                std::vector<ggml_bf16_t> inputs(tokens*step);
+                for (auto & v : inputs) v=ggml_fp32_to_bf16(float(int(gen()%8193)-4096)/2048.f);
+                std::vector<float> baseline(pitch*tokens+2,551.f), result=baseline;
+                for (int j=0; j<tokens; ++j)
+                    for (int i=0; i<rows; ++i)
+                        dot(k,baseline.data()+1+j*pitch+i,0,src+i*w->nb[1],0,inputs.data()+j*step,0,1);
+                auto product=[&](const void * view) {
+                    for (params.ith=0; params.ith<params.nth; ++params.ith)
+                        GGML_ASSERT(llmcpu_dense_packed(&params,rows,tokens,k,src,k,inputs.data(),step,
+                                                       result.data()+1,pitch,type,type,GGML_TYPE_F32,view));
+                };
+                llmcpu_set_verify({32,tokens,15});
+                params.nth=7;
+                product(packed);
+                compare("BF16 verification lookup",k,baseline,result);
+                if (bench && tokens<=3) {
+                    params.nth=1;
+                    const int reps=12000000/(k*rows*tokens)+1;
+                    const auto original=time_it([&] { product(nullptr); },reps);
+                    const auto lookup=time_it([&] { product(packed); },reps);
+                    std::printf("BF16 K=%d rows=%d n=%d %.3f -> %.3f ms (%.3fx)\n",
+                                k,rows,tokens,original,lookup,original/lookup);
+                    compare("BF16 verification lookup",k,baseline,result);
+                }
+                llmcpu_set_verify({});
+            }
+            params.nth=7;
+        }
         if (!bf) {
             const auto * packed = llmcpu_dense_tiles(w);
             if (packed != &data || data.packed != tiles[0].bytes) std::exit(2);
@@ -1697,7 +1732,7 @@ static void check_dense_layout(bool bench, bool bf, bool diagonal=false) {
         std::fill(actual.begin(), actual.end(), 551.f);
         if (bf) data.original=nullptr;
         else x.back().qs[31]=-128;
-        if (llmcpu_dense_one(&params, w, input, actual.data()+1) ||
+        if ((bf && llmcpu_dense_tiles(w)) || llmcpu_dense_one(&params, w, input, actual.data()+1) ||
                 std::any_of(actual.begin(), actual.end(), [](float f){ return f != 551.f; })) std::exit(2);
         ggml_backend_buffer_free(buf);
         ggml_free(ctx);
@@ -2816,6 +2851,11 @@ int main(int argc, char ** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "--panel-worker")) return check_panel_worker(argc,argv);
     if (argc > 1 && !std::strcmp(argv[1], "--bench-panels")) return bench_panel_cost(argc,argv);
     if (argc > 1 && !std::strcmp(argv[1], "--bench-records")) return bench_record_layouts(argc,argv);
+    if (argc == 2 && !std::strcmp(argv[1], "--bf12")) {
+        ggml_cpu_init();
+        check_dense_layout(true,true);
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--transpose")) {
         if (!llmcpu_vnni()) return 2;
         ggml_cpu_init();

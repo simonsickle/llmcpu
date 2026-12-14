@@ -29,6 +29,10 @@ static const llmcpu::DenseData * layout(const ggml_tensor * w) {
 }
 
 extern "C" const void * llmcpu_dense_tiles(const ggml_tensor * w) {
+    if (w->type == GGML_TYPE_BF16 && w->ne[1]%4==0) {
+        const auto * data = layout(w);
+        return data && data->tables ? data : nullptr;
+    }
     if (w->type != GGML_TYPE_Q8_0 || w->ne[1]%8) return nullptr;
     const auto * data = layout(w);
     // Pass the layout and its matched storage as a single opaque view.

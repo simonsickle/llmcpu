@@ -325,6 +325,8 @@ void llmcpu_bf16_strip(int, float *, const void *, size_t);
 void llmcpu_bf16_panel(int, float *, const float *, const float *, int, size_t);
 void llmcpu_bf16_pair(int, float *, const void *, const float *, int, size_t);
 void llmcpu_bf16_triple(int, float *, const void *, const float *, int, size_t);
+void llmcpu_verify_bf12_pair(int, float *, const void *, const float *, const void *, size_t);
+void llmcpu_verify_bf12_triple(int, float *, const void *, const float *, const void *, size_t);
 void llmcpu_verify_bf16_pair(int, float *, const void *, const float *, int, size_t);
 void llmcpu_verify_bf16_triple(int, float *, const void *, const float *, int, size_t);
 bool llmcpu_use_bf16();
@@ -333,12 +335,19 @@ bool llmcpu_use_bf16();
 // ggml already rounded the input to the correct type and initialized the
 // shared job counter. Expand it in an L2-sized buffer only for these rows.
 static bool bf16_product(const ggml_compute_params * params, int64_t m, int64_t n, int64_t k,
-                         const void * a, int64_t lda, const void * b, int64_t ldb, void * c, int64_t ldc) {
+                         const void * a, int64_t lda, const void * b, int64_t ldb, void * c, int64_t ldc,
+                         const llmcpu::DenseData * view) {
     constexpr int max_k = 8192;
     if (k < 32 || k > max_k || k%32 || m <= 0 || m > INT32_MAX || m%4 || n < 1 || n > 65536 ||
         lda < k || lda > INT32_MAX/2 || ldb < k || ldc < m || !llmcpu_use_bf16()) return false;
     alignas(32) static thread_local float input[3*max_k];
     const bool ordered = llmcpu_stable(n, 4);
+    static const int groups=[] {
+        const char * mode=std::getenv("LLMCPU_BF12_GROUP");
+        return mode && *mode>='1' && *mode<='3' && !mode[1] ? *mode-'0' : 0;
+    }();
+    const bool packed=groups && ordered && view && k%64==0 && lda==k &&
+                      view->tables && view->packed && view->original==a;
     static const int policy = [] {
         const char * s = std::getenv("LLMCPU_BF_PANEL");
         const int n = s ? std::atoi(s) : 0;
@@ -401,6 +410,28 @@ static bool bf16_product(const ggml_compute_params * params, int64_t m, int64_t 
                 for (int64_t i = row; i < end; i += 2) {
                     llmcpu_bf16_one(int(k/32), dst+i, static_cast<const char *>(a)+2*i*lda, input, int(2*lda));
                 }
+            } else if (packed && (groups & (count-1))) {
+                // Each pair of neurons interleaves its 98-byte records.
+                // The first and second rows use the same table directory.
+                const auto fn = count==3 ? llmcpu_verify_bf12_triple : llmcpu_verify_bf12_pair;
+                for (int64_t i=row; i<end; i+=2) {
+                    const auto * block=view->packed+i*(k/64)*98;
+                    fn(int(k/64), dst+i,   block,    input,view->tables,4*ldc);
+                    fn(int(k/64), dst+i+1, block+98, input,view->tables,4*ldc);
+                }
+                if (count==3) {
+                    static const bool trace=[] {
+                        if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu BF16 lookup triple AVX2\n");
+                        return true;
+                    }();
+                    (void)trace;
+                } else {
+                    static const bool trace=[] {
+                        if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu BF16 lookup pair AVX2\n");
+                        return true;
+                    }();
+                    (void)trace;
+                }
             } else if (ordered) {
                 auto fn = count == 3 ? llmcpu_verify_bf16_triple : llmcpu_verify_bf16_pair;
                 for (int64_t i = row; i < end; ++i)
@@ -462,7 +493,8 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
         return true;
     }
     if (type == GGML_TYPE_BF16 && btype == GGML_TYPE_BF16 && ctype == GGML_TYPE_F32)
-        return bf16_product(params, m, n, k, a, lda, b, ldb, c, ldc);
+        return bf16_product(params, m, n, k, a, lda, b, ldb, c, ldc,
+                            static_cast<const llmcpu::DenseData *>(packed));
     const bool q6 = type == GGML_TYPE_Q6_K;
     const int block = q6 ? 256 : 32;
     const auto input_type = q6 ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;

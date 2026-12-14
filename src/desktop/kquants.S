@@ -4352,6 +4352,52 @@ entry llmcpu_bf12_pair,3
     jne .Lbf12_rows
 finish llmcpu_bf12_pair
 
+// Packed BF16 verification. Each 98-byte record reproduces 64 weights.
+// Its partner belongs to the next neuron, so adjacent groups in this
+// row are 196 bytes apart. Reuse each unpacked FP32 vector over two or
+// three columns, with the original four independent sums per column.
+.macro bf12_fma reg,nt,pos,a,b,c
+    vfmadd231ps ymm\a,ymm\reg,[r9+32*(\pos*\nt)]
+    vfmadd231ps ymm\b,ymm\reg,[r9+32*(\pos*\nt+1)]
+    .if \nt == 3
+        vfmadd231ps ymm\c,ymm\reg,[r9+32*(\pos*\nt+2)]
+    .endif
+.endm
+
+.macro bf12_decode nt,half,base
+    .if \nt == 2
+        .if \half
+            vpsrlw ymm8,ymm8,4
+        .else
+            vmovdqu ymm8,[r8+64]
+            vmovdqu ymm9,[r10+rax*4]
+        .endif
+        vpand ymm12,ymm8,ymm10
+        vpshufb ymm12,ymm9,ymm12
+    .else
+        // Twelve accumulators leave four registers for the decoder.
+        // Reload the two 32-byte operands instead of spilling a sum.
+        vmovdqu ymm12,[r8+64]
+        .if \half
+            vpsrlw ymm12,ymm12,4
+        .endif
+        vpand ymm12,ymm12,[rip+.Lnibbles]
+        vmovdqu ymm13,[r10+rax*4]
+        vpshufb ymm12,ymm13,ymm12
+    .endif
+    vmovdqu ymm13,[r8+32*\half]
+    vpunpcklbw ymm14,ymm13,ymm12
+    vpunpckhbw ymm13,ymm13,ymm12
+    vpunpcklwd ymm12,ymm15,ymm14
+    vpunpckhwd ymm14,ymm15,ymm14
+    bf12_fma 12,\nt,(\base+0),0,4,8
+    bf12_fma 14,\nt,(\base+1),1,5,9
+    vpunpcklwd ymm12,ymm15,ymm13
+    vpunpckhwd ymm13,ymm15,ymm13
+    bf12_fma 12,\nt,(\base+2),2,6,10
+    bf12_fma 13,\nt,(\base+3),3,7,11
+.endm
+
 // A one-vector ggml dot has four independent partial sums. For a short
 // verification batch, keep that reduction tree for every input while
 // reusing each weight load and each BF16 expansion two or three times.
@@ -4377,8 +4423,17 @@ finish llmcpu_bf12_pair
 .endm
 
 // (groups of 32, output, one row, inputs, input stride bytes, output stride bytes)
-.macro verify_products name,bf,nt
-entry \name,2
+// Packed BF16 uses groups of 64 and a table pointer in argument five.
+.macro verify_products name,bf,nt,packed=0
+    .if \packed
+        entry \name,3
+        vpxor ymm15,ymm15,ymm15
+        .if \nt == 2
+            vmovdqa ymm10,[rip+.Lnibbles]
+        .endif
+    .else
+        entry \name,2
+    .endif
     f32_pair_init
     .if \nt == 3
         .irp i,8,9,10,11
@@ -4387,16 +4442,24 @@ entry \name,2
     .endif
 .p2align 5
 .Lverify_loop\@:
-    verify_step \bf,\nt,0,0,4,8
-    verify_step \bf,\nt,1,1,5,9
-    verify_step \bf,\nt,2,2,6,10
-    verify_step \bf,\nt,3,3,7,11
-    .if \bf
-        add r8,64
-        add r9,128*\nt
+    .if \packed
+        movzx eax,WORD PTR [r8+96]
+        bf12_decode \nt,0,0
+        bf12_decode \nt,1,4
+        add r8,196
+        add r9,256*\nt
     .else
-        add r8,128
-        add r9,128
+        verify_step \bf,\nt,0,0,4,8
+        verify_step \bf,\nt,1,1,5,9
+        verify_step \bf,\nt,2,2,6,10
+        verify_step \bf,\nt,3,3,7,11
+        .if \bf
+            add r8,64
+            add r9,128*\nt
+        .else
+            add r8,128
+            add r9,128
+        .endif
     .endif
     dec ecx
     jne .Lverify_loop\@
@@ -4437,6 +4500,10 @@ finish \name
 .endm
 verify_products llmcpu_verify_bf16_pair,1,2
 verify_products llmcpu_verify_bf16_triple,1,3
+verify_products llmcpu_verify_bf12_pair,1,2,1
+verify_products llmcpu_verify_bf12_triple,1,3,1
+.purgem bf12_fma
+.purgem bf12_decode
 verify_products llmcpu_verify_f32_pair,0,2
 verify_products llmcpu_verify_f32_triple,0,3
 
