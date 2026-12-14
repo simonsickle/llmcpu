@@ -52,6 +52,8 @@ The [offline fitter](../../src/desktop/fit_screen.cpp) alternates assignments wi
 
 The inner loop uses `Σ (16qᵢ − b)xᵢ = 16 Σ qᵢxᵢ − b Σ xᵢ`. One activation sum serves every row in the block. The [AVX-VNNI kernel](../../src/desktop/kquants.S) masks four two-bit fields in place, forms integer dot products and corrects the shifts before applying the scale. The centered numerator lies between −31 and 32. With 32 signed bytes the absolute sum is at most 131,072. Scaling by 1/16 is a binary shift. The three error tests still refer to the same input. A sign refinement, when enabled, uses the residual of the stored two-bit approximation.
 
+In 576 positions per model the [two-bit estimate](screen-affine.md) kept 28.801% of Inkling rows and 54.846% of Qwen4 rows for full scoring. [Checking one residual sign per weight](screen-affine-sign.md) reduced those fractions to 0.700% and 16.013%. All 258,265,728 score bounds passed on each run. The smaller first pass can still cost more overall. The [fitted three-bit alternative with signs](screen-sign.md) kept only 0.011% and 0.184%, respectively.
+
 ### Separating one shared direction from the small matrix
 
 [Softmax Reparameterization for Output-Head Quantization](https://arxiv.org/abs/2609.31291) subtracts a multiple of the vocabulary mean from each row. Our experiment gives each row its own coefficient. That can change the order of scores, so the decoder puts the correction back before screening. The [encoder](../../scripts/prepare_screen.py) samples up to 8,192 equally spaced rows of `W` and uses six power iterations on `(W D)ᵀ(W D)`. It applies the two smaller products in succession. It never forms the square matrix.
