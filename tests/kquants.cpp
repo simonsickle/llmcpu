@@ -1680,7 +1680,57 @@ static void check_argmax(bool bench) {
     std::puts("Greedy scan found the unique maximum or requested fallback for ties and exceptional inputs.");
 }
 
+static void check_periods() {
+    std::mt19937 rng(928371);
+    if (llmcpu_period(0,nullptr)) std::exit(1);
+    unsigned tests = 0;
+    for (int p=1; p<=128; ++p) {
+        // Deliberately end at the allocation boundary. The masked loads
+        // must not touch the next row when p is smaller than a vector.
+        std::vector<int32_t> rows(4*p);
+        auto check=[&] {
+            bool same=true,linear=true,valid=true;
+            for (int i=0; i<p; ++i) {
+                const auto a=rows[i],b=rows[i+p],c=rows[i+2*p],d=rows[i+3*p];
+                if (std::min({a,b,c,d})<0) {
+                    valid &= a==b && b==c && c==d;
+                    continue;
+                }
+                const int u=b-a, v=c-b, w=d-c;
+                valid &= w-v==v-u;
+                same &= !(u||v||w);
+                linear &= w==v;
+            }
+            const int expected = !valid || same ? 0 : linear ? 1 : 2;
+            if (llmcpu_period(p,rows.data())!=expected) {
+                std::fprintf(stderr,"Invalid period classification at width %d, expected %d\n",p,expected);
+                std::exit(1);
+            }
+            ++tests;
+        };
+        for (int rep=0; rep<32; ++rep) {
+            for (int i=0; i<p; ++i) {
+                const bool number = rng()%3!=0;
+                const int a = number ? 500000 : -1-int(rng()%250000);
+                const int b = number && rep%3 ? int(rng()%2001)-1000 : 0;
+                const int c = number && rep%3==2 ? int(rng()%2001)-1000 : 0;
+                for (int t=0; t<4; ++t) rows[i+p*t]=a+b*t+c*t*t;
+            }
+            check();
+            int32_t & at=rows[rng()%rows.size()];
+            at+=1;
+            check();
+            at=~at;
+            check();
+            for (int j=0; j<4; ++j) rows[j*p]=j<2 ? -1 : 999999;
+            check();
+        }
+    }
+    std::printf("%u AVX2 finite difference checks passed\n",tests);
+}
+
 static void check_series() {
+    check_periods();
     using Tokens = std::vector<int32_t>;
     // Test against two synthetic vocabularies, one with separate digits
     // and one with an atomic encoding for each number up to three digits.
@@ -1709,6 +1759,40 @@ static void check_series() {
             number(ids, 33, 1);
             ids.push_back(2228);
         };
+        auto make = [&](Tokens & ids,int i) {
+            ids.push_back(2400);
+            number(ids,i,1);
+            ids.push_back(2401);
+            number(ids,i*i,1);
+            ids.push_back(2402);
+            number(ids,80-2*i,3);
+            ids.push_back(2403);
+        };
+        Tokens square,continued;
+        for (int i=6; i<10; ++i) make(square,i);
+        for (int i=10; i<24; ++i) make(continued,i);
+        for (size_t cap=1; cap<=continued.size(); ++cap) {
+            const auto draft=table.propose(square.data(),square.size()-1,square.back(),6,cap,true);
+            if (draft!=Tokens(continued.begin(),continued.begin()+cap)) {
+                std::fprintf(stderr,"Quadratic draft mismatch at %zu tokens (split %d)\n",cap,split);
+                std::exit(1);
+            }
+        }
+        Tokens counters,expected_counters;
+        for (int i=1; i<=18; ++i) {
+            auto & ids=i<=4 ? counters : expected_counters;
+            number(ids,i,1);
+            ids.push_back(2521);
+        }
+        if (table.propose(counters.data(),counters.size()-1,counters.back(),6,
+                          expected_counters.size(),true)!=expected_counters) std::exit(1);
+        // A negative future value stops the guess before the invalid field.
+        Tokens descending;
+        for (int i=3; i>=0; --i) {
+            number(descending,i,1);
+            descending.push_back(2490);
+        }
+        if (!table.propose(descending.data(),descending.size()-1,descending.back(),6,127,true).empty()) std::exit(1);
         Tokens prefix{2229}, expected;
         for (int i = 7; i <= 9; ++i) row(prefix, i);
         row(expected, 10);
@@ -2223,6 +2307,7 @@ static void check_matrix_plans() {
 int main(int argc, char ** argv) {
     if (argc == 2 && !std::strcmp(argv[1], "--draft")) {
         check_consensus();
+        check_series();
         check_draft_window();
         return 0;
     }

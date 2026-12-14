@@ -3,7 +3,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
+
+extern "C" int llmcpu_period(int length, const int32_t * start);
 
 namespace llmcpu {
 
@@ -36,6 +40,46 @@ class DecimalTokens {
         return out.size() < limit;
     }
 
+    // Test four aligned copies, grouping an entire decimal field into
+    // a single value even across a change in token or digit count. The
+    // newest row may end at any offset inside a logical record.
+    static constexpr size_t window = 768, max_period = 128;
+    std::vector<int32_t> continue_sequence(const Field * seq, size_t size, size_t limit) const {
+        int32_t encoded[window];
+        size_t first = 0;
+        for (size_t i=0; i<size; ++i) {
+            if (seq[i].digits>6) first=i+1;
+            encoded[i]=seq[i].digits ? seq[i].value : ~seq[i].value;
+        }
+        const size_t last=std::min(max_period,(size-first)/4);
+        for (size_t p=2; p<=last; ++p) {
+            const int degree=llmcpu_period(int(p),encoded+size-4*p);
+            if (!degree) continue;
+            static const bool trace = std::getenv("LLMCPU_TRACE")!=nullptr;
+            if (trace) std::fprintf(stderr,"llmcpu finite differences AVX2 %d %zu\n",degree,p);
+            std::vector<int32_t> out;
+            out.reserve(std::min<size_t>(limit,255));
+            // Bound speculative work even for callers outside the launcher.
+            for (int64_t j=1; j<=128 && out.size()<limit; ++j) {
+                for (size_t i=size-p; i<size && out.size()<limit; ++i) {
+                    const auto & a=seq[i];
+                    if (!a.digits) {
+                        out.push_back(a.value);
+                        continue;
+                    }
+                    const int d=a.value-seq[i-p].value;
+                    const int second=degree==2 ? d-(seq[i-p].value-seq[i-2*p].value) : 0;
+                    const int64_t next=a.value+j*d+(j*(j+1)/2)*second;
+                    if (next<0 || next>=powers[6]) return out;
+                    const int width=a.value<powers[a.digits-1] ? a.digits : 1;
+                    if (!append(out,int(next),width,limit)) return out;
+                }
+            }
+            return out;
+        }
+        return {};
+    }
+
 public:
     explicit DecimalTokens(size_t vocab = 0) : decode(vocab) {
         for (auto & row : encode) row.fill(-1);
@@ -52,10 +96,9 @@ public:
     // Every ordinary token must agree. A numerical field must stay fixed or
     // move by a constant delta. Never carry forward any unverified history.
     std::vector<int32_t> propose(const int32_t * ids, size_t n, int32_t last,
-                                 size_t minimum, size_t limit) const {
-        constexpr size_t window = 768, max_period = 128;
+                                 size_t minimum, size_t limit, bool extrapolate=false) const {
         const size_t first = std::max<size_t>(8, minimum);
-        if (decode.empty() || !limit || first > max_period || n+1 < 3*first) return {};
+        if (decode.empty() || !limit || first > max_period || n+1 < (extrapolate ? 8 : 3*first)) return {};
         Field seq[window];
         size_t size = 0;
         unsigned numbers = 0;
@@ -75,6 +118,10 @@ public:
             }
         }
         if (numbers < 3) return {};
+        if (extrapolate && numbers >= 4) {
+            auto longer = continue_sequence(seq,size,limit);
+            if (!longer.empty()) return longer;
+        }
         // A complete period can end at the sample itself or in the
         // source, just before an instruction/answer boundary. In the
         // latter case require a new, advancing field in the last four

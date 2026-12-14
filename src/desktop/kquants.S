@@ -5435,6 +5435,76 @@ llmcpu_chase:
 .size llmcpu_chase,.-llmcpu_chase
 #endif
 
+// Four consecutive rows of p fields. Numeric fields are 0..999999.
+// Ordinary token IDs are complemented, so the sign bit identifies them.
+// Validate the third finite difference on numbers and exact equality
+// wherever any row contains text. Return 1 for an arithmetic progression,
+// 2 for a quadratic, 0 for a mismatch or an entirely static pattern.
+// (p, first field). The overlapping tail repeats only idempotent tests.
+entry llmcpu_period,0,2
+    xor eax,eax
+    test ecx,ecx
+    jle .Lperiod_end
+    mov ecx,ecx
+    lea r8,[rdx+4*rcx]
+    lea r9,[r8+4*rcx]
+    lea r10,[r9+4*rcx]
+    vpxor ymm4,ymm4,ymm4
+    vpxor ymm5,ymm5,ymm5
+    cmp ecx,8
+    jae .Lperiod_big
+    vmovd xmm12,ecx
+    vpbroadcastd ymm12,xmm12
+    vpcmpgtd ymm12,ymm12,[rip+.Lperiod_lanes]
+    vpmaskmovd ymm0,ymm12,[r10]
+    vpmaskmovd ymm1,ymm12,[r9]
+    vpmaskmovd ymm2,ymm12,[r8]
+    vpmaskmovd ymm3,ymm12,[rdx]
+    xor ecx,ecx
+    jmp .Lperiod_diff
+.Lperiod_big:
+    sub ecx,8
+.p2align 4
+.Lperiod_chunk:
+    vmovdqu ymm0,[r10+4*rcx]
+    vmovdqu ymm1,[r9+4*rcx]
+    vmovdqu ymm2,[r8+4*rcx]
+    vmovdqu ymm3,[rdx+4*rcx]
+.Lperiod_diff:
+    vpor ymm12,ymm0,ymm1
+    vpor ymm13,ymm2,ymm3
+    vpor ymm12,ymm12,ymm13
+    vpsrad ymm12,ymm12,31
+    vpsubd ymm0,ymm0,ymm1
+    vpsubd ymm1,ymm1,ymm2
+    vpsubd ymm2,ymm2,ymm3
+    vpor ymm13,ymm0,ymm1
+    vpor ymm13,ymm13,ymm2
+    vptest ymm13,ymm12
+    jnz .Lperiod_end
+    vpor ymm4,ymm4,ymm13
+    vpsubd ymm0,ymm0,ymm1
+    vpsubd ymm1,ymm1,ymm2
+    vpxor ymm2,ymm0,ymm1
+    vptest ymm2,ymm2
+    jnz .Lperiod_end
+    vpor ymm5,ymm5,ymm0
+    test ecx,ecx
+    jz .Lperiod_valid
+    sub ecx,8
+    cmovb ecx,eax
+    jmp .Lperiod_chunk
+.Lperiod_valid:
+    vptest ymm4,ymm4
+    jz .Lperiod_end
+    vptest ymm5,ymm5
+    setnz al
+    inc eax
+.Lperiod_end:
+finish llmcpu_period,2
+.p2align 5
+.Lperiod_lanes: .long 0,1,2,3,4,5,6,7
+
 // Exact length of a common suffix of two token ranges. Pointers are
 // one past their last element. A zero count never dereferences either.
 // The highest mismatch in a block is the first when scanning backwards.
