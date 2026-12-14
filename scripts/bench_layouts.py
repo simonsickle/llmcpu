@@ -1,6 +1,7 @@
 """Interleave warm CPU requests in a balanced order and verify all output IDs."""
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import statistics
 import time
 from unittest.mock import patch
 
+import local
 from bench_desktop import LAYOUTS, ORIGINAL_LAYOUT, digest, summary, workload, evidence
 from check_lossless import (TILE_MODES, data_modes as matrix_modes, describe_layouts, kernel_env, layout_dispatch,
                             schedule_options, storage)
@@ -38,6 +40,12 @@ VOCABULARY = ("subspace", "fit", "sign", "mixed", "sign-mixed", "affine", "affin
 
 def data_modes(data):
     method = data.get("vocabulary")
+    if data.get("builds"):
+        if (any(data.get(k) for k in ("q5", "dense", "combined", "tiles", "routed", "diagonal",
+                "core_groups", "panels", "operators", "vocabulary", "prefetch", "draft_q40"))
+                or data.get("settings", {}).get("base", {}) != data.get("settings", {}).get("test", {})):
+            raise ValueError("Keep settings identical across builds")
+        return ["base", "test"]
     if data.get("draft_q40"):
         if (data["draft_q40"] not in ("full", "recent") or data.get("model") != "qwen4" or
                 any(data.get(key) for key in ("q5", "dense", "combined", "tiles", "routed", "diagonal",
@@ -105,10 +113,16 @@ def validate(data):
     n = data["rounds"]
     if n < 1 or n % cycle_length(variants) or sorted(settings) != sorted(variants):
         raise ValueError("Incomplete layout cycle")
+    if data.get("builds"):
+        hashes = {s.get("sha256", "") for s in settings.values()}
+        if len(hashes) != 2 or not all(re.fullmatch("[0-9a-f]{64}", h) for h in hashes):
+            raise ValueError("Expected two different CPU binaries with SHA-256 digests")
     for kind in variants:
         item = settings[kind]
         lines = item["evidence"]
-        if data.get("draft_q40"):
+        if data.get("builds"):
+            evidence("cpu", lines)
+        elif data.get("draft_q40"):
             draft_evidence(data["draft_q40"], kind, item)
         elif data.get("vocabulary"):
             vocabulary_evidence(data["vocabulary"],kind,lines)
@@ -119,7 +133,7 @@ def validate(data):
         if (data.get("tiled_prompt") and LAYOUTS.get(kind, ORIGINAL_LAYOUT)[2] in ("q8", "both") and
                 "llmcpu tiled Q8_0 prompt AVX-VNNI" not in lines):
             raise ValueError("Missing packed Q8_0 prompt kernel")
-        if not item["checkpoints_disabled"] or any(item[key] != settings["cpu"][key]
+        if not item["checkpoints_disabled"] or any(item[key] != settings[variants[0]][key]
                 for key in ("batch", "threads", "mask", "weights")):
             raise ValueError("Unmatched CPU settings")
     seen = set()
@@ -164,6 +178,13 @@ def run(name, args):
     draft = getattr(args, "draft_q40", None)
     if draft:
         data["draft_q40"] = draft
+    baseline = getattr(args, "baseline", None)
+    if baseline:
+        data["builds"] = True
+        binaries = {"base": baseline.resolve(strict=True), "test": local.runtime("cpu", None, {})}
+        hashes = {k: hashlib.sha256(path.read_bytes()).hexdigest() for k, path in binaries.items()}
+        if hashes["base"] == hashes["test"]:
+            raise ValueError("The two CPU executables are identical")
     variants = data_modes(data)
     cycle = cycle_length(variants)
     if args.rounds < cycle or args.rounds % cycle:
@@ -172,7 +193,8 @@ def run(name, args):
         clients = {}
         for kind in variants:
             upper, palette, dense = LAYOUTS.get(storage(kind), ORIGINAL_LAYOUT)
-            os.environ.update(kernel_env("cpu" if args.vocabulary or draft else kind, args.tiles, args.panels))
+            if not baseline:
+                os.environ.update(kernel_env("cpu" if args.vocabulary or draft else kind, args.tiles, args.panels))
             options = {}
             if draft:
                 for key in ("LLMCPU_PROJECTION_CHECK", "LLMCPU_MTP_VOCAB", "LLMCPU_DRAFT_RECENT",
@@ -183,15 +205,20 @@ def run(name, args):
             screen = args.vocabulary if kind != "cpu" and args.vocabulary else False
             if isinstance(screen,list):
                 screen = kind[4:]
-            clients[kind] = c = stack.enter_context(running(
-                model, "cpu", threads, 4096, bench=True, mask=mask, grouped=True,
-                screen_vocab=screen,
-                screen_balance="prefetch" if kind.endswith("-prefetch") else kind.endswith("-balanced"),
-                lossless_floats=upper, palette_experts=palette, dense_layout=dense, **options))
+            # Both are builds from this repository. Passing --server to
+            # local would also disable packing and tuned worker selection.
+            with (patch.object(local, "runtime", return_value=binaries[kind]) if baseline else contextlib.nullcontext()):
+                clients[kind] = c = stack.enter_context(running(
+                    model, "cpu", threads, 4096, bench=True, mask=mask, grouped=True,
+                    screen_vocab=screen,
+                    screen_balance="prefetch" if kind.endswith("-prefetch") else kind.endswith("-balanced"),
+                    lossless_floats=upper, palette_experts=palette, dense_layout=dense, **options))
             data["sessions"][kind] = dict(weights=c.weights, threads=threads, mask=mask, batch=c.batch,
                                           checkpoints_disabled=c.checkpoints_disabled)
             if draft:
                 data["sessions"][kind].update(draft_tokens=3, projection=c.projection)
+            if baseline:
+                data["sessions"][kind]["sha256"] = hashes[kind]
             print(f"{name} {kind} loaded", flush=True)
         prompts = {}
         for k in args.inputs:
@@ -225,6 +252,9 @@ def render(files):
     records = [json.loads(file.read_text(encoding="utf-8")) for file in files]
     if not records:
         raise ValueError("Missing CPU layout measurements")
+    builds = records[0].get("builds", False)
+    if any(d.get("builds", False) != builds for d in records):
+        raise ValueError("Keep executable comparisons separate from layout tests")
     vocab = bool(records[0].get("vocabulary"))
     if any(bool(data.get("vocabulary")) != vocab for data in records):
         raise ValueError("Keep vocabulary tests separate from exact matrix comparisons")
@@ -253,6 +283,12 @@ def render(files):
                 ". The cpu-q40 server uses the signed-nibble AVX-VNNI projection. "
                 "The cpu control uses the original dot products. All trials of each case must agree on "
                 "the proposed and accepted counts and on every output token. Neither runs shadow scoring.")
+    if builds:
+        title = "two CPU builds"
+        note = ("Base is an earlier CPU executable. Test is the current executable. Both use the same "
+                "launcher options. The individual trial files include SHA-256 hashes of both executables.")
+        if len({tuple(d["sessions"][k]["sha256"] for k in ("base", "test")) for d in records}) != 1:
+            raise ValueError("Do not mix different builds in one comparison")
     lines = [f"# Interleaved measurements of {title}", "",
              "Each layout has a warm server. They share the original memory-mapped files and use the same "
              "worker placement. Only one runs a request at a time. Every round uses the same text, "
@@ -262,7 +298,7 @@ def render(files):
              note, "",
              "Timing columns are medians. The gap columns are the median and 95th percentile of client "
              "token intervals within a request. Savings are the median of paired reductions in total time "
-             "relative to the cpu baseline in the same round. Wins count strictly faster finishes. "
+             "relative to the first configuration in the same round. Wins count strictly faster finishes. "
              "The trial range shows how much total time varied. Small differences may be noise.", ""]
     for data in records:
         validate(data)
@@ -293,9 +329,10 @@ def render(files):
                 stats = summary(trials)
                 ends = [t["wall_s"] for t in trials]
                 visible = "—" if stats["visible_s"] is None else f"{stats['visible_s']*1000:.1f}"
-                pairs = [1-end/base["wall_s"] for end, base in zip(ends, by["cpu"], strict=True)]
-                saved = f"{statistics.median(pairs):+.2%}" if kind != "cpu" else "—"
-                wins = f"{sum(x > 0 for x in pairs)}/{n}" if kind != "cpu" else "—"
+                control = next(iter(by))
+                pairs = [1-end/base["wall_s"] for end, base in zip(ends, by[control], strict=True)]
+                saved = f"{statistics.median(pairs):+.2%}" if kind != control else "—"
+                wins = f"{sum(x > 0 for x in pairs)}/{n}" if kind != control else "—"
                 lines.append(f"| {case['input_tokens']} → {case['output_tokens']} | {kind} | "
                              f"{stats['ttft_s']*1000:.1f} | {visible} | {stats['itl_median_ms']:.1f} | "
                              f"{stats['itl_p95_ms']:.1f} | {stats['predicted_per_second']:.2f} | "
@@ -313,6 +350,7 @@ if __name__ == "__main__":
     schedule_options(p)
     p.add_argument("--prefetch", action="store_true", help="Add sparse Q8_0 prefetch to the Qwen4 vocabulary comparison")
     vocab = p.add_mutually_exclusive_group()
+    vocab.add_argument("--baseline", type=Path, help="Alternate a saved llmcpu server and this build with identical settings")
     vocab.add_argument("--draft-q40", choices=["full", "recent"], help="Isolate Q4_0 projection in Qwen4 MTP")
     vocab.add_argument("--vocabulary", choices=VOCABULARY, help="Compare original, screened and balanced greedy searches")
     vocab.add_argument("--compare-vocab", dest="vocabulary", nargs="+", choices=VOCABULARY,

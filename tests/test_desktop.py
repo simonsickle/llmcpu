@@ -26,6 +26,7 @@ import bench_spark
 import bench_startup
 import bench_rewrite
 import bench_ranges
+import bench_replay
 import bench_switch
 import check_desktop
 import check_lossless
@@ -629,6 +630,40 @@ class Evidence(unittest.TestCase):
                 check_desktop.replay_bytes(ids, 2, 2)
         with self.assertRaises(ValueError):
             check_desktop.replay_bytes([0], None, 1)
+
+    def test_replay_group_cost_and_reference_checks(self):
+        self.assertEqual(list(bench_replay.schedule([2,8],2)),
+                         [(1,1),(1,2),(1,8),(2,8),(2,2),(2,1)])
+        for widths in ([],[1],[4,4],[5]):
+            with self.assertRaises(ValueError):
+                list(bench_replay.schedule(widths,1))
+        self.assertEqual(bench_replay.pools("inkling2",248,64,8),("wide",True))
+        self.assertEqual(bench_replay.pools("qwen4",248,64,8),("decode",False))
+        self.assertEqual(bench_replay.threshold(4,1.875),"50.0%")
+        self.assertEqual(bench_replay.threshold(4,4.1),"no saving")
+        with self.assertRaises(ValueError):
+            bench_replay.threshold(4,float("nan"))
+        args = dict(threads=8,mask="0x5555",weights="adaptive",prefix=128,
+                    input_sha256="a"*64,prefix_sha256="b"*64)
+        batch = dict(threads=24,mask="0xffff5555",strict=True,min_tokens=192,
+                     matrix_rows=64,expert_rows=64,expert_strip=32)
+        record = dict(**args, batch_threads=24, batch_mask=batch["mask"], strict=True, batch_min=192,
+                      matrix_rows=64,expert_rows=64,expert_strip=32, logits=64000, positions=64,width=1000,
+                      top_sha256="c"*64,logits_sha256="d"*64,pool="decode",private=False,round=1)
+        block = dict(windows=32,direct=192,grouped=128,routed_direct=128,routed_grouped=96)
+        data = dict(**args, name="qwen4", model=local.MODELS["qwen4"], output_sha256="f"*64,
+                    steps=64, widths=[2], rounds=1, blocks={"2":block}, batch=batch, runs=[])
+        for width in [1,2]:
+            trace = ["llmcpu replay 128 64","llmcpu verification order 15"]
+            trace += [f"llmcpu verification group {pos} {width} 123" for pos in range(128,192,width)]
+            data["runs"].append(dict(record,group=width,evidence=trace))
+        bench_replay.validate(data)
+        for key, value in (("logits_sha256","0"*64), ("input_sha256","0"*64), ("strict",False),
+                           ("positions",32), ("batch_mask","0xffff")):
+            with patch.dict(data["runs"][-1], {key:value}), self.assertRaises(ValueError):
+                bench_replay.validate(data)
+        with patch.dict(block,dict(windows=31)), self.assertRaises(ValueError):
+            bench_replay.validate(data)
 
     def test_quantized_activation_stripes(self):
         first = "llmcpu zeros q4_K per-expert 1024 90 64 48 32 128"
@@ -1819,6 +1854,24 @@ class ReversibleWeights(unittest.TestCase):
                     bench_layouts.draft_evidence(method, "cpu", wrong)
             with self.assertRaises(ValueError):
                 bench_layouts.draft_evidence(method, "cpu-q40", base)
+
+    def test_same_settings_across_two_binaries(self):
+        base = dict(sha256="a"*64, batch={}, threads=8, mask=None, checkpoints_disabled=True,
+                    weights="adaptive", evidence=["llmcpu Q4_K AVX-VNNI"])
+        trial = dict(input_sha256="0"*64, output_sha256="a"*64, ttft_s=.15, wall_s=.45,
+                     visible_s=.16, itl_median_ms=50., itl_p95_ms=52.,
+                     timings=dict(predicted_n=7, prompt_n=32, predicted_per_second=20, prompt_ms=149.))
+        trials = [[dict(trial, variant=k) for k in row] for row in (["base","test"],["test","base"])]
+        case = dict(input_tokens=32, output_tokens=7, input_sha256=trial["input_sha256"], trials=trials)
+        other = dict(base,sha256="b"*64)
+        data = dict(model="qwen4", builds=True, cases=[case], rounds=2, sessions={"base":base,"test":other})
+        bench_layouts.validate(data)
+        for change in (dict(threads=4), dict(sha256="a"*64), dict(sha256="b"), dict(checkpoints_disabled=False)):
+            with patch.dict(other,change), self.assertRaises(ValueError):
+                bench_layouts.validate(data)
+        for change in (dict(settings={"test":{"flags":1}}), dict(draft_q40="full"), dict(tiles="small")):
+            with patch.dict(data,change), self.assertRaises(ValueError):
+                bench_layouts.validate(data)
 
     def test_balanced_layout_order_and_identical_outputs(self):
         from collections import Counter

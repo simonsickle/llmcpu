@@ -150,6 +150,8 @@ Narrowing a normal binary64 value to binary32 drops 29 bits. Center those bits o
 
 **Record layout.** For a pair of Q4_K subblocks, four six-bit integers fit into a 24-bit record `a | c<<6 | d<<12 | b<<18`, where `a,b` are multipliers and `c,d` are minimum corrections. The decoder can recover them with shuffles, masks and packed high-half multiplies. The [independent record decoder](../../tests/records.inc) tests every reconstructed field. On this implementation the original layout stays mapped for prompts. The extra RAM and warm timing differences are in the [paired results](layouts-records.md).
 
+**Native Q4_K scale headers.** Both 12-byte records fit in a single 32-byte load that starts four bytes earlier, within the current block. The first record then lies in the low 128-bit lane and the second in the high one. Separate shuffle masks place the six-bit scales, four-bit pairs and two-bit high fields, then duplicate the scales and interleave the minima in the lane order of the packed dot products. [All 36 output comparisons](kernel-fields.md) matched. The individual dot products ran faster in isolation but the whole-request differences varied with the prompt.
+
 ### Qwen4 sparse attention
 
 [Qwen4's row-list builder](https://github.com/ggml-org/llama.cpp/blob/88405c1afe4557e6e90e078650d94d61a3a568aa/src/models/qwen4exp.cpp) collects pools of keys selected by a group of queries. Its downstream operations depend on the set of pool IDs and which entries are visible. This gives two useful bounds.
