@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from bench_desktop import EXPERT_ENGINES, QUAD_SCREENS, QUESTION, PACKED, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence as check_backend, summary
+from bench_desktop import EXPERT_ENGINES, QUAD_SCREENS, QUESTION, PACKED, RECENT_SCREENS, SCREENS, SPLICE_SCREENS, PROPOSALS, SPANS, TARGET_SCANS, evidence as check_backend, summary
 from local import MODELS
 from weight_cache import PREPARED
 
@@ -201,6 +201,10 @@ def render(folder, models, engines, target=None):
                   "The proposal sampler retains its own score distribution. Fit and subspace variants "
                   "share a vocabulary tile between two verification columns and rescore possible winners. "
                   "Hybrid first tries token lookup, then the model's neural prediction head.", ""]
+    if RECENT_SCREENS.keys() & set(engines):
+        lines += ["Recent with fit, sign or quad uses the main model’s bounded search and builds the next "
+                  "draft list from its surviving exact scores, prompt tokens and reserved rows. "
+                  "The full-head control remains eligible to propose different guesses.", ""]
     if any(e.startswith("cpu-trim") for e in engines):
         lines += ["Trim compares all prefixes after generating an MTP draft. Every option pays the time "
                   "already spent drafting. The main model only checks the retained prefix, which may "

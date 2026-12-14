@@ -51,6 +51,25 @@ static void check_recent_pages() {
         }
         if (!history.reset(n,keep,n%8!=0) || history.build({},-1).count(1)!=keep+512) std::exit(2);
     }
+    // A mask can remove every entry in a column or every candidate
+    // outside the fixed prefix. Do not back-fill the missing choices.
+    if (!history.reset(8192,512)) std::exit(2);
+    std::vector<float> pruned(8192,-INFINITY);
+    history.observe(pruned.data());
+    if (!history.build({},-1).single.empty()) std::exit(2);
+    pruned[4097]=1.f;
+    pruned[4097+1024]=2.f;
+    pruned[7679]=-std::numeric_limits<float>::max();
+    pruned[6304]=std::numeric_limits<float>::infinity();
+    history.observe(pruned.data());
+    auto filtered=history.build({3840,3840},4033);
+    if (filtered.single!=std::vector<int>({3840,4033,5121,7679}) ||
+        filtered.tiled!=std::vector<int>({3840,4032,5120,7672})) std::exit(2);
+    for (int i=0; i<Recent::rounds; ++i) {
+        std::fill(pruned.begin(),pruned.end(),-INFINITY);
+        history.observe(pruned.data());
+    }
+    if (!history.build({},-1).single.empty()) std::exit(2);
     history.reset(8192,0);
     std::vector<float> scores(8192,-10.f);
     for (int i=0; i<=Recent::rounds; ++i) {

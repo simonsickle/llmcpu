@@ -464,8 +464,6 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if draft:
             if draft not in (*LOOKUP_DRAFTS,*HEAD_DRAFTS) or screen_vocab not in (3,"subspace","fit","sign"):
                 raise ValueError("Use a uniform three-bit screen with supported CPU proposals.")
-            if draft_recent:
-                raise ValueError("Recent target candidates require the complete target vocabulary.")
             if env.get("LLMCPU_STABLE", "15") != "15" or not screen_limit.isdecimal() or not 1 <= int(screen_limit) <= SUFFIX_LIMIT+1:
                 raise ValueError("Proposal screening requires stable verification and LLMCPU_SCREEN_BATCH from 1 to 512.")
             env["LLMCPU_SCREEN_BATCH"] = str(int(screen_limit))

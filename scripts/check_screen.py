@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import time
 
@@ -108,11 +109,13 @@ def run(name, args):
     options = dict(mask=mask, bench=True, extra=["-lv", "4"])
     if args.splice or args.neural:
         head = "dspark" if name=="inkling2" else "mtp"
-        options.update(draft=head if args.neural else "splice", draft_tokens=args.draft_tokens)
-    for mode in ("shadow", "screen"):
-        with local.running(model, "cpu", threads, 4096, **options,
-                           screen_vocab=variant, screen_quad=args.quad, screen_balance="prefetch" if args.prefetch else args.balance,
-                           check_screen=mode == "shadow") as client:
+        options.update(draft=head if args.neural else "splice", draft_tokens=args.draft_tokens, draft_recent=args.recent)
+    control = None
+    for mode in (("direct", "shadow", "screen") if args.recent else ("shadow", "screen")):
+        kwargs = (dict(mask=mask,bench=True) if mode=="direct" else
+                  dict(options,screen_vocab=variant,screen_quad=args.quad,
+                       screen_balance="prefetch" if args.prefetch else args.balance,check_screen=mode=="shadow"))
+        with local.running(model, "cpu", threads, 4096, **kwargs) as client:
             cases = []
             for size in args.inputs:
                 if size=="passage":
@@ -128,11 +131,14 @@ def run(name, args):
                 t = local.measure(client, text, args.outputs, expected=len(ids))
                 cases.append(dict(case=size, inputs=len(ids), outputs=args.outputs,
                                   input_sha256=bench.digest(ids), output_sha256=bench.digest(t["tokens"])))
-                if args.splice or args.neural:
+                if mode!="direct" and (args.splice or args.neural):
                     cases[-1].update(drafted=t["timings"].get("draft_n",0),
                                      accepted=t["timings"].get("draft_n_accepted",0))
                 print(f"{name} {mode} {size} {cases[-1]['output_sha256'][:12]}", flush=True)
         bench.evidence("cpu", client.evidence)
+        if mode=="direct":
+            control = dict(cases=cases,evidence=client.evidence)
+            continue
         if "llmcpu bounded greedy AVX-VNNI" not in client.evidence:
             raise ValueError("The requested vocabulary screen did not run")
         if mode == "screen" and (cases != records[0]["cases"] or
@@ -150,8 +156,38 @@ def run(name, args):
     dual = args.subspace or path.parent == prepare_screen.location(model, 3, True)
     return dict(name=name, model=model.name, bits=args.bits, dual=dual, subspace=args.subspace, mixed=args.mixed, fit=args.fit,
                 axis=args.shared_axis, lattice=args.lattice, sign=args.sign, sign_bytes=extra, bytes=path.stat().st_size+extra, threads=threads, mask=mask,
-                records=records, summary=stats, splice=args.draft_tokens if args.splice else None,
+                records=records, summary=stats, recent=args.recent, direct=control, splice=args.draft_tokens if args.splice else None,
                 neural=args.draft_tokens if args.neural else None, rollback=rollback, balance=args.balance, prefetch=args.prefetch, quad=args.quad)
+
+
+def recent_coverage(result):
+    recent = result.get("recent",False)
+    control = result.get("direct")
+    if recent:
+        if not result.get("neural") or not control:
+            raise ValueError("Recent screening requires a neural draft and a direct reference")
+        direct = control["evidence"]
+        bench.evidence("cpu",direct)
+        if any(s.startswith(("llmcpu bounded greedy","llmcpu vocabulary screen","llmcpu recent ",
+                             "llmcpu neural target greedy","llmcpu masked reference")) for s in direct):
+            raise ValueError("Expected an unscreened direct control")
+        expected = [{k:c[k] for k in ("case","inputs","outputs","input_sha256","output_sha256")}
+                    for c in result["records"][0]["cases"]]
+        if (not expected or expected != control["cases"]
+                or any(not re.fullmatch("[0-9a-f]{64}",c[k]) for c in expected for k in ("input_sha256","output_sha256"))):
+            raise ValueError("Screened speculative answers differ from direct target")
+    elif control is not None:
+        raise ValueError("Unexpected direct reference")
+    for r in result["records"]:
+        lines = r["evidence"]
+        if (("llmcpu recent screened target AVX2" in lines)!=recent
+                or ("llmcpu masked reference candidates" in lines)!=(recent and r["mode"]=="shadow")
+                or ("llmcpu recent target logits AVX2" in lines)!=recent):
+            raise ValueError("Missing or unexpected screened history")
+        if recent:
+            head = "llmcpu DSpark recent AVX2 " if result["name"]=="inkling2" else "llmcpu recent MTP AVX2 "
+            if not any(s.startswith(head) for s in lines):
+                raise ValueError("Missing recent draft projection")
 
 
 def validate(result):
@@ -160,6 +196,7 @@ def validate(result):
     if (result["model"] != local.MODELS[name] or (a["mode"], b["mode"]) != ("shadow", "screen") or
             not a["cases"] or a["cases"] != b["cases"]):
         raise ValueError("Different inputs or outputs in the real and shadow paths.")
+    recent_coverage(result)
     for r in (a, b):
         bits = result.get("bits", 4)
         if bits not in (2, 3, 4):
@@ -231,7 +268,7 @@ def report(folder):
              "The screen uses the smallest available upper bound for each token. "
              "Each worker scores a promising eligible row with the original weights to establish a "
              "lower bound. Only rows that could reach that bound need another full dot product.", "",
-             "The shadow graph computes both heads on the same input and returns the original scores. "
+             "The shadow graph computes the original and screened scores on the same input. "
              "For each step it checks all bounds, bit patterns for the retained scores and inclusion "
              "of the highest scoring tokens both before and after excluding end and suppressed tokens. "
              "A second run uses only the screened graph. Its generated token IDs must match the shadow "
@@ -251,7 +288,12 @@ def report(folder):
         lines += ["The prefetch loop gathers sorted Q8_0 rows. It prepares a single input correction "
                   "per worker and looks two surviving rows ahead. The shadow compares every retained "
                   "score with the original matrix on the same input.", ""]
-    if any(data.get("neural") for data in data_sets):
+    if any(data.get("recent") for data in data_sets):
+        lines += ["Recent uses only target rows with actual scores when it builds the next draft list. "
+                  "After checking every row against the full head, the shadow masks the same rejected rows "
+                  "for the draft history. Draft and acceptance counts must match the screened run. "
+                  "Each answer must also match a third run without drafting or screening.", ""]
+    if any(data.get("neural") and not data.get("recent") for data in data_sets):
         lines += ["With MTP or DSpark only the main model uses bounded scores. The draft keeps its full "
                   "head and the sampler sees its original candidates. Each request checks the actual "
                   "recurrent rollback window. Drafted and accepted counts must agree in both modes.", ""]
@@ -329,6 +371,7 @@ if __name__ == "__main__":
     p.add_argument("--quad",action="store_true",help="Check four-column verification on a uniform three-bit screen")
     p.add_argument("--prefetch", action="store_true", help="Test balanced Q8_0 vocabulary prefetch on Qwen4")
     p.add_argument("--balance", action="store_true", help="Check AVX2 compaction and balanced rescoring")
+    p.add_argument("--recent",action="store_true",help="Check recent candidates against an unscreened CPU control")
     draft=p.add_mutually_exclusive_group()
     draft.add_argument("--neural",action="store_true",help="Check target scoring with MTP or DSpark")
     draft.add_argument("--splice", action="store_true", help="Check paired target scores on edit proposals")
@@ -352,6 +395,8 @@ if __name__ == "__main__":
     if args.report:
         args.report.write_text(report(args.out), encoding="utf-8")
     else:
+        if args.recent and not args.neural:
+            p.error("Use --recent with --neural")
         if args.quad and (not (args.splice or args.neural) or args.draft_tokens<3):
             p.error("Use --quad with --splice or --neural and at least three draft tokens")
         if args.balance and not args.subspace:

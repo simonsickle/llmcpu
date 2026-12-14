@@ -665,10 +665,10 @@ void refine(ggml_tensor * dst, int ith, int nth, void * opaque) {
     }
 }
 
-// A check always returns the complete reference, compares every bound,
-// and verifies both ordinary and end-token-suppressed winners. One
+// Check every bound and both ordinary and end-token-suppressed winners.
+// The candidate-history test also reproduces the mask after comparison. One
 // writer is essential even when the backend chooses more than one task.
-void compare_column(const Screen & s, const float * subset, const float * full, const float * coarse) {
+bool compare_column(const Screen & s, const float * subset, const float * full, const float * coarse) {
     const float norm = coarse[s.h.rows+1];
     const float * meta = coarse+s.h.rows;
     const float threshold = cutoff(s,meta);
@@ -696,6 +696,7 @@ void compare_column(const Screen & s, const float * subset, const float * full, 
     if (s.signs && norm > 0)
         std::fprintf(stderr, "llmcpu sign check %d %d %d %d\n",
                      s.vocab, threshold == -INFINITY ? s.vocab : corrected, kept, escaped);
+    return !lost && !outside && !escaped && !different;
 }
 
 void compare(ggml_tensor * dst, int ith, int, void * opaque) {
@@ -706,9 +707,23 @@ void compare(ggml_tensor * dst, int ith, int, void * opaque) {
     const auto * coarse = static_cast<const float *>(dst->src[2]->data);
     const int cols = int(dst->ne[1]);
     if (cols > 1) std::fprintf(stderr,"llmcpu screen group %d\n",cols);
+    bool valid = true;
     for (int j=0; j<cols; ++j)
-        compare_column(s,subset+j*s.h.rows,full+j*s.h.rows,coarse+j*dst->src[2]->ne[0]);
-    std::memcpy(dst->data, full, size_t(cols)*s.h.rows*sizeof(float));
+        valid &= compare_column(s,subset+j*s.h.rows,full+j*s.h.rows,coarse+j*dst->src[2]->ne[0]);
+    const size_t count = size_t(cols)*s.h.rows;
+    std::memcpy(dst->data, full, count*sizeof(float));
+    // Give the drafter exactly the same available IDs in the shadow
+    // and screened passes. The independently computed full scores are
+    // used above to certify even the rows discarded by the search.
+    if (valid && std::getenv("LLMCPU_DRAFT_RECENT")) {
+        static const bool logged=[] {
+            std::fprintf(stderr,"llmcpu masked reference candidates\n");
+            return true;
+        }();
+        (void)logged;
+        auto * out=static_cast<float *>(dst->data);
+        for (size_t i=0; i<count; ++i) if (subset[i]==-INFINITY) out[i]=-INFINITY;
+    }
 }
 } // namespace
 

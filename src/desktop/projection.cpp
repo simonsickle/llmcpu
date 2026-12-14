@@ -446,7 +446,20 @@ void llmcpu_recent_begin(llama_context * target) {
 }
 
 void llmcpu_recent_observe(llama_context * ctx, int index) {
-    if (ctx && ctx==observer.target) observer.history.observe(llama_get_logits_ith(ctx,index));
+    if (!ctx || ctx!=observer.target) return;
+    const float * scores=llama_get_logits_ith(ctx,index);
+    observer.history.observe(scores);
+    // The trace must demonstrate that the draft actually saw a mask,
+    // even when the screen fell back to a full row on another step.
+    static const bool trace=std::getenv("LLMCPU_SCREEN") && std::getenv("LLMCPU_TRACE");
+    static thread_local bool seen=false;
+    if (trace && scores && !seen) {
+        const auto end=scores+observer.history.vocab;
+        if (std::find(scores,end,-std::numeric_limits<float>::infinity())!=end) {
+            std::fprintf(stderr,"llmcpu recent screened target AVX2\n");
+            seen=true;
+        }
+    }
 }
 
 void llmcpu_recent_publish(const std::vector<int32_t> * prompt, int32_t last, bool eligible) {

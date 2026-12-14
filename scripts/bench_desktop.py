@@ -22,16 +22,21 @@ PROPOSALS = {
     "cpu-recent": (True,False,None), "cpu-budget-recent": (True,True,7),
     "cpu-trim": (False,True,7), "cpu-trim-recent": (True,True,7),
     "cpu-trim-long-recent": (True,True,15),
+    "cpu-recent-fit": (True,False,None), "cpu-recent-sign": (True,False,None),
+    "cpu-recent-quad": (True,False,None), "cpu-trim-recent-fit": (True,True,7),
+    "cpu-block-recent-fit": (True,True,7),
     "cpu-fifteen": (False,False,15), "cpu-budget-long": (False,True,15),
     "cpu-budget-long-recent": (True,True,15),
     "cpu-block": (False,True,7), "cpu-block-recent": (True,True,7),
     "cpu-block-adaptive": (False,True,7), "cpu-block-recent-adaptive": (True,True,7),
 }
-QUAD_SCREENS = {"cpu-splice-quad", "cpu-scan-quad"}
+RECENT_SCREENS = {"cpu-recent-fit":"fit", "cpu-recent-sign":"sign", "cpu-recent-quad":"fit",
+                  "cpu-trim-recent-fit":"fit", "cpu-block-recent-fit":"fit"}
+QUAD_SCREENS = {"cpu-splice-quad", "cpu-scan-quad", "cpu-recent-quad"}
 SPLICE_SCREENS = {"cpu-splice-quad": "fit", "cpu-splice-fit": "fit", "cpu-splice-sign": "sign", "cpu-splice-subspace": "subspace"}
-TARGET_SCANS = {"cpu-scan-quad": "auto", "cpu-scan": "auto", "cpu-scan-fit": "auto", "cpu-hybrid-fit": "hybrid",
+TARGET_SCANS = {**dict.fromkeys(RECENT_SCREENS,"auto"), "cpu-scan-quad": "auto", "cpu-scan": "auto", "cpu-scan-fit": "auto", "cpu-hybrid-fit": "hybrid",
                 "cpu-scan-subspace": "auto", "cpu-hybrid-subspace": "hybrid"}
-SCREENS = {**SPLICE_SCREENS, "cpu-scan-quad":"fit", "cpu-scan-fit":"fit", "cpu-hybrid-fit":"fit",
+SCREENS = {**SPLICE_SCREENS, **RECENT_SCREENS, "cpu-scan-quad":"fit", "cpu-scan-fit":"fit", "cpu-hybrid-fit":"fit",
            "cpu-scan-subspace":"subspace", "cpu-hybrid-subspace":"subspace", "cpu-screen": 4, "cpu-fast-screen": 4, "cpu-screen3": 3, "cpu-subspace": "subspace",
            "cpu-pack-screen3": 3, "cpu-pack-subspace": "subspace",
            "cpu-lattice":"lattice", "cpu-pack-lattice":"lattice",
@@ -176,6 +181,9 @@ def evidence(engine, lines, model=None):
             raise ValueError("Invalid MTP prefix")
     if engine in PROPOSALS:
         recent, budget, cap = PROPOSALS[engine]
+        if (("llmcpu recent screened target AVX2" in lines) != (engine in RECENT_SCREENS)
+                or any(line.startswith(("llmcpu screen check ", "llmcpu masked reference")) for line in lines)):
+            raise ValueError("Incorrect screened candidate history or live shadow")
         caps=[s for s in lines if s.startswith("llmcpu MTP cost cap ")]
         if caps!=([f"llmcpu MTP cost cap {cap}"] if budget and cap and cap>7 else []):
             raise ValueError("Unexpected MTP cost cap")

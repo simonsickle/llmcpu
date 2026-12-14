@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 struct llama_context;
@@ -34,8 +35,9 @@ struct RecentRows {
 };
 
 // Keep only candidates that may serve a later draft in this same request.
-// The target has already scored its entire vocabulary. A collision or
-// tie can affect draft recall but cannot accept a token.
+// Use scores actually computed by the target. With bounded greedy
+// scoring many rows may be absent. A collision, a tie or a missing row
+// can affect draft recall but cannot accept a token.
 struct RecentHistory {
     static constexpr int cols=1024, picks=192, rounds=16, words=2048;
     using Page=std::array<int32_t,cols>;
@@ -78,8 +80,16 @@ struct RecentHistory {
             ordered[i]=(uint64_t(uint32_t(winners[i])^0x80000000u)<<10)|i;
         std::nth_element(ordered.begin(),ordered.begin()+picks,ordered.end(),
                          [](auto a, auto b){return a>b;});
-        for (int i=0; i<picks; ++i)
-            history[cursor][i]=keep+int(ordered[i]&(cols*cols-1));
+        // A column with no retained scores still picks a page. Reject
+        // those IDs using the keys already in cache. Both infinity
+        // boundaries fall exactly between buckets, even after truncation.
+        const auto lower=key(-std::numeric_limits<float>::infinity(),cols-1);
+        const auto upper=key( std::numeric_limits<float>::infinity(),0);
+        for (int i=0; i<picks; ++i) {
+            const auto winner=winners[ordered[i]&(cols-1)];
+            const int id=keep+int(ordered[i]&(cols*cols-1));
+            history[cursor][i]=winner>lower && winner<upper ? id : -1;
+        }
         used=std::min(used+1,rounds);
         cursor=(cursor+1)%rounds;
     }

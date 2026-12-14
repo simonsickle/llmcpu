@@ -1843,6 +1843,26 @@ class ReversibleWeights(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.layout_evidence("cpu-joint",lines[:i]+lines[i+1:])
 
+    def test_screened_history_needs_an_independent_direct_control(self):
+        case = dict(case="32",inputs=32,outputs=64,input_sha256="a"*64,output_sha256="b"*64)
+        direct = dict(cases=[case],evidence=["llmcpu Q4_K AVX-VNNI"])
+        logs = ["llmcpu recent screened target AVX2", "llmcpu recent target logits AVX2",
+                "llmcpu recent MTP AVX2 4096 prefix, 8 per tile"]
+        cases = [dict(case,drafted=2,accepted=1)]
+        shadow = dict(mode="shadow",cases=cases,evidence=logs+["llmcpu masked reference candidates"])
+        real = dict(mode="screen",cases=cases,evidence=logs)
+        data = dict(name="qwen4",neural=3,recent=True,direct=direct,records=[shadow,real])
+        check_screen.recent_coverage(data)
+        invalid = [dict(neural=None),dict(recent=False),dict(direct=None),
+                   dict(direct=dict(direct,cases=[dict(case,output_sha256="c"*64)])),
+                   dict(direct=dict(direct,evidence=direct["evidence"]+logs)),
+                   dict(records=[dict(shadow,evidence=logs),real]),
+                   dict(records=[shadow,dict(real,evidence=shadow["evidence"])])]
+        invalid += [dict(records=[shadow,dict(real,evidence=logs[:i]+logs[i+1:])]) for i in range(3)]
+        for bad in invalid:
+            with self.assertRaises(ValueError):
+                check_screen.recent_coverage(dict(data,**bad))
+
     def test_mtp_experts_require_a_full_group(self):
         logs = ["llmcpu Q4_K AVX-VNNI","llmcpu recent target logits AVX2",
                 "llmcpu recent MTP AVX2 4096 prefix, 8 per tile"]
@@ -2941,8 +2961,26 @@ class Screen(unittest.TestCase):
             kernel = "four-column" if engine in bench.QUAD_SCREENS else "paired"
             if engine in bench.QUAD_SCREENS:
                 lines = [s.replace("paired",kernel) for s in lines]
-            if bench.SCREENS.get(engine)=="fit":
+            if bench.SCREENS.get(engine) in ("fit","sign"):
                 lines += ["llmcpu fitted vocabulary estimates"]
+            if bench.SCREENS.get(engine)=="sign":
+                lines += ["llmcpu residual sign screen AVX-VNNI"]
+            if engine in bench.RECENT_SCREENS:
+                lines += ["llmcpu recent target logits AVX2"]
+                if engine.startswith("cpu-block"):
+                    lines += ["llmcpu DSpark recent AVX2 4096 256 200058",
+                              "llmcpu DSpark recent AVX2 4096 2304 201024","llmcpu block prefix 7 4"]
+                else:
+                    lines += ["llmcpu recent MTP AVX2 4096 prefix, 8 per tile"]
+                if engine.startswith("cpu-trim"):
+                    lines += ["llmcpu MTP prefix 4 3"]
+                if bench.PROPOSALS[engine][1]:
+                    lines += ["llmcpu draft cost window"]
+                with self.assertRaisesRegex(ValueError,"candidate history"):
+                    bench.evidence(engine,lines)
+                lines += ["llmcpu recent screened target AVX2"]
+                with self.assertRaisesRegex(ValueError,"live shadow"):
+                    bench.evidence(engine,lines+["llmcpu masked reference candidates"])
             bench.evidence(engine,lines)
             with self.assertRaisesRegex(ValueError,"neural target"):
                 bench.evidence(engine,lines[:1]+lines[2:])
@@ -2958,9 +2996,10 @@ class Screen(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"uniform three-bit"):
                     with local.running(model,"cpu",8,4096,screen_vocab=mode,draft=kind):
                         self.fail("Unsupported proposal screen")
-            with self.assertRaisesRegex(ValueError,"complete target"):
-                with local.running(model,"cpu",8,4096,screen_vocab="fit",draft="mtp",draft_recent=True):
-                    self.fail("The recent list requires unscreened target logits")
+            with patch.object(local.prepare_screen,"verify",side_effect=RuntimeError("screen lookup")):
+                with self.assertRaisesRegex(RuntimeError,"screen lookup"):
+                    with local.running(model,"cpu",8,4096,screen_vocab="fit",draft="mtp",draft_recent=True):
+                        self.fail("The screen must be checked before starting a server")
             for bad in ({"LLMCPU_STABLE":"0"},{"LLMCPU_SCREEN_BATCH":"0"},
                         {"LLMCPU_SCREEN_BATCH":"513"},{"LLMCPU_SCREEN_BATCH":"bad"}):
                 with patch.dict(os.environ,bad), self.assertRaisesRegex(ValueError,"stable verification"):
