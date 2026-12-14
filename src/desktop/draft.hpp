@@ -1,0 +1,170 @@
+#pragma once
+#include "llama.h"
+#include "draft_budget.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace llmcpu {
+
+// Estimate the probability of a *prefix*, not just its last token. The
+// common drafter already has the top ten logits. The product is a proxy
+// for agreement with a different model, never an acceptance criterion.
+inline float top_mass(const llama_token_data_array & top) {
+    if (!top.size || !std::isfinite(top.data[0].logit)) return 1.f;
+    float sum = 1.f;
+    for (size_t i=1; i<std::min<size_t>(10, top.size); ++i) {
+        const float diff = top.data[i].logit - top.data[0].logit;
+        if (std::isnan(diff) || diff > 0) return 1.f;
+        sum += std::exp(diff);
+    }
+    return 1.f / sum;
+}
+
+// One request, one active sequence. Debit a rejected proposal by its
+// observed time in units of direct decode steps. The bonus token also
+// counts as progress. Two direct steps establish the local time scale.
+// A pause still feeds each committed state to the drafter's KV cache.
+struct DraftCost {
+    double direct = 0, debt = 0;
+    int samples = 0, attempts = 0, pause = 0, backoff = 0;
+
+    void observe_direct(double us) {
+        if (!(us > 0)) return;
+        if (samples < 2) direct = samples == 0 ? us : std::min(direct, us);
+        else direct += .2*(std::clamp(us, direct*.65, direct*1.35)-direct);
+        ++samples;
+    }
+    void observe_draft(double us, int accepted) {
+        if (direct <= 0 || !(us > 0) || accepted < 0) return;
+        const double loss = std::clamp(us/direct - (1+accepted), -3., 2.);
+        debt = std::max(-2., .8*debt + loss);
+        if (loss < -.5) backoff = 0;
+        if (++attempts >= 3 && debt >= 1.25) {
+            pause = 5 << backoff;
+            backoff = std::min(backoff+1, 2);
+            attempts = 0;
+            debt = 0;
+        }
+    }
+    bool skip() {
+        if (samples < 2) return true;
+        if (!pause) return false;
+        --pause;
+        return true;
+    }
+};
+
+struct DraftWindow {
+    using Clock = std::chrono::steady_clock;
+    using Us = std::chrono::duration<double, std::micro>;
+    float threshold = 0.f;
+    bool trace = false, adaptive = false;
+    float mass = 1.f;
+    int proposed = 0, accepted = -1;
+    enum class Step { none, direct, neural };
+    Step previous = Step::none;
+    DraftCost cost;
+    DraftBudget budget;
+    int max_guesses=DraftBudget::limit;
+    Clock::time_point start, ready;
+
+    void reset() {
+        previous = Step::none;
+        cost = {};
+        budget.reset(budget.model);
+        accepted = -1;
+        proposed = 0;
+    }
+    void begin() {
+        mass = 1.f;
+        budget.begin();
+        if (trace || adaptive || budget.model) {
+            const auto now = Clock::now();
+            if (previous != Step::none) {
+                const auto elapsed = Us(now-start).count();
+                if (previous == Step::direct) cost.observe_direct(elapsed);
+                else if (proposed) cost.observe_draft(elapsed, accepted);
+            }
+            start = now;
+        }
+        previous = Step::none;
+        proposed = 0;
+        accepted = -1;
+    }
+    bool skip() {
+        if (!adaptive) {
+            if (budget.model) previous=Step::neural;
+            return false;
+        }
+        const bool defer = cost.skip();
+        previous = defer ? Step::direct : Step::neural;
+        if (trace) std::fprintf(stderr, "llmcpu adaptive %d %.0f %.3f %d\n",
+                                int(defer), cost.direct, cost.debt, cost.pause);
+        return defer;
+    }
+    bool done(const llama_token_data_array & top, int count, int minimum, int limit) {
+        if (!threshold && !trace && !budget.model) return false;
+        const float p=top_mass(top);
+        mass *= p;
+        if (budget.model && previous==Step::neural) {
+            const int cap=limit>0 ? std::min(limit,max_guesses) : max_guesses;
+            const bool stop=budget.stop(p,count,minimum,cap);
+            static const bool active=[] {
+                if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu draft cost window\n");
+                return true;
+            }();
+            (void)active;
+            return stop;
+        }
+        if (threshold <= 0 || count < minimum) return false;
+        return (limit > 0 && count >= limit) || mass < threshold;
+    }
+    void submit(int n) {
+        proposed = n;
+        if (trace || budget.model) ready = Clock::now();
+    }
+    void accept(int kept) {
+        accepted = kept;
+        if ((!trace && !budget.model) || !proposed) return;
+        const auto now = Clock::now();
+        if (budget.model && previous==Step::neural) {
+            budget.observe(proposed,kept,Us(ready-start).count(),Us(now-ready).count());
+        }
+        if (!trace) return;
+        std::fprintf(stderr, "llmcpu window %d %d %.6f %.0f %.0f\n", proposed, kept, mass,
+                     Us(ready-start).count(), Us(now-ready).count());
+    }
+};
+
+// The desktop server uses one slot. Other configurations never enter
+// this path. No history, tokens, timing data or decisions cross prompts.
+inline DraftWindow & window() {
+    static thread_local DraftWindow w = [] {
+        DraftWindow state;
+        state.trace = std::getenv("LLMCPU_TRACE_DRAFT") != nullptr;
+        state.adaptive = std::getenv("LLMCPU_DRAFT_ADAPTIVE") != nullptr;
+        if (const auto * value=std::getenv("LLMCPU_DRAFT_BUDGET")) {
+            const int code=std::atoi(value);
+            if (code/10>=1 && code/10<=3 && code%10>=1 && code%10<=DraftBudget::limit) {
+                state.budget.reset(static_cast<DraftBudget::Model>(code/10));
+                state.max_guesses=code%10;
+            }
+        }
+        if (state.adaptive && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr, "llmcpu adaptive neural draft\n");
+        if (const char * value = std::getenv("LLMCPU_DRAFT_JOINT")) {
+            const int points = std::atoi(value);
+            if (points > 0 && points <= 1000) {
+                state.threshold = points / 1000.f;
+                if (std::getenv("LLMCPU_TRACE"))
+                    std::fprintf(stderr, "llmcpu draft joint %d\n", points);
+            }
+        }
+        return state;
+    }();
+    return w;
+}
+} // namespace llmcpu

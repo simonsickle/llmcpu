@@ -1,0 +1,86 @@
+// No model evaluation: run real tokenizer pieces through the full grammar
+// and the indexed mask at each prefix of known valid utterances.
+static int check_grammar(const char * path) {
+#ifdef _WIN32
+    _putenv_s("LLMCPU_GRAMMAR_ROWS","check");
+#else
+    setenv("LLMCPU_GRAMMAR_ROWS","check",1);
+#endif
+    auto options = llama_model_default_params();
+    options.n_gpu_layers = 0;
+    options.vocab_only = true;
+    std::unique_ptr<llama_model,decltype(&llama_model_free)> model(
+        llama_model_load_from_file(path,options),llama_model_free);
+    if (!model) return 3;
+    const auto * vocab = llama_model_get_vocab(model.get());
+    ggml_tensor head{};
+    head.ne[1] = vocab->n_tokens();
+    int checks=0, fallback=0;
+    auto example = [&](const char * grammar, const std::string & text, int first) {
+        std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> parser(
+            llama_sampler_init_grammar(vocab,grammar,"root"),llama_sampler_free);
+        GGML_ASSERT(parser);
+        std::vector<llama_token> tokens(text.size()+8);
+        const int n = llama_tokenize(vocab,text.data(),int(text.size()),tokens.data(),int(tokens.size()),false,false);
+        GGML_ASSERT(n>0);
+        for (int pos=0;pos<=n;++pos) {
+            llmcpu_grammar_watch(parser.get(),parser.get());
+            auto * plan = llmcpu_grammar_plan(&head,vocab);
+            if (!pos && first>=0) GGML_ASSERT(int(plan!=nullptr)==first);
+            if (plan) ++checks;
+            else ++fallback;
+            if (pos==n) break;
+            llama_token_data token{tokens[pos],0.f,0.f};
+            llama_token_data_array test{&token,1,-1,false};
+            llama_sampler_apply(parser.get(),&test);
+            GGML_ASSERT(token.logit == 0.f);
+            if (plan) GGML_ASSERT(plan->check && std::binary_search(plan->ids,plan->ids+plan->count,token.id));
+            llama_sampler_accept(parser.get(),token.id);
+        }
+        llmcpu_grammar_clear(parser.get());
+        GGML_ASSERT(!llmcpu_grammar_plan(&head,vocab));
+    };
+    example(R"(root ::= "[" [0-9]+ ("," [0-9]+)* "]")","[1,16,49]",true);
+    example(R"(root ::= "yes" | "no" | "never")","never",true);
+    example(R"(root ::= [A-Z] [a-z]+ [!?])","Hello!",-1);
+    example(R"(root ::= [^0-9]+)","coffee",false);
+    example(R"(root ::= .+)","any",false);
+    example(R"(root ::= [\u00c0-\u00ff]+)","\xc3\xa9",false);
+    example(R"(root ::= "a" [\u00c0-\u00ff] "!")","a\xc3\xa9!",true);
+    // A draft can read the live grammar, even repeatedly. It must not
+    // advance it. A choice of digit or a free string ends the literal.
+    auto literal = [&](const char * grammar, const std::string & next) {
+        std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(
+            llama_sampler_init_grammar(vocab,grammar,"root"),llama_sampler_free);
+        GGML_ASSERT(sampler);
+        const auto comma = vocab->tokenize(",",false,false);
+        GGML_ASSERT(!comma.empty());
+        const auto * g = llmcpu_grammar_state(sampler.get());
+        GGML_ASSERT(g);
+        const auto ids = llmcpu_literal_draft(g,comma.back(),32);
+        GGML_ASSERT(ids==vocab->tokenize(next,false,false));
+        GGML_ASSERT(llmcpu_literal_draft(g,comma.back(),32)==ids);
+        GGML_ASSERT(llmcpu_literal_draft(g,LLAMA_TOKEN_NULL,32).empty());
+        GGML_ASSERT(llmcpu_literal_draft(g,comma.back(),0).empty());
+        if (!ids.empty()) {
+            GGML_ASSERT(llmcpu_literal_draft(g,comma.back(),1)==std::vector<llama_token>{ids.front()});
+            for (auto id : ids) {
+                llama_token_data token{id,0.f,0.f};
+                llama_token_data_array test{&token,1,-1,false};
+                llama_sampler_apply(sampler.get(),&test);
+                GGML_ASSERT(token.logit==0.f);
+                llama_sampler_accept(sampler.get(),id);
+            }
+        }
+    };
+    literal(R"(root ::= " "? "\"averageTemperature\":" " "? [0-9]+)", " \"averageTemperature\":");
+    literal(R"(root ::= "path_A" | "path_B")","path_");
+    literal(R"(root ::= "yes" | "no")","");
+    literal(R"(root ::= [^a]+)","");
+    literal(R"(root ::= "x"? "y"?)","");
+    literal(R"(root ::= [\u00c0-\u00ff]+)","");
+    GGML_ASSERT(llmcpu_literal_draft(nullptr,0,2).empty());
+    GGML_ASSERT(checks>0 && fallback>0);
+    std::printf("%u vocabulary rows, %d exact masks, %d complete projections\n",vocab->n_tokens(),checks,fallback);
+    return 0;
+}

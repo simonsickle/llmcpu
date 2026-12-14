@@ -1,0 +1,712 @@
+// Interpose only on the exact ggml layouts used by kquants.S.
+// Unchanged AVX2 implementations remain linked for A/B tests and fallback.
+#include "repack.h"
+#include "ggml-cpu.h"
+#include "rows.h"
+#include "routes.hpp"
+#include "tiles.hpp"
+#include "palette.hpp"
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+#ifdef _MSC_VER
+#include <intrin.h>
+#else
+#include <cpuid.h>
+#endif
+
+static_assert(QK_K == 256 && sizeof(block_q4_Kx8) == 1152 && offsetof(block_q4_Kx8, qs) == 128);
+static_assert(sizeof(block_q6_K) == 210 && offsetof(block_q6_K, scales) == 192);
+static_assert(sizeof(block_q8_K) == 292 && offsetof(block_q8_K, bsums) == 260);
+static_assert(sizeof(block_q8_Kx4) == 1168 && offsetof(block_q8_Kx4, bsums) == 1040);
+static_assert(QK5_0 == 32 && sizeof(block_q5_0) == 22 && offsetof(block_q5_0, qs) == 6);
+static_assert(QK8_0 == 32 && sizeof(block_q8_0) == 34 && offsetof(block_q8_0, qs) == 2);
+static_assert(sizeof(llmcpu_row) == 16 && offsetof(llmcpu_row, input) == 0);
+
+extern "C" {
+void llmcpu_q4k(int, float *, const void *, const void *, int);
+void llmcpu_q4k_records(int, float *, const void *, const void *, int);
+void llmcpu_q4k_quad(int, float *, const void *, const void *, int, void *);
+void llmcpu_q4k_quad_prepared(int, float *, const void *, const void *, int, void *);
+void llmcpu_q6k_eight(int, float *, const void *, const void *, int);
+void llmcpu_q6k_quad(int, float *, const void *, const llmcpu_row *);
+void llmcpu_q6k(int, float *, const void *, const void *);
+void llmcpu_q6k_pair(int, float *, const void *, const void *, float *, const void *);
+void llmcpu_q5(int, float *, const void *, const void *);
+void llmcpu_q8(int, float *, const void *, const void *);
+void llmcpu_q5x4_pair(int, float *, const void *, const void *, int, const void *);
+void llmcpu_q8x4_pair(int, float *, const void *, const void *, int, const void *);
+uint32_t llmcpu_prepare32(int, void *, const void *, int);
+void llmcpu_stream8(int, float *, const void *, const void *, int);
+void llmcpu_stream5(int, float *, const void *, const void *, int);
+void llmcpu_stream8_ahead(int, float *, const void *, const void *, int);
+void llmcpu_stream5_ahead(int, float *, const void *, const void *, int);
+uint32_t llmcpu_prepare32_mantissa(int, void *, const void *, int);
+void llmcpu_palette_four(int, float *, const void *, const void *, int, const void *);
+void llmcpu_joint_four(int, float *, const void *, const void *, int, const void *);
+uint32_t llmcpu_prepare4_mantissa(int, void *, const llmcpu_row *, int);
+uint32_t llmcpu_prepare3(int, void *, const llmcpu_row *, int);
+void llmcpu_q5_three(int, float *, const void *, const void *, int);
+void llmcpu_q8_three(int, float *, const void *, const void *, int);
+void llmcpu_q5_four(int, float *, const void *, const void *, int);
+void llmcpu_q8_four(int, float *, const void *, const void *, int);
+uint32_t llmcpu_prepare8_mantissa(int, void *, const llmcpu_row *, int);
+void llmcpu_q5_eight(int, float *, const void *, const void *);
+void llmcpu_q8_eight(int, float *, const void *, const void *);
+void llmcpu_q5x4_offset(int, float *, const void *, const void *, int, const void *);
+void llmcpu_q8x4_offset(int, float *, const void *, const void *, int, const void *);
+void llmcpu_q5x4_offset_pair(int, float *, const void *, const void *, int, const void *);
+void llmcpu_q8x4_offset_pair(int, float *, const void *, const void *, int, const void *);
+void stock_q4k(int, float *, size_t, const void *, const void *, int, int);
+void stock_q4k_batch(int, float *, size_t, const void *, const void *, int, int);
+void stock_q6k(int, float *, size_t, const void *, size_t, const void *, size_t, int);
+void stock_q5(int, float *, size_t, const void *, size_t, const void *, size_t, int);
+void stock_q8(int, float *, size_t, const void *, size_t, const void *, size_t, int);
+}
+
+extern "C" bool llmcpu_vnni() {
+#ifdef _MSC_VER
+    int regs[4];
+    __cpuidex(regs, 7, 0);
+    if (regs[0] < 1) return false;
+    __cpuidex(regs, 7, 1);
+    return (regs[0] & (1 << 4)) != 0;
+#else
+    unsigned a, b, c, d;
+    return __get_cpuid_count(7, 0, &a, &b, &c, &d) && a >= 1 &&
+           __get_cpuid_count(7, 1, &a, &b, &c, &d) && (a & (1u << 4));
+#endif
+}
+
+static bool enabled(const char * kernel, bool needs_vnni = true) {
+    const auto stock = std::getenv("LLMCPU_STOCK");
+    const bool use = !(stock && std::strcmp(stock, "1") == 0) && (!needs_vnni || llmcpu_vnni());
+    if (std::getenv("LLMCPU_TRACE")) {
+        std::fprintf(stderr, "llmcpu %s %s\n", kernel, use ? (needs_vnni ? "AVX-VNNI" : "AVX2-FMA") : "stock");
+        std::fflush(stderr);
+    }
+    return use;
+}
+
+extern "C" bool llmcpu_use_fold6() {
+    static const bool use = [] {
+        const auto * env = std::getenv("LLMCPU_FOLD6");
+        return env && std::atoi(env) == 1 && enabled("Q6_K_folded");
+    }();
+    return use;
+}
+
+static int tile_parameter(const char * key, int fallback, int minimum, int maximum, int multiple) {
+    const char * s = std::getenv(key);
+    const int x = s ? std::atoi(s) : -1;
+    return x >= minimum && x <= maximum && x%multiple == 0 ? x : fallback;
+}
+
+const llmcpu::Schedule * llmcpu::q4_schedule(int width, int rows, int tokens) {
+    static const int mode = [] {
+        const char * s = std::getenv("LLMCPU_Q4_TILES");
+        return s && std::atoi(s) && enabled("Q4_K_tiles") ? std::atoi(s)&3 : 0;
+    }();
+    if (!(mode & (tokens < 4 ? 2 : 1)) || width < 256 || width%256 || rows < 8 || tokens < 1)
+        return nullptr;
+    static const Schedule plan = [] {
+        Schedule q = {tile_parameter("LLMCPU_Q4_TILE_ROWS",64,8,1024,8),
+                        tile_parameter("LLMCPU_Q4_TILE_TOKENS",96,4,2048,4),
+                        tile_parameter("LLMCPU_Q4_TILE_TAIL",2,0,16,1)};
+        if (std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu 2D Q4_K AVX-VNNI %dx%d tail %d\n",q.rows,q.tokens,q.tail);
+        return q;
+    }();
+    return &plan;
+}
+
+const llmcpu::Schedule * llmcpu::q8_schedule(int width, int rows, int tokens) {
+    static const int mode = [] {
+        const char * value = std::getenv("LLMCPU_Q8_TILES");
+        const int plan = value ? std::atoi(value) : 0;
+        return (plan == 1 || plan == 2) && enabled("Q8_0_tiles") ? plan : 0;
+    }();
+    if (!mode || width < 32 || width > 8192 || width%32 ||
+        rows < 8 || rows > 524288 || rows%4 || tokens < 8 || tokens > 8192) return nullptr;
+    if (mode == 2) {
+        const Schedule * plan = q8_by_shape(width, rows, tokens);
+        if (plan) {
+            static const bool traced = [] {
+                if (std::getenv("LLMCPU_TRACE"))
+                    std::fprintf(stderr,"llmcpu 2D Q8_0 AVX-VNNI shape\n");
+                return true;
+            }();
+            (void)traced;
+        }
+        return plan;
+    }
+    static const Schedule plan = [] {
+        Schedule q = {tile_parameter("LLMCPU_Q8_TILE_ROWS",64,8,1024,8),
+                      tile_parameter("LLMCPU_Q8_TILE_TOKENS",32,8,64,4),
+                      tile_parameter("LLMCPU_Q8_TILE_TAIL",2,0,16,1)};
+        if (std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu 2D Q8_0 AVX-VNNI %dx%d tail %d\n",q.rows,q.tokens,q.tail);
+        return q;
+    }();
+    return &plan;
+}
+
+extern "C" bool llmcpu_parallel_unary(int64_t count) {
+    static const int mode = [] {
+        const char * stock = std::getenv("LLMCPU_STOCK");
+        if (!stock || std::strcmp(stock, "0")) return 0;
+        const char * option = std::getenv("LLMCPU_UNARY");
+        return option ? std::atoi(option) : 2;
+    }();
+    if (mode != 1 && (mode != 2 || count < 131072)) return false;
+    static const bool traced = [] {
+        if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr, "llmcpu parallel unary\n");
+        return true;
+    }();
+    (void)traced;
+    return true;
+}
+
+extern "C" bool llmcpu_use_f32() {
+    static const bool use = !std::getenv("LLMCPU_NO_F32") && enabled("F32", false);
+    return use;
+}
+
+extern "C" bool llmcpu_use_bf16() {
+    static const bool use = !std::getenv("LLMCPU_NO_BF16") && enabled("BF16", false);
+    return use;
+}
+
+extern "C" bool llmcpu_use_routed() {
+    static const bool use = !std::getenv("LLMCPU_NO_PAIRS") && enabled("Q4_K_expert_pair");
+    return use;
+}
+
+// ggml also builds without the model loader (e.g. the kernel tests).
+// The loader installs its read-ahead hook only for mapped expert weights.
+static std::atomic<llmcpu_hint_fn> hint_fn{nullptr};
+extern "C" void llmcpu_set_hint(llmcpu_hint_fn fn) {
+    hint_fn.store(fn, std::memory_order_release);
+}
+extern "C" void llmcpu_hint(const ggml_tensor * t, const int64_t * counts, int experts) {
+    if (auto fn = hint_fn.load(std::memory_order_acquire)) fn(t, counts, experts);
+}
+
+extern "C" int llmcpu_batch_min() {
+    static const int threshold = [] {
+        const char * env = std::getenv("LLMCPU_BATCH_MIN");
+        const int n = env ? std::atoi(env) : 2;
+        return n >= 2 && n <= 65536 ? n : 2;
+    }();
+    return threshold;
+}
+
+static thread_local llmcpu_verify_range verifying;
+
+extern "C" llmcpu_verify_range llmcpu_get_verify() { return verifying; }
+extern "C" void llmcpu_set_verify(llmcpu_verify_range range) { verifying = range; }
+
+extern "C" int llmcpu_verification_mode() {
+    static const int selected = [] {
+        const auto * env = std::getenv("LLMCPU_STABLE");
+        const auto * stock = std::getenv("LLMCPU_STOCK");
+        const int mask = env && stock && !std::strcmp(stock, "0") ? std::atoi(env) : 0;
+        if (mask && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr, "llmcpu verification order %d\n", mask);
+        return mask;
+    }();
+    return selected;
+}
+
+extern "C" bool llmcpu_stable(int64_t tokens, int kind) {
+    return (kind & verifying.flags) && tokens == verifying.tokens && tokens >= 2 && tokens <= LLMCPU_VERIFY_LIMIT;
+}
+
+extern "C" bool llmcpu_verify_pool(int tokens, int decode_threads, int prompt_threads) {
+    static const int minimum = [] {
+        const char * env = std::getenv("LLMCPU_VERIFY_BATCH");
+        const int n = env ? std::atoi(env) : 0;
+        return n >= 2 && n <= LLMCPU_VERIFY_LIMIT ? n : LLMCPU_VERIFY_LIMIT+1;
+    }();
+    if (tokens < minimum || tokens > LLMCPU_VERIFY_LIMIT || decode_threads < 1 || prompt_threads <= decode_threads)
+        return false;
+    static const bool logged = [=] {
+        if (std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr, "llmcpu verification pool %d workers, %d KV splits from %d tokens\n",
+                         prompt_threads, decode_threads, minimum);
+        return true;
+    }();
+    (void) logged;
+    return true;
+}
+
+extern "C" bool llmcpu_private_kv(int tokens) {
+    static const int threshold = [] {
+        const auto * value = std::getenv("LLMCPU_PRIVATE_KV");
+        const int n = value ? std::atoi(value) : 0;
+        return n >= 2 && n <= LLMCPU_VERIFY_LIMIT ? n : LLMCPU_VERIFY_LIMIT+1;
+    }();
+    if (tokens < threshold) return false;
+    static const bool logged = [] {
+        if (std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr, "llmcpu private KV reduction from %d tokens\n",threshold);
+        return true;
+    }();
+    (void) logged;
+    return true;
+}
+
+extern "C" int llmcpu_route_size(int64_t tokens) {
+    static const int grain = [] {
+        const char * env = std::getenv("LLMCPU_ROUTE_ROWS");
+        const int rows = env ? std::atoi(env) : 0;
+        return rows >= 8 && rows <= 1024 && rows % 8 == 0 && enabled("expert_tasks") ? rows : 0;
+    }();
+    static const bool split_decode = std::getenv("LLMCPU_SPLIT_DECODE") != nullptr;
+    return tokens >= llmcpu_batch_min() || split_decode || (verifying.kv_splits && llmcpu_stable(tokens,1)) ? grain : 0;
+}
+
+extern "C" bool llmcpu_balance_experts() {
+    static const bool active = std::getenv("LLMCPU_ROUTE_BALANCE") && enabled("expert_buckets");
+    return active;
+}
+
+extern "C" int llmcpu_route_slab() {
+    static const int slab = [] {
+        const char * env = std::getenv("LLMCPU_ROUTE_SLAB");
+        const int rows = env ? std::atoi(env) : 0;
+        return rows >= 8 && rows <= 256 && rows % 8 == 0 ? rows : 0;
+    }();
+    return slab;
+}
+
+extern "C" bool llmcpu_use_route3() {
+    static const bool active = !std::getenv("LLMCPU_NO_ROUTE3") && enabled("Q4_K_expert_triple");
+    return active;
+}
+
+extern "C" bool llmcpu_use_route4() {
+    static const bool active = !std::getenv("LLMCPU_NO_ROUTE4") && enabled("Q4_K_expert_quad");
+    return active;
+}
+
+extern "C" bool llmcpu_use_min4() {
+    static const bool active = std::getenv("LLMCPU_MIN4") && enabled("Q4_K_folded_min");
+    return active;
+}
+
+extern "C" bool llmcpu_use_pairs(ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count) {
+    if (type == GGML_TYPE_Q6_K && count > 1 && width > 0 && width <= INT32_MAX &&
+        width % QK_K == 0 && rows > 0) {
+        static const bool use = !std::getenv("LLMCPU_NO_PAIRS") && !std::getenv("LLMCPU_NO_Q6_PAIR")
+                                && enabled("Q6_K_pair");
+        return use;
+    }
+    if ((type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0) || count < 1 || rows < 4 ||
+        rows % 4 || width <= 0 || width % 32 || width > INT32_MAX || stride > INT32_MAX) return false;
+    static const bool use = !std::getenv("LLMCPU_NO_PAIRS") && enabled("32_value_rows");
+    return use;
+}
+
+// Gate the three prompt paths independently when tuning a particular CPU.
+extern "C" bool llmcpu_joint_enabled(int count) {
+    static const int mode = [] {
+        const char * env = std::getenv("LLMCPU_JOINT_BATCH");
+        return env ? std::atoi(env) : 0;
+    }();
+    return (mode & (count == 1 ? 1 : count <= 8 ? 2 : 4)) != 0;
+}
+
+// The caller checks CPU feature bits and groups only tokens routed to
+// the same expert. Reject an unencodable matrix or exceptional activation
+// before modifying the destination so the original kernel can run.
+extern "C" bool llmcpu_palette_product(const ggml_tensor * w, int64_t expert, int64_t first,
+                                        int64_t rows, const llmcpu_row * vector, int count) {
+    if (!w->extra || count < 1 || count > 32 ||
+        (w->type != GGML_TYPE_Q8_0 && w->type != GGML_TYPE_Q5_0) ||
+        expert < 0 || expert >= w->ne[2] ||
+        first < 0 || rows <= 0 || rows%4 || first > w->ne[1]-rows ||
+        w->ne[0] < 32 || w->ne[0]%32 || w->ne[0] > 8192) return false;
+    const auto & data = *static_cast<const llmcpu::PaletteData *>(w->extra);
+    if (data.owner != w || data.original != w->data) return false;
+    const int blocks = int(w->ne[0]/32);
+    const void * tables = data.joint ? static_cast<const void *>(data.joint+expert) : data.tables;
+    const int stride = blocks*(data.joint ? sizeof(llmcpu::JointBlock) : sizeof(llmcpu::PaletteBlock));
+    const auto * weights = data.records + (expert*w->ne[1]+first)*stride;
+    if (count > 1)
+        return data.joint && llmcpu_joint_panel(blocks,rows,count,weights,stride,tables,vector);
+    alignas(32) static thread_local unsigned char activation[256*96];
+    if (llmcpu_prepare32(blocks,activation,vector->input,128)) return false;
+    const auto fn = data.joint ? llmcpu_joint_four : llmcpu_palette_four;
+    for (int64_t r=0; r<rows; r+=4)
+        fn(blocks,vector->output+r,weights+stride*r,activation,stride,tables);
+    if (data.joint) {
+        static std::atomic<unsigned> seen{0};
+        const unsigned bit = w->type == GGML_TYPE_Q5_0 ? 1 : 2;
+        if (!(seen.load(std::memory_order_relaxed)&bit) && !(seen.fetch_or(bit)&bit) && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu joint %s palette decode\n",bit==1 ? "Q5_0" : "Q8_0");
+    }
+    if (w->type == GGML_TYPE_Q5_0) {
+        static const bool trace = [] {
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu exact Q5_0 palette decode\n");
+            return true;
+        }();
+        (void) trace;
+    } else {
+        static const bool trace = [] {
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu exact Q8_0 palette decode\n");
+            return true;
+        }();
+        (void) trace;
+    }
+    return true;
+}
+
+extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
+                              int64_t rows, const llmcpu_row * vectors, int count) {
+    if (type == GGML_TYPE_Q6_K) {
+        const auto blocks = int(width/QK_K);
+        int j = 0;
+        static const bool eight = std::getenv("LLMCPU_Q6_EIGHT") && enabled("Q6_K_eight");
+        if (eight && count == 8) {
+            const auto base = reinterpret_cast<uintptr_t>(vectors[0].input);
+            const auto step = reinterpret_cast<uintptr_t>(vectors[1].input) - base;
+            bool regular = step <= INT32_MAX && step >= blocks*sizeof(block_q8_K);
+            for (int n = 2; regular && n < 8; ++n)
+                regular = reinterpret_cast<uintptr_t>(vectors[n].input) == base + n*step;
+            if (regular) {
+                alignas(32) float out[64];
+                for (int64_t i=0; i<rows; ++i) {
+                    llmcpu_q6k_eight(blocks, out, weights + i*stride, vectors[0].input, int(step));
+                    for (int n=0; n<8; ++n) vectors[n].output[i] = out[n];
+                }
+                return;
+            }
+        }
+        static const bool quad = !std::getenv("LLMCPU_NO_Q6_QUAD") && enabled("Q6_K_quad");
+        for (; quad && j+3 < count; j += 4) {
+            for (int64_t i=0; i<rows; ++i) {
+                float out[4];
+                llmcpu_q6k_quad(blocks, out, weights + i*stride, vectors+j);
+                for (int x=0; x<4; ++x) vectors[j+x].output[i] = out[x];
+            }
+        }
+        for (; j+1 < count; j += 2) {
+            const auto & a = vectors[j];
+            const auto & b = vectors[j+1];
+            for (int64_t i = 0; i < rows; ++i)
+                llmcpu_q6k_pair(blocks, a.output+i, weights + i*stride, a.input, b.output+i, b.input);
+        }
+        if (j < count) {
+            for (int64_t i = 0; i < rows; ++i)
+                llmcpu_q6k(blocks, vectors[j].output+i, weights + i*stride, vectors[j].input);
+        }
+        return;
+    }
+    const bool q8 = type == GGML_TYPE_Q8_0;
+    const auto plain_pair = q8 ? llmcpu_q8x4_pair : llmcpu_q5x4_pair;
+    const auto single = q8 ? llmcpu_q8 : llmcpu_q5;
+    const auto offset_pair = q8 ? llmcpu_q8x4_offset_pair : llmcpu_q5x4_offset_pair;
+    const auto offset_one = q8 ? llmcpu_q8x4_offset : llmcpu_q5x4_offset;
+    const auto blocks = int(width/32);
+    // Bounded per-worker workspace. Prepare each activation once for the
+    // entire slab of neurons. No model-side expansion or extra disk data.
+    constexpr int max_blocks = 256;
+    alignas(32) static thread_local unsigned char packed[4][max_blocks*96];
+    static const bool use_offsets = !std::getenv("LLMCPU_NO_OFFSETS") && enabled("activation_offsets");
+    static const bool grouped = !std::getenv("LLMCPU_NO_GROUPS") && enabled("32_value_groups");
+    // For one column, streaming adjacent rows in memory order helps
+    // prefetch. Prepare the offsets once for the whole output strip.
+    // The Q8 activation code -128 needs the original vpsignb behavior.
+    if (count == 1 && use_offsets && rows >= 16 && rows <= INT32_MAX &&
+            blocks <= max_blocks && blocks%4 == 0 && stride == size_t(blocks)*(q8 ? 34 : 22)) {
+        static const int mode=[] {
+            const char * s=std::getenv("LLMCPU_STREAM_ROWS");
+            return s ? std::atoi(s) : 0;
+        }();
+        if ((mode & (q8 ? 1 : 2)) &&
+                !llmcpu_prepare32_mantissa(blocks,packed[0],vectors[0].input,q8 ? 128 : 16)) {
+            // Include the entire last cache line in the reservation. No
+            // lookahead crosses this worker's strip or an expert boundary.
+            const int tail = mode & 4 ? int((1664+stride-1)/stride) : int(rows);
+            const int front = std::max(0,int(rows)-tail);
+            if (front) {
+                (q8 ? llmcpu_stream8_ahead : llmcpu_stream5_ahead)(
+                    blocks,vectors[0].output,weights,packed[0],front);
+                static const bool ahead=enabled("row_prefetch");
+                (void)ahead;
+            }
+            (q8 ? llmcpu_stream8 : llmcpu_stream5)(blocks,vectors[0].output+front,
+                weights+size_t(front)*stride,packed[0],int(rows)-front);
+            if (q8) {
+                static const bool traced=enabled("Q8_0_stream");
+                (void)traced;
+            } else {
+                static const bool traced=enabled("Q5_0_stream");
+                (void)traced;
+            }
+            return;
+        }
+    }
+    // At wider K a two-row four-token kernel uses less input scratch
+    // and avoids re-reading input vectors for each output row.
+    const bool small = blocks <= (q8 ? 36 : 64);
+    if (grouped && use_offsets && count == 8 && small && rows >= 16 &&
+        !llmcpu_prepare8_mantissa(blocks, packed, vectors, q8 ? 128 : 16)) {
+        const auto fn = q8 ? llmcpu_q8_eight : llmcpu_q5_eight;
+        for (int64_t i=0; i<rows; ++i) {
+            float out[8];
+            fn(blocks, out, weights + i*stride, packed);
+            for (int j=0; j<8; ++j) vectors[j].output[i] = out[j];
+        }
+        return;
+    }
+    while (grouped && use_offsets && count >= 4 && blocks <= max_blocks && rows >= 16 &&
+           !llmcpu_prepare4_mantissa(blocks, packed, vectors, q8 ? 128 : 16)) {
+        const auto fn = q8 ? llmcpu_q8_four : llmcpu_q5_four;
+        for (int64_t i=0; i<rows; i+=2) {
+            float out[8];
+            fn(blocks, out, weights + i*stride, packed, int(stride));
+            for (int j=0; j<4; ++j) {
+                vectors[j].output[i] = out[j];
+                vectors[j].output[i+1] = out[j+4];
+            }
+        }
+        count -= 4;
+        vectors += 4;
+    }
+    static const bool triple = !std::getenv("LLMCPU_NO_THREE");
+    if (triple && grouped && use_offsets && count == 3 && blocks <= max_blocks && rows >= 16 &&
+        !llmcpu_prepare3(blocks, packed, vectors, q8 ? 128 : 16)) {
+        const auto fn = q8 ? llmcpu_q8_three : llmcpu_q5_three;
+        for (int64_t i=0; i<rows; i+=4) {
+            float out[12];
+            fn(blocks, out, weights + i*stride, packed, int(stride));
+            for (int j=0; j<3; ++j) std::memcpy(vectors[j].output+i, out+4*j, 16);
+        }
+        return;
+    }
+    auto prepare = [&](int slot, const void * src) {
+        return use_offsets && blocks <= max_blocks && rows >= 16 &&
+               !llmcpu_prepare32(blocks, packed[slot], src, q8 ? 128 : 16);
+    };
+    for (int j = 0; j+1 < count; j += 2) {
+        const bool ready = prepare(0, vectors[j].input) && prepare(1, vectors[j+1].input);
+        const auto kernel = ready ? offset_pair : plain_pair;
+        const void * a = ready ? static_cast<const void *>(packed[0]) : vectors[j].input;
+        const void * b = ready ? static_cast<const void *>(packed[1]) : vectors[j+1].input;
+        for (int64_t i = 0; i < rows; i += 4) {
+            float out[8];
+            kernel(blocks, out, weights + i*stride, a, int(stride), b);
+            std::memcpy(vectors[j].output + i, out, 16);
+            std::memcpy(vectors[j+1].output + i, out + 4, 16);
+        }
+    }
+    if (count % 2) {
+        const auto & v = vectors[count - 1];
+        // In a single-token pass each matrix is streamed from memory.
+        // Sequential rows win there. In a larger odd batch the slab is hot.
+        if (count > 1 && prepare(0, v.input)) {
+            for (int64_t i = 0; i < rows; i += 4)
+                offset_one(blocks, v.output+i, weights + i*stride, packed[0], int(stride), nullptr);
+        } else {
+            for (int64_t i = 0; i < rows; ++i)
+                single(blocks, v.output+i, weights + i*stride, v.input);
+        }
+    }
+}
+
+extern "C" void ggml_gemv_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void * w,
+                                        const void * a, int nr, int nc) {
+    static const bool use = enabled("Q4_K");
+    if (use && nr == 1 && nc > 0 && !(nc % 8) && n > 0 && !(n % QK_K)) {
+        // The graph owns the view. A separate head, LoRA or any buffer
+        // outside this mapping retains the original interleaved path.
+        if (const auto * view = verifying.records) {
+            const size_t at = uintptr_t(w)-uintptr_t(view->original);
+            const size_t bytes = size_t(n/QK_K)*(nc/8)*sizeof(block_q4_Kx8);
+            if (at < view->bytes && bytes <= view->bytes-at) {
+                static const bool shown = [] {
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu Q4_K records AVX-VNNI\n");
+                    return true;
+                }();
+                (void) shown;
+                const auto * records = static_cast<const uint8_t *>(view->packed);
+                llmcpu_q4k_records(n/QK_K,s,records+at,a,nc/8);
+                return;
+            }
+        }
+        llmcpu_q4k(n / QK_K, s, w, a, nc / 8);
+    } else {
+        stock_q4k(n, s, bs, w, a, nr, nc);
+    }
+}
+
+// For a single token the selected expert IDs already form a work list.
+// Keep each slot on a separate core, or let a small group split its rows.
+// A worker quantizes its own input into private scratch. There is no shared
+// quantization buffer, sorting, routing table or barrier inside this path.
+// Every worker must make the same decision before the first output store.
+extern "C" bool llmcpu_direct_experts(ggml_tensor * dst, int worker, int workers, bool repacked) {
+    const auto * w = dst->src[0];
+    const auto * x = dst->src[1];
+    const auto * ids = dst->src[2];
+    const bool raw = w->type == GGML_TYPE_Q8_0 || w->type == GGML_TYPE_Q5_0;
+    if (repacked ? w->type != GGML_TYPE_Q4_K : !raw) return false;
+    static const int packed_group = tile_parameter("LLMCPU_DIRECT_Q4",0,1,64,1);
+    static const int raw_group = tile_parameter("LLMCPU_DIRECT_RAW",0,1,64,1);
+    const int group = repacked ? packed_group : raw_group;
+    if (!group || workers % group || ids->ne[0] != workers || !ggml_is_vector(ids) ||
+        ids->type != GGML_TYPE_I32 || w->ne[2] < 1 || w->ne[2] > 256 || w->ne[3] != 1 ||
+        !ggml_is_matrix(x) || x->type != GGML_TYPE_F32 || (x->ne[1] != 1 && x->ne[1] != workers) ||
+        x->nb[0] != sizeof(float) || x->ne[0] != w->ne[0] || w->ne[0] <= 0 || w->ne[0] > 8192 ||
+        w->ne[0] % (repacked ? 256 : 32) || w->ne[1] <= 0 || w->ne[1] > INT32_MAX ||
+        w->ne[1] % (8*group) || w->nb[1] != ggml_row_size(w->type,w->ne[0]) ||
+        !ggml_is_matrix(dst) || dst->type != GGML_TYPE_F32 || dst->ne[0] != w->ne[1] ||
+        dst->ne[1] != workers || dst->nb[0] != sizeof(float)) return false;
+    const int width = int(w->ne[0]), nr = int(w->ne[1])/group, experts = int(w->ne[2]);
+    const int start = worker%group*nr;
+    if (raw && !llmcpu_use_pairs(w->type,width,w->nb[1],nr,1)) return false;
+    static const bool active = enabled("direct_experts");
+    if (!active) return false;
+    static const bool trace = std::getenv("LLMCPU_TRACE") != nullptr;
+    if (trace) {
+        if (repacked) {
+            static const int logged = std::fprintf(stderr,"llmcpu direct Q4_K expert group %d\n",group);
+            (void) logged;
+        } else {
+            static const int logged = std::fprintf(stderr,"llmcpu direct raw expert group %d\n",group);
+            (void) logged;
+        }
+    }
+    auto index_at = [&](int slot) {
+        int32_t index;
+        std::memcpy(&index, static_cast<const char *>(ids->data)+slot*ids->nb[0], sizeof index);
+        GGML_ASSERT(index >= -1 && index < experts);
+        return index;
+    };
+    if (worker == 0) {
+        if (const auto hint = hint_fn.load(std::memory_order_acquire)) {
+            int64_t counts[256]{};
+            for (int slot=0; slot<workers; ++slot) {
+                const int index = index_at(slot);
+                if (index >= 0) ++counts[index];
+            }
+            hint(w,counts,experts);
+        }
+    }
+    static_assert(32*sizeof(block_q8_K) >= 256*sizeof(block_q8_0));
+    alignas(64) static thread_local char input[32*sizeof(block_q8_K)];
+    const auto quantize = ggml_get_type_traits_cpu(repacked ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0)->from_float;
+    int cached = -1;
+    for (int slot=worker/group; slot<workers; slot+=workers/group) {
+        const int index = index_at(slot);
+        auto * out = reinterpret_cast<float *>(static_cast<char *>(dst->data)+slot*dst->nb[1])+start;
+        if (index < 0) {
+            std::memset(out,0,nr*sizeof(float));
+            continue;
+        }
+        const int column = x->ne[1] == 1 ? 0 : slot;
+        if (cached != column) {
+            const auto * source = static_cast<const char *>(x->data)+column*x->nb[1];
+            quantize(reinterpret_cast<const float *>(source),input,width);
+            cached = column;
+        }
+        const char * rows = static_cast<const char *>(w->data)+index*w->nb[2]+start*w->nb[1];
+        if (repacked) {
+            ggml_gemv_q4_K_8x8_q8_K(width,out,w->ne[1],rows,input,1,nr);
+        } else {
+            const llmcpu_row vec = {input,out};
+            if (!w->extra || !llmcpu_palette_product(w,index,start,nr,&vec,1))
+                llmcpu_pairs(w->type,width,rows,w->nb[1],nr,&vec,1);
+        }
+    }
+    return true;
+}
+
+// A bounded workspace, reused by dense and expert matmuls. The extra
+// bytes live only for this strip of rows. The model stays packed as usual.
+const llmcpu_header * llmcpu_prepare_headers(const void * weights, int blocks, int tiles, size_t stride,
+                                             int vectors, bool routed) {
+    static const int dense_min = [] {
+        auto s = std::getenv("LLMCPU_DENSE_HEADERS");
+        return s ? std::atoi(s) : 12;
+    }();
+    static const int expert_min = [] {
+        auto s = std::getenv("LLMCPU_EXPERT_HEADERS");
+        return s ? std::atoi(s) : 16;
+    }();
+    const int threshold = routed ? expert_min : dense_min;
+    constexpr int limit = 128;
+    if (threshold < 1 || vectors < threshold || tiles < 1 || blocks < 1 || blocks > limit/tiles ||
+        stride != sizeof(block_q4_K)*blocks) return nullptr;
+    if (routed) {
+        static const bool active = enabled("Q4_K_expert_headers");
+        if (!active) return nullptr;
+    } else {
+        static const bool active = enabled("Q4_K_dense_headers");
+        if (!active) return nullptr;
+    }
+    static thread_local llmcpu_header scratch[limit];
+    llmcpu_q4k_headers(blocks*tiles, scratch, weights);
+    return scratch;
+}
+
+extern "C" void ggml_gemm_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void * w,
+                                        const void * a, int nr, int nc) {
+    static const bool use = enabled("Q4_K_batch");
+    if (!use || nr <= 0 || nr % 4 || nc <= 0 || nc % 8 || n <= 0 || n % QK_K || bs > INT32_MAX) {
+        stock_q4k_batch(n, s, bs, w, a, nr, nc);
+        return;
+    }
+    const size_t blocks = n / QK_K;
+    struct alignas(32) workspace {
+        float partial[64];
+        const llmcpu_header * header;
+        alignas(32) float scales[64];
+    } scratch;
+    static_assert(offsetof(workspace, header) == 256 && offsetof(workspace, scales) == 288);
+    for (int col = 0; col < nc; col += 8) {
+        auto weights = static_cast<const block_q4_Kx8 *>(w) + col / 8 * blocks;
+        scratch.header = llmcpu_prepare_headers(weights, int(blocks), 1, blocks*sizeof(block_q4_K), nr, false);
+        const auto kernel = scratch.header ? llmcpu_q4k_quad_prepared : llmcpu_q4k_quad;
+        for (int row = 0; row < nr; row += 4) {
+            auto x = static_cast<const block_q8_Kx4 *>(a) + row / 4 * blocks;
+            kernel(int(blocks), s + row * bs + col, weights, x, int(bs), &scratch);
+        }
+    }
+}
+
+extern "C" void ggml_vec_dot_q6_K_q8_K(int n, float * s, size_t bs, const void * w, size_t bx,
+                                       const void * a, size_t by, int nrc) {
+    static const bool use = enabled("Q6_K");
+    if (use && nrc == 1 && n > 0 && !(n % QK_K)) {
+        llmcpu_q6k(n / QK_K, s, w, a);
+    } else {
+        stock_q6k(n, s, bs, w, bx, a, by, nrc);
+    }
+}
+
+extern "C" void ggml_vec_dot_q5_0_q8_0(int n, float * s, size_t bs, const void * w, size_t bx,
+                                       const void * a, size_t by, int nrc) {
+    static const bool use = enabled("Q5_0");
+    if (use && nrc == 1 && n > 0 && !(n % QK5_0)) {
+        llmcpu_q5(n / QK5_0, s, w, a);
+    } else {
+        stock_q5(n, s, bs, w, bx, a, by, nrc);
+    }
+}
+
+extern "C" void ggml_vec_dot_q8_0_q8_0(int n, float * s, size_t bs, const void * w, size_t bx,
+                                       const void * a, size_t by, int nrc) {
+    static const bool use = enabled("Q8_0");
+    if (use && nrc == 1 && n > 0 && !(n % QK8_0)) {
+        llmcpu_q8(n / QK8_0, s, w, a);
+    } else {
+        stock_q8(n, s, bs, w, bx, a, by, nrc);
+    }
+}

@@ -1,0 +1,96 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+namespace llmcpu {
+
+// One request only. All estimates affect suggestions, never acceptance.
+// Time is in microseconds. The priors approximate the observed shape on
+// the reference desktop, including the anchor and verification overhead.
+struct DraftBudget {
+    enum Model { off=0, qwen4=1, qwen38=2, inkling=3 };
+    static constexpr int limit=7;
+    struct Evidence {
+        int hits=0, seen=0;
+        void add(bool yes) { hits+=int(yes); ++seen; }
+        double estimate(double prior,double weight) const {
+            return (hits+weight*prior)/(seen+weight);
+        }
+    };
+    Model model=off;
+    std::array<Evidence,8> confidence{};
+    std::array<Evidence,limit> position{};
+    std::array<int,limit> buckets{};
+    double prefix=1., progress=1., scale=1., draft=0.;
+    int used=0, samples=0;
+
+    void reset(Model which) {
+        *this={};
+        model=which;
+        draft=which==inkling ? 18200. : which==qwen38 ? 6500. : 4900.;
+    }
+    void begin() {
+        prefix=progress=1.;
+        used=0;
+    }
+    double verification(int n) const {
+        // Anchor alone, then the anchor with 1..7 guesses. Four-input
+        // tiles mean marginal cost need not increase monotonically.
+        static constexpr int ms[3][8]={
+            {47,60,72,80,89,96,106,116},
+            {205,236,258,266,291,313,340,365},
+            {54,82,95,116,129,145,157,170}
+        };
+        return ms[model-1][n]*1000.;
+    }
+    double cost(int n) const {
+        // DSpark already paid for the block when scoring its first ID.
+        return scale*verification(n)+draft*(model==inkling ? 1 : n);
+    }
+    bool stop(double mass, int n, int minimum, int cap) {
+        if (model==off || n!=used+1 || n>limit || n<=0 || !(mass>=0 && mass<=1)) return false;
+        const int bucket=std::min(7,int(8*mass));
+        buckets[used++]=bucket;
+        const double calibrated=confidence[bucket].estimate(.025+.95*mass,8.);
+        prefix*=calibrated;
+        progress+=prefix;
+        if (n<minimum) return false;
+        cap=cap>0 ? std::min(cap,limit) : limit;
+        if (n>=cap) return true;
+
+        // Explore *all* longer lengths. One costly position may lead to
+        // a much cheaper tile boundary. Compare expected committed tokens
+        // per microsecond by cross multiplication, with no divide.
+        double next=prefix, reward=progress;
+        const double now=cost(n);
+        for (int j=n+1; j<=cap; ++j) {
+            const double base=position[j-1].estimate(.72-.022*(j-1),6.);
+            // Use the current margin as weak short-range evidence,
+            // tapering its contribution with distance.
+            const double alpha=.5/(j-n);
+            next*=base+alpha*(calibrated-base);
+            reward+=next;
+            if (reward*now>progress*cost(j)) return false;
+        }
+        return true;
+    }
+    void observe(int offered, int accepted, double draft_us, double target_us) {
+        if (model==off || offered<=0 || offered>used || accepted<0 || accepted>offered) return;
+        // After the first rejection, no later token was tested on its
+        // committed prefix. It is censored data, not a negative example.
+        for (int j=0; j<std::min(offered,accepted+1); ++j) {
+            confidence[buckets[j]].add(j<accepted);
+            position[j].add(j<accepted);
+        }
+        if (!(draft_us>0 && target_us>0) || !std::isfinite(draft_us) || !std::isfinite(target_us)) return;
+        const double gain=samples<3 ? .45 : .16;
+        const double per=draft_us/(model==inkling ? 1 : offered);
+        draft+=gain*(std::clamp(per,.4*draft,1.8*draft)-draft);
+        const double ratio=target_us/verification(offered);
+        scale+=gain*(std::clamp(ratio,.7*scale,1.3*scale)-scale);
+        ++samples;
+    }
+};
+
+} // namespace llmcpu

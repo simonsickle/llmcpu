@@ -1,0 +1,290 @@
+"""Interleave warm CPU requests in a balanced order and verify all output IDs."""
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import statistics
+import time
+from unittest.mock import patch
+
+from bench_desktop import LAYOUTS, ORIGINAL_LAYOUT, digest, summary, workload, evidence
+from check_lossless import (TILE_MODES, data_modes as matrix_modes, describe_layouts, kernel_env, layout_dispatch,
+                            schedule_options, storage)
+from local import ROOT, cpu_options, measure, resolve_model, running
+
+
+def cycle_length(variants):
+    """Williams design, with a second reversed square for odd counts."""
+    n = len(variants)
+    if n < 2 or len(set(variants)) != n:
+        raise ValueError("Use at least two distinct layouts")
+    return n*(1+n%2)
+
+
+def order(variants, trial):
+    """Balance position and the immediate predecessor within a round."""
+    n = len(variants)
+    trial %= cycle_length(variants)
+    offsets = ([0] + [j for i in range(1, 1+n//2) for j in (i, -i)])[:n]
+    if trial >= n:
+        offsets.reverse()
+    return [variants[(trial+i) % n] for i in offsets]
+
+
+VOCABULARY = ("subspace", "fit", "sign", "mixed", "sign-mixed", "affine", "affine-sign", "axis", "axis-sign", "lattice", "lattice-sign")
+
+
+def data_modes(data):
+    method = data.get("vocabulary")
+    if data.get("prefetch") and (data.get("model")!="qwen4" or not method):
+        raise ValueError("Q8_0 prefetch requires a Qwen4 vocabulary method")
+    if not method:
+        return matrix_modes(data)
+    if isinstance(method,list):
+        if (len(method)<2 or len(set(method))!=len(method) or any(m not in VOCABULARY for m in method)
+                or data.get("prefetch")):
+            raise ValueError("Choose distinct calibrated estimates and disable prefetch for the direct comparison")
+    elif method not in VOCABULARY:
+        raise ValueError("Unknown vocabulary method")
+    if any(data.get(key) for key in (
+            "q5","dense","combined","tiles","routed","diagonal","core_groups","panels","operators")):
+        raise ValueError("Compare vocabulary methods separately from matrix layouts")
+    if isinstance(method,list):
+        return ["cpu",*("cpu-"+m for m in method)]
+    modes=["cpu","cpu-"+method,"cpu-"+method+"-balanced"]
+    if data.get("prefetch"):
+        modes.append("cpu-"+method+"-prefetch")
+    return modes
+
+
+def vocabulary_evidence(method, kind, lines):
+    screened = kind != "cpu"
+    if ("llmcpu bounded greedy AVX-VNNI" in lines) != screened:
+        raise ValueError("Incorrect vocabulary baseline")
+    if ("llmcpu sparse Q8_0 AVX-VNNI" in lines) != kind.endswith("-prefetch"):
+        raise ValueError("Incorrect sparse vocabulary dispatch")
+    if ("llmcpu balanced vocabulary AVX2" in lines) != kind.endswith(("-balanced","-prefetch")):
+        raise ValueError("Incorrect vocabulary work partition")
+    if any(line.startswith("llmcpu screen check ") for line in lines):
+        raise ValueError("Shadow scoring in a timing run")
+    if screened:
+        if isinstance(method,list):
+            if kind[4:] not in method:
+                raise ValueError("Unrequested vocabulary method")
+            method=kind[4:]
+        evidence("cpu-"+method, lines)
+
+
+def validate(data):
+    variants = data_modes(data)
+    settings = data["sessions"]
+    n = data["rounds"]
+    if n < 1 or n % cycle_length(variants) or sorted(settings) != sorted(variants):
+        raise ValueError("Incomplete layout cycle")
+    for kind in variants:
+        item = settings[kind]
+        lines = item["evidence"]
+        if data.get("vocabulary"):
+            vocabulary_evidence(data["vocabulary"],kind,lines)
+            layout_dispatch("cpu",lines)
+        else:
+            longest = max((c["input_tokens"] for c in data["cases"]),default=0)
+            layout_dispatch(kind, lines, data.get("tiles"), data.get("panels"),longest)
+        if (data.get("tiled_prompt") and LAYOUTS.get(kind, ORIGINAL_LAYOUT)[2] in ("q8", "both") and
+                "llmcpu tiled Q8_0 prompt AVX-VNNI" not in lines):
+            raise ValueError("Missing packed Q8_0 prompt kernel")
+        if not item["checkpoints_disabled"] or any(item[key] != settings["cpu"][key]
+                for key in ("batch", "threads", "mask", "weights")):
+            raise ValueError("Unmatched CPU settings")
+    seen = set()
+    for case in data["cases"]:
+        key = case["input_tokens"], case["output_tokens"]
+        if (key in seen or key[0] < 1 or key[1] < 2 or len(case["trials"]) != n or
+                not re.fullmatch("[a-f0-9]{64}", case["input_sha256"])):
+            raise ValueError("Incomplete or duplicated comparison")
+        seen.add(key)
+        token_hash = case["trials"][0][0]["output_sha256"]
+        for i, trials in enumerate(case["trials"]):
+            if [t["variant"] for t in trials] != order(variants, i):
+                raise ValueError("Unbalanced launch order")
+            for t in trials:
+                raw = t["timings"]
+                if (not re.fullmatch("[a-f0-9]{64}", t["output_sha256"]) or t["output_sha256"] != token_hash
+                        or t["input_sha256"] != case["input_sha256"] or raw.get("cache_n", 0)
+                        or raw["prompt_n"] != key[0] or raw["predicted_n"] != key[1]
+                        or not 0 < t["ttft_s"] <= t["wall_s"] or raw["predicted_per_second"] <= 0
+                        or not 0 <= t["itl_median_ms"] <= t["itl_p95_ms"]
+                        or (t["visible_s"] is not None and not 0 <= t["visible_s"] <= t["wall_s"])):
+                    raise ValueError(f"Changed token stream or incomplete timing for {key} on {t['variant']}")
+    if not seen:
+        raise ValueError("No cases")
+
+
+def run(name, args):
+    model = resolve_model(name)
+    threads, mask = cpu_options(model, None, None)
+    data = dict(model=name, gguf=model.name, rounds=args.rounds, q5=args.q5, dense=args.dense,
+                combined=args.combined, tiles=args.tiles, routed=args.routed, diagonal=args.diagonal,
+                core_groups=args.core_groups, panels=args.panels, operators=args.operators,
+                tiled_prompt=args.dense and max(args.inputs) > 1,
+                vocabulary=args.vocabulary, prefetch=args.prefetch, sessions={}, cases=[])
+    variants = data_modes(data)
+    cycle = cycle_length(variants)
+    if args.rounds < cycle or args.rounds % cycle:
+        raise ValueError(f"Choose a multiple of {cycle} rounds for {name}")
+    with contextlib.ExitStack() as stack, patch.dict(os.environ):
+        clients = {}
+        for kind in variants:
+            upper, palette, dense = LAYOUTS.get(storage(kind), ORIGINAL_LAYOUT)
+            os.environ.update(kernel_env("cpu" if args.vocabulary else kind, args.tiles, args.panels))
+            screen = args.vocabulary if kind != "cpu" and args.vocabulary else False
+            if isinstance(screen,list):
+                screen = kind[4:]
+            clients[kind] = c = stack.enter_context(running(
+                model, "cpu", threads, 4096, bench=True, mask=mask, grouped=True,
+                screen_vocab=screen,
+                screen_balance="prefetch" if kind.endswith("-prefetch") else kind.endswith("-balanced"),
+                lossless_floats=upper, palette_experts=palette, dense_layout=dense))
+            data["sessions"][kind] = dict(weights=c.weights, threads=threads, mask=mask, batch=c.batch,
+                                          checkpoints_disabled=c.checkpoints_disabled)
+            print(f"{name} {kind} loaded", flush=True)
+        prompts = {}
+        for k in args.inputs:
+            sets = [workload(c, k) for c in clients.values()]
+            if any(p != sets[0] for p in sets[1:]):
+                raise ValueError("Tokenizers disagree")
+            prompts[k] = sets[0][0], digest(sets[0][1])
+        for c in clients.values():
+            measure(c, prompts[max(prompts)][0], 8, expected=max(prompts))
+        for k in args.inputs:
+            for steps in args.outputs:
+                prompt, sha = prompts[k]
+                case = dict(input_tokens=k, output_tokens=steps, input_sha256=sha, trials=[])
+                data["cases"].append(case)
+                for i in range(args.rounds):
+                    trials = []
+                    for kind in order(variants, i):
+                        t = measure(clients[kind], prompt, steps, expected=k)
+                        t.update(variant=kind, input_sha256=sha, output_sha256=digest(t.pop("tokens")))
+                        del t["text"]
+                        trials.append(t)
+                    case["trials"].append(trials)
+                    times = ", ".join(f"{t['variant']} {t['wall_s']:.3f}" for t in trials)
+                    print(f"{name} {k} -> {steps}, {i+1}: {times}", flush=True)
+    for kind, c in clients.items():
+        data["sessions"][kind]["evidence"] = list(dict.fromkeys(c.evidence))
+    return data
+
+
+def render(files):
+    records = [json.loads(file.read_text(encoding="utf-8")) for file in files]
+    if not records:
+        raise ValueError("Missing CPU layout measurements")
+    vocab = bool(records[0].get("vocabulary"))
+    if any(bool(data.get("vocabulary")) != vocab for data in records):
+        raise ValueError("Keep vocabulary tests separate from exact matrix comparisons")
+    title = "greedy vocabulary search" if vocab else "exact CPU layouts"
+    note = ("The CPU baseline computes every score. The screened variants share the same calibrated "
+            "estimates and bounds. Balanced uses AVX2 to list candidates in ascending row order and "
+            "splits the exact dot products evenly. Only the winning greedy tokens need to agree. "
+            "No shadow checks run inside these measurements." if vocab else
+            describe_layouts(k for data in records for k in data_modes(data)))
+    if any(isinstance(d.get("vocabulary"),list) for d in records):
+        if not all(isinstance(d.get("vocabulary"),list) for d in records):
+            raise ValueError("Keep comparisons across estimates separate from schedule changes")
+        note = ("The baseline computes every vocabulary score. Fit uses a three-bit estimate. "
+                "Sign adds a second check on uncertain rows. Axis and lattice use two-bit codes "
+                "with a shared direction. All winning greedy tokens must match in each round. "
+                "The timed servers do not run shadow scoring.")
+    if any(data.get("prefetch") for data in records):
+        note += " Prefetch adds a Q8_0 loop that issues memory hints two surviving rows in advance."
+    lines = [f"# Interleaved measurements of {title}", "",
+             "Each layout has a warm server. They share the original memory-mapped files and use the same "
+             "worker placement. Only one runs a request at a time. Every round uses the same text, "
+             "fixed output length, greedy decoding, and no reused prompt. Orders rotate so each layout "
+             "runs first, second and so on equally often. Within a cycle every layout follows each other "
+             "layout equally often.", "",
+             note, "",
+             "Timing columns are medians. The gap columns are the median and 95th percentile of client "
+             "token intervals within a request. Savings are the median of paired reductions in total time "
+             "relative to the uncompressed CPU layout in the same round. Wins count strictly faster finishes. "
+             "The trial range shows how much total time varied. Small differences may be noise.", ""]
+    for data in records:
+        validate(data)
+        name, n = data["model"], data["rounds"]
+        lines += [f"## {name}", ""]
+        for variant,session in data["sessions"].items():
+            for log in session["evidence"]:
+                check = re.fullmatch(r"llmcpu sigmoid check ready (\d+\.\d+) ms",log)
+                if check:
+                    lines += [f"The {variant} server checked all 285,212,672 gate inputs in {float(check[1]):.1f} ms "
+                              "before measurement.", ""]
+                gate = re.fullmatch(r"llmcpu gate index ready (\d+) exceptions (\d+\.\d+) ms",log)
+                if gate:
+                    lines += [f"The {variant} server built its 16 KiB tanh index in {float(gate[2]):.1f} ms "
+                              f"and tagged {int(gate[1]):,} exceptional magnitudes before measurement.", ""]
+                m = re.fullmatch(r"llmcpu repacked (\d+) Q4_K records, (\d+) bytes, (\S+) ms",log)
+                if m:
+                    lines += [f"The {variant} server allocated {int(m[2])/2**30:.2f} GiB of additional RAM "
+                              f"at startup and filled its decode copy in {float(m[3])/1000:.3f} seconds.", ""]
+        lines += [f"All {n} rounds per case produced identical token IDs across layouts. "
+                  "Launch, file preparation and warm-up are excluded.", "",
+                  "| Input → output | Layout | TTFT ms | Visible ms | Gap p50 ms | Gap p95 ms | Tokens/s | End s | Range s | Savings | Wins |",
+                  "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        for case in data["cases"]:
+            by = {k: [t for trial in case["trials"] for t in trial if t["variant"] == k]
+                  for k in data_modes(data)}
+            for kind, trials in by.items():
+                stats = summary(trials)
+                ends = [t["wall_s"] for t in trials]
+                visible = "—" if stats["visible_s"] is None else f"{stats['visible_s']*1000:.1f}"
+                pairs = [1-end/base["wall_s"] for end, base in zip(ends, by["cpu"], strict=True)]
+                saved = f"{statistics.median(pairs):+.2%}" if kind != "cpu" else "—"
+                wins = f"{sum(x > 0 for x in pairs)}/{n}" if kind != "cpu" else "—"
+                lines.append(f"| {case['input_tokens']} → {case['output_tokens']} | {kind} | "
+                             f"{stats['ttft_s']*1000:.1f} | {visible} | {stats['itl_median_ms']:.1f} | "
+                             f"{stats['itl_p95_ms']:.1f} | {stats['predicted_per_second']:.2f} | "
+                             f"{stats['wall_s']:.3f} | {min(ends):.3f}–{max(ends):.3f} | {saved} | {wins} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("models", nargs="+", choices=["inkling2", "qwen4", "qwen38"])
+    p.add_argument("--inputs", nargs="+", type=int, default=[32, 512])
+    p.add_argument("--outputs", nargs="+", type=int, default=[16, 128])
+    p.add_argument("--rounds", type=int, default=8)
+    schedule_options(p)
+    p.add_argument("--prefetch", action="store_true", help="Add sparse Q8_0 prefetch to the Qwen4 vocabulary comparison")
+    vocab = p.add_mutually_exclusive_group()
+    vocab.add_argument("--vocabulary", choices=VOCABULARY, help="Compare original, screened and balanced greedy searches")
+    vocab.add_argument("--compare-vocab", dest="vocabulary", nargs="+", choices=VOCABULARY,
+                       help="Compare the complete head directly with several different calibrated estimates")
+    p.add_argument("--diagonal", action="store_true", help="Pair neighboring Q5/Q8 rows inside each 8-row panel")
+    p.add_argument("--routed", action="store_true", help="Apply Inkling expert dictionaries to groups of tokens")
+    p.add_argument("--q5", action="store_true", help="Compare Inkling Q5_0 tables alone and in combination")
+    p.add_argument("--dense", action="store_true", help="Compare Qwen4 high-byte tables and Q8_0 tiles")
+    p.add_argument("--combined", action="store_true", help="Combine packed floats with BF16 or joint expert dictionaries")
+    p.add_argument("--tiles", choices=list(TILE_MODES), help="Test two-dimensional Q4_K scheduling on Qwen3.8")
+    p.add_argument("--out", type=Path, default=ROOT / "local-runs" / time.strftime("layouts-%Y%m%d-%H%M%S"))
+    p.add_argument("--report", type=Path)
+    args = p.parse_args()
+    if args.report:
+        args.report.write_text(render([args.out / f"{name}.json" for name in args.models]), encoding="utf-8")
+    else:
+        if (min(args.inputs) < 1 or min(args.outputs) < 2 or max(args.inputs)+max(8, max(args.outputs)) > 4096
+                or len(set(args.inputs)) != len(args.inputs) or len(set(args.outputs)) != len(args.outputs)):
+            p.error("Use distinct input and output lengths that fit within 4096 tokens.")
+        if "qwen38" in args.models and min(args.inputs) < 16:
+            p.error("Use at least 16 prompt tokens to test Qwen3.8 Q6_K tiles.")
+        args.out.mkdir(parents=True, exist_ok=True)
+        for name in args.models:
+            path = args.out / f"{name}.json"
+            if path.exists():
+                raise FileExistsError(path)
+            data = run(name, args)
+            path.write_text(json.dumps(data, indent=2)+"\n", encoding="utf-8")
+            validate(data)

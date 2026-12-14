@@ -1,0 +1,264 @@
+"""Check naturally stopped, held-out rewrites with and without target-verified proposals."""
+import argparse
+import ast
+import hashlib
+import json
+from pathlib import Path
+import re
+import statistics
+import time
+
+from bench_answers import normalized
+from bench_desktop import QUESTION
+from local import LOOKUP_DRAFTS, MODELS, ROOT, SUFFIX_MIN, chat, cpu_options, default_proposals, resolve_model, running
+from report_scenarios import evidence
+
+
+LONG_LIMITS = (63,127,255)
+LONG_ENGINES = [f"cpu-{kind}-{limit}" for kind in LOOKUP_DRAFTS if kind != "schema" for limit in LONG_LIMITS]
+
+
+def long_tasks():
+    # The same source permits two matched measurements. The second edit
+    # is deliberately far enough into the text to interrupt a long match.
+    source = """North basin survey, revision A
+The access road was open at sunrise. The crew found the survey marker beside the west gate and recorded its position in the field book. The spare measuring tape stayed in the truck.
+At the first crossing the staff gauge read 32 cm. Two fallen branches were resting on the rail. We took a photograph from the upstream side and marked the path on the paper map.
+The second station was dry. A small amount of water remained in the overflow channel, but the sample bottle could not be filled to the line. The crew left a flag at the highest water mark.
+On the bend below the old mill, the bank was firm and the current was slow. The first sample had a trace of fine material near the cap. We rinsed the bottle and collected a replacement from the middle of the channel.
+The east footbridge was closed for repairs. To reach the next gauge we followed the marked detour through the orchard and crossed at the new bridge. The detour added fourteen minutes to the walk.
+The bed at the final station was mostly sand with a narrow strip of coarse gravel along the south edge. The crew measured the width of the strip at three points and entered the results on the last page of the field book.
+At the equipment shed we rinsed the sampling pole, checked the seals and put the bottles in a cooler. The spare labels were placed in a dry bag beside the first aid kit.
+Before leaving we returned the gate key, signed the register and put the copies of the field sheets into the blue folder. The next visit is scheduled for Thursday."""
+    for case, edit in (("revision", ""), ("late", ' Also replace "coarse gravel" with "smooth pebbles".')):
+        prompt = ('Change "revision A" to "revision B" in the following report.' + edit +
+                  ' Return only the complete revised report. Preserve all other text, punctuation and line breaks.\n\n' + source)
+        expected = source.replace("revision A","revision B")
+        if edit:
+            expected = expected.replace("coarse gravel","smooth pebbles")
+        yield case,prompt,expected
+
+
+def tasks(long_spans=False):
+    if long_spans:
+        yield from long_tasks()
+        return
+    code = '''def summarize(records):
+    total = 0
+    count = 0
+    groups = {}
+    for entry in records:
+        if not entry.get("active"):
+            continue
+        key = entry.get("region", "unknown")
+        amount = entry.get("quantity", 0) * entry["price"]
+        if entry.get("refunded"):
+            amount = -amount
+        groups[key] = groups.get(key, 0) + amount
+        total += amount
+        count += 1
+    return {"total": total, "count": count, "groups": groups}
+
+
+def describe(records):
+    labels = []
+    for entry in records:
+        name = entry.get("name", "anonymous")
+        code = entry.get("region", "unknown")
+        labels.append(f"{code}: {name}")
+    return labels
+'''
+    yield ("rename", "Replace the identifier entry with record everywhere in this Python code. "
+           "Return just the complete rewritten code. Make no other changes.\n\n" + code,
+           code.replace("entry", "record"))
+    notes = "\n".join([
+        "On Monday the lake crew recorded 81 cm at the east dock. The log was stored in locker 15.",
+        "On Tuesday the lake crew recorded 76 cm at the east dock. The log was stored in locker 28.",
+        "Wednesday was foggy. The lake crew used the west pier instead and measured 73 cm.",
+        "On Thursday the lake crew returned to the east dock. A storm the night before left a broken sign.",
+        "The lake crew asked the city to replace the sign and to clear the path to the west pier.",
+        "On Friday the lake crew recorded 74 cm at the east dock. The log was stored in locker 9.",
+        "At the end of the week the lake crew compared every reading with the original paper log.",
+    ])
+    yield ("replace", 'Replace every occurrence of "lake crew" with "field team" in the following notes. '
+           "Preserve all other text and line breaks. Return just the revised notes.\n\n" + notes,
+           notes.replace("lake crew", "field team"))
+    code = "\n".join(f'def read_{field}(payload):\n    return payload.get("{field}", None)\n'
+                     for field in ("city", "zone", "ticket", "room", "office", "desk", "branch", "floor"))
+    yield ("patch", 'Change the default value for "room" to "lobby" and the default value for "floor" '
+           "to 1. Keep all other code unchanged. Return just the complete Python code.\n\n" + code,
+           code.replace('"room", None', '"room", "lobby"').replace('"floor", None', '"floor", 1'))
+
+    def row(i):
+        return f"Station {i} opens at minute {3*i+2} and closes at minute {3*i+4}."
+    yield ("schedule", "Continue the schedule with stations 8 through 17 inclusive. "
+           "Start 3 minutes after the previous station opens and close 2 minutes after opening. "
+           "Return only the ten new lines in exactly the same format.\n\n" +
+           "\n".join(row(i) for i in range(1, 8)), "\n".join(row(i) for i in range(8, 18)))
+
+
+def check(case, result, expected):
+    """Never run model-generated code. Compare its syntax tree with the reference."""
+    text = result["text"].strip()
+    if result["finish"] != "stop":
+        return False
+    fenced = re.fullmatch(r"\x60{3}(?:python|py|text)?\s*\n(.*?)\n\x60{3}", text, re.DOTALL | re.I)
+    if fenced:
+        text = fenced[1].strip()
+    if case in ("replace", "schedule", "revision", "late"):
+        return text.splitlines() == expected.strip().splitlines()
+    try:
+        return ast.dump(ast.parse(text)) == ast.dump(ast.parse(expected))
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+
+
+def run(name, variant, args):
+    answer_only = getattr(args, "answer_only", False)
+    if answer_only and name != "inkling2":
+        raise ValueError("Visible answer continuation requires Inkling 2.")
+    model = resolve_model(name)
+    backend, _, draft = variant.partition("-")
+    if variant in LONG_ENGINES:
+        draft, _, _ = draft.partition("-")
+    if draft == "hybrid-extend":
+        draft = "hybrid"
+    if draft == "auto":
+        draft = "dspark" if name == "inkling2" else "mtp"
+    count = int(variant.rsplit("-",1)[1]) if variant in LONG_ENGINES else default_proposals(model, draft)
+    threads, mask = (8, None) if backend == "cuda" else cpu_options(model, None, None)
+    data = []
+    with running(model, backend, threads, args.ctx, mask=mask, draft=draft or None, bench=True,
+                 draft_tokens=count, draft_min=SUFFIX_MIN, draft_extend=variant=="cpu-hybrid-extend", extra=["-lv", "4"]) as c:
+        warm = chat(c, [dict(role="user", content=QUESTION)], 512, display=False, cache=False)
+        if warm["finish"] != "stop" or normalized(warm["text"]) != "paris":
+            raise ValueError("Warm-up failed")
+        for rep in range(args.trials):
+            for case, prompt, expected in tasks(args.long_spans):
+                result = chat(c, [dict(role="user", content=prompt)], args.steps, display=False,
+                              cache=False, answer_only=answer_only, record_limit=True)
+                if result["timings"].get("cache_n", 0):
+                    raise RuntimeError("Unexpected prompt reuse")
+                passed = check(case, result, expected)
+                data.append(dict(case=case, trial=rep+1, passed=passed,
+                                 prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(), **result))
+                print(f"{name} {variant} {case} first {result['ttft_s']:.3f}s "
+                      f"end {result['wall_s']:.3f}s {'pass' if passed else 'FAIL'}", flush=True)
+    evidence(variant, c.evidence)
+    return dict(model=model.name, variant=variant, ctx=args.ctx, steps=args.steps, long_spans=args.long_spans,
+                answer_only=answer_only, threads=threads,
+                mask=mask, batch=c.batch, weights=c.weights, evidence=c.evidence,
+                draft_tokens=count if draft else None, draft_min=SUFFIX_MIN if draft else None,
+                trials=data)
+
+
+def report(folder, models, engines, long_spans=False, answer_only=False):
+    if answer_only and list(models) != ["inkling2"]:
+        raise ValueError("Visible answer continuation requires Inkling 2.")
+    description = ("These tasks use one survey report. Both change a revision letter in the title. "
+                   "The late edit also substitutes two words in the sixth paragraph. A long proposal "
+                   "that includes the old words can cost more to reject and replay. The number after "
+                   "an engine name sets the maximum number of proposed tokens. " if long_spans else
+                   "The client asks for a variable rename, a phrase replacement in field notes, two changed "
+                   "default values in Python and ten new schedule entries. ")
+    if answer_only:
+        description += ("In every run Inkling starts in a visible answer block containing one space. "
+                        "This can change the answer and the amount of computation the model does. ")
+    lines = ["# Time to complete a rewrite", "",
+             description + "All engines use full uncached chat prompts after a short warm-up. "
+             "Answers stop naturally up to the same token cap. The checker compares Python syntax trees "
+             "without executing the output. For prose it checks every line. A single outer Markdown fence "
+             "is allowed. The latency columns show medians, including unsuccessful attempts. "
+             "Matches count identical visible text and stop reason against the corresponding CPU trial. "
+             "Hidden tokens are excluded from that comparison and included in time to completion. "
+             "A response with no visible text at the output cap fails and leaves the visible median blank.", "",
+             "| Model | Task | Engine | Passed | Matches | Prompt tokens | Output tokens | First s | Visible s | End s | Tokens/s | Accepted / offered |",
+             "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for name in models:
+        runs = {}
+        for engine in engines:
+            r = json.loads((folder / f"{name}-{engine}.json").read_text(encoding="utf-8"))
+            evidence(engine, r["evidence"])
+            if (r["model"] != MODELS[name] or r["variant"] != engine or
+                    r.get("long_spans",False) != long_spans or r.get("answer_only",False) != answer_only or
+                    (engine in LONG_ENGINES and r["draft_tokens"] != int(engine.rsplit("-",1)[1]))):
+                raise ValueError("Wrong model, engine, task set or draft limit")
+            if {t["case"] for t in r["trials"]} != {c for c,_,_ in tasks(long_spans)}:
+                raise ValueError("Incomplete or mixed rewrite cases")
+            runs[engine] = r
+        for case, prompt, expected in tasks(long_spans):
+            control = [t for t in runs.get("cpu",{}).get("trials",[]) if t["case"] == case]
+            baseline = None
+            for engine, record in runs.items():
+                trials = [t for t in record["trials"] if t["case"] == case]
+                if not trials or [t["trial"] for t in trials] != list(range(1, len(trials)+1)):
+                    raise ValueError("Missing rewrite trial")
+                first = trials[0]["timings"]["prompt_n"]
+                spec = (first, len(trials), record["ctx"], record["steps"])
+                if baseline is not None and spec != baseline:
+                    raise ValueError("Different prompt sizes, settings or trial counts")
+                baseline = spec
+                for t in trials:
+                    times = t["timings"]
+                    if (t["passed"] != check(case, t, expected) or times.get("cache_n", 0) or
+                            t["prompt_sha256"] != hashlib.sha256(prompt.encode()).hexdigest() or
+                            times["prompt_n"] != first or times["predicted_n"] <= 0 or
+                            not 0 < t["ttft_s"] <= t["wall_s"] or
+                            (t["visible_s"] is None and (t["text"].strip() or t["finish"] != "length"
+                                or times["predicted_n"] != record["steps"])) or
+                            (t["visible_s"] is not None and (not t["text"].strip() or
+                                not t["ttft_s"] <= t["visible_s"] <= t["wall_s"])) or
+                            not 0 <= times.get("draft_n_accepted", 0) <= times.get("draft_n", 0)):
+                        raise ValueError("Invalid rewrite evidence")
+                passed = sum(t["passed"] for t in trials)
+                same = "—"
+                if engine != "cpu" and control:
+                    count = sum(a["text"] == b["text"] and a["finish"] == b["finish"]
+                                for a,b in zip(trials,control,strict=True))
+                    same = f"{count}/{len(trials)}"
+                outputs = statistics.median(t["timings"]["predicted_n"] for t in trials)
+                seconds = " | ".join("—" if any(t[key] is None for t in trials) else
+                                     f"{statistics.median(t[key] for t in trials):.3f}"
+                                     for key in ("ttft_s", "visible_s", "wall_s"))
+                rates = [t["timings"]["predicted_per_second"] for t in trials if t["timings"]["predicted_n"] > 1]
+                rate = f"{statistics.median(rates):.2f}" if rates else "—"
+                accepted = sum(t["timings"].get("draft_n_accepted", 0) for t in trials)
+                total = sum(t["timings"].get("draft_n", 0) for t in trials)
+                ratio = f"{accepted}/{total}" if total else "—"
+                lines.append(f"| {name} | {case} | {engine} | {passed}/{len(trials)} | {same} | {first} | "
+                             f"{outputs:g} | {seconds} | {rate} | {ratio} |")
+    return "\n".join(lines)+"\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("models", nargs="+", choices=list(MODELS))
+    parser.add_argument("--engines", nargs="+", default=["cpu", "cpu-suffix", "cpu-edit", "cuda"],
+                        choices=["stock", "cpu", "cpu-suffix", "cpu-edit", "cpu-splice", "cpu-consensus", "cpu-hybrid-extend", "cpu-auto", "cpu-hybrid", "cuda", "cuda-auto", *LONG_ENGINES])
+    parser.add_argument("--long-spans", action="store_true", help="Compare a long copy with a late second edit")
+    parser.add_argument("--answer-only", action="store_true", help="Use Inkling's visible answer continuation")
+    parser.add_argument("--ctx", type=int, default=4096)
+    parser.add_argument("--steps", type=int, default=1024)
+    parser.add_argument("--trials", type=int, default=1)
+    parser.add_argument("--out", type=Path, default=ROOT / "local-runs" / time.strftime("rewrite-%Y%m%d-%H%M%S"))
+    parser.add_argument("--report", type=Path, help="Validate a completed --out folder and render Markdown only")
+    args = parser.parse_args()
+    if args.answer_only and args.models != ["inkling2"]:
+        parser.error("--answer-only requires a separate Inkling 2 comparison.")
+    if args.report:
+        args.report.write_text(report(args.out, args.models, args.engines, args.long_spans, args.answer_only), encoding="utf-8")
+        return
+    if not 0 < args.steps <= args.ctx-768 or args.trials < 1:
+        parser.error("Use a positive trial count and leave at least 768 tokens for prompts.")
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name in args.models:
+        for engine in args.engines:
+            path = args.out / f"{name}-{engine}.json"
+            if path.exists():
+                raise FileExistsError(path)
+            record = run(name, engine, args)
+            path.write_text(json.dumps(record, indent=2)+"\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

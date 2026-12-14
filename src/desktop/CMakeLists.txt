@@ -1,0 +1,1005 @@
+cmake_minimum_required(VERSION 3.24)
+project(llmcpu_desktop LANGUAGES C CXX)
+
+# Build an isolated offline runtime. Do not change the user's LM Studio DLLs
+# or the source tree of the upstream project.
+get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+set(LLAMA "${ROOT}/.deps/llama.cpp" CACHE PATH "Pinned llama.cpp checkout")
+find_package(Git REQUIRED)
+execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${LLAMA}" rev-parse HEAD
+    OUTPUT_VARIABLE upstream OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE status)
+if(NOT status EQUAL 0 OR NOT upstream STREQUAL "88405c1afe4557e6e90e078650d94d61a3a568aa")
+    message(FATAL_ERROR "llmcpu needs a llama.cpp b13171 checkout at ${LLAMA}. See DESKTOP.md.")
+endif()
+set(LLAMA_BUILD_NUMBER 13171)
+string(SUBSTRING "${upstream}" 0 9 LLAMA_BUILD_COMMIT)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "")
+set(LLAMA_BUILD_COMMON ON CACHE BOOL "")
+set(LLAMA_BUILD_TOOLS ON CACHE BOOL "")
+set(LLAMA_BUILD_SERVER ON CACHE BOOL "")
+set(LLAMA_USE_PREBUILT_UI OFF CACHE BOOL "")
+set(LLAMA_OPENSSL OFF CACHE BOOL "")
+set(GGML_NATIVE OFF CACHE BOOL "")
+set(GGML_AVX2 ON CACHE BOOL "")
+set(GGML_FMA ON CACHE BOOL "")
+set(GGML_F16C ON CACHE BOOL "")
+set(GGML_OPENMP OFF CACHE BOOL "")
+set(GGML_CPU_REPACK ON CACHE BOOL "")
+set(GGML_LLAMAFILE ON CACHE BOOL "")
+add_subdirectory("${LLAMA}" llama EXCLUDE_FROM_ALL)
+
+# Fail closed if a future change would silently disable a hook or apply
+# it to two loops. All replacements target private build-tree copies.
+function(replace_once var marker replacement)
+    string(FIND "${${var}}" "${marker}" first)
+    string(FIND "${${var}}" "${marker}" last REVERSE)
+    if(first EQUAL -1 OR NOT first EQUAL last)
+        message(FATAL_ERROR "Expected one '${marker}' in ${var}. Check the pinned llama.cpp revision.")
+    endif()
+    string(REPLACE "${marker}" "${replacement}" value "${${var}}")
+    set(${var} "${value}" PARENT_SCOPE)
+endfunction()
+
+# Rename definitions only in their original translation units, leaving all
+# callers and upstream files untouched. Both kernels have C linkage.
+set(CPU "${LLAMA}/ggml/src/ggml-cpu")
+set_source_files_properties("${CPU}/arch/x86/repack.cpp" TARGET_DIRECTORY ggml-cpu
+    PROPERTIES COMPILE_DEFINITIONS "ggml_gemv_q4_K_8x8_q8_K=stock_q4k;ggml_gemm_q4_K_8x8_q8_K=stock_q4k_batch")
+set_source_files_properties("${CPU}/arch/x86/quants.c" TARGET_DIRECTORY ggml-cpu
+    PROPERTIES COMPILE_DEFINITIONS "ggml_vec_dot_q6_K_q8_K=stock_q6k;ggml_vec_dot_q5_0_q8_0=stock_q5;ggml_vec_dot_q8_0_q8_0=stock_q8")
+set(ASM_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kquants.S")
+if(WIN32)
+    # Use the Clang integrated assembler for COFF, MSVC for C/C++.
+    find_program(ZIG zig HINTS "${ROOT}/.venv-win/Lib/site-packages/ziglang" REQUIRED)
+    set(OBJ "${CMAKE_CURRENT_BINARY_DIR}/kquants.obj")
+    add_custom_command(OUTPUT "${OBJ}"
+        COMMAND "${ZIG}" cc -target x86_64-windows-msvc -c "${ASM_SOURCE}" -o "${OBJ}"
+        DEPENDS "${ASM_SOURCE}" VERBATIM)
+    add_custom_target(kquants DEPENDS "${OBJ}")
+    add_dependencies(ggml-cpu kquants)
+    set_source_files_properties("${OBJ}" TARGET_DIRECTORY ggml-cpu
+        PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+    target_sources(ggml-cpu PRIVATE "${OBJ}")
+else()
+    enable_language(ASM)
+    target_sources(ggml-cpu PRIVATE "${ASM_SOURCE}")
+endif()
+target_sources(ggml-cpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/matrix.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hyper.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/topk.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/qsa.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/delta.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/upper.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/depth.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/conv.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/structured_rows.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/gate.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/rms.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/controller.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/dense_layout.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/fold6.cpp")
+
+# Use the same eligibility checks, activation quantizer, barrier and
+# per-worker temporary storage as the upstream tiled Q6_K prompt driver.
+set(TILED "${CPU}/tiled/tiled.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TILED}")
+file(READ "${TILED}" TILED_TEXT)
+replace_once(TILED_TEXT "while (current_chunk < nchunk0 * nchunk1) {" [=[
+    if (src0->type == GGML_TYPE_Q6_K && llmcpu_tiled6(params, dst, ws, sizeof(*ws))) return;
+    while (current_chunk < nchunk0 * nchunk1) {
+]=])
+set(PRIVATE_TILED "${CMAKE_CURRENT_BINARY_DIR}/desktop-tiled.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_TILED}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n@TILED_TEXT@" @ONLY)
+set_source_files_properties("${TILED}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)
+set_source_files_properties("${PRIVATE_TILED}" TARGET_DIRECTORY ggml-cpu
+    PROPERTIES INCLUDE_DIRECTORIES "${CPU}/tiled")
+target_sources(ggml-cpu PRIVATE "${PRIVATE_TILED}")
+
+# A single very wide activation row otherwise runs on one worker, even
+# for a vocabulary of 200k entries. Keep the original scalar operations
+# and divide contiguous FP32 spans on cache-line boundaries.
+set(UNARY "${CPU}/unary-ops.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${UNARY}")
+file(READ "${UNARY}" UNARY_TEXT)
+replace_once(UNARY_TEXT "static void apply_unary_op(const ggml_compute_params * params, ggml_tensor * dst) {" [=[
+static void apply_unary_op(const ggml_compute_params * params, ggml_tensor * dst) {
+    if constexpr (op == op_tanh || op == op_sigmoid || op == op_exp || op == op_softplus || op == op_log) {
+        const auto * input = dst->src[0];
+        const int64_t count = ggml_nelements(input);
+        if (params->nth > 1 && count >= 1024 && count <= INT32_MAX && ggml_nrows(input) < params->nth*4 &&
+            input->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
+            ggml_are_same_shape(input, dst) && ggml_is_contiguous(input) && ggml_is_contiguous(dst) &&
+            llmcpu_parallel_unary(count)) {
+            const int64_t chunk = (count + 16*params->nth - 1)/(16*params->nth)*16;
+            const int64_t begin = params->ith*chunk;
+            if (begin < count) {
+                vec_unary_op<op>(std::min(chunk, count-begin), static_cast<float *>(dst->data)+begin,
+                                 static_cast<const float *>(input->data)+begin);
+            }
+            return;
+        }
+    }
+]=])
+set(PRIVATE_UNARY "${CMAKE_CURRENT_BINARY_DIR}/desktop-unary.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_UNARY}" CONTENT "#include <algorithm>\n#include <cstdint>\nextern \"C\" bool llmcpu_parallel_unary(int64_t);\n@UNARY_TEXT@" @ONLY)
+set_source_files_properties("${UNARY}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(ggml-cpu PRIVATE "${PRIVATE_UNARY}")
+
+# The matmul path can preserve single-vector rounding while still
+# reusing each weight. Attention must preserve its reduction tree too.
+set(OPS "${CPU}/ops.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${OPS}")
+file(READ "${OPS}" OPS_TEXT)
+replace_once(OPS_TEXT [=[        for (int64_t j = 0; j < ne00; j++) {
+            tmp[j] = j;
+        }
+
+        std::partial_sort(tmp, tmp + top_k, tmp + ne00, cmp_top_k{src_data});]=] [=[        if (!params->use_ref && dst->op_params[0] == llmcpu::qsa::full_set &&
+                ne00 == top_k && ne00 <= INT32_MAX) {
+            llmcpu::qsa::natural((int32_t *)((char *) dst->data + i*nb1),top_k);
+            continue;
+        }
+        if (!params->use_ref && nb00 == sizeof(float) &&
+                llmcpu_top_backend(src_data,ne00,top_k,(int32_t *)((char *) dst->data + i*nb1))) continue;
+
+        for (int64_t j = 0; j < ne00; j++) {
+            tmp[j] = j;
+        }
+
+        std::partial_sort(tmp, tmp + top_k, tmp + ne00, cmp_top_k{src_data});]=])
+replace_once(OPS_TEXT [=[    memcpy(&eps, dst_rms_norm->op_params, sizeof(float));
+    GGML_ASSERT(eps >= 0.0f);
+
+    // TODO: optimize
+    for (int64_t i03 = 0; i03 < ne03; i03++) {]=] [=[    memcpy(&eps, dst_rms_norm->op_params, sizeof(float));
+    GGML_ASSERT(eps >= 0.0f);
+    if (llmcpu_rms(params, src0, src1, dst, eps)) return;
+
+    for (int64_t i03 = 0; i03 < ne03; i03++) {]=])
+replace_once(OPS_TEXT [=[    for (int s = 0; s < n_stream; ++s) {
+        for (int t = 0; t < n_tokens; ++t) {
+            const float       *   w_row =]=] [=[    if (!params->use_ref && dst->op_params[0]==llmcpu::qsa::mask_only &&
+            llmcpu::qsa::support(dst,ir0,ir1)) return;
+    for (int s = 0; s < n_stream; ++s) {
+        for (int t = 0; t < n_tokens; ++t) {
+            const float       *   w_row =]=])
+replace_once(OPS_TEXT "static void ggml_compute_forward_flash_attn_ext_tiled("
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/grouped_attention.inc\"\nstatic void ggml_compute_forward_flash_attn_ext_tiled(")
+replace_once(OPS_TEXT [=[            for (int64_t q_head = 0; q_head < neq2; q_head++) {
+                ggml_compute_forward_flash_attn_ext_f16_one_chunk(
+                    params, dst, q_head, q_head + 1, ic_start, ic_end,
+                    chunk_partials, partial_stride);
+            }]=] [=[            llmcpu_kv_chunk(params, dst, ic_start, ic_end, chunk_partials, partial_stride,
+                             llmcpu_grouped_kv_requested());]=])
+replace_once(OPS_TEXT "if (use_split_kv_path) {"
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/attention.inc\"\n    if (use_split_kv_path) {")
+replace_once(OPS_TEXT "bool use_tiled = !use_ref &&"
+    "bool use_tiled = !use_ref && !llmcpu_stable(neq1, 8) &&")
+set(PRIVATE_OPS "${CMAKE_CURRENT_BINARY_DIR}/desktop-ops.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_OPS}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rms.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/topk.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/qsa.hpp\"\n@OPS_TEXT@" @ONLY)
+set_source_files_properties("${OPS}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(ggml-cpu PRIVATE "${PRIVATE_OPS}")
+
+# Reuse the upstream expert router, activation quantizer and row mapping.
+# The x86 Q4_K path currently visits every token with a separate GEMV.
+set(REPACK "${CPU}/repack.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPACK}")
+file(READ "${REPACK}" REPACK_TEXT)
+# Verification can reuse a tile while keeping each vector's individual
+# quantization and GEMV reduction order. Address the original output rows.
+replace_once(REPACK_TEXT "for (int64_t i11 = ith * 4; i11 < ne11 - ne11 % 4; i11 += nth * 4) {" [=[
+            const bool by_row = NB_COLS == 8 && INTER_SIZE == 8 &&
+                                src0->type == GGML_TYPE_Q4_K && llmcpu_stable(ne11, 1);
+            for (int64_t i11 = ith * 4; !by_row && i11 < ne11 - ne11 % 4; i11 += nth * 4) {
+]=])
+replace_once(REPACK_TEXT "const int64_t i11_processed = ne11 - ne11 % 4;"
+    "const int64_t i11_processed = by_row ? 0 : ne11 - ne11 % 4;")
+replace_once(REPACK_TEXT "if (nrows > 3) {" [=[
+        const bool by_row = NB_COLS == 8 && INTER_SIZE == 8 &&
+                            src0->type == GGML_TYPE_Q4_K && llmcpu_stable(ne11, 1);
+        int done = int(nrows - nrows % 4);
+        if (by_row) {
+            struct Row { int i1, i2; } inputs[LLMCPU_VERIFY_LIMIT];
+            GGML_ASSERT(nrows <= LLMCPU_VERIFY_LIMIT);
+            for (int i=0; i<nrows; ++i) inputs[i] = {0, i};
+            done = llmcpu_routed(inputs, nrows, ne00, src0_start, src0_end, src0_ptr, nb01, src1_ptr,
+                                  1, 0, src1_col_stride, dst_ptr, 0, nb1);
+        } else if (nrows > 3) {
+]=])
+replace_once(REPACK_TEXT "for (int iter = nrows - (nrows % 4); iter < nrows; iter++) {"
+    "for (int iter = done; iter < nrows; iter++) {")
+replace_once(REPACK_TEXT "for (int64_t i12 = 0; i12 < ne12; ++i12) {" [=[
+        if (ne12 == 1 && NB_COLS == 8 && INTER_SIZE == 8 && !params->use_ref &&
+                llmcpu_direct_experts(dst, ith, nth, true)) return;
+        const int llmcpu_grain = NB_COLS == 8 && INTER_SIZE == 8 && src0->type == GGML_TYPE_Q4_K &&
+                                 ne01 <= INT32_MAX && ne01*n_as <= INT32_MAX ? llmcpu_route_size(ne12) : 0;
+        if (llmcpu_grain && ith == 0) ggml_threadpool_chunk_set(params->threadpool, nth);
+        if (llmcpu_grain && ne11 == 1) {
+            for (int64_t token = ith; token < ne12; token += nth)
+                from_float((float *)((char *)src1->data + token*nb12), wdata + token*nbw2, ne10);
+        } else for (int64_t i12 = 0; i12 < ne12; ++i12) {
+]=])
+replace_once(REPACK_TEXT "// compute each matrix multiplication in sequence"
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/route_tasks.inc\"")
+replace_once(REPACK_TEXT "matrix_row_counts[i02] += 1;\n                }\n            }\n        }"
+    "matrix_row_counts[i02] += 1;\n                }\n            }\n            llmcpu_hint(src0, matrix_row_counts, n_as);\n        }")
+replace_once(REPACK_TEXT "for (int ir1 = 0; ir1 < nr1; ir1++) {" [=[
+            int ir1 = 0;
+            if (NB_COLS == 8 && INTER_SIZE == 8 && src0->type == GGML_TYPE_Q4_K && nr1 >= 2) {
+                ir1 = llmcpu_routed(&MMID_MATRIX_ROW(cur_a, 0), nr1, ne00, src0_cur_start, src0_cur_end,
+                                    src0_cur, nb01, wdata, ne11, nbw1, nbw2, dst->data, nb1, nb2);
+            }
+            for (; ir1 < nr1; ++ir1) {
+]=])
+# Long Q4_K prompts can overrun L2 just rereading the quantized inputs.
+# Tile both dimensions after the quantizer's original barrier. Do not cut a
+# four-token interleaved input group or use this path on batched experts.
+replace_once(REPACK_TEXT "while (current_chunk < nchunk0 * nchunk1) {" [=[
+        if (NB_COLS == 8 && INTER_SIZE == 8 && !disable_chunking && ne12 == 1 &&
+                src0->type == GGML_TYPE_Q4_K && ne00 <= 1048576 && ne01 <= 1048576 &&
+                ne11 <= 32768 && ne01 % 8 == 0 && !llmcpu_stable(ne11, 1)) {
+            if (const auto * config = llmcpu::q4_schedule(int(ne00),int(ne01),int(ne11))) {
+                const llmcpu::MatrixPlan plan(int(ne01),int(ne11),8,config->rows,config->tokens,nth,config->tail);
+                while (current_chunk < plan.jobs) {
+                    const auto r = plan[current_chunk];
+                    forward_mul_mat_one_chunk(params, dst, r.row, r.row+r.rows, r.col, r.col+r.cols);
+                    current_chunk = ggml_threadpool_chunk_add(params->threadpool,1);
+                }
+                return;
+            }
+        }
+        while (current_chunk < nchunk0 * nchunk1) {
+]=])
+set(PRIVATE_REPACK "${CMAKE_CURRENT_BINARY_DIR}/desktop-repack.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_REPACK}" CONTENT "#include \"@CMAKE_CURRENT_SOURCE_DIR@/rows.h\"\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/routes.hpp\"\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/tiles.hpp\"\n@REPACK_TEXT@" @ONLY)
+set_source_files_properties("${REPACK}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(ggml-cpu PRIVATE "${PRIVATE_REPACK}")
+
+set(MATMUL "${CPU}/ggml-cpu.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MATMUL}")
+file(READ "${MATMUL}" MATMUL_TEXT)
+# The generic Q6_K tiled kernel takes over at eight inputs and changes
+# the sum order. Keep normal tiling for prompts, but let verification
+# share the same row-major integer dot products as one-token decoding.
+replace_once(MATMUL_TEXT "if (ggml_compute_forward_mul_mat_tiled(params, dst))"
+    "if (!llmcpu_stable(src1->ne[1], 1) && ggml_compute_forward_mul_mat_tiled(params, dst))")
+replace_once(MATMUL_TEXT "if (ggml_compute_forward_mul_mat_id_tiled(params, dst,"
+    "if (!llmcpu_stable(ne12, 1) && ggml_compute_forward_mul_mat_id_tiled(params, dst,")
+replace_once(MATMUL_TEXT "ggml_compute_forward_mul_mat(params, tensor);" [=[
+                if (tensor->ne[0] < 65536 || tensor->ne[1] != 1 ||
+                    !llmcpu_structured_rows(params, tensor))
+                    ggml_compute_forward_mul_mat(params, tensor);
+]=])
+replace_once(MATMUL_TEXT "float tmp[16];"
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/experts.inc\"\n    float tmp[16];")
+# Raw (non-repacked) projections, e.g. Inkling's Q5_0 and Q8_0 down
+# projections. Their expert rows are complete just before chunk reset.
+replace_once(MATMUL_TEXT "void * wdata_cur = params->wdata;\n\n    if (src1->type != vec_dot_type) {" [=[
+    if (ne12 == 1 && !params->use_ref && llmcpu_direct_experts(dst, ith, nth, false)) {
+        ggml_compute_forward_mul_mat_id_scale(params, dst);
+        return;
+    }
+    void * wdata_cur = params->wdata;
+
+    if (src1->type != vec_dot_type) {
+]=])
+replace_once(MATMUL_TEXT "matrix_row_counts[i02] += 1;\n            }\n        }\n    }\n\n    // reset current_chunk"
+    "matrix_row_counts[i02] += 1;\n            }\n        }\n        llmcpu_hint(src0, matrix_row_counts, n_as);\n    }\n\n    // reset current_chunk")
+set(RAW_MARKER "for (int cur_a = 0; cur_a < n_as; ++cur_a) {\n        const int64_t cne1 = matrix_row_counts[cur_a];")
+replace_once(MATMUL_TEXT "${RAW_MARKER}"
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_tasks.inc\"\n    ${RAW_MARKER}")
+replace_once(MATMUL_TEXT "ggml_compute_forward_dsv4_hc_pre(params, tensor);"
+    "if (!llmcpu_hc_pre(params, tensor)) ggml_compute_forward_dsv4_hc_pre(params, tensor);")
+replace_once(MATMUL_TEXT "ggml_compute_forward_dsv4_hc_post(params, tensor);"
+    "if (!llmcpu_hc_post(params, tensor)) ggml_compute_forward_dsv4_hc_post(params, tensor);")
+replace_once(MATMUL_TEXT "ggml_compute_forward_gated_delta_net(params, tensor);"
+    "if (!llmcpu_delta(params, tensor)) ggml_compute_forward_gated_delta_net(params, tensor);")
+# Single-vector FP32 input is already in the required layout. The custom
+# path partitions output pairs statically, before ggml's conversion barrier.
+replace_once(MATMUL_TEXT "if (!params->use_ref && src1_cont) {" [=[
+    if (!params->use_ref && src1_cont && (ne11 == 1 || llmcpu_stable(ne11, 2)) && ne12 == 1 && ne13 == 1 &&
+        src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32 &&
+        nb01 % sizeof(float) == 0 && nb1 % sizeof(float) == 0 &&
+        ((ne11 == 1 && src0->extra && llmcpu_upper_decode(params, src0, src1->data, dst->data)) ||
+        llmcpu_dense(params, ne01, ne11, ne00, src0->data, nb01/sizeof(float),
+                     src1->data, ne00, dst->data, nb1/sizeof(float),
+                     src0->type, src1->type, dst->type))) {
+        ggml_compute_forward_mul_mat_scale(params, dst);
+        return;
+    }
+    if (!params->use_ref && src1_cont) {
+]=])
+
+# MSVC's fallback for relaxed loads in this ggml revision uses a locked
+# compare/exchange even when polling. Select the read-only path per pool.
+replace_once(MATMUL_TEXT "struct ggml_threadpool {"
+    "struct ggml_threadpool {\n    struct llmcpu_verify_range llmcpu_verify;\n    int llmcpu_sync;")
+replace_once(MATMUL_TEXT "bool disposable_threadpool = false;" [=[
+    const struct llmcpu_verify_range verification = llmcpu_get_verify();
+    bool disposable_threadpool = false;
+]=])
+replace_once(MATMUL_TEXT "#ifdef GGML_USE_OPENMP\n    if (n_threads > 1) {\n        #pragma omp parallel num_threads(n_threads)" [=[
+    threadpool->llmcpu_verify = verification;
+#ifdef GGML_USE_OPENMP
+    if (n_threads > 1) {
+        #pragma omp parallel num_threads(n_threads)
+]=])
+replace_once(MATMUL_TEXT "const struct ggml_cgraph * cgraph = tp->cgraph;" [=[
+    llmcpu_set_verify(tp->llmcpu_verify);
+    const struct ggml_cgraph * cgraph = tp->cgraph;
+]=])
+replace_once(MATMUL_TEXT "threadpool->n_barrier        = 0;" [=[
+        threadpool->n_barrier        = 0;
+        threadpool->llmcpu_sync = llmcpu_sync_mode();
+]=])
+replace_once(MATMUL_TEXT "void ggml_barrier(struct ggml_threadpool * tp) {" [=[
+#include "@LLMCPU_SYNC_SOURCE@"
+void ggml_barrier(struct ggml_threadpool * tp) {
+    if (tp->llmcpu_sync & 1) {
+        llmcpu_barrier(&tp->n_graph, &tp->n_barrier, &tp->n_barrier_passed, GGML_THREADPOOL_N_THREADS_MASK);
+        return;
+    }
+]=])
+string(REPLACE "@LLMCPU_SYNC_SOURCE@" "${CMAKE_CURRENT_SOURCE_DIR}/sync.inc" MATMUL_TEXT "${MATMUL_TEXT}")
+replace_once(MATMUL_TEXT "atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n"
+    "llmcpu_read_word(tp, &tp->abort) != node_n")
+replace_once(MATMUL_TEXT "int n_graph   = atomic_load_explicit(&threadpool->n_graph, memory_order_relaxed);"
+    "int n_graph   = llmcpu_read_word(threadpool, &threadpool->n_graph);")
+
+# Right after ggml's activation-quantization barrier, before it tries its
+# own SGEMM. The chunk counter is already initialized by the main worker.
+set(MARKER "#if GGML_USE_LLAMAFILE\n    if (!params->use_ref && src1->type != vec_dot_type) {")
+replace_once(MATMUL_TEXT "${MARKER}" "#include \"${CMAKE_CURRENT_SOURCE_DIR}/matrix.inc\"\n${MARKER}")
+replace_once(MATMUL_TEXT "#include \"tiled/tiled.h\""
+       "#include \"tiled/tiled.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"")
+# Either pool can run first when small prompts bypass the batch pool. An
+# initially active, strictly pinned batch pool otherwise leaves the main
+# worker sharing a core with a polling worker on the first long prompt.
+replace_once(MATMUL_TEXT "return ggml_threadpool_new_impl(tpp, NULL, NULL);" [=[
+    struct ggml_threadpool_params initial = *tpp;
+    if (llmcpu_batch_min() > 2 || getenv("LLMCPU_POOL_ASLEEP")) initial.paused = true;
+    return ggml_threadpool_new_impl(&initial, NULL, NULL);
+]=])
+set(PRIVATE_MATMUL "${CMAKE_CURRENT_BINARY_DIR}/desktop-matmul.c")
+option(LLMCPU_PROFILE "Log per-graph operator times in microseconds" OFF)
+if(LLMCPU_PROFILE)
+    set_target_properties(llama-server PROPERTIES OUTPUT_NAME "llama-server-profile")
+    replace_once(MATMUL_TEXT "static thread_ret_t ggml_graph_compute_thread(void * data) {"
+        "#include \"${CMAKE_CURRENT_SOURCE_DIR}/profile.h\"\nstatic thread_ret_t ggml_graph_compute_thread(void * data) {\n    struct llmcpu_profile profile = {0};\n    profile.trace = getenv(\"LLMCPU_TRACE_MATRICES\") != NULL;\n    profile.sparsity = getenv(\"LLMCPU_TRACE_ZEROS\") != NULL;")
+    replace_once(MATMUL_TEXT "const int n_fused = ggml_cpu_try_fuse_ops("
+        "if (state->ith == 0) llmcpu_begin(&profile, node);\n        const int n_fused = ggml_cpu_try_fuse_ops(")
+    replace_once(MATMUL_TEXT "            ggml_barrier(state->threadpool);\n        }\n    }"
+        "            ggml_barrier(state->threadpool);\n        }\n        if (state->ith == 0) llmcpu_record(&profile, node);\n    }\n    if (state->ith == 0) llmcpu_print_profile(&profile);")
+endif()
+file(CONFIGURE OUTPUT "${PRIVATE_MATMUL}" CONTENT "@MATMUL_TEXT@" @ONLY)
+set_source_files_properties("${MATMUL}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(ggml-cpu PRIVATE "${PRIVATE_MATMUL}")
+set_source_files_properties("${LLAMA}/common/ngram-map.cpp" TARGET_DIRECTORY llama-common
+    PROPERTIES COMPILE_DEFINITIONS "common_ngram_simple_draft=stock_ngram_simple_draft")
+target_sources(llama-common PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/suffix.cpp")
+
+# Give a neural drafter its own persistent ggml workers. The original
+# path leaves the draft context without a pool, creating threads on every
+# graph. Idle draft workers sleep while the target verifies a proposal.
+set(DRAFT "${LLAMA}/common/speculative.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${DRAFT}")
+file(READ "${DRAFT}" DRAFT_TEXT)
+# Editing a document can supply much longer candidates than a short
+# repeated suffix. Keep the guess on this speculator and discard it
+# at the next request. Only the normal target sampler accepts tokens.
+replace_once(DRAFT_TEXT "    common_ngram_simple_config config;" [=[
+    common_ngram_simple_config config;
+    llama_context * splice_ctx = nullptr;
+    llmcpu::Splice splice;
+]=])
+replace_once(DRAFT_TEXT "        , params(params.ngram_simple)
+        , config(config)
+    {" [=[
+        , params(params.ngram_simple)
+        , config(config)
+    {
+        const char * mode = std::getenv("LLMCPU_SUFFIX");
+        if (n_seq == 1 && mode && !std::strcmp(mode,"splice")) splice_ctx = params.draft.ctx_tgt;
+]=])
+replace_once(DRAFT_TEXT [=[                this->params.size_n, this->params.size_m, this->params.min_hits);
+    }
+
+    void begin(llama_seq_id /*seq_id*/, const llama_tokens & /*prompt*/) override {
+        // noop
+    }]=] [=[                this->params.size_n, this->params.size_m, this->params.min_hits);
+    }
+
+    void begin(llama_seq_id /*seq_id*/, const llama_tokens & prompt) override {
+        if (splice_ctx) splice.begin(splice_ctx,prompt);
+    }]=])
+replace_once(DRAFT_TEXT "*dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);" [=[
+            if (splice_ctx && dp.temp == 0 && !dp.result_q) {
+                *dp.result = splice.propose(*dp.prompt,dp.id_last,config.size_ngram,config.size_mgram);
+                if (!dp.result->empty()) continue;
+            }
+            *dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);
+]=])
+replace_once(DRAFT_TEXT [=[const llama_token id_sampled = common_sampler_sample(smpl, ctx_dft, i_last[seq_id], true);
+                const float * h_row = llama_get_embeddings_nextn_ith(ctx_dft, i_last[seq_id]);
+
+                const auto * cur_p = common_sampler_get_candidates(smpl, true);]=] [=[
+                // The greedy MTP path only reads the best proposal. Keep
+                // all candidates when probability or confidence is needed.
+                llama_token_data best{LLAMA_TOKEN_NULL, 0.0f, 1.0f};
+                llama_token_data_array one{&best, 1, 0, true};
+                static const bool fast = std::getenv("LLMCPU_DRAFT_FAST") != nullptr;
+                if (fast && !params.backend_sampling && !params.probabilistic &&
+                    !dparams.at(seq_id).result_q && params.p_min == 0.0f) {
+                    const auto * vocab = llama_model_get_vocab(llama_get_model(ctx_dft));
+                    if (const float * scores = llama_get_logits_ith(ctx_dft, i_last[seq_id])) {
+                        best.id = llmcpu_unique_max(llama_vocab_n_tokens(vocab), scores);
+                        if (best.id >= 0) {
+                            best.logit = scores[best.id];
+                            static const bool traced = [] {
+                                if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr, "llmcpu MTP greedy AVX2\n");
+                                return true;
+                            }();
+                            (void) traced;
+                        }
+                    }
+                }
+                const llama_token id_sampled = best.id >= 0 ? best.id :
+                        common_sampler_sample(smpl, ctx_dft, i_last[seq_id], true);
+                const float * h_row = llama_get_embeddings_nextn_ith(ctx_dft, i_last[seq_id]);
+                const auto * cur_p = best.id >= 0 ? &one : common_sampler_get_candidates(smpl, true);
+]=])
+replace_once(DRAFT_TEXT "llama_context_ptr context;"
+    "common_threadpools workers;\n    llama_context_ptr context;")
+replace_once(DRAFT_TEXT "auto cparams = common_context_params_to_llama(params);" [=[
+    const bool llmcpu_workers = std::getenv("LLMCPU_DRAFT_POOL") != nullptr;
+    if (llmcpu_workers) {
+        const auto & draft = params.speculative.draft;
+        if (draft.cpuparams.n_threads > 0) params.cpuparams.n_threads = draft.cpuparams.n_threads;
+        if (draft.cpuparams_batch.n_threads > 0) params.cpuparams_batch.n_threads = draft.cpuparams_batch.n_threads;
+        params.cpuparams.poll = params.cpuparams_batch.poll = 0;
+    }
+    auto cparams = common_context_params_to_llama(params);
+]=])
+replace_once(DRAFT_TEXT "        pimpl->context.reset(ctx_dft);\n    }\n}" [=[
+        pimpl->context.reset(ctx_dft);
+    }
+    if (llmcpu_workers && pimpl->context) {
+        pimpl->workers.init(pimpl->context.get(), params);
+        std::fprintf(stderr, "llmcpu persistent draft workers %d %d\n",
+                     params.cpuparams.n_threads, params.cpuparams_batch.n_threads);
+    }
+}
+]=])
+# Context-local candidates are visible only to the single greedy MTP
+# drafter. Reset before sampling the prompt and release at shutdown.
+replace_once(DRAFT_TEXT "    ~common_speculative_impl_draft_mtp() override {" [=[
+    ~common_speculative_impl_draft_mtp() override {
+        llmcpu_recent_begin(nullptr);
+]=])
+replace_once(DRAFT_TEXT [=[    void begin(llama_seq_id seq_id, const llama_tokens & prompt) override {
+        // reset here rather than per round, or two identical requests differ]=] [=[
+    void begin(llama_seq_id seq_id, const llama_tokens & prompt) override {
+        if (n_seq == 1) llmcpu_recent_begin(params.ctx_tgt);
+]=])
+# Limit only single-sequence greedy proposals. The target verifier and
+# the probabilistic/rejection-sampling path remain unchanged.
+replace_once(DRAFT_TEXT "common_time_meas tm(impl->t_begin_us, !impl->gen_perf);" [=[
+        if (spec->dparams.size() == 1) llmcpu::window().reset();
+        common_time_meas tm(impl->t_begin_us, !impl->gen_perf);
+]=])
+replace_once(DRAFT_TEXT "impl->draft(dparams);" [=[
+            const bool neural = impl->type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP ||
+                                impl->type == COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK;
+            if (neural && dparams.size() == 1 && dparams[0].drafting && !dparams[0].result_q &&
+                dparams[0].temp == 0 && llmcpu::window().skip()) continue;
+            if (impl->type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP && dparams.size() == 1) {
+                const auto & dp = dparams[0];
+                llmcpu_recent_publish(dp.prompt,dp.id_last,dp.drafting && dp.temp == 0 && !dp.result_q);
+            }
+            impl->draft(dparams);
+            if (neural && dparams.size() == 1 && std::getenv("LLMCPU_DRAFT_EXTEND")) {
+                const auto & dp = dparams[0];
+                if (dp.drafting && !dp.result_q && dp.temp == 0 && dp.prompt && dp.result && !dp.result->empty()) {
+                    for (const auto & other : spec->impls) {
+                        if (other->type != COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE || other->n_max <= 0) continue;
+                        const int limit = dp.n_max > 0 ? std::min<int>(dp.n_max,other->n_max) : other->n_max;
+                        const auto added = llmcpu::extend_neural(*dp.prompt,dp.id_last,*dp.result,limit);
+                        static const bool trace = std::getenv("LLMCPU_TRACE") != nullptr;
+                        static const bool active = [] {
+                            if (trace) std::fprintf(stderr,"llmcpu hybrid suffix vote AVX2\n");
+                            return true;
+                        }();
+                        (void)active;
+                        static thread_local bool seen = false;
+                        if (trace && added && !seen) {
+                            std::fprintf(stderr,"llmcpu extended neural draft\n");
+                            seen = true;
+                        }
+                        break;
+                    }
+                }
+            }
+]=])
+replace_once(DRAFT_TEXT "auto & dparams = spec->dparams;"
+    "auto & dparams = spec->dparams;\n    if (dparams.size() == 1) llmcpu::window().begin();")
+replace_once(DRAFT_TEXT "impl->n_gen_tokens += result.size();"
+    "impl->n_gen_tokens += result.size();\n                    if (dparams.size() == 1) llmcpu::window().submit(int(result.size()));")
+replace_once(DRAFT_TEXT "common_speculative_impl * impl = spec->impl_last[seq_id];"
+    "common_speculative_impl * impl = spec->impl_last[seq_id];\n    if (impl && spec->dparams.size() == 1) llmcpu::window().accept(n_accepted);")
+replace_once(DRAFT_TEXT [=[if (params.n_max <= (int) result.size()) {
+                    drafting[seq_id] = false;
+                    n_drafting--;
+                    continue;
+                }
+
+                if (chain_heads) {]=] [=[const bool end_window = n_seq == 1 && !dp.result_q && !params.probabilistic &&
+                    !chain_heads && llmcpu::window().done(*cur_p, int(result.size()), params.n_min, dp.n_max);
+                if (end_window || params.n_max <= (int) result.size()) {
+                    drafting[seq_id] = false;
+                    n_drafting--;
+                    continue;
+                }
+
+                if (chain_heads) {]=])
+replace_once(DRAFT_TEXT [=[const llama_token id = cur_p->data[0].id;
+
+                common_sampler_accept(smpl, id, true);
+
+                result.push_back(id);
+            }
+
+            if (result.size() < (size_t) params.n_min) {]=] [=[const llama_token id = cur_p->data[0].id;
+
+                common_sampler_accept(smpl, id, true);
+
+                result.push_back(id);
+                if (n_seq == 1 && !dp.result_q && !params.probabilistic &&
+                    llmcpu::window().done(*cur_p, int(result.size()), params.n_min, dp.n_max)) break;
+            }
+
+            if (result.size() < (size_t) params.n_min) {]=])
+set(PRIVATE_DRAFT "${CMAKE_CURRENT_BINARY_DIR}/desktop-speculative.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_DRAFT}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/recent.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/draft.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/splice.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/consensus.hpp\"\n#include <cstring>\nextern \"C\" int llmcpu_unique_max(int, const float *);\n@DRAFT_TEXT@" @ONLY)
+set_source_files_properties("${DRAFT}" TARGET_DIRECTORY llama-common PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(llama-common PRIVATE "${PRIVATE_DRAFT}")
+
+# Limit the MTP shortcut to single-layer Qwen draft graphs. Their
+# verification pass consumes the target hidden states and writes only KV.
+foreach(arch qwen35 qwen4exp)
+    set(SOURCE "${LLAMA}/src/models/${arch}.cpp")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SOURCE}")
+    file(READ "${SOURCE}" ARCH_TEXT)
+    string(FIND "${ARCH_TEXT}" "llama_model_${arch}::graph_mtp::graph_mtp(" offset)
+    if(offset LESS 1)
+        message(FATAL_ERROR "Missing ${arch} prediction head")
+    endif()
+    string(SUBSTRING "${ARCH_TEXT}" 0 ${offset} MAIN_GRAPH)
+    string(SUBSTRING "${ARCH_TEXT}" ${offset} -1 MTP_GRAPH)
+    replace_once(MAIN_GRAPH "cur = build_lora_mm(model.output, cur);" [=[
+    cur = build_lora_mm(model.output, cur);
+    if (loras->empty() && !cparams.training && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT)
+        cur = llmcpu_screen(ctx0, cur, model.vocab, 0.0f);
+]=])
+    replace_once(MTP_GRAPH "ggml_tensor * inp_out_ids = build_inp_out_ids();" [=[
+    const bool catchup = llmcpu_mtp_catchup(n_outputs, cparams);
+    ggml_tensor * inp_out_ids = catchup ? nullptr : build_inp_out_ids();
+]=])
+    if(arch STREQUAL "qwen35")
+        replace_once(MTP_GRAPH "cur = build_lora_mm(head_w, cur);" [=[
+    auto * shortlist = (!model.d2t && loras->empty()) ? llmcpu_mtp_head(ctx0, cparams, head_w, cur) : nullptr;
+    cur = shortlist ? shortlist : build_lora_mm(head_w, cur);
+]=])
+        replace_once(MTP_GRAPH "Kcur = build_rope(Kcur, inp_pos, il);" [=[
+    Kcur = build_rope(Kcur, inp_pos, il);
+    if (catchup && llmcpu_mtp_store(ctx0, gf, inp_attn, Kcur, Vcur, il)) return;
+]=])
+        replace_once(MTP_GRAPH "cb(cur, \"mtp_attn_pregate\", il);"
+            "if (catchup) return;\n    cb(cur, \"mtp_attn_pregate\", il);")
+    else()
+        # Only the row-list path consumes scores through a visibility
+        # predicate. The training and evaluation callbacks see real scores.
+        replace_once(MTP_GRAPH "ggml_tensor * top_k = ggml_top_k(ctx0, score, n_top_pool);" [=[
+    ggml_tensor * top_k = ggml_top_k(ctx0, score, n_top_pool);
+    const int pool_mode = inp_kpool->n_group && !cparams.training && !cparams.cb_eval ?
+                          llmcpu::qsa::mode() : 0;
+    if (pool_mode >= 2) llmcpu::qsa::tag(top_k,score,pool_mode);
+]=])
+        replace_once(MTP_GRAPH "const int64_t n_res   = llm_graph_input_kpool::n_sel_rows(inp_kpool->n_sel, n_group);" [=[
+        int64_t n_res = llm_graph_input_kpool::n_sel_rows(inp_kpool->n_sel, n_group);
+        if (pool_mode) n_res = llmcpu::qsa::compact(n_res,n_pool,n_top_pool,kpool,
+                                                     n_group,inp_kpool->tail_idxs->ne[0]);
+]=])
+        replace_once(MTP_GRAPH "cur = build_lora_mm(model.output, cur);" [=[
+    auto * shortlist = loras->empty() ? llmcpu_mtp_head(ctx0, cparams, model.output, cur) : nullptr;
+    cur = shortlist ? shortlist : build_lora_mm(model.output, cur);
+]=])
+        replace_once(MTP_GRAPH "cur    = build_layer_attn(inp_hyb->get_attn(), mctx_hyb, inp_kpool, cur, inp_pos, il);" [=[
+    cur = build_layer_attn(inp_hyb->get_attn(), mctx_hyb, inp_kpool, cur, inp_pos, il);
+    if (catchup) return;
+]=])
+        replace_once(MTP_GRAPH "if (sel) {\n        cur = build_attn_qsa" [=[
+    // build_qsa_sel expands both indexer writes before returning the
+    // selection. Only the attention output and the FFN can be discarded.
+    if (il == (int)hparams.n_layer() && llmcpu_mtp_catchup(n_outputs, cparams) &&
+        llmcpu_mtp_store(ctx0, gf, inp, Kcur, Vcur, il)) return nullptr;
+    if (sel) {
+        cur = build_attn_qsa]=])
+    endif()
+    set(PRIVATE_GRAPH "${CMAKE_CURRENT_BINARY_DIR}/desktop-${arch}.cpp")
+    file(CONFIGURE OUTPUT "${PRIVATE_GRAPH}"
+        CONTENT "#include \"@CMAKE_CURRENT_SOURCE_DIR@/mtp.hpp\"\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/qsa.hpp\"\n@MAIN_GRAPH@@MTP_GRAPH@" @ONLY)
+    set_source_files_properties("${SOURCE}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+    set_source_files_properties("${PRIVATE_GRAPH}" TARGET_DIRECTORY llama
+        PROPERTIES INCLUDE_DIRECTORIES "${LLAMA}/src/models")
+    target_sources(llama PRIVATE "${PRIVATE_GRAPH}")
+endforeach()
+
+# The padded Inkling head additionally applies a monotone logit cap.
+set(INK "${LLAMA}/src/models/inkling2.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${INK}")
+file(READ "${INK}" INK_TEXT)
+replace_once(INK_TEXT "    ggml_tensor * out = ggml_ssm_conv(ctx0, x, weight);" [=[
+    if (!cparams.training && llmcpu_conv_enabled(weight)) {
+        if (auto * filtered = llmcpu_conv4(ctx0, cur, x, weight, dynamic)) {
+            ggml_build_forward_expand(gf, filtered);
+            return filtered;
+        }
+    }
+    ggml_tensor * out = ggml_ssm_conv(ctx0, x, weight);
+]=])
+# The depth axis in Inkling is very short. Keep its normalized states
+# in their original rows instead of repeating queries, concatenating
+# states and transposing the stack for the second matrix product.
+replace_once(INK_TEXT "    ggml_tensor * states = mix_stack({cur});" [=[
+    if (!cparams.training && blocks.size() < 8 && llmcpu_depth_enabled(query)) {
+        ggml_tensor * rows[8];
+        int depth = 0;
+        for (auto it = blocks.rbegin(); it != blocks.rend(); ++it) rows[depth++] = mix_stack({*it});
+        rows[depth++] = mix_stack({cur});
+        if (auto * mixed = llmcpu_depth_mix(ctx0, rows, depth, query, 1.0f/sqrtf(n_embd), llmcpu_depth_planes())) return mixed;
+    }
+    ggml_tensor * states = mix_stack({cur});
+]=])
+replace_once(INK_TEXT
+    "ggml_reshape_2d(ctx0, ggml_cont(ctx0, ggml_view_3d(ctx0, messages, 1, n_embd, n_tokens, messages->nb[1], messages->nb[2], ctrl*messages->nb[0])), n_embd, n_tokens)"
+    "llmcpu_depth_column(ctx0, messages, ctrl)")
+replace_once(INK_TEXT
+    "ggml_reshape_2d(ctx0, ggml_cont(ctx0, ggml_view_3d(ctx0, mixed, 1, n_embd, n_tokens, mixed->nb[1], mixed->nb[2], (is_swa ? 0 : j)*mixed->nb[0])), n_embd, n_tokens)"
+    "llmcpu_depth_column(ctx0, mixed, is_swa ? 0 : j)")
+replace_once(INK_TEXT [=[
+    ggml_tensor * gate = ggml_concat(ctx0, ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens), ggml_reshape_3d(ctx0, message, n_embd, 1, n_tokens), 1);
+    gate = ggml_reshape_2d(ctx0, ggml_rms_norm(ctx0, gate, 1e-6f), 2*n_embd, n_tokens);
+]=] [=[
+    ggml_tensor * gate = !cparams.training && llmcpu_rms_pair_enabled(loop.ctrl_down[ctrl])
+                      ? llmcpu_rms_pair(ctx0, cur, message) : nullptr;
+    if (!gate) {
+        gate = ggml_concat(ctx0, ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens), ggml_reshape_3d(ctx0, message, n_embd, 1, n_tokens), 1);
+        gate = ggml_reshape_2d(ctx0, ggml_rms_norm(ctx0, gate, 1e-6f), 2*n_embd, n_tokens);
+    }
+]=])
+replace_once(INK_TEXT [=[
+    ggml_tensor * gain   = ggml_tanh(ctx0, build_lora_mm(loop.ctrl_gain[ctrl],   gate));
+    ggml_tensor * forget = ggml_tanh(ctx0, build_lora_mm(loop.ctrl_forget[ctrl], gate));
+]=] [=[
+    ggml_tensor * gain   = build_lora_mm(loop.ctrl_gain[ctrl], gate);
+    ggml_tensor * forget = build_lora_mm(loop.ctrl_forget[ctrl], gate);
+    if (loras->empty() && !cparams.training) {
+        const int mode = llmcpu_controller_mode(loop.ctrl_gain[ctrl], loop.ctrl_forget[ctrl]);
+        if (auto * fused = llmcpu_controller(ctx0, cur, message, gain, forget, mode, llmcpu_gate_enabled())) return fused;
+    }
+    gain   = ggml_tanh(ctx0, gain);
+    forget = ggml_tanh(ctx0, forget);
+]=])
+replace_once(INK_TEXT "cur = build_lora_mm(model.output, cur);" [=[
+    cur = build_lora_mm(model.output, cur);
+    if (loras->empty() && !cparams.training && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT)
+        cur = llmcpu_screen(ctx0, cur, model.vocab, hparams.f_final_logit_softcapping);
+]=])
+set(PRIVATE_INK "${CMAKE_CURRENT_BINARY_DIR}/desktop-inkling2.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_INK}"
+    CONTENT "#include \"@CMAKE_CURRENT_SOURCE_DIR@/screen.hpp\"\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/depth.hpp\"\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/conv.hpp\"\n#include \"@CMAKE_CURRENT_SOURCE_DIR@/controller.hpp\"\n@INK_TEXT@" @ONLY)
+set_source_files_properties("${INK}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+set_source_files_properties("${PRIVATE_INK}" TARGET_DIRECTORY llama
+    PROPERTIES INCLUDE_DIRECTORIES "${LLAMA}/src/models")
+target_sources(llama PRIVATE "${PRIVATE_INK}")
+
+# Only this call site consumes exactly k descending expert indices.
+# Keep every other full or partial argsort in the original implementation.
+set(ROUTER "${LLAMA}/src/llama-graph.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ROUTER}")
+file(READ "${ROUTER}" ROUTER_SOURCE)
+replace_once(ROUTER_SOURCE "selected_experts = ggml_argsort_top_k(ctx0, selection_probs, n_expert_used);"
+    "selected_experts = llmcpu_expert_ids(ctx0, selection_probs, n_expert_used);")
+set(PRIVATE_ROUTER "${CMAKE_CURRENT_BINARY_DIR}/desktop-graph.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_ROUTER}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/topk.hpp\"\n@ROUTER_SOURCE@" @ONLY)
+set_source_files_properties("${ROUTER}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(llama PRIVATE "${PRIVATE_ROUTER}")
+
+# Only this sampler implementation exposes GBNF stacks. All other
+# sampler implementations keep the complete vocabulary projection.
+set(GRAMMAR_SAMPLER "${LLAMA}/src/llama-sampler.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${GRAMMAR_SAMPLER}")
+file(READ "${GRAMMAR_SAMPLER}" GRAMMAR_SOURCE)
+string(APPEND GRAMMAR_SOURCE [=[
+
+const llama_grammar * llmcpu_grammar_state(const llama_sampler * sampler) {
+    if (!sampler || sampler->iface != &llama_sampler_grammar_i) return nullptr;
+    return static_cast<const llama_sampler_grammar *>(sampler->ctx)->grammar;
+}
+]=])
+set(PRIVATE_GRAMMAR "${CMAKE_CURRENT_BINARY_DIR}/desktop-grammar-sampler.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_GRAMMAR}" CONTENT "@GRAMMAR_SOURCE@" @ONLY)
+set_source_files_properties("${GRAMMAR_SAMPLER}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(llama PRIVATE "${PRIVATE_GRAMMAR}" "${CMAKE_CURRENT_SOURCE_DIR}/structured.cpp")
+
+# For direct greedy requests, avoid materializing and sorting a vocabulary
+# of token records. The shadow mode checks the optimized choice against
+# the original sampler on every eligible step.
+set(SAMPLER "${LLAMA}/common/sampling.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SAMPLER}")
+file(READ "${SAMPLER}" SAMPLER_TEXT)
+set(SAMPLE_DECL "struct common_sampler * common_sampler_init(")
+replace_once(SAMPLER_TEXT "    return result;\n}\n\nvoid common_sampler_free" [=[
+    llmcpu_update_grammar(result);
+    return result;
+}
+
+void common_sampler_free]=])
+replace_once(SAMPLER_TEXT "${SAMPLE_DECL}"
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/greedy.inc\"\n${SAMPLE_DECL}")
+replace_once(SAMPLER_TEXT "    llama_sampler_free(gsmpl->grmr);" [=[
+    if (llmcpu_watch_rows()) llmcpu_grammar_clear(gsmpl);
+    llama_sampler_free(gsmpl->grmr);
+]=])
+replace_once(SAMPLER_TEXT "    gsmpl->prev.push_back(token);" [=[
+    gsmpl->prev.push_back(token);
+    if (is_generated) llmcpu_update_grammar(gsmpl);
+]=])
+replace_once(SAMPLER_TEXT "    gsmpl->reset();" [=[
+    gsmpl->reset();
+    llmcpu_update_grammar(gsmpl);
+]=])
+replace_once(SAMPLER_TEXT "auto & cur_p = gsmpl->cur_p; // initialized by set_logits" [=[
+    auto & cur_p = gsmpl->cur_p;
+    static const bool recent = std::getenv("LLMCPU_DRAFT_RECENT") != nullptr;
+    if (recent) llmcpu_recent_observe(ctx,idx);
+    static const char * mode = std::getenv("LLMCPU_GREEDY");
+    static const bool shadow = mode && !std::strcmp(mode, "check");
+    const auto scan_at = shadow ? ggml_time_us() : 0;
+    const auto fast = mode ? llmcpu_greedy(gsmpl, ctx, idx, shadow) : LLAMA_TOKEN_NULL;
+    if (fast != LLAMA_TOKEN_NULL && !shadow) return fast;
+    const auto stock_at = shadow ? ggml_time_us() : 0;
+]=])
+replace_once(SAMPLER_TEXT "if (grammar_first || !grammar_should_apply(gsmpl)) {"
+    [=[
+    if (fast != LLAMA_TOKEN_NULL) {
+        GGML_ASSERT(fast == id);
+        std::fprintf(stderr, "llmcpu verified greedy %lld %lld\n",
+                     (long long)(stock_at-scan_at), (long long)(ggml_time_us()-stock_at));
+    }
+    if (grammar_first || !grammar_should_apply(gsmpl)) {
+]=])
+set(PRIVATE_SAMPLER "${CMAKE_CURRENT_BINARY_DIR}/desktop-sampling.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_SAMPLER}" CONTENT "@SAMPLER_TEXT@" @ONLY)
+set_source_files_properties("${SAMPLER}" TARGET_DIRECTORY llama-common PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(llama-common PRIVATE "${PRIVATE_SAMPLER}")
+
+# Skip the otherwise mandatory dummy decode only for independent, direct
+# requests. All other server launches retain the usual rollback check.
+set(SERVER_SOURCE "${LLAMA}/tools/server/server-context.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SERVER_SOURCE}")
+file(READ "${SERVER_SOURCE}" SERVER_TEXT)
+replace_once(SERVER_TEXT "common_speculative_draft(spec.get());" [=[
+                static const bool schema = [] {
+                    const char * mode = std::getenv("LLMCPU_SUFFIX");
+                    return mode && !std::strcmp(mode,"schema");
+                }();
+                if (schema) {
+                    extern void llmcpu_prepare_schema(const common_sampler *, llama_token, int);
+                    const auto * slot = params_base.n_parallel==1 && drafting.size()==1 ? drafting[0] : nullptr;
+                    llmcpu_prepare_schema(slot ? slot->smpl.get() : nullptr,slot ? slot->sampled : LLAMA_TOKEN_NULL,
+                                          params_base.speculative.ngram_simple.size_m);
+                }
+                common_speculative_draft(spec.get());
+]=])
+replace_once(SERVER_TEXT "slot.sampled = result.tok;" [=[
+        slot.sampled = result.tok;
+        // Test-only trace follows delivery, so checkpoint replays and
+        // rejected speculative candidates never enter the ID digest.
+        static const bool test_ids = std::getenv("LLMCPU_TEST_IDS") != nullptr;
+        if (test_ids) std::fprintf(stderr,"llmcpu delivered %d\n",int(result.tok));
+]=])
+replace_once(SERVER_TEXT "spec.reset(common_speculative_init(params_base.speculative, params_base.n_parallel));" [=[
+                // Supply the target tokenizer to the opt-in text drafter.
+                // No other server configuration needs this context pointer.
+                const auto * mode = std::getenv("LLMCPU_SUFFIX");
+                if (params_base.n_parallel == 1 && mode && !std::strcmp(mode,"splice"))
+                    params_base.speculative.draft.ctx_tgt = ctx_tgt;
+                spec.reset(common_speculative_init(params_base.speculative, params_base.n_parallel));
+]=])
+replace_once(SERVER_TEXT "// the per-request limit takes priority over the global one" [=[
+        if (std::getenv("LLMCPU_SCREEN") || std::getenv("LLMCPU_TARGET_GREEDY")) {
+            extern void llmcpu_bind_target(const common_sampler *, llama_context *);
+            llmcpu_bind_target(params_base.n_parallel == 1 ? slot.smpl.get() : nullptr, ctx_tgt);
+        }
+        // the per-request limit takes priority over the global one
+]=])
+replace_once(SERVER_TEXT "// check for partial draft acceptance" [=[
+                // The request counters exclude tokens replayed after a
+                // checkpoint restore. Count their actual graph columns in
+                // the shadow test without calling the sampler twice.
+                static const bool check_columns = std::getenv("LLMCPU_SCREEN_CHECK") != nullptr;
+                if (check_columns) {
+                    std::fprintf(stderr, "llmcpu screen verify %zu %zu %d %d\n",
+                                 n_draft, accepted.size()-1, int(slot.spec_is_replay),
+                                 int(use_ckpt_tgt && n_rollback > 0));
+                }
+                // check for partial draft acceptance
+]=])
+set(PRIVATE_SERVER "${CMAKE_CURRENT_BINARY_DIR}/desktop-server.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_SERVER}" CONTENT "#include <cstdlib>\n#include <cstring>\n@SERVER_TEXT@" @ONLY)
+set_source_files_properties("${SERVER_SOURCE}" TARGET_DIRECTORY server-context PROPERTIES HEADER_FILE_ONLY TRUE)
+set_source_files_properties("${PRIVATE_SERVER}" TARGET_DIRECTORY server-context
+    PROPERTIES COMPILE_DEFINITIONS "common_context_can_seq_rm=llmcpu_can_seq_rm")
+target_sources(server-context PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/startup.cpp" "${PRIVATE_SERVER}")
+
+# Overlap the BPE merge table with the independent token dictionary.
+# Keep the original path in the same binary for stock measurements.
+set(VOCAB "${LLAMA}/src/llama-vocab.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${VOCAB}")
+file(READ "${VOCAB}" VOCAB_TEXT)
+replace_once(VOCAB_TEXT "std::deque<std::string> bpe_rank_strs;"
+    "std::vector<std::string> llmcpu_merges;\n    std::deque<std::string> bpe_rank_strs;")
+replace_once(VOCAB_TEXT "bpe_ranks.reserve(n_merges);" [=[
+    bpe_ranks.reserve(n_merges);
+    if (llmcpu::fast_vocab() && n_merges > 0) {
+        llmcpu::make_ranks(llmcpu_merges, bpe_ranks, n_merges,
+                           [&](int i) { return gguf_get_arr_str(ctx, merges_keyidx, i); });
+        return true;
+    }
+]=])
+replace_once(VOCAB_TEXT "// determine vocab type" "std::future<bool> llmcpu_ranks;\n    // determine vocab type")
+replace_once(VOCAB_TEXT "if (!load_bpe_ranks(ctx, kv)) {\n                if (!is_kimi_k2) {" [=[
+            if (llmcpu::fast_vocab() && !is_kimi_k2) {
+                llmcpu_ranks = std::async(std::launch::async | std::launch::deferred,
+                        [this, ctx, &kv] { return load_bpe_ranks(ctx, kv); });
+            } else if (!load_bpe_ranks(ctx, kv)) {
+                if (!is_kimi_k2) {
+]=])
+replace_once(VOCAB_TEXT "init_tokenizer(type);" [=[
+    if (llmcpu_ranks.valid() && !llmcpu_ranks.get())
+        throw std::runtime_error("cannot find tokenizer merges in model file");
+    init_tokenizer(type);
+]=])
+replace_once(VOCAB_TEXT "std::vector<std::string> cache(n_tokens);" [=[
+        std::vector<std::string> cache(n_tokens);
+        if (llmcpu::fast_vocab() && n_tokens >= 65536 && type == LLAMA_VOCAB_TYPE_BPE) {
+            size_cache = llmcpu::fill_pieces(cache, [&](size_t i) { return token_to_piece_for_cache(i, true); });
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr, "llmcpu parallel BPE vocabulary\n");
+        } else
+]=])
+set(PRIVATE_VOCAB "${CMAKE_CURRENT_BINARY_DIR}/desktop-vocab.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_VOCAB}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/vocab.hpp\"\n@VOCAB_TEXT@" @ONLY)
+set_source_files_properties("${VOCAB}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(llama PRIVATE "${PRIVATE_VOCAB}")
+
+# Use GGML's own allocation and repacking by default. For prepared SSD
+# weights, map the interleaved file directly and skip prefetching the
+# original GGUF. The upstream loader hardcodes prefetch on. Make a private
+# build-tree copy and fail configuration if the pinned hook has changed.
+set(LOADER "${LLAMA}/src/llama-model-loader.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${LOADER}")
+file(READ "${LOADER}" SOURCE_TEXT)
+set(PREFETCH "const size_t prefetch_size = prefetch && use_mmap ? -1 : 0;")
+replace_once(SOURCE_TEXT "${PREFETCH}"
+    "const size_t prefetch_size = prefetch && use_mmap && !std::getenv(\"LLMCPU_DEMAND\") ? -1 : 0;")
+replace_once(SOURCE_TEXT "for (struct ggml_tensor * cur : tensors) {"
+    "std::vector<ggml_tensor *> direct;\n    for (struct ggml_tensor * cur : tensors) {")
+replace_once(SOURCE_TEXT "ggml_backend_tensor_alloc(buf_mmap, cur, data);"
+    "ggml_backend_tensor_alloc(buf_mmap, cur, data);\n                if (!lazy.has(cur)) direct.push_back(cur);")
+replace_once(SOURCE_TEXT "ggml_backend_free(upload_backend);"
+    "ggml_backend_free(upload_backend);\n    extern void llmcpu_direct_weights(const std::vector<ggml_tensor *> &);\n    llmcpu_direct_weights(direct);")
+set(PRIVATE_LOADER "${CMAKE_CURRENT_BINARY_DIR}/desktop-loader.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_LOADER}" CONTENT "#include <cstdlib>\n@SOURCE_TEXT@" @ONLY)
+set_source_files_properties("${LOADER}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+set_source_files_properties("${PRIVATE_LOADER}" TARGET_DIRECTORY llama PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE COMPILE_DEFINITIONS "ggml_backend_tensor_set=llmcpu_set_tensor")
+# Only map a prepared file for the exact GGUF the launcher validated.
+# A separate draft loaded in the same process can use the same tensor
+# names, types and shapes with different weight values.
+set(MODEL "${LLAMA}/src/llama-model.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MODEL}")
+file(READ "${MODEL}" MODEL_TEXT)
+replace_once(MODEL_TEXT "struct llama_model::impl {"
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/upper.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/palette_model.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/dense_model.hpp\"\nstruct llama_model::impl {\n    llmcpu::UpperBank llmcpu_upper;\n    llmcpu::PaletteBank llmcpu_palettes;\n    llmcpu::DenseBank llmcpu_dense;")
+replace_once(MODEL_TEXT "    load_tensors_hadamard();"
+    "    load_tensors_hadamard();\n    pimpl->llmcpu_upper.prepare(tensors_by_name);\n    pimpl->llmcpu_palettes.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());\n    pimpl->llmcpu_dense.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());")
+replace_once(MODEL_TEXT "buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft); // real buffer" [=[
+                extern ggml_backend_buffer_t llmcpu_alloc_ctx(ggml_context *, ggml_backend_buffer_type_t, const char *);
+                buf = llmcpu_alloc_ctx(ctx, buft, ml.files.empty() ? nullptr : ml.files.front()->path());
+]=])
+set(PRIVATE_MODEL "${CMAKE_CURRENT_BINARY_DIR}/desktop-model.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_MODEL}" CONTENT "@MODEL_TEXT@" @ONLY)
+set_source_files_properties("${MODEL}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(llama PRIVATE "${PRIVATE_MODEL}")
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/weights.cpp" TARGET_DIRECTORY llama PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE INCLUDE_DIRECTORIES "${LLAMA}/ggml/src")
+target_sources(llama PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/weights.cpp" "${PRIVATE_LOADER}")
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/projection.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/screen.cpp"
+    TARGET_DIRECTORY llama PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION TRUE INCLUDE_DIRECTORIES "${LLAMA}/ggml/src;${CPU}")
+target_sources(llama PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/projection.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/screen.cpp")
+
+# Allow a bounded recurrent rollback for target-verified editing proposals.
+# Switch the existing ggml pools at a measured microbatch length. Decoding
+# and short prompts can then stay on the P cores. The default remains 2.
+set(CONTEXT "${LLAMA}/src/llama-context.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CONTEXT}")
+file(READ "${CONTEXT}" CONTEXT_TEXT)
+replace_once(CONTEXT_TEXT "cparams.n_rs_seq = params.n_rs_seq;" [=[
+    cparams.n_rs_seq = params.n_rs_seq;
+    if (const char * value = std::getenv("LLMCPU_SUFFIX_REPLAY")) {
+        const int n = std::atoi(value);
+        // Only the two Qwen families use the single-state delta replay
+        // here. A snapshot machine could allocate a full state per token.
+        const int cap = model.arch == LLM_ARCH_QWEN35 || model.arch == LLM_ARCH_QWEN4EXP ? 255 : 31;
+        // The context's copy of ctx_type is assigned later in this
+        // constructor. Only the incoming parameter is defined here.
+        if (n >= 1 && n <= cap && std::getenv("LLMCPU_SUFFIX") &&
+            params.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT && cparams.n_rs_seq < uint32_t(n)) {
+            cparams.n_rs_seq = uint32_t(n);
+        }
+    }
+]=])
+replace_once(CONTEXT_TEXT "const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);" [=[
+    // Preserve the prompt path, including small, cached suffixes. Only
+    // committed-prefix verification consumes logits for each new input.
+    const auto saved = llmcpu_get_verify();
+    llmcpu_verify_range verify{};
+    if (ubatch.n_tokens >= 2 && ubatch.n_tokens <= LLMCPU_VERIFY_LIMIT && n_outputs == ubatch.n_tokens &&
+        cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT && cparams.causal_attn &&
+        ubatch.n_seqs_unq == 1 && ubatch.pos && ubatch.pos[0] > 0) {
+        bool contiguous = true;
+        for (uint32_t i=1; i<ubatch.n_tokens; ++i)
+            contiguous &= int64_t(ubatch.pos[i]) == int64_t(ubatch.pos[0])+i;
+        if (contiguous) verify = {ubatch.pos[0], int(ubatch.n_tokens), llmcpu_verification_mode(), 0};
+    }
+    // A wider pool can help long speculative batches. Keep the number
+    // of KV partitions tied to decode so FP32 reduction order stays fixed.
+    if (verify.flags == 15 && llmcpu_verify_pool(verify.tokens, cparams.n_threads, cparams.n_threads_batch))
+        verify.kv_splits = cparams.n_threads;
+    if (n_outputs == 1 && ubatch.n_seqs_unq == 1 && !cparams.training &&
+            cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT && cparams.causal_attn &&
+            (!loras || loras->empty()) && std::getenv("LLMCPU_GRAMMAR_ROWS"))
+        verify.selection = llmcpu_grammar_plan(model.output,&model.vocab);
+    static const bool records = [] {
+        const char * p = std::getenv("LLMCPU_Q4_RECORDS");
+        return p && p[0]=='1' && p[1]==0;
+    }();
+    if (records && ubatch.n_tokens == 1 && !cparams.training && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT) {
+        extern const llmcpu_records * llmcpu_record_view(const decltype(model.tensors_by_name) &);
+        verify.records = llmcpu_record_view(model.tensors_by_name);
+    }
+    llmcpu_set_verify(verify);
+    const bool stable = llmcpu_stable(ubatch.n_tokens, 15);
+    const bool batch_pool = stable ? verify.kv_splits != 0 : ubatch.n_tokens >= (uint32_t)llmcpu_batch_min();
+    const auto status = graph_compute(res->get_gf(), batch_pool);
+    llmcpu_set_verify(saved);
+]=])
+set(PRIVATE_CONTEXT "${CMAKE_CURRENT_BINARY_DIR}/desktop-context.cpp")
+file(CONFIGURE OUTPUT "${PRIVATE_CONTEXT}" CONTENT "#include <cstdlib>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/structured.hpp\"\n@CONTEXT_TEXT@" @ONLY)
+set_source_files_properties("${CONTEXT}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(llama PRIVATE "${PRIVATE_CONTEXT}")
+
+add_executable(check-kquants "${ROOT}/tests/kquants.cpp" "${ROOT}/tests/bandwidth.cpp")
+target_include_directories(check-kquants PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CPU}" "${LLAMA}/ggml/src" "${LLAMA}/ggml/include" "${LLAMA}/include")
+target_link_libraries(check-kquants PRIVATE ggml-cpu ggml)
+target_compile_features(check-kquants PRIVATE cxx_std_17)
+if(GGML_LLAMAFILE)
+    target_compile_definitions(check-kquants PRIVATE LLMCPU_SGEMM)
+endif()
+
+add_executable(check-desktop-logits "${ROOT}/tests/desktop_logits.cpp")
+target_include_directories(check-desktop-logits PRIVATE "${LLAMA}/src")
+target_link_libraries(check-desktop-logits PRIVATE llama ggml)
+target_compile_features(check-desktop-logits PRIVATE cxx_std_17)
+add_executable(pack-palette pack_palette.cpp)
+target_compile_features(pack-palette PRIVATE cxx_std_17)
+add_executable(fit-screen fit_screen.cpp)
+target_link_libraries(fit-screen PRIVATE ggml-cpu ggml)
+target_compile_features(fit-screen PRIVATE cxx_std_17)

@@ -1,0 +1,132 @@
+#include "ngram-map.h"
+#include "suffix.hpp"
+#include "series.hpp"
+#include "consensus.hpp"
+#include "splice.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+
+// The bundled launcher runs a single target per server process. Refresh
+// the table at model load, before the first request or after a reload.
+static std::shared_ptr<const llmcpu::DecimalTokens> decimals;
+
+void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
+    candidate.clear();
+    prefix = prompt.size();
+    if (!ctx || prefix > (1u<<18)) return;
+    const auto * vocab = llama_model_get_vocab(llama_get_model(ctx));
+    // Work backwards over sections delimited by control tokens. Ignore
+    // the assistant header. Never interpret a predicted control token.
+    size_t end = prefix;
+    std::string request;
+    while (end) {
+        while (end && llama_vocab_is_control(vocab,prompt[end-1])) --end;
+        size_t start = end;
+        while (start && !llama_vocab_is_control(vocab,prompt[start-1])) --start;
+        request.clear();
+        for (size_t i=start; i<end; ++i) {
+            char piece[1024];
+            const int count = llama_token_to_piece(vocab,prompt[i],piece,sizeof piece,0,false);
+            if (count < 0 || request.size()+count > (1u<<20)) return;
+            request.append(piece,count);
+        }
+        if (request.size() >= 48) break;
+        end = start;
+    }
+    auto text = edit(request);
+    if (text.empty()) return;
+    const int needed = llama_tokenize(vocab,text.data(),int(text.size()),nullptr,0,false,false);
+    if (needed >= -2 || needed < -(1<<18)) return;
+    candidate.resize(-needed);
+    if (llama_tokenize(vocab,text.data(),int(text.size()),candidate.data(),-needed,false,false) != -needed ||
+        std::any_of(candidate.begin(), candidate.end(), [&](auto id) {
+            return id < 0 || llama_vocab_is_control(vocab,id) || llama_vocab_is_eog(vocab,id);
+        })) {
+        candidate.clear();
+        return;
+    }
+    if (std::getenv("LLMCPU_TRACE"))
+        std::fprintf(stderr, "llmcpu splice %zu candidate tokens\n",candidate.size());
+}
+
+void llmcpu_prepare_series(llama_context * ctx) {
+    const char * mode = std::getenv("LLMCPU_SUFFIX");
+    if (!mode || (std::strcmp(mode,"edit") && std::strcmp(mode,"splice") && std::strcmp(mode,"consensus"))) return;
+    const char * flag = std::getenv("LLMCPU_PERIOD");
+    if (flag && !std::strcmp(flag, "0")) return;
+    const auto * vocab = llama_model_get_vocab(llama_get_model(ctx));
+    auto table = std::make_shared<llmcpu::DecimalTokens>(llama_vocab_n_tokens(vocab));
+    for (int width = 1, bound = 10; width <= 3; ++width, bound *= 10) {
+        for (int i = 0; i < bound; ++i) {
+            char digits[3];
+            for (int j = width-1, v = i; j >= 0; --j, v /= 10) digits[j] = char('0' + v%10);
+            llama_token id;
+            char piece[3];
+            if (llama_tokenize(vocab, digits, width, &id, 1, false, false) == 1 &&
+                llama_token_to_piece(vocab, id, piece, sizeof piece, 0, false) == width &&
+                !std::memcmp(digits, piece, width))
+                table->add(id, i, width);
+        }
+    }
+    std::atomic_store(&decimals, std::shared_ptr<const llmcpu::DecimalTokens>(std::move(table)));
+}
+
+llama_tokens stock_ngram_simple_draft(const common_ngram_simple_config &, const llama_tokens &, llama_token);
+
+llama_tokens common_ngram_simple_draft(const common_ngram_simple_config & config,
+                                       const llama_tokens & tokens, llama_token sampled) {
+    // Preserve upstream behavior for plain llama-server invocations.
+    const char * mode = std::getenv("LLMCPU_SUFFIX");
+    if (!mode) return stock_ngram_simple_draft(config, tokens, sampled);
+    if (!std::strcmp(mode,"schema")) {
+        extern thread_local llama_tokens llmcpu_schema_guess;
+        llama_tokens guess;
+        guess.swap(llmcpu_schema_guess);
+        if (guess.size()>size_t(config.size_mgram)) guess.resize(config.size_mgram);
+        if (!guess.empty() && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu schema draft %zu\n",guess.size());
+        return guess;
+    }
+    const bool vote = !std::strcmp(mode,"consensus");
+    const bool edit = vote || !std::strcmp(mode,"edit") || !std::strcmp(mode,"splice");
+    if (vote) {
+        static const bool traced=[] {
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu suffix vote AVX2\n");
+            return true;
+        }();
+        (void)traced;
+    }
+    if (edit) {
+        if (const auto table = std::atomic_load(&decimals)) {
+            auto result = table->propose(tokens.data(), tokens.size(), sampled, config.size_ngram,
+                                         config.size_mgram);
+            if (!result.empty()) return result;
+        }
+    }
+    auto match = llmcpu::continuation(tokens.data(), tokens.size(), sampled,
+                                       config.size_ngram, config.size_mgram);
+    if (edit) {
+        if (!std::getenv("LLMCPU_NO_BRIDGE")) {
+            match = llmcpu::resume_after_edit(tokens.data(), tokens.size(), sampled, match,
+                                               config.size_ngram, config.size_mgram);
+        }
+        // With a second drafter available, allow it to propose a longer
+        // block in place of a one- or two-token coincidence.
+        if (const auto * value = std::getenv("LLMCPU_LOOKUP_MIN")) {
+            const int minimum = std::atoi(value);
+            if (minimum > 0 && match.count < size_t(minimum)) return {};
+        }
+        auto proposed=llmcpu::edit_proposals(tokens.data(),tokens.size(),match,config.size_mgram);
+        // A short anchor can identify a long, consistent substitution.
+        // Compare the vote with the actual edited block, not its anchor.
+        if (vote && proposed.size()<5) {
+            const auto agreed=llmcpu::consensus(tokens,sampled,{},config.size_mgram);
+            if (agreed.count>proposed.size())
+                return {tokens.begin()+agreed.start,tokens.begin()+agreed.start+agreed.count};
+        }
+        return proposed;
+    }
+    return {tokens.begin() + match.start, tokens.begin() + match.start + match.count};
+}

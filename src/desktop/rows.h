@@ -1,0 +1,115 @@
+#pragma once
+#include "ggml.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct llmcpu_row {
+    const char * input;
+    float * output;
+};
+
+// One verification graph can cross at most one 256-position KV page
+// boundary. Include the sampled anchor in this count.
+#define LLMCPU_VERIFY_LIMIT 256
+int llmcpu_batch_min(void);
+// The submitting thread identifies an all-logit verification graph.
+// Carry its range through the worker pool along with the current graph.
+struct llmcpu_selection {
+    const struct ggml_tensor * weight;
+    const int32_t * ids;
+    int count;
+    int vocab;
+    bool check;
+};
+struct llmcpu_records {
+    const void * original;
+    const void * packed;
+    size_t bytes;
+};
+struct llmcpu_verify_range {
+    int start;
+    int tokens;
+    int flags;
+    int kv_splits; // zero on the original pool, otherwise the decode partition count
+    const struct llmcpu_selection * selection;
+    const struct llmcpu_records * records;
+};
+int llmcpu_verification_mode(void);
+bool llmcpu_verify_pool(int tokens, int decode_threads, int prompt_threads);
+bool llmcpu_private_kv(int tokens);
+struct llmcpu_verify_range llmcpu_get_verify(void);
+void llmcpu_set_verify(struct llmcpu_verify_range range);
+bool llmcpu_stable(int64_t tokens, int kind);
+
+// Partition the heads assigned to a logical KV chunk among its workers.
+// The first (workers % splits) chunks have one extra worker.
+struct llmcpu_kv_tile {
+    int chunk;
+    int64_t first_head, end_head;
+};
+static inline struct llmcpu_kv_tile llmcpu_kv_partition(int64_t heads, int splits, int workers, int worker) {
+    const int chunk = worker % splits;
+    const int count = 1 + (workers - chunk - 1) / splits;
+    const int rank = worker / splits;
+    const struct llmcpu_kv_tile tile = {chunk, heads*rank/count, heads*(rank+1)/count};
+    return tile;
+}
+
+void llmcpu_hint(const struct ggml_tensor *, const int64_t *, int);
+bool llmcpu_direct_experts(struct ggml_tensor *, int worker, int workers, bool repacked);
+struct ggml_compute_params;
+bool llmcpu_structured_rows(const struct ggml_compute_params *, struct ggml_tensor *);
+
+struct llmcpu_delta_step {
+    const float * k;
+    const float * q;
+    const float * v;
+    float decay, beta, scale;
+    const float * previous;
+};
+
+void llmcpu_delta128(int, float *, float *, const struct llmcpu_delta_step *);
+void llmcpu_hc_row(int, float *, const float *, const float *, const float *);
+bool llmcpu_hc_pre(const struct ggml_compute_params *, struct ggml_tensor *);
+bool llmcpu_hc_post(const struct ggml_compute_params *, struct ggml_tensor *);
+bool llmcpu_upper_decode(const struct ggml_compute_params *, const struct ggml_tensor *, const float *, float *);
+// Opaque dense-layout record, including the physical permutation of the rows.
+const void * llmcpu_dense_tiles(const struct ggml_tensor *);
+bool llmcpu_dense_one(const struct ggml_compute_params *, const struct ggml_tensor *, const void *, float *);
+bool llmcpu_joint_enabled(int count);
+bool llmcpu_palette_product(const struct ggml_tensor *, int64_t, int64_t, int64_t,
+                            const struct llmcpu_row *, int count);
+bool llmcpu_joint_panel(int blocks, int64_t rows, int count, const uint8_t * w, int stride,
+                       const void * tables, const struct llmcpu_row * vectors);
+bool llmcpu_delta(const struct ggml_compute_params *, struct ggml_tensor *);
+int llmcpu_panel_mode(void);
+bool llmcpu_ordered_enabled(enum ggml_type, bool routed);
+bool llmcpu_ordered_panel(enum ggml_type type, int64_t width, int64_t rows, int count,
+                          const char * w, size_t stride, const struct llmcpu_row * vectors);
+int llmcpu_raw_strip(void);
+bool llmcpu_use_fold6(void);
+bool llmcpu_tiled6(const struct ggml_compute_params *, struct ggml_tensor *, void *, size_t);
+bool llmcpu_fold6_product(const struct ggml_compute_params *, const struct ggml_tensor *, void *, size_t,
+                          int row_tile, int token_tile, int tail_tasks);
+void llmcpu_route_trace(enum ggml_type type);
+bool llmcpu_prompt_routes(enum ggml_type type, int64_t width, int64_t rows, int count,
+                         const char * w, size_t stride, const struct llmcpu_row * vectors);
+bool llmcpu_prompt_panel(int blocks, int rows, int tokens, const char * w, size_t stride,
+                         const char * x, size_t pitch, float * y, int ldc);
+bool llmcpu_dense_packed(const struct ggml_compute_params *, int64_t, int64_t, int64_t,
+                  const void *, int64_t, const void *, int64_t, void *, int64_t, int, int, int, const void *);
+// Retain the llamafile_sgemm signature for unprepared weights.
+static inline bool llmcpu_dense(const struct ggml_compute_params * p, int64_t m, int64_t n, int64_t k,
+                                const void * w, int64_t lda, const void * x, int64_t ldb, void * y,
+                                int64_t ldc, int atype, int btype, int ctype) {
+    return llmcpu_dense_packed(p, m, n, k, w, lda, x, ldb, y, ldc, atype, btype, ctype, NULL);
+}
+bool llmcpu_use_pairs(enum ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count);
+void llmcpu_pairs(enum ggml_type type, int64_t width, const char * weights, size_t stride,
+                  int64_t rows, const struct llmcpu_row * vectors, int count);
+
+#ifdef __cplusplus
+}
+#endif
