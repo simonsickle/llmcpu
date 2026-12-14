@@ -198,9 +198,16 @@ const llmcpu_selection * llmcpu_grammar_batch(const ggml_tensor * output, const 
                                              const llama_token * ids, int count) {
     auto & current=state;
     if (!output || !ids || !vocab || vocab!=current.vocab || count<2 ||
-        count!=int(current.inputs.size()) || output->ne[1]!=current.plan.vocab ||
+        count!=int(current.inputs.size()) || output->ne[1]<current.plan.vocab || output->ne[1]>1048576 ||
         !std::equal(current.inputs.begin(),current.inputs.end(),ids)) return nullptr;
-    for (int j=0; j<count; ++j) current.batch[j].weight=output;
+    for (int j=0; j<count; ++j) {
+        auto & selection=current.batch[j];
+        selection.weight=output;
+        // Inkling has 201024 rows for 200058 token IDs. A dense tail
+        // must initialize all physical rows, including the padding.
+        // Sparse columns already fill their masked gaps to that boundary.
+        if (!selection.ids) selection.count=selection.vocab=int(output->ne[1]);
+    }
     return current.batch.data();
 }
 

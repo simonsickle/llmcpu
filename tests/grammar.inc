@@ -125,6 +125,16 @@ static int check_grammar(const char * path) {
         const auto * plan=llmcpu_grammar_batch(&head,vocab,input.data(),n);
         GGML_ASSERT(plan && (plan[n-1].ids==nullptr)==dense);
         if (dense) GGML_ASSERT(plan[n-1].count==head.ne[1]);
+        auto padded=head;
+        padded.ne[1]+=966;
+        plan=llmcpu_grammar_batch(&padded,vocab,input.data(),n);
+        GGML_ASSERT(plan && plan[0].vocab==head.ne[1] && plan[0].weight==&padded);
+        if (dense) GGML_ASSERT(plan[n-1].count==padded.ne[1] && plan[n-1].vocab==padded.ne[1]);
+        auto truncated=head;
+        --truncated.ne[1];
+        GGML_ASSERT(!llmcpu_grammar_batch(&truncated,vocab,input.data(),n));
+        plan=llmcpu_grammar_batch(&head,vocab,input.data(),n);
+        GGML_ASSERT(plan && plan[n-1].vocab==head.ne[1]);
         for (int j=0; j<n-1; ++j)
             GGML_ASSERT(plan[j].check && plan[j].ids &&
                         std::binary_search(plan[j].ids,plan[j].ids+plan[j].count,input[j+1]));
