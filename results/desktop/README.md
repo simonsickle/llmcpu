@@ -33,6 +33,8 @@ With its own [three-token MTP predictor](ranges-mtp.md), the 4090 won all 12 cor
 
 On [equal planner settings](ranges-same.md), the 4090 won all 24 correct pairs in four rounds. The CPU and GPU emitted the same token IDs in every pair, including the four failed exceptions. On the bin table, both verified 1,051 of 1,051 proposals per request. CPU first token, decode rate and total time were 716 ms, 211.20 tokens/s and 5.734 s. CUDA reached 154 ms, 3,694.64 tokens/s and 0.461 s. This comparison uses the same custom server with either the CPU or release CUDA backend. The long runs of accepted tokens make the target evaluate hundreds of positions at once on both devices.
 
+On four multiline tasks, the [CPU predictor beat direct CUDA](records-direct.md) in 11 of 16 pairs. Every pair produced the expected text on both devices. For 960 tokens of configuration data, CPU first token, decode rate and total time were 893 ms, 212.22 tokens/s and 5.411 s. Direct CUDA reached 154 ms, 145.81 tokens/s and 6.755 s. The longest median gap on CPU exceeded two seconds. With [three-token MTP on CUDA](records-mtp.md), the 4090 won all eight pairs, including the configuration task at 3.305 s versus 5.750 s.
+
 The [same planner on four more continuations](records-same.md) also gave the same target tokens on both devices, including a requested change partway through the sequence. The GPU won all eight correct pairs.
 
 For less predictable text, the [neural verification tests](latency-neural.md) include short generation, code completion and copying. The best CPU settings varied by workload. CUDA finished sooner in all six cases.
