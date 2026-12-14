@@ -784,6 +784,18 @@ target_sources(llama-common PRIVATE "${PRIVATE_SAMPLER}")
 set(SERVER_SOURCE "${LLAMA}/tools/server/server-context.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SERVER_SOURCE}")
 file(READ "${SERVER_SOURCE}" SERVER_TEXT)
+replace_once(SERVER_TEXT "if (incomplete) {" [=[
+        if (incomplete) {
+            // The text must wait for a complete UTF-8 character. The ID
+            // is already known, even when this is the last allowed token.
+            // Expose its real arrival time on the native token stream.
+            const auto & request = slot.task->params;
+            if (request.stream && request.return_tokens && request.res_type == TASK_RESPONSE_TYPE_NONE) {
+                auto fragment = result;
+                fragment.text_to_send.clear();
+                send_partial_response(slot, fragment, false);
+            }
+]=])
 replace_once(SERVER_TEXT "common_speculative_draft(spec.get());" [=[
                 static const bool schema = [] {
                     const char * mode = std::getenv("LLMCPU_SUFFIX");
