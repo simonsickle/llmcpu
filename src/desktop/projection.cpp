@@ -19,6 +19,7 @@
 
 extern "C" {
 bool llmcpu_vnni();
+void llmcpu_q6k_five(int, float *, const void *, const void *, int);
 void llmcpu_f32_wide(int, float *, const float *, const float *, int, int);
 void llmcpu_sketch8(int, float *, const void *, const unsigned char *, int);
 int llmcpu_unique_max(int, const float *);
@@ -167,6 +168,42 @@ void recent_score(ggml_tensor * dst, int ith, int nth, void * opaque) {
     }
 }
 
+// The base columns use the same row set. Quantize each activation once
+// per worker, then decode a Q6_K row once for all positions. Hold the
+// column sums in the same order as the original single-vector dot.
+static void spark_panel(const ggml_tensor * head,ggml_tensor * dst,
+                        const llmcpu::RecentRows & ids,int begin,int end) {
+    constexpr int blocks=9;
+    constexpr int columns=5;
+    const int rows=int(head->ne[1]);
+    const int start=begin ? ids.row(begin,1) : 0;
+    const int stop=end==ids.count(1) ? rows : ids.row(end,1);
+    const auto * w=static_cast<const char *>(head->data);
+    const auto * src=static_cast<const float *>(dst->src[0]->data);
+    const auto quantize=ggml_get_type_traits_cpu(GGML_TYPE_Q8_K)->from_float;
+    alignas(64) block_q8_K activation[columns][blocks];
+    float * out[columns];
+    for (int j=0; j<columns; ++j) {
+        quantize(src+size_t(j)*blocks*QK_K,activation[j],blocks*QK_K);
+        out[j]=static_cast<float *>(dst->data)+size_t(j)*rows;
+        std::fill(out[j]+start,out[j]+stop,-INFINITY);
+    }
+    float sums[columns];
+    for (int i=begin; i<end; ++i) {
+        const int row=ids.row(i,1);
+        const auto * weights=w+size_t(row)*head->nb[1];
+        llmcpu_q6k_five(blocks,sums,weights,activation,sizeof activation[0]);
+        for (int j=0; j<columns; ++j) out[j][row]=sums[j];
+    }
+    if (!begin && std::getenv("LLMCPU_TRACE")) {
+        static thread_local unsigned seen=0;
+        if (!(seen&(1u<<columns))) {
+            seen|=1u<<columns;
+            std::fprintf(stderr,"llmcpu DSpark panel AVX-VNNI %d\n",columns);
+        }
+    }
+}
+
 // The Inkling prediction model uses the same token IDs for two
 // projections. Its first matrix has physical padding, the recurrent
 // correction does not. Never ask either matrix for a row past its end.
@@ -185,6 +222,14 @@ void spark_score(ggml_tensor * dst,int ith,int nth,void * opaque) {
             reported|=bit;
             std::fprintf(stderr,"llmcpu DSpark recent AVX2 %d %d %d\n",select->keep,width,rows);
         }
+    }
+    static const bool panel=[] {
+        const auto * mode=std::getenv("LLMCPU_DSPARK_PANEL");
+        return mode && !std::strcmp(mode,"1") && llmcpu_vnni();
+    }();
+    if (panel && active && width==2304 && dst->ne[1]==5) {
+        spark_panel(head,dst,*select,begin,end);
+        return;
     }
     for (int column=0; column<dst->ne[1]; ++column) {
         const auto * x=static_cast<const float *>(dst->src[0]->data)+size_t(column)*width;

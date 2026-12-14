@@ -203,6 +203,10 @@ Inkling 2 DSpark projects 2,304 features against 201,024 physical rows, then add
 
 The check computes both complete products, verifies the identities and bit patterns of all retained rows independently, and passes the full scores onward. During timing the shortlist can change the prediction and every subsequent correction in a block. The target model still decides what reaches the user. This option assumes the bundled single-request, greedy CPU runner.
 
+For four guesses, the anchor brings the base projection to five columns. `LLMCPU_DSPARK_PANEL=1` lets those five columns share the AVX-VNNI unpack of each retained weight row with `--draft dspark --draft-recent`. The kernel keeps five integer accumulators in parallel and carries five FP32 sums across the nine Q6_K blocks. The one-column Markov corrections still run sequentially. The separate `LLMCPU_Q6_FIVE=1` switch uses this kernel for eligible regular five-column products. Use `check-kquants --bench` to compare it with a four-column and a one-column dot.
+
+The [greedy transition check](latency-spark.md) measures another part of the draft graph. It compares every predecessor ID before timing the direct AVX2 maximum search.
+
 ## Selecting experts without sorting every score
 
 For the two sparse models the router chooses eight experts out of 128 or 256. Arrange the scores in eight columns and take each column's maximum. Let `b` be the smallest of these maxima. At least eight distinct rows have scores at least `b`. No score strictly below `b` can belong to the top eight, even when the best scores are all in one column. The same argument applies with 16 columns for a ten-ID draft selection.
