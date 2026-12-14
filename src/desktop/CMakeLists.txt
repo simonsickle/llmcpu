@@ -67,7 +67,7 @@ else()
 endif()
 target_sources(ggml-cpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/matrix.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/hyper.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/topk.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/qsa.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/qsa.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/expert_pipe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/delta.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/upper.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/depth.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/conv.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/structured_rows.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/gate.cpp"
@@ -740,8 +740,31 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ROUTER}")
 file(READ "${ROUTER}" ROUTER_SOURCE)
 replace_once(ROUTER_SOURCE "selected_experts = ggml_argsort_top_k(ctx0, selection_probs, n_expert_used);"
     "selected_experts = llmcpu_expert_ids(ctx0, selection_probs, n_expert_used);")
+replace_once(ROUTER_SOURCE "    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached) {"
+[=[    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached) {
+        // Preserve externally selected precision, scales, rotations, graph
+        // callbacks, adapter deltas, and any expert-cache slot remapping.
+        if (arch == LLM_ARCH_QWEN4EXP && il >= 0 && size_t(il) < model.layers.size() &&
+            !mm_ids && !cache.slots && !weight_before_ffn && !gate_up_exps && !gate_up_exps_b &&
+            !gate_exps_b && !up_exps_b && !down_exps_b && type_op == LLM_FFN_SILU &&
+            hparams.swiglu_clamp_exp[il] <= 1e-6f && !llm_arch_mmid_down_bf16(arch) &&
+            !cparams.training && !cparams.cb_eval && (!loras || loras->empty()) && !hdmd) {
+            const auto & l = model.layers[il];
+            auto plain = [&](ggml_tensor * w) {
+                return w && !get_weight_scale(w) && !get_input_scale(w) &&
+                       !prec_policy.prec_acc.count(w) && !prec_policy.prec_src1.count(w);
+            };
+            if (l.ffn_gate_exps == gate_exps && l.ffn_up_exps == up_exps && l.ffn_down_exps == down_exps &&
+                plain(gate_exps) && plain(up_exps) && plain(down_exps)) {
+                if (auto * out = llmcpu::expert_pipe(ctx0, cur, ids, l)) {
+                    cb(out, "ffn_moe_down", il);
+                    return out;
+                }
+            }
+        }
+]=])
 set(PRIVATE_ROUTER "${CMAKE_CURRENT_BINARY_DIR}/desktop-graph.cpp")
-file(CONFIGURE OUTPUT "${PRIVATE_ROUTER}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/topk.hpp\"\n@ROUTER_SOURCE@" @ONLY)
+file(CONFIGURE OUTPUT "${PRIVATE_ROUTER}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/topk.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/expert_pipe.hpp\"\n@ROUTER_SOURCE@" @ONLY)
 set_source_files_properties("${ROUTER}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
 target_sources(llama PRIVATE "${PRIVATE_ROUTER}")
 

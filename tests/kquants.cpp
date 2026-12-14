@@ -2588,9 +2588,16 @@ static void check_matrix_plans() {
 #include "q40.inc"
 #include "topk.inc"
 #include "qsa.inc"
+#include "expert_pipe.inc"
 #include "screen_rows.inc"
 
 int main(int argc, char ** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--expert-pipe")) {
+        if (!llmcpu_vnni()) return 2;
+        ggml_cpu_init();
+        check_expert_pipe();
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--draft")) {
         check_consensus();
         check_series();
