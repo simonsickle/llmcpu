@@ -86,6 +86,22 @@ Three rotating rounds per prompt used three CPU workers on the same 16 GiB VM. E
 
 Per-layer hints beat ordinary mapping by **1.51× and 1.82×** for median paired completion time on the two prompts. Against the prior per-projection hints, the corresponding gains were **1.07× and 1.30×**. The per-projection reader reached the first token sooner on the shortest prompt. Warm repeats favored plain mapping on the short question. This is why per-layer hints are opt-in. The GGUF fits in RAM here. Device caches and the host filesystem could stay warm. These measurements cannot predict performance when RAM is exhausted.
 
+### Six-round follow-up
+
+The next run used the same three workers, original GGUF and eight generated tokens. It rotated launch order six times on each of three prompts. The layer reader finished sooner than mapping in **18 out of 18** cold pairs and sooner than the per-projection reader in **15 out of 18**. All 54 servers started with zero resident GGUF pages. The two requests to each server gave 108 matching outputs.
+
+The first three columns show median launch-to-completion times in seconds. The speedups are medians of ratios within each round. The last column compares the second request alone with mapping.
+
+| Prompt | Mapped | Per projection | Per layer | vs mapped | vs projection | Warm vs mapped |
+|---|---:|---:|---:|---:|---:|---:|
+| [The](read-ahead/oss-repeat-tiny.json) | 5.675 | 4.706 | 3.752 | 1.54× | 1.20× | 0.84× |
+| [Short question](read-ahead/oss-repeat-short.json) | 6.634 | 5.821 | 4.354 | 1.51× | 1.44× | 1.10× |
+| [Code](read-ahead/oss-repeat-code.json) | 7.039 | 5.392 | 5.076 | 1.40× | 1.05× | 0.85× |
+
+On the code prompt, median process reads fell from 10.77 GiB with ordinary mapping to 8.36 GiB with per-layer hints. Major faults fell from 880 to 174. The first token improved in all 18 cold pairs against mapping. On the one-word prompt the per-projection reader reached the first token sooner in three of the six rounds. The extra checks for missing pages can cost time when data is already cached.
+
+In a [separate warm launch test](read-ahead/oss-warm-short.json), all nine servers started with 2,956,438 GGUF pages resident. The short question finished in 1.970 s with mapping, 1.878 s with per-projection hints and 1.971 s with per-layer hints. These are medians from three rounds. All 18 outputs matched.
+
 ### Checking the reader
 
 All **91,696,128 vocabulary scores** on the [456-position input](read-ahead/oss-full.json) matched the [independent unmodified backend](avx512/gpt-oss-20b-layouts.json) on its original GGUF layout. The file was warm. A [cold check](read-ahead/oss-active.json) matched all **3,217,408 scores** after a one-token prefix over 16 singleton steps. The layer reader submitted 5.69 GiB of hints during that check. Both tests compare input and top-token hashes as well as the complete FP32 stream. The timings used an earlier development binary. Each record includes its executable digest.
@@ -98,8 +114,10 @@ Use the pinned GPT-OSS download. Close other servers using this GGUF before `--d
 python3 scripts/fetch_desktop.py gpt-oss-20b
 taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3 --scores full --out local-runs/oss-full.json
 taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3 --scores decode --steps 16 --drop-gguf --out local-runs/oss-active.json
-for prompt in tiny short; do
+for prompt in tiny short code; do
     taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3 --mask 0x15 \
-        --prompt "$prompt" --steps 8 --rounds 3 --drop-gguf --out "local-runs/oss-$prompt.json"
+        --prompt "$prompt" --steps 8 --rounds 6 --drop-gguf --out "local-runs/oss-repeat-$prompt.json"
 done
+taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3 --mask 0x15 \
+    --prompt short --steps 8 --rounds 3 --out local-runs/oss-warm-short.json
 ```

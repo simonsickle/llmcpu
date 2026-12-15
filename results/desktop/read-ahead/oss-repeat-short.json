@@ -1,0 +1,1128 @@
+{
+  "threads": 3,
+  "mask": "0x15",
+  "ctx": 2048,
+  "steps": 8,
+  "drop_gguf": true,
+  "model_sha256": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+  "server_sha256": "14ec98afeaa5f3d9d1c7fb65b6d421f609ecf5d0201bca093f0209e7042a2aee",
+  "prompt": "What is the capital of France? Reply with the city name only.",
+  "median_paired_layer_speedup": {
+    "launch_ttft_s": {
+      "mapped": 1.7863619049976645,
+      "projection": 1.5464015246341392
+    },
+    "launch_wall_s": {
+      "mapped": 1.5137686560212413,
+      "projection": 1.4364570782162462
+    },
+    "repeat_ttft_s": {
+      "mapped": 1.1155211233227273,
+      "projection": 0.952553337819705
+    },
+    "repeat_wall_s": {
+      "mapped": 1.0951419228366737,
+      "projection": 0.9928312141301769
+    }
+  },
+  "rounds": [
+    {
+      "mapped": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.9246322010003496,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 5.778442379998523,
+          "ttft_s": 4.8321135730002425,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 11411218432,
+          "minor_faults": 125696,
+          "major_faults": 1101
+        },
+        "ready": {
+          "read_bytes": 25169920,
+          "minor_faults": 51183,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 6.705023862001326,
+          "ttft_s": 5.758695055003045,
+          "read_bytes": 11436388352,
+          "minor_faults": 176879,
+          "major_faults": 1101
+        },
+        "repeat": {
+          "wall_s": 1.2112610109998059,
+          "ttft_s": 0.5356580169991503,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 11436388352,
+          "minor_faults": 176891,
+          "major_faults": 1101
+        },
+        "first_minus_repeat": {
+          "wall_s": 4.5671813689987175,
+          "ttft_s": 4.296455556001092,
+          "read_bytes": 11411218432,
+          "minor_faults": 125684,
+          "major_faults": 1101
+        },
+        "dense_hint": false,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      },
+      "projection": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 1.3422632239999075,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 4.853639094000755,
+          "ttft_s": 3.6203042859997367,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 9063702528,
+          "minor_faults": 132033,
+          "major_faults": 554
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51187,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 6.200070205000884,
+          "ttft_s": 4.966735396999866,
+          "read_bytes": 9822281728,
+          "minor_faults": 183220,
+          "major_faults": 555
+        },
+        "repeat": {
+          "wall_s": 1.1126111350004066,
+          "ttft_s": 0.510031933999926,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 9822281728,
+          "minor_faults": 183233,
+          "major_faults": 555
+        },
+        "first_minus_repeat": {
+          "wall_s": 3.7410279590003483,
+          "ttft_s": 3.110272351999811,
+          "read_bytes": 9063702528,
+          "minor_faults": 132020,
+          "major_faults": 554
+        },
+        "dense_hint": true,
+        "per_tensor_hint": true,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      },
+      "layer": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.5035381469988351,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 3.7381873580015963,
+          "ttft_s": 2.5622379690012167,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 6861905920,
+          "minor_faults": 147483,
+          "major_faults": 173
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51179,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 4.2434137359996384,
+          "ttft_s": 3.067464346999259,
+          "read_bytes": 7620485120,
+          "minor_faults": 198662,
+          "major_faults": 174
+        },
+        "repeat": {
+          "wall_s": 1.4915910299987445,
+          "ttft_s": 0.5642135029993369,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 7620485120,
+          "minor_faults": 198674,
+          "major_faults": 174
+        },
+        "first_minus_repeat": {
+          "wall_s": 2.246596328002852,
+          "ttft_s": 1.9980244660018798,
+          "read_bytes": 6861905920,
+          "minor_faults": 147471,
+          "major_faults": 173
+        },
+        "dense_hint": true,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [
+          5430947456,
+          126934272,
+          37992256,
+          132835424,
+          80599744,
+          79315200,
+          50565088,
+          66096000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "layer_selected_bytes": [
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200
+        ]
+      }
+    },
+    {
+      "projection": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.7199994189995778,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 5.415103092000209,
+          "ttft_s": 4.132014565000645,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 9094168576,
+          "minor_faults": 137485,
+          "major_faults": 561
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51179,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 6.201463237999633,
+          "ttft_s": 4.9183747110000695,
+          "read_bytes": 9852747776,
+          "minor_faults": 188664,
+          "major_faults": 562
+        },
+        "repeat": {
+          "wall_s": 1.341840057999434,
+          "ttft_s": 0.578675609000129,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 9852747776,
+          "minor_faults": 188677,
+          "major_faults": 562
+        },
+        "first_minus_repeat": {
+          "wall_s": 4.0732630340007745,
+          "ttft_s": 3.553338956000516,
+          "read_bytes": 9094168576,
+          "minor_faults": 137472,
+          "major_faults": 561
+        },
+        "dense_hint": true,
+        "per_tensor_hint": true,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      },
+      "layer": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.6073200869996072,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 2.867137253000692,
+          "ttft_s": 2.062855309000952,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 6861905920,
+          "minor_faults": 137518,
+          "major_faults": 172
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51188,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 3.477843496000787,
+          "ttft_s": 2.673561552001047,
+          "read_bytes": 7620485120,
+          "minor_faults": 188706,
+          "major_faults": 173
+        },
+        "repeat": {
+          "wall_s": 1.4099556220007798,
+          "ttft_s": 0.7206593130013061,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 7620485120,
+          "minor_faults": 188718,
+          "major_faults": 173
+        },
+        "first_minus_repeat": {
+          "wall_s": 1.4571816309999122,
+          "ttft_s": 1.3421959959996457,
+          "read_bytes": 6861905920,
+          "minor_faults": 137506,
+          "major_faults": 172
+        },
+        "dense_hint": true,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [
+          5430947456,
+          126934272,
+          37992256,
+          132835424,
+          80599744,
+          79315200,
+          50565088,
+          66096000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "layer_selected_bytes": [
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200
+        ]
+      },
+      "mapped": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 1.768200018999778,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 5.978914247998546,
+          "ttft_s": 4.569232643998475,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 11391094784,
+          "minor_faults": 125241,
+          "major_faults": 1022
+        },
+        "ready": {
+          "read_bytes": 25169920,
+          "minor_faults": 51181,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 7.7506938010010344,
+          "ttft_s": 6.341012197000964,
+          "read_bytes": 11416264704,
+          "minor_faults": 176422,
+          "major_faults": 1022
+        },
+        "repeat": {
+          "wall_s": 1.695650409999871,
+          "ttft_s": 0.8353835559992149,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 11416264704,
+          "minor_faults": 176435,
+          "major_faults": 1022
+        },
+        "first_minus_repeat": {
+          "wall_s": 4.283263837998675,
+          "ttft_s": 3.7338490879992605,
+          "read_bytes": 11391094784,
+          "minor_faults": 125228,
+          "major_faults": 1022
+        },
+        "dense_hint": false,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      }
+    },
+    {
+      "layer": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.9939402529998915,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 3.6197009130009974,
+          "ttft_s": 2.407992247000948,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 6861905920,
+          "minor_faults": 138606,
+          "major_faults": 173
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51181,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 4.618989682001484,
+          "ttft_s": 3.407281016001434,
+          "read_bytes": 7620485120,
+          "minor_faults": 189787,
+          "major_faults": 174
+        },
+        "repeat": {
+          "wall_s": 1.1947100880006474,
+          "ttft_s": 0.46279730100104643,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 7620485120,
+          "minor_faults": 189800,
+          "major_faults": 174
+        },
+        "first_minus_repeat": {
+          "wall_s": 2.42499082500035,
+          "ttft_s": 1.9451949459999014,
+          "read_bytes": 6861905920,
+          "minor_faults": 138593,
+          "major_faults": 173
+        },
+        "dense_hint": true,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [
+          5430947456,
+          126934272,
+          37992256,
+          132835424,
+          80599744,
+          79315200,
+          50565088,
+          66096000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "layer_selected_bytes": [
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200
+        ]
+      },
+      "mapped": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.7488781069987454,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 5.77281462800056,
+          "ttft_s": 4.808629420000216,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 11433766912,
+          "minor_faults": 126471,
+          "major_faults": 1066
+        },
+        "ready": {
+          "read_bytes": 25169920,
+          "minor_faults": 51183,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 6.52347384299901,
+          "ttft_s": 5.559288634998666,
+          "read_bytes": 11458936832,
+          "minor_faults": 177654,
+          "major_faults": 1066
+        },
+        "repeat": {
+          "wall_s": 1.270151441998678,
+          "ttft_s": 0.5353540799987968,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 11458936832,
+          "minor_faults": 177667,
+          "major_faults": 1066
+        },
+        "first_minus_repeat": {
+          "wall_s": 4.502663186001882,
+          "ttft_s": 4.273275340001419,
+          "read_bytes": 11433766912,
+          "minor_faults": 126458,
+          "major_faults": 1066
+        },
+        "dense_hint": false,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      },
+      "projection": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 1.7528789110001526,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 4.766345189000276,
+          "ttft_s": 3.2663041559990234,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 8978976768,
+          "minor_faults": 137347,
+          "major_faults": 584
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51183,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 6.5211349979999795,
+          "ttft_s": 5.021093964998727,
+          "read_bytes": 9737555968,
+          "minor_faults": 188530,
+          "major_faults": 585
+        },
+        "repeat": {
+          "wall_s": 1.559071395000501,
+          "ttft_s": 0.6712217309996049,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 3,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 9737555968,
+          "minor_faults": 188533,
+          "major_faults": 585
+        },
+        "first_minus_repeat": {
+          "wall_s": 3.207273793999775,
+          "ttft_s": 2.5950824249994184,
+          "read_bytes": 8978976768,
+          "minor_faults": 137344,
+          "major_faults": 584
+        },
+        "dense_hint": true,
+        "per_tensor_hint": true,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      }
+    },
+    {
+      "mapped": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 1.9628074779993767,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 4.5975617229996715,
+          "ttft_s": 3.7819011980009236,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 11389046784,
+          "minor_faults": 125501,
+          "major_faults": 1066
+        },
+        "ready": {
+          "read_bytes": 25169920,
+          "minor_faults": 51182,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 6.56256905599912,
+          "ttft_s": 5.746908531000372,
+          "read_bytes": 11414216704,
+          "minor_faults": 176683,
+          "major_faults": 1066
+        },
+        "repeat": {
+          "wall_s": 1.390013293001175,
+          "ttft_s": 0.6018891710009484,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 11414216704,
+          "minor_faults": 176696,
+          "major_faults": 1066
+        },
+        "first_minus_repeat": {
+          "wall_s": 3.2075484299984964,
+          "ttft_s": 3.180012026999975,
+          "read_bytes": 11389046784,
+          "minor_faults": 125488,
+          "major_faults": 1066
+        },
+        "dense_hint": false,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      },
+      "projection": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.5632454170008714,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 4.486740053998801,
+          "ttft_s": 3.208198676999018,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 9066475520,
+          "minor_faults": 137619,
+          "major_faults": 586
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51184,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 5.054897838001125,
+          "ttft_s": 3.776356461001342,
+          "read_bytes": 9825054720,
+          "minor_faults": 188803,
+          "major_faults": 587
+        },
+        "repeat": {
+          "wall_s": 1.2751201890005177,
+          "ttft_s": 0.5355702220003877,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 9825054720,
+          "minor_faults": 188816,
+          "major_faults": 587
+        },
+        "first_minus_repeat": {
+          "wall_s": 3.2116198649982834,
+          "ttft_s": 2.6726284549986303,
+          "read_bytes": 9066475520,
+          "minor_faults": 137606,
+          "major_faults": 586
+        },
+        "dense_hint": true,
+        "per_tensor_hint": true,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      },
+      "layer": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 2.047884201998386,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 4.148461020000468,
+          "ttft_s": 2.9525375480006915,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 6861905920,
+          "minor_faults": 134554,
+          "major_faults": 171
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51182,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 6.203806246998283,
+          "ttft_s": 5.007882774998507,
+          "read_bytes": 7620485120,
+          "minor_faults": 185736,
+          "major_faults": 172
+        },
+        "repeat": {
+          "wall_s": 1.2332240420000744,
+          "ttft_s": 0.5349620050001249,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 7620485120,
+          "minor_faults": 185749,
+          "major_faults": 172
+        },
+        "first_minus_repeat": {
+          "wall_s": 2.9152369780003937,
+          "ttft_s": 2.4175755430005665,
+          "read_bytes": 6861905920,
+          "minor_faults": 134541,
+          "major_faults": 171
+        },
+        "dense_hint": true,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [
+          5430947456,
+          126934272,
+          37992256,
+          132835424,
+          80599744,
+          79315200,
+          50565088,
+          66096000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "layer_selected_bytes": [
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200
+        ]
+      }
+    },
+    {
+      "projection": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.8858121430002939,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 4.554687793999619,
+          "ttft_s": 3.1827930420004122,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 9106776064,
+          "minor_faults": 132591,
+          "major_faults": 571
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51183,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 5.44268633899992,
+          "ttft_s": 4.070791587000713,
+          "read_bytes": 9865355264,
+          "minor_faults": 183774,
+          "major_faults": 572
+        },
+        "repeat": {
+          "wall_s": 1.206671677000486,
+          "ttft_s": 0.5401021990001027,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 3,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 9865355264,
+          "minor_faults": 183777,
+          "major_faults": 572
+        },
+        "first_minus_repeat": {
+          "wall_s": 3.3480161169991334,
+          "ttft_s": 2.6426908430003095,
+          "read_bytes": 9106776064,
+          "minor_faults": 132588,
+          "major_faults": 571
+        },
+        "dense_hint": true,
+        "per_tensor_hint": true,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      },
+      "layer": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.4593877639999846,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 2.622892691000743,
+          "ttft_s": 1.7485359219990642,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 6861910016,
+          "minor_faults": 135110,
+          "major_faults": 175
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51183,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 3.0876025939996907,
+          "ttft_s": 2.213245824998012,
+          "read_bytes": 7620489216,
+          "minor_faults": 186293,
+          "major_faults": 176
+        },
+        "repeat": {
+          "wall_s": 1.5598346400001901,
+          "ttft_s": 0.8796526009991794,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 3,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 7620489216,
+          "minor_faults": 186296,
+          "major_faults": 176
+        },
+        "first_minus_repeat": {
+          "wall_s": 1.063058051000553,
+          "ttft_s": 0.8688833209998847,
+          "read_bytes": 6861910016,
+          "minor_faults": 135107,
+          "major_faults": 175
+        },
+        "dense_hint": true,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [
+          5430947456,
+          126934272,
+          37992256,
+          132835424,
+          80599744,
+          79315200,
+          50565088,
+          66096000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "layer_selected_bytes": [
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200
+        ]
+      },
+      "mapped": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 1.9282541920001677,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 5.265026766001029,
+          "ttft_s": 4.318518018000759,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 11438911488,
+          "minor_faults": 125491,
+          "major_faults": 1091
+        },
+        "ready": {
+          "read_bytes": 25169920,
+          "minor_faults": 51186,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 7.195957325000563,
+          "ttft_s": 6.249448577000294,
+          "read_bytes": 11464081408,
+          "minor_faults": 176677,
+          "major_faults": 1091
+        },
+        "repeat": {
+          "wall_s": 1.064641570999811,
+          "ttft_s": 0.4843243680006708,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 11464081408,
+          "minor_faults": 176690,
+          "major_faults": 1091
+        },
+        "first_minus_repeat": {
+          "wall_s": 4.200385195001218,
+          "ttft_s": 3.8341936500000884,
+          "read_bytes": 11438911488,
+          "minor_faults": 125478,
+          "major_faults": 1091
+        },
+        "dense_hint": false,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      }
+    },
+    {
+      "layer": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.5480647879994649,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 3.9113497890011786,
+          "ttft_s": 2.728978252000161,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 6861905920,
+          "minor_faults": 141001,
+          "major_faults": 173
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51184,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 4.4644787259985605,
+          "ttft_s": 3.282107188997543,
+          "read_bytes": 7620485120,
+          "minor_faults": 192185,
+          "major_faults": 174
+        },
+        "repeat": {
+          "wall_s": 1.022054131999539,
+          "ttft_s": 0.4402696509987436,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 7620485120,
+          "minor_faults": 192198,
+          "major_faults": 174
+        },
+        "first_minus_repeat": {
+          "wall_s": 2.8892956570016395,
+          "ttft_s": 2.2887086010014173,
+          "read_bytes": 6861905920,
+          "minor_faults": 140988,
+          "major_faults": 173
+        },
+        "dense_hint": true,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [
+          5430947456,
+          126934272,
+          37992256,
+          132835424,
+          80599744,
+          79315200,
+          50565088,
+          66096000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "layer_selected_bytes": [
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          5525625600,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200,
+          1269043200
+        ]
+      },
+      "mapped": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.49543716799962567,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 5.961333920999095,
+          "ttft_s": 5.063695300999825,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 11402694656,
+          "minor_faults": 127330,
+          "major_faults": 1102
+        },
+        "ready": {
+          "read_bytes": 25169920,
+          "minor_faults": 51183,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 6.462046966000344,
+          "ttft_s": 5.564408346001073,
+          "read_bytes": 11427864576,
+          "minor_faults": 178513,
+          "major_faults": 1102
+        },
+        "repeat": {
+          "wall_s": 1.1559506899993721,
+          "ttft_s": 0.4869099930001539,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 11427864576,
+          "minor_faults": 178525,
+          "major_faults": 1102
+        },
+        "first_minus_repeat": {
+          "wall_s": 4.805383230999723,
+          "ttft_s": 4.576785307999671,
+          "read_bytes": 11402694656,
+          "minor_faults": 127318,
+          "major_faults": 1102
+        },
+        "dense_hint": false,
+        "per_tensor_hint": false,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      },
+      "projection": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.9376831619993027,
+        "input_sha256": "120510bcbefb798585a5d836454a65e21b4fc5f6c09f957846e66cfc08928c97",
+        "first": {
+          "wall_s": 3.95229152399952,
+          "ttft_s": 2.6840067909997742,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 8990425088,
+          "minor_faults": 140050,
+          "major_faults": 587
+        },
+        "ready": {
+          "read_bytes": 758579200,
+          "minor_faults": 51191,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 4.891504277999047,
+          "ttft_s": 3.6232195449993014,
+          "read_bytes": 9749004288,
+          "minor_faults": 191241,
+          "major_faults": 588
+        },
+        "repeat": {
+          "wall_s": 1.1713387710005918,
+          "ttft_s": 0.47799670300082653,
+          "output_sha256": "455f298d5ddb473f6645f2a9583ec6348f223cf82205fccbfaa0d82154180993",
+          "read_bytes": 0,
+          "minor_faults": 13,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 9749004288,
+          "minor_faults": 191254,
+          "major_faults": 588
+        },
+        "first_minus_repeat": {
+          "wall_s": 2.780952752998928,
+          "ttft_s": 2.2060100879989477,
+          "read_bytes": 8990425088,
+          "minor_faults": 140037,
+          "major_faults": 587
+        },
+        "dense_hint": true,
+        "per_tensor_hint": true,
+        "layer_hint_bytes": [],
+        "layer_selected_bytes": []
+      }
+    }
+  ]
+}
