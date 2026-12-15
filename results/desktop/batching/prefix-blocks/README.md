@@ -12,6 +12,8 @@ The [dense model study](dense/README.md) tests the same rule on Qwen2.5 1.5B and
 
 For GPT-OSS 20B, the [original sliding-window cache](gpt-oss/ring/README.md) matched fresh computation when the server reused 768 prompt tokens after rewinding 255 or 256 positions. The [257-position rewind](gpt-oss/ring/summary.md) changed all eight later score rows, including the following request with a shorter rewind. The IDs and text stayed identical. The [larger cache](gpt-oss/pilot/README.md) changed all 12 score rows on a long prompt sequence even with reuse off. These checks use deliberately aligned inputs and ordinary server caching. They give no timing estimate.
 
+The [guarded GPT-OSS experiment](gpt-oss/integrated/README.md) replayed the failing input. It recomputed the request after 257 positions and successfully reused 768 tokens on both following questions. All 16 score rows matched the earlier release. The [verified records](gpt-oss/integrated/summary.md) distinguish score checks from timed requests.
+
 ## Offline verification
 
 Use Python 3.11+ in this directory. `test_reuse.py` creates deterministic in-memory examples. Neither tests nor report generation load model files, launch servers, require installed packages or access the network. Set `proof` to the unmodified score JSON. The first two checks pin the exact recorded bytes against the [machine-readable summary](q3-directory.json) and the Markdown table.
