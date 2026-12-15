@@ -119,6 +119,57 @@ There is a first-token limitation. In both cold score runs, all 18 first-graph o
 
 All 3,217,408 vocabulary scores in each cold replay matched the published mapped control. The [456-position comparison](read-ahead/forecast-full.json) matched all 91,696,128 scores across mapping, ordinary layer advice, observation and prediction. With the file already resident, the predictor sent no requests. These diagnostics used a development binary and its SHA-256 is included in each report.
 
+### Loading router data earlier
+
+A [second diagnostic](read-ahead/router-audit.json) recorded the first missing input to each prediction. In all 17 missed opportunities on the first graph, the next layer's normalization vector was unavailable. This finding led to two independent controls for Linux.
+
+* `LLMCPU_RAW_META=1` [moves 24 router matrices](../../src/desktop/raw_metadata.hpp) to the front of a cold load. Those 8.44 MiB were already part of the dense load. Adding the 24 normalization vectors and biases costs another **273 KiB** in tensor bytes. The loader checks shared pages and skips pages already resident. The cold score trials issued 70 calls covering 8.54 MiB.
+* `LLMCPU_RAW_NEXT=observe` runs the [forecast](../../src/desktop/raw_lookahead.hpp) after the layer's own reads have been submitted, while the other workers start multiplying. `issue` also asks Linux for the predicted ranges. It skips mostly warm windows, caps advice at 16 MiB per layer and 25% of the current layer's ordinary hint bytes, and stops after at least eight predictions if precision falls below 75% in that graph. The normal router and demand reads still run.
+
+These options use the original `stream-gguf` layout with `LLMCPU_RAW_DEMAND=1`. The predictor requires at least two workers, 4 KiB pages and a single sequence on the supported 24-layer GPT-OSS layout. It estimates router scores for up to eight rows of a 1–64 row input. Only the first two 2 MiB windows of each proposed expert's first projection are eligible.
+
+| Input with both controls | Mode | Stalls checked | Missing metadata | Proposed | Needed | Needed and fully resident |
+|---|---|---:|---:|---:|---:|---:|
+| [16 decode positions, cold](read-ahead/router-decode.json) | Observe | 88 | 0 | 187 | 175 | 0 |
+| Same | Issue | 86 | 0 | 174 | 162 | 162 |
+| [456 positions, cold](read-ahead/router-dropfull.json) | Observe | 46 | 0 | 199 | 193 | 0 |
+| Same | Issue | 45 | 0 | 196 | 188 | 188 |
+| [456 positions, cache retained](read-ahead/router-full.json) | Issue | 0 | 0 | 0 | 0 | 0 |
+
+The two five-way cold checks began with zero resident GGUF pages for each arm. With the cache retained, 95.6% of the GGUF was resident before the issue arm. All five configurations matched the published mapped reference on the entire FP32 score stream and the input and winning token IDs. That is 3,217,408 scores per decode check and 91,696,128 per 456-position check.
+
+Earlier availability can cost extra I/O. On the cold decode check, ordinary expert advice fell from 5,853.46 MiB with metadata priority alone to 5,533.62 MiB with prediction. Adding 348 MiB of predicted windows made the total **28.16 MiB higher**. Linux can merge or ignore these requests. The timing trials below measure completion and bytes attributed to the server separately.
+
+### Do the forecasts reduce latency?
+
+We ran a four-way comparison on the original GPT-OSS 20B file. **Layer** reads the selected weights for the current layer. **Meta** also requests the router data early. **Observe** adds next-layer prediction to Meta. **Issue** also sends the predicted reads. All use three workers on the same AMD EPYC 9V74 Linux VM, with AVX-512 VNNI and no GPU layers.
+
+Each prompt had four rounds. We rotated the launch order so every method ran once in each position. Each fresh server handled two uncached requests for eight tokens. The cold launches began with zero GGUF pages resident. The last row leaves the filesystem cache intact. All token hashes matched for each input.
+
+Times in seconds include startup through the end of the first request. The last two columns compare Issue with Layer for time to the first token and for the whole eight-token request. Ratios above one favor Issue. They are medians of within-round ratios, with wins in parentheses.
+
+| Prompt | Layer | Meta | Observe | Issue | First token | Finish |
+|---|---:|---:|---:|---:|---:|---:|
+| [The](read-ahead/router-tiny.json) | 2.977 | 3.192 | 2.808 | 2.717 | 1.260× (3/4) | 1.072× (3/4) |
+| [Short question](read-ahead/router-short.json) | 5.308 | 3.524 | 3.828 | 4.779 | 0.874× (2/4) | 1.070× (3/4) |
+| [Code](read-ahead/router-code.json) | 4.305 | 4.522 | 3.763 | 4.459 | 0.984× (2/4) | 0.970× (2/4) |
+| [Short, cache retained](read-ahead/router-warm.json) | 2.143 | 2.081 | 2.252 | 1.944 | 1.046× (2/4) | 1.103× (3/4) |
+
+The next table separates time in the first request, after startup, from a second request to the same server. The final two columns show the medians of Linux process reads through the first completion. These counters include startup and the server executable. They cannot identify physical device traffic.
+
+| Prompt | First vs Meta | First vs Observe | Repeat vs Layer | Layer GiB | Issue GiB |
+|---|---:|---:|---:|---:|---:|
+| The | 1.088× (3/4) | 1.056× (4/4) | 1.017× (2/4) | 4.990 | 4.977 |
+| Short question | 0.928× (2/4) | 0.893× (1/4) | 1.066× (3/4) | 7.097 | 7.083 |
+| Code | 0.916× (1/4) | 0.896× (0/4) | 0.938× (1/4) | 8.360 | 8.339 |
+| Short, cache retained | 1.030× (3/4) | 1.147× (3/4) | 1.066× (3/4) | 0.000 | 0.000 |
+
+**Predictions were accurate, but the speed gain depended on the comparison.** Across the 12 cold first requests, Issue proposed 1,862 windows. Of those, 1,810 (97.2%) were needed and 1,804 were fully resident in time. Against Layer, the median paired speedup for startup through completion was **1.037×** (8/12 wins). Against Observe it was **0.932×** (4/12). The repeat against Layer split 6/12 at 1.005×.
+
+For the first request alone, after startup, Issue and Meta split 6/12 at 1.002×. Time from the first token to the last favored Issue in only 3/12 comparisons with Meta, with a median ratio of 0.966×. The median within-round change in process reads through completion was +2.0 MiB against Meta and −14.4 MiB against Layer. Accurate page predictions alone do not justify enabling this policy by default. Four rotations per prompt leave substantial uncertainty about small differences.
+
+The cache-retained control illustrates that uncertainty. At most three of 2,956,438 pages were missing at launch. The layer, metadata and prediction counters all reported zero bytes advised, yet the paired launch ratio was 1.103×. That difference cannot be credited to prefetching.
+
 ### Checking the reader
 
 All **91,696,128 vocabulary scores** on the [456-position input](read-ahead/oss-full.json) matched the [independent unmodified backend](avx512/gpt-oss-20b-layouts.json) on its original GGUF layout. The file was warm. A [cold check](read-ahead/oss-active.json) matched all **3,217,408 scores** after a one-token prefix over 16 singleton steps. The layer reader submitted 5.69 GiB of hints during that check. Both tests compare input and top-token hashes as well as the complete FP32 stream. The timings used an earlier development binary. Each record includes its executable digest.
@@ -138,3 +189,35 @@ done
 taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3 --mask 0x15 \
     --prompt short --steps 8 --rounds 3 --out local-runs/oss-warm-short.json
 ```
+
+### Reproducing the next-layer tests
+
+For a real request on Linux, use the original GPT-OSS GGUF with at least two workers. These experimental options are off by default.
+
+~~~sh
+LLMCPU_RAW_DEMAND=1 LLMCPU_RAW_META=1 LLMCPU_RAW_NEXT=issue \
+  python3 scripts/local.py gpt-oss-20b "What is a CPU cache?" \
+    --weights stream-gguf --threads 3 --ctx 2048 --steps 128
+~~~
+
+Leave out `LLMCPU_RAW_NEXT` to prioritize just the router data. Change `issue` to `observe` to count predictions without sending them. To reproduce the comparisons, use a Linux build with AVX-512 VNNI, close other readers and adjust both CPU masks for the machine. The cold commands evict the verified model file before each arm. Each output needs a new name.
+
+~~~bash
+bench=(taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3)
+plan=(--route-metadata --next-plane both)
+"${bench[@]}" --next-plane observe --scores decode --steps 16 --drop-gguf \
+    --out local-runs/router-audit.json
+"${bench[@]}" "${plan[@]}" --scores decode --steps 16 --drop-gguf \
+    --out local-runs/router-decode.json
+"${bench[@]}" "${plan[@]}" --scores full --out local-runs/router-full.json
+"${bench[@]}" "${plan[@]}" --scores full --drop-gguf \
+    --out local-runs/router-dropfull.json
+for p in tiny short code; do
+    "${bench[@]}" "${plan[@]}" --mask 0x15 --prompt "$p" --steps 8 --rounds 4 \
+        --drop-gguf --out "local-runs/router-$p.json"
+done
+"${bench[@]}" "${plan[@]}" --mask 0x15 --prompt short --steps 8 --rounds 4 \
+    --out local-runs/router-warm.json
+~~~
+
+The checker compares the full 456-position or 16-step score hashes against the archived reference. The server benchmark verifies output IDs, estimated expert volume, 24 layers and all 72 projections per graph. It rejects a cold Issue trial that never sent predictive advice. The number of chosen experts and their total bytes cannot establish that two routing traces had identical expert IDs.

@@ -1,8 +1,14 @@
 #include "raw_demand.hpp"
+#ifdef __linux__
+#include "raw_lookahead.inc"
+#endif
 
 // No OS hints or files. Simulate CPU_Mapped buffers covering two different
 // GGUF regions, neither of which needs to start on a page boundary.
 static void check_raw_demand() {
+#ifdef __linux__
+    check_raw_lookahead();
+#endif
     auto check=[](bool ok) {
         if (!ok) {
             std::fputs("Raw GGUF demand check failed.\n",stderr);

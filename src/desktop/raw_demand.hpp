@@ -10,6 +10,7 @@
 #include <vector>
 
 namespace llmcpu {
+struct RawLookahead;
 
 inline bool raw_demand_enabled() {
     static const bool enabled=[] {
@@ -106,6 +107,10 @@ class RawDemand {
     }
 public:
     static inline thread_local RawDemand * current=nullptr;
+    RawLookahead * lookahead=nullptr;
+    const std::vector<Layer> & owner() const { return layers; }
+    size_t position() const { return last; }
+    static size_t index_of(const ggml_tensor * t) { return layer_id(t->name); }
     uint64_t routes=0, projections=0, demand=0, hinted=0, fallback=0;
 
     explicit RawDemand(const std::vector<Layer> & owner): layers(owner), previous(current) { current=this; }

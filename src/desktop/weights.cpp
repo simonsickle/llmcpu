@@ -8,6 +8,9 @@
 #include "llama-mmap.h"
 #include "llama-model.h"
 #include "raw_demand.hpp"
+#ifdef __linux__
+#include "raw_metadata.hpp"
+#endif
 #include "routes.hpp"
 #include "expert_reads.hpp"
 #include "rows.h"
@@ -412,6 +415,14 @@ void hint_experts(const ggml_tensor * t, const int64_t * counts, int experts, co
     }
 }
 
+#ifdef __linux__
+void after_raw_demand(const ggml_tensor * t,const ggml_tensor * input,const int64_t * counts) {
+    auto * graph=llmcpu::RawDemand<llama_layer>::current;
+    if (graph && graph->lookahead && graph->lookahead->allowance)
+        graph->lookahead->run(graph->owner(),graph->position(),t,input,counts);
+}
+#endif
+
 // Opt-in stream-gguf path. The current graph owns all projections. Issue
 // actual selected ranges synchronously, then discard every borrowed address.
 void hint_raw_demand(const ggml_tensor * t, const int64_t * counts, int experts, const ggml_tensor * input) {
@@ -420,6 +431,14 @@ void hint_raw_demand(const ggml_tensor * t, const int64_t * counts, int experts,
 #ifdef __linux__
         static const long page=sysconf(_SC_PAGESIZE);
         if (page<=0) return false;
+        const auto previous=graph->hinted;
+        if (auto * watch=graph->lookahead) {
+            // select() has validated this layer and all its sibling tensors.
+            const size_t index=graph->index_of(t);
+            const auto & layer=graph->owner()[index];
+            const unsigned bit=t==layer.ffn_up_exps ? 1u : t==layer.ffn_gate_exps ? 2u : 4u;
+            watch->settle(index,bit,runs,llmcpu::RawLookahead::resident);
+        }
         auto advise=[&](uintptr_t addr, size_t bytes, size_t payload) {
             graph->demand+=payload;
             unsigned char status[512]; // 2 MiB at 4 KiB per page
@@ -431,9 +450,11 @@ void hint_raw_demand(const ggml_tensor * t, const int64_t * counts, int experts,
             graph->hinted+=payload;
             return true;
         };
-        return runs.each([&](uintptr_t addr,size_t bytes) {
+        const bool ok=runs.each([&](uintptr_t addr,size_t bytes) {
             return llmcpu::raw_page_runs(addr,bytes,size_t(page),advise);
         });
+        if (ok && graph->lookahead) graph->lookahead->arm(graph->hinted-previous);
+        return ok;
 #else
         try {
             llama_memory_ranges ranges;
@@ -573,7 +594,20 @@ void llmcpu_direct_weights(const std::vector<ggml_tensor *> & direct) {
             dense_bytes += n;
         }
     }
-    if (room_for(dense_bytes) && slow_pages(dense)) {
+    const bool cold=room_for(dense_bytes) && slow_pages(dense);
+#ifdef __linux__
+    const auto * priority=std::getenv("LLMCPU_RAW_META");
+    if (priority && !std::strcmp(priority,"1") && llmcpu::raw_demand_enabled() &&
+        !experts.empty() && !dense.empty() && llmcpu::RawLookahead::compatible()) {
+        llmcpu::RawMetadata meta;
+        const bool ok=!cold || (meta.collect(direct) &&
+            meta.submit(llmcpu::RawLookahead::resident,[](uintptr_t addr,size_t length) {
+                return !madvise(reinterpret_cast<void *>(addr),length,MADV_WILLNEED);
+            }) && meta.remove_gates(dense));
+        if (std::getenv("LLMCPU_TRACE")) meta.report(cold,ok);
+    }
+#endif
+    if (cold) {
         llama_prefetch(std::move(dense));
         std::fprintf(stderr, "llmcpu prefetched dense GGUF tensors\n");
     }
@@ -586,6 +620,10 @@ void llmcpu_direct_weights(const std::vector<ggml_tensor *> & direct) {
     } else {
         stream_raw.store(true, std::memory_order_relaxed);
         llmcpu_set_hint(llmcpu::raw_demand_enabled() ? hint_raw_demand : hint_experts);
+#ifdef __linux__
+        if (llmcpu::raw_demand_enabled() && llmcpu::RawLookahead::configured())
+            llmcpu_set_after_hint(after_raw_demand);
+#endif
         std::fprintf(stderr, "llmcpu enabled GGUF expert streaming\n");
     }
 }

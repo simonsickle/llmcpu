@@ -28,6 +28,21 @@ EVENT = re.compile(r"llmcpu raw GGUF demand routes (\d+) projections (\d+) selec
                    r"hint_bytes (\d+) fallback (\d+)")
 EXPERT = 2880*2880//32*17*3
 SINGLE = 24*4*EXPERT
+PLANES = ("observe", "issue")
+NEXT_FIELDS = "cold waiting unavailable scores candidates selected ready sent expired errors suppressed".split()
+WINDOW = 2 << 20
+STARTUP = "llmcpu route metadata"
+MISSES = "llmcpu next metadata"
+
+
+def modes(next_plane=None, *, scores=False, route_metadata=False):
+    if not next_plane and not route_metadata:
+        return MODES
+    names = ["layer", "meta"] if route_metadata else ["layer"]
+    if next_plane:
+        names.extend(PLANES if next_plane == "both" else (next_plane,))
+    arms = dict.fromkeys(names, "stream-gguf")
+    return {"mapped": "mapped", **arms} if scores else arms
 
 
 @contextmanager
@@ -64,54 +79,139 @@ def owned_gguf(path, expected, size, drop):
         verify()
 
 
-def proof(lines, mode, steps, *, checks=False):
+def counters(line, prefix, fields):
+    words = line.removeprefix(prefix + " ").split()
+    if (not line.startswith(prefix + " ") or words[::2] != fields or len(words) != 2*len(fields) or
+            any(not re.fullmatch("[0-9]+", value) for value in words[1::2])):
+        raise ValueError(f"Malformed {prefix} trace")
+    return dict(zip(fields, map(int, words[1::2]), strict=True))
+
+
+def next_counts(line, mode, hints, singleton):
+    x = counters(line, f"llmcpu next plane {mode}", NEXT_FIELDS)
+    # Each eligible layer needs at least 8 MiB of ordinary hints. Every
+    # candidate is a 2 MiB window and costs four times its size in that budget.
+    backoff = mode == "issue" and x["candidates"] >= 8 and 4*x["selected"] < 3*x["candidates"]
+    if not (x["scores"] + x["unavailable"] <= x["waiting"] <= x["cold"] <= 23 and
+            x["ready"] <= x["selected"] <= x["candidates"] <= (4 if singleton else 8)*x["scores"] and
+            x["sent"] == (x["candidates"] if mode == "issue" else 0) and
+            (max(x["cold"], x["candidates"]) + x["suppressed"])*4*WINDOW <= hints and
+            x["errors"] == x["expired"] == 0 and
+            x["suppressed"] <= (24-x["cold"] if backoff else 0)):
+        raise ValueError(f"Inconsistent next-plane evidence: {x}")
+    return x
+
+
+def priority(line, dense, cold):
+    x = counters(line, STARTUP, "cold tensors logical pages sent calls moved ok".split())
+    if x["ok"] != 1 or x["cold"] != int(dense):
+        raise ValueError("Invalid metadata plan or dense hint")
+    if x["cold"]:
+        # 24 FP32 norm, bias and router triples. A router can span 91 pages.
+        if not (x["tensors"] == 72 and x["logical"] == 9_126_912 and x["moved"] == 24 and
+                2229 <= x["pages"] <= 2328 and x["calls"] <= 72 and
+                x["calls"] <= x["sent"] <= min(x["pages"], 91*x["calls"])):
+            raise ValueError("Inconsistent metadata coverage")
+    elif any(v for k, v in x.items() if k != "ok"):
+        raise ValueError("Unexpected warm metadata activity")
+    if cold and not x["sent"]:
+        raise ValueError("No metadata pages advised on a cold run")
+    return x
+
+
+def proof(lines, mode, steps, *, checks=False, cold=False, route_metadata=False):
     for expected in ("llmcpu Q8_0 rows AVX-512 VNNI", "llmcpu MXFP4 rows AVX-512 VNNI"):
         if expected not in lines:
             raise ValueError(f"Missing CPU kernel: {expected}")
     if ("llmcpu enabled GGUF expert streaming" in lines) != (mode != "mapped"):
         raise ValueError("Unexpected GGUF streaming selection")
-    logs = [line for line in lines if line.startswith("llmcpu raw GGUF demand ")]
+    plane = mode in PLANES
+    reader = mode in ("layer", "meta") or plane
+    dense = "llmcpu prefetched dense GGUF tensors" in lines
+    logs = [s for s in lines if s.startswith(("llmcpu raw GGUF demand", "llmcpu next plane", STARTUP, MISSES))]
+    startup = None
+    if mode == "meta" or (plane and route_metadata):
+        startup = priority(logs.pop(0) if logs else "", dense, cold)
+    # Earlier runtimes have no first-miss breakdown. Once emitted, require
+    # exactly one per graph between its forecast and its demand record.
+    causes = plane and (route_metadata or any(s.startswith(MISSES) for s in logs))
+    misses = []
+    stride = 1 + int(plane) + int(causes)
     expected = len(CHUNKS) if steps is None else steps+1 if checks else 2*steps
-    if len(logs) != (expected if mode == "layer" else 0):
-        raise ValueError(f"Expected one event per graph on the layer reader, found {len(logs)}")
-    submitted, logical = [], []
-    for i, line in enumerate(logs):
+    count = expected*stride if reader else 0
+    if len(logs) != count:
+        raise ValueError(f"Expected {count} read events in {mode}, found {len(logs)}")
+    submitted, logical, forecasts = [], [], []
+    for i, line in enumerate(logs[stride-1::stride]):
         match = EVENT.fullmatch(line)
         if not match:
             raise ValueError("Unknown raw read event")
         layers, projections, selected, hints, fallback = map(int, match.groups())
-        singleton = CHUNKS[i]==1 if steps is None else checks or i % steps != 0
+        # At most four new experts per input in each layer. The first
+        # graph of a server request can be a multi-token prompt.
+        width = CHUNKS[i] if steps is None else 1 if checks or i % steps else 8
         if (layers != 24 or projections != 72 or fallback or selected % EXPERT or
-                not SINGLE <= selected <= 8*SINGLE or (singleton and selected != SINGLE) or
-                hints > selected):
+                not SINGLE <= selected <= min(width, 8)*SINGLE or hints > selected):
             raise ValueError(f"Wrong layer coverage: {line}")
+        if plane:
+            x = next_counts(logs[i*stride], mode, hints, width == 1)
+            if width > 64 and any(x.values()):
+                raise ValueError("Prediction on an unsupported prompt width")
+            if causes:
+                reason = counters(logs[i*stride+1], MISSES, "current next gate bias".split())
+                if sum(reason.values()) != x["unavailable"]:
+                    raise ValueError("First missing metadata counts disagree with unavailable scores")
+                misses.append(reason)
+            forecasts.append(x)
         submitted.append(hints)
         logical.append(selected)
+    primary = None if checks else steps
+    if cold and reader and not sum(submitted[:primary]):
+        raise ValueError("No selected expert reads in the cold request")
+    if plane:
+        totals = {k: sum(x[k] for x in forecasts[:primary]) for k in NEXT_FIELDS}
+        print(mode, "score run" if checks else "first request", totals, flush=True)
+        if cold and mode == "issue" and not totals["sent"]:
+            raise ValueError("No next-plane advice in the cold request")
     if not checks and logical[:steps] != logical[steps:]:
         raise ValueError("Expert selection size changed between requests")
     if mode != "projection" and "llmcpu GGUF expert read-ahead" in lines:
         raise ValueError("Unexpected per-projection read in a control or layer graph")
-    return dict(dense_hint="llmcpu prefetched dense GGUF tensors" in lines,
-                per_tensor_hint="llmcpu GGUF expert read-ahead" in lines,
-                layer_hint_bytes=submitted, layer_selected_bytes=logical)
+    stats = dict(dense_hint=dense,
+                 per_tensor_hint="llmcpu GGUF expert read-ahead" in lines,
+                 layer_hint_bytes=submitted, layer_selected_bytes=logical)
+    if plane:
+        stats["next_plane"] = forecasts
+    if route_metadata or startup:
+        stats["priority"] = startup
+    if route_metadata or startup or causes:
+        stats["metadata_misses"] = misses
+    return stats
 
 
-def environment(mode):
+def environment(mode, route_metadata=False):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LLMCPU_", "GGML_"))}
-    env["LLMCPU_RAW_DEMAND"] = "1" if mode == "layer" else "0"
+    env["LLMCPU_RAW_DEMAND"] = "1" if mode in ("layer", "meta") or mode in PLANES else "0"
+    if mode == "meta" or (mode in PLANES and route_metadata):
+        env["LLMCPU_RAW_META"] = "1"
+    if mode in PLANES:
+        env["LLMCPU_RAW_NEXT"] = mode
     return env
 
 
 def launch(args, mode, prepare):
-    env = environment(mode)
+    weights = modes(args.next_plane, route_metadata=args.route_metadata)[mode]
+    env = environment(mode, args.route_metadata)
     row = dict(prelaunch_resident_pages=prepare())
     with patch.dict(os.environ, env, clear=True), local.running(
             args.model, "cpu", args.threads, CTX, mask=args.mask, batch_threads=args.threads,
-            batch_mask=args.mask, weights=MODES[mode], bench=True) as client:
-        if not client.checkpoints_disabled or client.weights != MODES[mode]:
+            batch_mask=args.mask, weights=weights, bench=True) as client:
+        if not client.checkpoints_disabled or client.weights != weights:
             raise ValueError("Wrong weight mode or active checkpoints")
         row.update(measure_pair(client, PROMPTS[args.prompt], args.steps))
-    row.update(proof(client.evidence, mode, args.steps))
+    if args.next_plane or args.route_metadata:
+        row["next_plane"] = []
+    row.update(proof(client.evidence, mode, args.steps, cold=args.drop_gguf, route_metadata=args.route_metadata))
     return row
 
 
@@ -120,40 +220,62 @@ def check_scores(args):
     checker = local.runtime("cpu", None, {}).with_name("check-desktop-logits")
     before = weight_cache.identity(checker)
     steps = args.steps if args.scores == "decode" else None
-    modes = {}
+    results = {}
     with owned_gguf(args.model, sha, fetch_desktop.SINGLE_FILE_BYTES[MODEL], args.drop_gguf) as prepare:
-        for mode, weights in MODES.items():
-            env = environment(mode)
+        for mode, weights in modes(args.next_plane, scores=True, route_metadata=args.route_metadata).items():
+            env = environment(mode, args.route_metadata)
             weight_cache.options(args.model, "cpu", weights, env)
             env.update(LLMCPU_STOCK="0", LLMCPU_TRACE="1", LLMCPU_CHECK_ROW_MAJOR="1")
             pages = prepare()
             scores, lines = probe(checker, args.model, args.threads, steps, env, mode)
             if "llmcpu checker repack disabled" not in lines:
                 raise ValueError("Score check did not use the original GGUF layout")
-            if modes and modes["mapped"]["scores"] != scores:
+            if results and results["mapped"]["scores"] != scores:
                 raise ValueError(f"Input IDs, vocabulary scores or top tokens changed in {mode}")
-            stats = proof(lines, mode, steps, checks=True)
-            if mode == "layer" and args.drop_gguf and not sum(stats["layer_hint_bytes"]):
-                raise ValueError("No selected expert reads were exercised in the cold check")
-            modes[mode] = dict(prelaunch_resident_pages=pages, scores=scores, **stats)
+            stats = proof(lines, mode, steps, checks=True, cold=args.drop_gguf, route_metadata=args.route_metadata)
+            if args.next_plane or args.route_metadata:
+                stats.setdefault("next_plane", [])
+                if (mode not in ("mapped", "layer") and
+                        stats["layer_selected_bytes"] != results["layer"]["layer_selected_bytes"]):
+                    raise ValueError("Selected expert bytes changed from the layer control")
+            results[mode] = dict(prelaunch_resident_pages=pages, scores=scores, **stats)
             print(mode, scores["logits"], "scores", sum(stats["layer_hint_bytes"]), "hint bytes", flush=True)
     if before != weight_cache.identity(checker):
         raise ValueError("Checker changed")
-    return dict(model_sha256=sha, checker_sha256=weight_cache.sha256(checker), threads=args.threads,
-                cpus=sorted(os.sched_getaffinity(0)), drop_gguf=args.drop_gguf, steps=steps, modes=modes)
+    report = dict(model_sha256=sha, checker_sha256=weight_cache.sha256(checker), threads=args.threads,
+                  cpus=sorted(os.sched_getaffinity(0)), drop_gguf=args.drop_gguf, steps=steps, modes=results)
+    if args.next_plane or args.route_metadata:
+        report["stage"] = args.next_plane or "meta"
+        if args.route_metadata:
+            report["route_metadata"] = True
+        if steps in (None, 16):
+            name = "oss-full.json" if steps is None else "oss-active.json"
+            path = Path(__file__).resolve().parents[1] / "results" / "desktop" / "read-ahead" / name
+            expected = json.loads(path.read_text(encoding="utf-8"))
+            if sha != expected["model_sha256"] or results["mapped"]["scores"] != expected["modes"]["mapped"]["scores"]:
+                raise ValueError("Model or scores differ from the published reference")
+    return report
+
+
+def speedups(rounds, pairs, phases=("launch", "repeat")):
+    return {f"{phase}_{metric}": {mode: median(r[a][phase][metric]/r[b][phase][metric] for r in rounds)
+            for mode, (a, b) in pairs.items()} for phase in phases for metric in ("ttft_s", "wall_s")}
 
 
 def run(args):
     sha = fetch_desktop.PACKAGES[MODEL][2][args.model.name]
     server = local.runtime("cpu", None, {})
     before = weight_cache.identity(server)
-    rounds, order = [], list(MODES)
+    rounds, order = [], list(modes(args.next_plane, route_metadata=args.route_metadata))
+    control = order[0]
     with owned_gguf(args.model, sha, fetch_desktop.SINGLE_FILE_BYTES[MODEL], args.drop_gguf) as prepare:
         for i in range(args.rounds):
             batch = {}
             for mode in order:
                 row = batch[mode] = launch(args, mode, prepare)
-                baseline = rounds[0]["mapped"] if rounds else batch["mapped"]
+                baseline = rounds[0][control] if rounds else batch[control]
+                if control == "layer" and row["layer_selected_bytes"] != baseline["layer_selected_bytes"]:
+                    raise ValueError("Selected expert bytes changed from the layer control")
                 if row["input_sha256"] != baseline["input_sha256"] or any(
                         row[phase]["output_sha256"] != baseline["first"]["output_sha256"] for phase in ("first", "repeat")):
                     raise ValueError("Input IDs or output tokens changed")
@@ -163,12 +285,21 @@ def run(args):
             order = order[1:]+order[:1]
     if before != weight_cache.identity(server):
         raise ValueError("Server changed")
-    summary = {f"{phase}_{metric}": {mode: median(r[mode][phase][metric]/r["layer"][phase][metric]
-               for r in rounds) for mode in ("mapped", "projection")} for phase in ("launch", "repeat")
-               for metric in ("ttft_s", "wall_s")}
-    return dict(threads=args.threads, mask=args.mask, ctx=CTX, steps=args.steps, drop_gguf=args.drop_gguf,
-                model_sha256=sha, server_sha256=weight_cache.sha256(server), prompt=PROMPTS[args.prompt],
-                median_paired_layer_speedup=summary, rounds=rounds)
+    report = dict(threads=args.threads, mask=args.mask, ctx=CTX, steps=args.steps, drop_gguf=args.drop_gguf,
+                  model_sha256=sha, server_sha256=weight_cache.sha256(server), rounds=rounds)
+    if control == "layer":
+        pairs = {m: ("layer", m) for m in rounds[0] if m != "layer"}
+        report.update(stage=args.next_plane or "meta", cpus=sorted(os.sched_getaffinity(0)), prompt=args.prompt,
+                      median_paired_speedup_over_layer=speedups(rounds, pairs))
+        if args.route_metadata:
+            report["route_metadata"] = True
+            if args.next_plane:
+                pairs = {m: ("meta", m) for m in rounds[0] if m in PLANES}
+                report["median_paired_speedup_over_meta"] = speedups(rounds, pairs, ("launch", "first", "repeat"))
+    else:
+        pairs = {m: (m, "layer") for m in ("mapped", "projection")}
+        report.update(prompt=PROMPTS[args.prompt], median_paired_layer_speedup=speedups(rounds, pairs))
+    return report
 
 
 def main():
@@ -181,6 +312,11 @@ def main():
     p.add_argument("--drop-gguf", action="store_true")
     p.add_argument("--scores", choices=("decode", "full"),
                    help="Check full vocabulary scores on singletons or 456 prompt positions instead of timing")
+    p.add_argument("--next-plane", choices=(*PLANES, "both"),
+                   help="Compare the layer reader with predicted windows. Observe logs only, issue sends advice. "
+                        "Use --scores full or --scores decode --steps 16 to verify published score hashes.")
+    p.add_argument("--route-metadata", action="store_true",
+                   help="Add a metadata-first control and use the same priority in the requested next-plane arms.")
     p.add_argument("--out", required=True, type=Path)
     args = p.parse_args()
     if sys.platform != "linux" or args.rounds < 1 or not 1 <= args.steps <= 1024 or args.out.exists():
@@ -197,7 +333,9 @@ def main():
         json.dump(obj, f, indent=2, allow_nan=False)
         f.write("\n")
     if not args.scores:
-        print(obj["median_paired_layer_speedup"])
+        print(obj["median_paired_speedup_over_layer" if args.next_plane or args.route_metadata else "median_paired_layer_speedup"])
+        if "median_paired_speedup_over_meta" in obj:
+            print(obj["median_paired_speedup_over_meta"])
 
 
 if __name__ == "__main__":

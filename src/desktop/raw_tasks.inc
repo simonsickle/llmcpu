@@ -1,3 +1,12 @@
+#ifdef __linux__
+// After the existing barrier, while peers start the real expert products.
+// No tickets are removed or reassigned. Worker zero still owns ticket zero.
+if (!ith && nth>=2 && !params->use_ref && type==GGML_TYPE_MXFP4 &&
+    n_as==32 && ne00==2880 && ne01==2880 && ne11==1) {
+    llmcpu_after_hint_fn * later=llmcpu_after_hint();
+    if (later) later(src0,src1,matrix_row_counts);
+}
+#endif
 // All workers have completed quantization and initialized the per-expert
 // counters to nth. Each worker visits increasing ticket numbers from
 // counter zero. No strip crosses an expert or splits an input panel.

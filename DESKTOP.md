@@ -157,7 +157,7 @@ The [cache measurements](results/desktop/cache.md) illustrate the effect. A Qwen
 
 **Keep the layout fixed for reproducible output.** In a [three-model comparison](results/desktop/weight-layouts.md), each layout matched unmodified llama.cpp for all 456 score vectors. Switching layouts changed the code completion on all three models. With the longer 256-token prompt the completions matched, and mapping Qwen2.5 1.5B Q4_0 finished 1.43× faster with a final resident set 825 MiB smaller. Use `scripts/bench_weight_layouts.py` to check both layouts on Linux with AVX-512 VNNI.
 
-Read-ahead is advisory. The OS manages page eviction and may read surrounding pages. It does not guarantee a fixed RAM ceiling or disk traffic count. The expert hook runs **after** selection. It never changes the expert IDs or skips any computation. The packed hook can request multiple projections for a layer together. The row-major hook groups adjacent selected experts into contiguous runs. The design draws on [LLM in a Flash](https://arxiv.org/abs/2312.11514) and [ExactMoE](https://arxiv.org/abs/2608.15383). The code uses [PrefetchVirtualMemory](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-prefetchvirtualmemory) on Windows and the runtime's `madvise` helper on Linux.
+Read-ahead is advisory. The OS manages page eviction and may read surrounding pages. It does not guarantee a fixed RAM ceiling or disk traffic count. The demand read runs **after** expert selection. It never changes the expert IDs or skips any computation. The packed hook can request multiple projections for a layer together. The row-major hook groups adjacent selected experts into contiguous runs. The design draws on [LLM in a Flash](https://arxiv.org/abs/2312.11514) and [ExactMoE](https://arxiv.org/abs/2608.15383). The code uses [PrefetchVirtualMemory](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-prefetchvirtualmemory) on Windows and the runtime's `madvise` helper on Linux.
 
 **Try selective read-ahead.** On Linux, `stream` requests up to 128 MiB of dense tensors per mixed pack during setup. The model's actual routing determines which expert projections to request. Set `LLMCPU_PACK_DENSE=0` to reproduce the previous selective reader. In [Granite MoE tests](results/desktop/read-ahead.md), dense-first streaming shortened the wait for the first token across three prompts. Warm responses had mixed results.
 
@@ -176,6 +176,8 @@ The worker visits pieces of at most 256 KiB and can hint up to 512 KiB for one p
 ```sh
 LLMCPU_RAW_DEMAND=1 python3 scripts/local.py gpt-oss-20b "What is a CPU cache?" --weights stream-gguf --ctx 2048 --steps 128
 ```
+
+On Linux with at least two workers, the optional [next-layer predictor](results/desktop/read-ahead.md#loading-router-data-earlier) can use this wait to estimate which expert pages to read next. Add `LLMCPU_RAW_META=1 LLMCPU_RAW_NEXT=issue` before `python3` in the command above. Leave out `LLMCPU_RAW_NEXT` to prioritize only the small router inputs. The model always computes its own routing. In 12 cold comparisons, 97.2% of predicted windows were needed. Launch through completion improved by a median factor of 1.037× over ordinary layer reads, with losses on four requests. Both options are off by default.
 
 **Reuse a document.** `--context-file` inserts a local UTF-8 reference once at the beginning of the conversation. Interactive chat reuses the session's prompt state in RAM. To reuse a document across independent launches, add `--cache-document` on each call.
 

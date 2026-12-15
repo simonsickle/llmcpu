@@ -308,6 +308,15 @@ extern "C" bool llmcpu_use_routed() {
 
 // ggml also builds without the model loader (e.g. the kernel tests).
 // The loader installs its read-ahead hook only for mapped expert weights.
+#ifdef __linux__
+static std::atomic<llmcpu_after_hint_fn *> after_hint{nullptr};
+extern "C" void llmcpu_set_after_hint(llmcpu_after_hint_fn * fn) {
+    after_hint.store(fn,std::memory_order_release);
+}
+extern "C" llmcpu_after_hint_fn * llmcpu_after_hint() {
+    return after_hint.load(std::memory_order_acquire);
+}
+#endif
 static std::atomic<llmcpu_hint_fn> hint_fn{nullptr};
 extern "C" void llmcpu_set_hint(llmcpu_hint_fn fn) {
     hint_fn.store(fn, std::memory_order_release);

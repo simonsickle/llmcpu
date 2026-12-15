@@ -122,6 +122,11 @@ static inline struct llmcpu_kv_tile llmcpu_kv_partition(int64_t heads, int split
 }
 
 void llmcpu_hint(const struct ggml_tensor *, const int64_t *, int, const struct ggml_tensor *);
+#ifdef __linux__
+typedef void llmcpu_after_hint_fn(const struct ggml_tensor *,const struct ggml_tensor *,const int64_t *);
+void llmcpu_set_after_hint(llmcpu_after_hint_fn *);
+llmcpu_after_hint_fn * llmcpu_after_hint(void);
+#endif
 bool llmcpu_direct_experts(struct ggml_tensor *, int worker, int workers, bool repacked);
 struct ggml_compute_params;
 bool llmcpu_structured_rows(const struct ggml_compute_params *, struct ggml_tensor *);

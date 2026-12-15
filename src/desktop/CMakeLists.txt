@@ -1370,7 +1370,20 @@ replace_once(CONTEXT_TEXT "const auto status = graph_compute(res->get_gf(), ubat
                 !cparams.cb_eval && cparams.ctx_type==LLAMA_CONTEXT_TYPE_DEFAULT &&
                 (!loras || loras->empty())) {
             llmcpu::RawDemand<llama_layer> raw(model.layers);
+#ifdef __linux__
+            llmcpu::RawLookahead watch;
+            if (model.arch==LLM_ARCH_OPENAI_MOE && model.layers.size()==24 &&
+                    model.hparams.n_expert==32 && model.hparams.n_expert_used()==4 &&
+                    ubatch.n_seqs_unq==1 && !cparams.moe_random_routing) {
+                watch.mode=llmcpu::RawLookahead::configured();
+                if (watch.mode) raw.lookahead=&watch;
+            }
+#endif
             const auto result=graph_compute(res->get_gf(), batch_pool);
+#ifdef __linux__
+            if (raw.lookahead && std::getenv("LLMCPU_TRACE") && (raw.routes || raw.fallback))
+                watch.report();
+#endif
             if (std::getenv("LLMCPU_TRACE") && (raw.routes || raw.fallback))
                 std::fprintf(stderr,"llmcpu raw GGUF demand routes %llu projections %llu"
                                     " selected_bytes %llu hint_bytes %llu fallback %llu\n",
@@ -1386,7 +1399,7 @@ replace_once(CONTEXT_TEXT "const auto status = graph_compute(res->get_gf(), ubat
         std::fprintf(stderr,"llmcpu verified batch %d\n",verify.tokens);
 ]=])
 set(PRIVATE_CONTEXT "${CMAKE_CURRENT_BINARY_DIR}/desktop-context.cpp")
-file(CONFIGURE OUTPUT "${PRIVATE_CONTEXT}" CONTENT "#include <cstdlib>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/structured.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_demand.hpp\"\n@CONTEXT_TEXT@" @ONLY)
+file(CONFIGURE OUTPUT "${PRIVATE_CONTEXT}" CONTENT "#include <cstdlib>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/structured.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_demand.hpp\"\n#ifdef __linux__\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_lookahead.hpp\"\n#endif\n@CONTEXT_TEXT@" @ONLY)
 set_source_files_properties("${CONTEXT}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
 target_sources(llama PRIVATE "${PRIVATE_CONTEXT}")
 
