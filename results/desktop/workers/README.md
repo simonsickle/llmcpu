@@ -16,6 +16,18 @@ This was a shared AMD EPYC 9V74 Linux VM with five visible CPUs, three visible L
 
 Each trial started a fresh server, warmed it with 32 inputs and four outputs, then generated 16 IDs for each of the 32-, 248- and 509-token prompts. It repeated the warmup after the timed work. Nine server launches per model gave 27 measured requests and 18 controls. Inputs and pool order rotated together. Setup, warmup, final control and hashing were outside the timings. During each launch the tuner compared all streamed IDs with the server-side delivery records by hash. The saved records contain one digest per output. They make no claim about every vocabulary score, general model accuracy or speed on another machine.
 
+## Does the choice hold for a longer answer?
+
+We checked a different 58-token prompt with 16 and 64 generated IDs. Two pools ran at both lengths in each of four rounds. Each combination occupied every launch position once. The comparison uses the same mapped files, server and CPU allowance as the initial search. All 48 measured outputs matched their counterparts at the same length. Each longer answer started with the same 16 IDs as its shorter answer.
+
+| Report | 16 IDs, three masked vs four unpinned | 64 IDs, three masked vs four unpinned |
+|---|---:|---:|
+| [Granite 3.0 1B A400M](worker45-one_granite-moe.json) | 0.832× (1/4) | 0.861× (1/4) |
+| [Qwen3 0.6B](worker45-one_qwen3-0.6b.json) | 0.871× (0/4) | 0.926× (1/4) |
+| [SmolLM2 135M](worker45-one_smollm2-135m.json) | 1.086× (2/4) | 0.763× (1/4) |
+
+Each entry gives the median paired ratio of four-worker to three-worker wall time and the number of faster three-worker rounds. SmolLM2 is the only case where the shorter answer favored three workers by the median. It won only half the rounds and lost the longer comparison. We kept the four-worker setting for all three models. This test covers a short prompt. It does not resolve the changed outputs on longer inputs in the search above.
+
 ## Run on your computer
 
 After building the CPU server, choose a local GGUF. Keep applications competing for the same cores quiet where possible. The tuner creates a temporary private server and prints flags to try. It never writes launcher settings. Use the same weight layout for both the search and subsequent inference. The optional report includes hashes of the server and model files, so a large GGUF takes longer to report.
@@ -49,7 +61,8 @@ On a different [32-vCPU Xeon guest](../vercel-qwen4/README.md) the Qwen4 35B swe
 ## Check the saved data offline
 
 ```sh
-python3 -BS scripts/audit_tune_workers.py --same-binary results/desktop/workers/worker45-initial_*.json
+python3 -BS scripts/audit_tune_workers.py --same-binary results/desktop/workers/worker45-*.json
+python3 -BS scripts/audit_tune_workers.py --require-all-ids --same-binary results/desktop/workers/worker45-one_*.json
 ```
 
 The audit recomputes the rotation, summaries, rejected settings and selected flags. Add `--require-all-ids` to reject even a disqualified alternative with changed output. It will flag the Granite and SmolLM2 trials above. Reports should retain their original JSON key order.
