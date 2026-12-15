@@ -1,6 +1,62 @@
 # llmcpu
 
-Offline x86-64 CPU inference with handwritten assembly. The [desktop runtime](DESKTOP.md) runs Inkling 2 Mini, Qwen4 35B A3B and Qwen3.8 27B GGUFs with [AVX2 and AVX-VNNI kernels](src/desktop/kquants.S) in a pinned llama.cpp build. The standalone Linux engine runs Qwen2.5 Instruct 0.5B, 1.5B and 3B, TinyLlama 1.1B Chat and TinyStories without llama.cpp. Its kernels include [AVX2](src/qwen/avx2.S), [AVX-512 BF16](src/qwen/bf16.S) and [INT8 and Q4](src/dot.S).
+llmcpu measures how fast a desktop CPU can run a large language model **without changing its answers**. It combines handwritten x86-64 assembly for the inner loops with a way to let the model check several guessed tokens in one pass over its weights. Each speedup is tested against an unmodified reference. The results that went against the CPU are published beside the ones that went for it.
+
+There are two parts.
+
+- The **[desktop runtime](DESKTOP.md)** runs Inkling 2 Mini, Qwen4 35B A3B and Qwen3.8 27B from their ordinary Q4_K_M GGUFs, fully offline. It is a pinned llama.cpp build with [AVX2 and AVX-VNNI kernels](src/desktop/kquants.S) and target-verified token proposals. Windows 11 is the main target and [Linux builds too](DESKTOP.md#linux-x86-64).
+- The **standalone Linux engine** runs Qwen2.5 Instruct 0.5B, 1.5B and 3B, TinyLlama 1.1B Chat and TinyStories without llama.cpp. Its kernels include [AVX-512 BF16](src/qwen/bf16.S), [AVX2](src/qwen/avx2.S) and [INT8 and Q4](src/dot.S).
+
+## Results at a glance
+
+| Question | Measured answer |
+|---|---|
+| Are the kernels alone faster, with the same tokens out? | Yes. The desktop build [finishes requests 1.11× to 2.27× sooner](results/desktop/latency.md) than the stock kernels in the same llama.cpp build, with the same GGUF and worker pools. Long prompts gain the most. The standalone engine [decodes about 1.3× to 1.5× faster](#benchmark-tracker) than llama.cpp. |
+| What do verified proposals add? | On the desktop, [0.90× to 3.97× over direct CPU decoding](results/desktop/README.md#warm-requests-with-the-low-latency-preset) across 16 cases. Edits and copying gain 2.1× to 4.0×. Two ordinary-generation cases on Inkling got slower. On the standalone engine, a Q4 draft with full verification brings the total to [1.62× to 2.49× over llama.cpp](#benchmark-tracker). |
+| Do the answers change? | Not in any listed test. The desktop kernels [matched all 317,694,288 reference scores](results/desktop/checks.md) bit for bit, and all 32 preset outputs matched direct CPU decoding. The standalone engine [matched llama.cpp](#accuracy-checks) on all 512 generated tokens in every trial with a maximum logit error of 0. |
+| Does a CPU beat an RTX 4090? | Not on ordinary generation, where the 4090 [finishes about 7× to 37× sooner](results/desktop/latency.md). On four highly predictable tasks the CPU with proposals [beat ordinary greedy CUDA](results/desktop/ranges-direct.md) in 16 of 16 pairs, by 1.17× to 1.31×. With [the same predictor on the GPU](results/desktop/ranges-same.md), the 4090 won every pair. |
+
+Desktop numbers come from one Core i9-13900K with 96 GB of DDR5 and an RTX 4090. Standalone numbers come from a four-CPU AMD EPYC 9V74 VM. Every table states its trial count. Most use two to four.
+
+## Where the speed comes from
+
+Generating a token on a CPU is limited by memory traffic more than by arithmetic. The active weights are far larger than the cache, so each new token streams them from RAM again. Eight performance cores on the test desktop [read 91 GB/s](results/desktop/cache.md).
+
+1. **Kernels that decode each weight block once.** The assembly unpacks a quantized block once and applies it to four or eight inputs or rows together. It uses `vpdpbusd` and `vpdpwssd` for the integer dot products and keeps the rounding points of the original kernels. This helps prompt processing most. See [what the assembly changes](DESKTOP.md#what-the-assembly-changes).
+2. **Several tokens per weight read.** A cheap source guesses the next tokens. It can be a small draft model, a prediction head, text copied from the prompt or the pattern in a numeric series. The full model then checks all the guesses in one pass and keeps the prefix it agrees with. On Qwen4, the weights selected for eight positions [amount to about 1.49 single-token reads](results/desktop/expert-windows.md). Wrong guesses still cost time. Before counting the cost of guessing, the [break-even acceptance rate](results/desktop/replay-windows.md) for eight positions was 57.8% on Qwen4, 72.0% on Inkling and 31.5% on Qwen3.8.
+3. **Scoring only the tokens that can win.** For greedy decoding, a small three-bit matrix bounds every vocabulary score. The original weights then rescore the possible winners. See [the bounds and fallbacks](results/desktop/matrix-methods.md).
+
+## What this does not show
+
+- **Greedy decoding only.** The launcher and every measurement use temperature 0. Vocabulary screening requires it.
+- **Two machines.** The desktop defaults are tuned to one i9-13900K's core layout. They have not been measured on other CPUs.
+- **Few trials.** Most tables use two to four. The standalone numbers come from a shared VM with noisy timing.
+- **Proposals can lose.** With the low-latency preset, ordinary generation on Inkling ran at 0.90× of direct CPU decoding. Verified text also arrives in bursts. In the [alternating test](results/desktop/ranges-direct.md) the median longest pause was 2.3 s on the CPU and 22 ms on CUDA.
+- **The standalone baseline has no draft model.** The 1.62× to 2.49× figure compares a draft plus verification against plain llama.cpp decoding. Both sides use BF16 weights, which few people run on a CPU.
+- **x86-64 only.** The desktop kernels stop at 256-bit AVX2 and AVX-VNNI. That build has no AVX-512 path, and there is no ARM port.
+- **No 1,000× result.** Several reports include a distance-to-1,000× column. No measurement here supports a claim of that size.
+
+## Why it might be useful to you
+
+- **You run local models without a large GPU.** Against the stock kernels on the same CPU and the same file, the desktop build is faster today and returns the same tokens.
+- **You work on llama.cpp or ggml kernels.** The Q4_K, Q5_0, Q6_K and Q8_0 routines keep ggml's rounding. The original kernels stay linked into the same binary, so `--backend stock` gives an A/B run. They are candidates for upstreaming.
+- **You study speculative decoding.** The reports give acceptance rates, break-even points and the cases where proposals lose, all with the target model verifying every guess.
+- **You want a parity harness.** The checks compare every vocabulary score and every generated token with a reference. They can be reused for other kernel work.
+
+## Help wanted
+
+This is research code from one person, measured on two machines. The most useful contributions are measurements I cannot make and ports I have not started.
+
+- **Run it on your CPU.** AMD Zen 4 and Zen 5, Intel chips without efficiency cores and laptops are all untested. On Linux or WSL2, `python3 scripts/desktop.py q05 --compare` writes `summary.json`, `workers.csv` and `machine.json` under `local-runs/`. On Windows, `.\llmcpu.ps1 qwen4 "A guide to reading a query plan" --steps 128 --bench 3` prints JSON. Open an issue with the output. It includes the prompt's token IDs, so use a prompt you are happy to share.
+- **A fair speculative baseline.** Run llama.cpp with its own draft model on the [same prompts](tests/qwen/prompts.txt).
+- **A model too large for the GPU.** The test desktop has 96 GB of RAM and 24 GB of VRAM. A model that needs partial offload is where a CPU path might win outright. That has not been measured.
+- **AVX-512 desktop kernels.** [kquants.S](src/desktop/kquants.S) has no 512-bit code. The standalone engine does.
+- **A preset that never loses to direct decoding.** The controller already pauses unprofitable proposals. On Inkling it still [finishes ordinary generation later](results/desktop/latency-pause-inkling2.md) than direct decoding.
+- **Sampling.** Proposals and screening at temperatures above zero are untested.
+- **An ARM port.** NEON and SVE versions of the kernels for Apple Silicon and other ARM machines.
+- **CI and upstreaming.** A workflow that runs the kernel checks, and patches to llama.cpp for the kernels that preserve its results.
+
+A change that speeds things up should keep the parity checks passing. Use `make check check-avx2` for the standalone engine, plus `make check-bf` on AVX-512 BF16 hardware, and `check-kquants` for the desktop build. A change that alters output tokens should be opt-in and say so.
 
 ## Native Windows 11
 
@@ -26,13 +82,12 @@ For repeated requests, try `.\llmcpu.ps1 qwen4 --low-latency`. The launcher uses
 
 Use Ubuntu inside WSL2. The Core i9-13900K can run the 256-bit AVX2 build. The launcher checks which instructions the guest sees and uses AVX-VNNI for draft tokens when available. The benchmarks below were measured on a separate AMD machine.
 
-If needed, install [WSL2](https://learn.microsoft.com/windows/wsl/install) from administrator PowerShell with `wsl --install -d Ubuntu-24.04`, restart if prompted and launch Ubuntu. In the Ubuntu terminal, clone into the Linux home directory so model reads stay on the Linux filesystem. Use `gh auth login` once for a private repository.
+If needed, install [WSL2](https://learn.microsoft.com/windows/wsl/install) from administrator PowerShell with `wsl --install -d Ubuntu-24.04`, restart if prompted and launch Ubuntu. In the Ubuntu terminal, clone into the Linux home directory so model reads stay on the Linux filesystem.
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake git gh curl python3 python3-venv
-gh auth login
-gh repo clone simonsickle/llmcpu ~/llmcpu
+sudo apt install -y build-essential cmake git curl python3 python3-venv
+git clone https://github.com/simonsickle/llmcpu ~/llmcpu
 cd ~/llmcpu
 python3 scripts/desktop.py --check
 python3 scripts/desktop.py q05
