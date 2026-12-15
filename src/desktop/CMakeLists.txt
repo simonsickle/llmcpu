@@ -138,6 +138,7 @@ if(WIN32)
             "${CMAKE_CURRENT_SOURCE_DIR}/q8tile_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/q8k_quant_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/q40raw_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/q4packed_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/q4raw_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/q4rows_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/read_router_512.inc"

@@ -62,6 +62,7 @@ def parse_mask(text):
 # already has wide generation, so only change its prompt path at 512.
 BLOCK32 = {"Q4_0": "_no_q40", "Q5_0": "_no_q50"}
 Q40_NO_PROMPT = "_no_q40_prompt"
+Q40_NO_LARGE = "avx512_no_q40_large"
 Q50_NO_PROMPT = "_no_q50_prompt"
 Q50_VL = "llmcpu Q5_0 3x8 mapped prompt AVX-512VL"
 Q40_VL = "llmcpu Q4_0 3x8 mapped prompt AVX-512VL"
@@ -76,6 +77,9 @@ def environment(mode):
     if mode.endswith(Q50_NO_PROMPT):
         env["LLMCPU_Q50_PROMPT_256"] = "0"
         mode = mode.removesuffix(Q50_NO_PROMPT)
+    if mode == Q40_NO_LARGE:
+        env["LLMCPU_Q40_LARGE"] = "0"
+        mode = "avx512"
     if mode.endswith(Q40_NO_PROMPT):
         env["LLMCPU_Q40_PROMPT_256"] = "0"
         mode = mode.removesuffix(Q40_NO_PROMPT)
@@ -143,9 +147,26 @@ def q8_one_products(mode, grain, lines, seen, prompt, checking):
     seen.update(actual)
 
 
+def q40_split_products(arm, lines, checking, prompt):
+    # The checker exercises both group sizes. In a timed prompt the
+    # 16–31 columns left after full 32-token tiles use one group.
+    required = []
+    if arm == "avx512":
+        if checking or prompt % 32 >= 16:
+            required.append("llmcpu Q4_0 split prompt x1 AVX-512 VNNI")
+        if checking or prompt >= 32:
+            required.append("llmcpu Q4_0 split prompt x2 AVX-512 VNNI")
+    actual = sorted(line for line in lines if line.startswith(("llmcpu Q4_0 split", "llmcpu Q4_0 large")))
+    if actual != required:
+        raise ValueError(f"Wrong Q4_0 split prompt dispatch in {arm}, expected {required}")
+    if arm == Q40_NO_LARGE and "llmcpu Q4_0 raw rows AVX-512 VNNI" not in lines:
+        raise ValueError(f"Missing ordinary Q4_0 rows in {arm}")
+
+
 def block_products(block, mode, lines, disabled, prompt, checking, prompt_off, q40_vl):
     wide = mode == "avx512"
-    names = ("raw GEMV", "raw rows", "raw prompt", "compact rows", "16-token prompt", "3x8 mapped prompt")
+    names = ("raw GEMV", "raw rows", "raw prompt", "compact rows", "16-token prompt", "3x8 mapped prompt",
+             "split prompt")
     prefixes = tuple(f"llmcpu {block} {name} " for name in names)
     # Match full diagnostics. An ISA banner or a prefix of a different product is insufficient.
     products = {s for s in lines if s.startswith(prefixes)}
@@ -191,8 +212,10 @@ def block_products(block, mode, lines, disabled, prompt, checking, prompt_off, q
 
 def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=False, compare_q5=False,
              compare_q8_avx2=False, compare_block=None, checking=False, prompt=256, q8_one_grain=None, q40_vl=False,
-             q50_prompt=False):
+             q50_prompt=False, q40_large=False):
     arm = mode
+    if mode == Q40_NO_LARGE:
+        mode = "avx512"
     if q8_one_grain is not None:
         mode = q8_one_isa(mode)
     q8 = Q8_AVX2.get(mode) if compare_q8_avx2 else None
@@ -209,6 +232,8 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
     stock_q5 = mode.endswith("_no_q5")
     mode = mode.removesuffix("_no_q5")
     lines = stderr.decode(errors="replace").splitlines()
+    if arm == Q40_NO_LARGE or (q40_large and arm == "avx512"):
+        q40_split_products(arm, lines, checking, prompt)
     matches = [m for line in lines if (m := KERNEL.match(line))]
     tiled = {m[0] for line in lines if (m := MAPPED_AVX2.match(line))}
     tags = {m[1] for m in matches}
@@ -283,7 +308,7 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
 
 def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False, compare_fold6=False,
                  compare_q5=False, compare_block=None, compare_q8_avx2=False, q8_one_grain=None, q40_vl=False,
-                 q50_prompt=False):
+                 q50_prompt=False, q40_large=False):
     cmd = [binary, model, str(threads), str(threads)]
     env = run_environment(mode, q8_one_grain)
     if no_repack:
@@ -304,7 +329,7 @@ def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False
             raise ValueError(f"{mode} checker did not confirm the {layout} layout")
         return values, evidence(mode, stderr, no_repack=no_repack, require_q4=require_q4,
                                 compare_block=compare_block, checking=True, q8_one_grain=q8_one_grain, q40_vl=q40_vl,
-                                q50_prompt=q50_prompt,
+                                q50_prompt=q50_prompt, q40_large=q40_large,
                                 compare_fold6=compare_fold6, compare_q5=compare_q5, compare_q8_avx2=compare_q8_avx2)
 
 
@@ -379,6 +404,7 @@ def measure(binary, mode, args, verified_cuda=None, *, traces=None, q40_vl=False
                             require_q4=getattr(args, "include_avx2", False),
                             compare_fold6=getattr(args, "compare_fold6", False),
                             compare_block=block, q40_vl=q40_vl, q50_prompt=q50_prompt,
+                            q40_large=getattr(args, "compare_q40_large", False),
                             compare_q5=getattr(args, "compare_q5", False),
                             compare_q8_avx2=getattr(args, "compare_q8_avx2", False))
         if traces is not None:
@@ -425,7 +451,9 @@ def summarize(rounds, workload, tokens):
 def benchmark(args):
     modes = {"stock": args.bin_dir}
     narrow = args.compare_q40_prompt or args.compare_q50_prompt
-    if args.compare_q8_one:
+    if args.compare_q40_large:
+        modes["avx512"] = modes[Q40_NO_LARGE] = args.bin_dir
+    elif args.compare_q8_one:
         for isa in Q8_ONE if args.compare_q8_one == "all" else [args.compare_q8_one]:
             if isa != "avx512":
                 modes[isa + "_prior"] = args.bin_dir
@@ -440,7 +468,7 @@ def benchmark(args):
     if args.compare_fold6:
         # Keep every other optimization unchanged for each ISA pair.
         modes.update({name + "_no_fold6": args.bin_dir for name in modes if name in Q4_ISA})
-    if args.compare_block:
+    if args.compare_block and not args.compare_q40_large:
         suffix = BLOCK32[args.compare_block]
         if narrow:
             suffix = Q50_NO_PROMPT if args.compare_q50_prompt else Q40_NO_PROMPT
@@ -481,6 +509,8 @@ def benchmark(args):
         if args.compare_q8_one:
             raise ValueError("256-bit VNNI is unavailable. Use --compare-q8-one avx2.")
     if "avx512" in modes and flags.get("VNNI_512") != 1:
+        if args.compare_q40_large:
+            raise ValueError("--compare-q40-large requires AVX-512 VNNI")
         raise ValueError("AVX-512 VNNI is unavailable. Use --only-avx2, adding --compare-q5 for Q5_K.")
     features = {name: int(flags[name]) for name in ("AVX2", "AVX_VNNI", "VNNI_VL", "VNNI_512")}
     # Probe with full dispatch. On dual-encoding CPUs VNNI_VL reports
@@ -503,7 +533,7 @@ def benchmark(args):
                                              args.compare_fold6, args.compare_q5,
                                              compare_block=args.compare_block, compare_q8_avx2=args.compare_q8_avx2,
                                              q8_one_grain=args.q8_one_grain, q40_vl=q40_vl,
-                                             q50_prompt=args.compare_q50_prompt)
+                                             q50_prompt=args.compare_q50_prompt, q40_large=args.compare_q40_large)
         if mode == "stock":
             reference = values
         elif values != reference:
@@ -569,6 +599,8 @@ def main():
         comparison.add_argument("--compare-" + suffix.removeprefix("_no_"), action="store_const",
                                 const=block, dest="compare_block",
                                 help=f"Check mapped {block} products and repeat with only those kernels disabled")
+    comparison.add_argument("--compare-q40-large", action="store_true",
+                            help="Toggle AVX-512 split K on mapped Q4_0 projections from 8960 to 1536")
     comparison.add_argument("--compare-q40-prompt", action="store_true",
                             help="Toggle only mapped Q4_0 prompts on AVX2 and 256-bit VNNI, or use --only-avx2")
     comparison.add_argument("--compare-q50-prompt", action="store_true",
@@ -601,6 +633,12 @@ def main():
         p.error("CUDA comparisons require the default repacking")
     if args.compare_fold6 and not args.check_only and args.prompt < 8:
         p.error("Q6_K tiles need at least eight prompt tokens")
+    if args.compare_q40_large:
+        if args.only_avx2 or args.include_avx2:
+            p.error("--compare-q40-large needs full-width AVX-512")
+        if not args.check_only and args.prompt < 16:
+            p.error("Split Q4_0 products need at least 16 prompt tokens")
+        args.compare_block = "Q4_0"
     if args.compare_q40_prompt or args.compare_q50_prompt:
         if args.previous_avx512_dir:
             p.error("Narrow prompt comparisons exclude full-width AVX-512")

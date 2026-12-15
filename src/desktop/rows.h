@@ -62,6 +62,7 @@ bool llmcpu_use_q40raw(void);
 // Return the number of columns consumed from the front of the panel.
 // A zero result leaves the complete output untouched.
 bool llmcpu_use_q40_prompt256(void);
+bool llmcpu_use_q40_large(void);
 int llmcpu_q40_prompt256(int blocks, const char * weights, size_t stride, int rows,
                          const struct llmcpu_row * vectors, int count);
 bool llmcpu_q40raw_strip(int64_t width, const char * weights, size_t stride,

@@ -101,6 +101,15 @@ if mapped and mode in ("avx2", "256", "1"):
                 print("llmcpu Q4_0 raw rows AVX-512 VNNI", file=sys.stderr)
                 if not (env.get("NO_TILE") and tool == "llama-bench"):
                     print("llmcpu Q4_0 raw prompt AVX-512 VNNI", file=sys.stderr)
+                if env.get("Q40_SPLIT"):
+                    assert env.get("LLMCPU_Q40_LARGE") in (None, "0")
+                    if "LLMCPU_Q40_LARGE" not in env and env.get("Q40_SKIP") != tool:
+                        checking = tool == "check-desktop-logits"
+                        n = int(opt("-p", "0"))
+                        if checking or n % 32 >= 16:
+                            print("llmcpu Q4_0 split prompt x1 AVX-512 VNNI", file=sys.stderr)
+                        if checking or n >= 32:
+                            print("llmcpu Q4_0 split prompt x2 AVX-512 VNNI", file=sys.stderr)
             elif "LLMCPU_Q40_PROMPT_256" not in env and env.get("Q40_MISSING") != tool:
                 checking = tool == "check-desktop-logits"
                 n = int(opt("-p", "0"))
@@ -371,6 +380,63 @@ class Benchmark(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, block):
                     bench.evidence(disabled, "\n".join(traces[disabled]+[marker]).encode(),
                                    no_repack=True, compare_block=block)
+
+    def test_q40_large_full_width_default_and_control(self):
+        with patch.dict(os.environ, BLOCK32="Q4_0", Q40_SPLIT="1", LLMCPU_Q40_LARGE="0", LLMCPU_RAW_Q40="0"):
+            self.invoke("--no-repack", "--compare-q40-large", "--prompt", "128", "--rounds", "1")
+        data = json.loads(self.out.read_text())
+        self.assertEqual(data["parity"]["matching"], ["stock", "avx512", "avx512_no_q40_large"])
+        off = "avx512_no_q40_large"
+        self.assertEqual(data["prompt"]["median_paired_avx512_over"][off], 1)
+        for proof, groups in [(data["parity"]["evidence"], [1, 2]), (data["timing_evidence"][0], [2])]:
+            for arm in ("avx512", off):
+                self.assertIn("llmcpu Q4_0 raw GEMV AVX-512 VNNI", proof[arm])
+                self.assertIn("llmcpu Q4_0 raw prompt AVX-512 VNNI", proof[arm])
+                self.assertEqual([s for s in proof[arm] if "split prompt" in s],
+                                 [f"llmcpu Q4_0 split prompt x{g} AVX-512 VNNI" for g in groups] if arm != off else [])
+
+    def test_q40_large_requires_products_in_both_processes(self):
+        for tool in ("check-desktop-logits", "llama-bench"):
+            with patch.dict(os.environ, BLOCK32="Q4_0", Q40_SPLIT="1", Q40_SKIP=tool), self.assertRaisesRegex(
+                    ValueError, "Q4_0 split"):
+                self.invoke("--compare-q40-large", "--no-repack", "--rounds", "1")
+            self.assertFalse(self.out.exists())
+
+    def test_q40_large_groups_and_limits(self):
+        base = ["llmcpu Q4_0 raw GEMV AVX-512 VNNI", "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+                "llmcpu Q4_0 raw rows AVX-512 VNNI"]
+        one, two = [f"llmcpu Q4_0 split prompt x{i} AVX-512 VNNI" for i in (1, 2)]
+
+        def verify(n, events, mode="avx512", checking=False):
+            bench.evidence(mode, "\n".join(events).encode(), no_repack=True, compare_block="Q4_0",
+                           checking=checking, prompt=n, q40_large=True)
+
+        for n, expected in [(16, [one]), (17, [one]), (29, [one]), (31, [one]), (32, [two]),
+                            (48, [one, two]), (128, [two]), (509, [one, two])]:
+            verify(n, base + expected)
+            verify(n, base, "avx512_no_q40_large")
+            for missing in expected:
+                with self.assertRaises(ValueError):
+                    verify(n, base + [s for s in expected if s != missing])
+        verify(128, base[:2] + [two])
+        verify(513, base[:2] + [two])  # a final singleton microbatch can use GEMV
+        with self.assertRaises(ValueError):
+            verify(128, base[:2], "avx512_no_q40_large")
+        for bad in ([one], [one, two], [two, two], [two+" extra"], ["llmcpu Q4_0 large prompt -1 x1 AVX-512 VNNI"]):
+            with self.assertRaises(ValueError):
+                verify(128, base + bad)
+        for mode in ("avx512_no_q40_large", "avx512_no_q40"):
+            with self.assertRaises(ValueError):
+                verify(128, base + [two], mode)
+        with self.assertRaises(ValueError):
+            verify(128, base + [two], checking=True)
+        for removed in base[:2]:
+            with self.assertRaises(ValueError):
+                verify(128, [s for s in base if s != removed] + [two])
+        for extra in ((), ("--no-repack", "--only-avx2"), ("--no-repack", "--include-avx2"),
+                      ("--no-repack", "--prompt", "15"), ("--no-repack", "--compare-q40")):
+            with self.assertRaises(SystemExit):
+                self.invoke("--compare-q40-large", *extra)
 
     def test_q40_prompt_preserves_generation_and_records_actual_products(self):
         for cpu in ("dual", "vex"):

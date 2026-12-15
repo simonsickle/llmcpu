@@ -754,6 +754,17 @@ The Qwen2.5 aliases use files from the publisher. The `qwen2.5-1.5b-q5` file con
 
 The smaller Q4_0 files use different output layers. [SmolLM2](results/desktop/mapped-q40/initial-smollm2-135m-q4-0.json) contains 207 Q4_0, three Q4_1 and one Q8_0 matrix. [Qwen2.5](results/desktop/mapped-q40/initial-qwen2.5-1.5b-q4-0.json) contains 197 Q4_0 matrices and a Q6_K output matrix. Each link includes a mapped score baseline against llama.cpp b13171 for that specific file. Different quantizations can give different answers.
 
+**Speed up long Q4_0 prompt rows.** On a CPU with AVX-512 VNNI, the bundled runtime splits the 8,960-input, 1,536-output projection of mapped `qwen2.5-1.5b-q4-0` into pieces that fit the existing worker buffer. Each piece resumes the same accumulators. The split path needs at least 16 prompt tokens in the matrix call. Set `LLMCPU_Q40_LARGE=0` to compare against the previous kernel. In the [warm-server experiment](results/desktop/q40-split/server/README.md), first-token speed improved by 1.104× and 1.084× at 128 and 256 input tokens. A short control also moved, so we cannot attribute the change in total response time to the kernel.
+
+**Try two streams for Q4_K generation.** On repacked weights, set `LLMCPU_Q4_REPACK_GEMV=1` for a single invocation of `scripts/local.py` to share each input across two strips of eight output rows. This needs AVX-512 VNNI. It uses the same weight file. The [generation benchmark](results/desktop/repacked-q4/README.md#full-model-checks) measured 1.113× on Qwen2.5 1.5B and 0.997× on Qwen3 4B. The option is off by default. The JSON Lines client keeps its own kernel settings.
+
+```sh
+# Run in Bash. Omit the environment setting for the control.
+LLMCPU_Q4_REPACK_GEMV=1 python3 scripts/local.py qwen2.5-1.5b "What does a CPU cache do?" --weights repack --steps 64
+```
+
+The [combined Linux build](results/desktop/repacked-q4/rebuild/README.md) reproduced the earlier full-score checks on all three GGUFs. Test each file against its own weight layout.
+
 We checked every vocabulary score at 456 positions against an independent llama.cpp b13171 build. The initial checks cover Danube3 Q5_K_M with [mapped](results/desktop/mapped-q5/initial-danube3-0.5b-q5.json) and [repacked](results/desktop/mapped-q5/initial-repack-danube3-0.5b-q5.json) settings and Qwen2.5 Q5_K_M with [mapped](results/desktop/mapped-q5/initial-qwen2.5-1.5b-q5.json) and [repacked](results/desktop/mapped-q5/initial-repack-qwen2.5-1.5b-q5.json) settings. Enabling repacking only affects tensor types supported by the CPU repacker.
 
 ```sh

@@ -490,6 +490,15 @@ static bool bf16_product(const ggml_compute_params * params, int64_t m, int64_t 
     return true;
 }
 
+// Limit the split schedule to the measured 8960-to-1536 projection.
+// K counts 32-value Q4_0 blocks. N counts tokens in this matrix call.
+static constexpr bool q40_split_shape(int64_t m, int64_t n, int64_t k) {
+    return m==1536 && k==8960/32 && n>=16;
+}
+static_assert(q40_split_shape(1536,16,280) && q40_split_shape(1536,509,280));
+static_assert(!q40_split_shape(1536,15,280) && !q40_split_shape(1532,16,280) &&
+              !q40_split_shape(1540,16,280) && !q40_split_shape(1536,16,279) && !q40_split_shape(1536,16,281));
+
 // Called only for a single dense matrix after ggml sets the shared job
 // counter to nth. Return false to use ggml's unmodified dispatch.
 extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t m, int64_t n, int64_t k,
@@ -537,6 +546,7 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
         llmcpu::q8_avx2::product(params,m,n,k,a,lda,b,ldb,c,ldc)) return true;
 #endif
     const bool q40 = type == GGML_TYPE_Q4_0;
+    const bool large_q40=q40 && q40_split_shape(m,n,k) && llmcpu_use_q40_large();
     const bool prompt_q50=type==GGML_TYPE_Q5_0 && n>=8 && llmcpu_use_q50_prompt256();
     if ((q40 || prompt_q50) && (!params || params->use_ref || params->nth<1 || params->ith<0 || params->ith>=params->nth ||
                 !a || !b || !c || m<(q40 ? 16LL : 4LL)*params->nth || m>INT32_MAX)) return false;
@@ -703,13 +713,13 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
         // Let the existing packed and opt-in layouts run first. A
         // declined group or trailing columns use the ordinary rows path.
         const int prompt_min=q50 ? 5 : 16;
-        if (end-start>=prompt_min && rows>=16 && rows<=128 && k<=(q50 ? 512 : 128) &&
+        if (end-start>=prompt_min && rows>=16 && rows<=128 && k<=((large_q40 || q50) ? 512 : 128) &&
             (q40 || q50 || (type==GGML_TYPE_Q8_0 && !packed && !regroup &&
                      !llmcpu_ordered_enabled(type,false) && llmcpu_avx512()))) {
             const auto prompt = q40 ? llmcpu_q40_prompt512 : q50 ? llmcpu_q50_prompt512 : llmcpu_q8_prompt512;
             while (end-start>=prompt_min) {
                 llmcpu_row vectors[64];
-                const int count = int(std::min<int64_t>(k>128 ? 8 : 64,end-start));
+                const int count = int(std::min<int64_t>(q50 && k>128 ? 8 : 64,end-start));
                 for (int j=0; j<count; ++j) {
                     vectors[j].input = static_cast<const char *>(b)+(start+j)*step;
                     vectors[j].output = static_cast<float *>(c)+(start+j)*ldc+row;
@@ -793,6 +803,17 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     const int unit = use_tiles ? 8 : 4;
     const auto begin = (m/unit*params->ith/params->nth)*unit;
     const auto end = (m/unit*(params->ith+1)/params->nth)*unit;
+    if (large_q40) {
+        // Sixty rows have no duplicated weight triple and can share
+        // two groups of sixteen inputs. Absorb a short final tail so
+        // the last piece always meets the sixteen-row minimum.
+        for (auto row=begin; row<end;) {
+            const auto rows=(end-row<76) ? end-row : 60;
+            tile(row,rows,0,n);
+            row+=rows;
+        }
+        return true;
+    }
     const int64_t slab = n == 1 ? end-begin : stride > 4096 ? 64 : 128;
     for (int64_t row = begin; row < end; row += slab) {
         tile(row, std::min(slab, end-row), 0, n);

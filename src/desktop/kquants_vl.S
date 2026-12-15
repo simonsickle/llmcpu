@@ -546,6 +546,7 @@ end_kernel llmcpu_q40n_3x8_vl
 .purgem q40vl_lane
 .purgem q40vl_reduce
 
+#include "q4packed_512.inc"
 #include "q4raw_512.inc"
 #include "q4rows_512.inc"
 #include "read_router_512.inc"

@@ -317,6 +317,91 @@ static void check_prompt256() {
     std::printf("Q%d_0 256-bit prompt, padded SGEMM tails, -128 and directed rounding match.\n",five ? 5 : 4);
 }
 
-static void check_q40_prompt256() { check_prompt256<block_q4_0>(); }
+static void check_q40_large() {
+    if (!llmcpu_use_q40_large()) {
+        if (llmcpu_q40_prompt512(280,nullptr,5040,64,nullptr,16)) std::exit(2);
+        return;
+    }
+    if (!llmcpu_avx512() || !llmcpu_use_q40raw()) std::exit(2);
+    ggml_compute_params p{};
+    p.nth=1;
+    struct Case { int k,m,n; };
+    const unsigned saved=_mm_getcsr();
+    for (const auto test : {Case{129,16,16},Case{163,20,32},Case{184,24,48},Case{256,32,16},
+                            Case{257,60,16},Case{280,64,64},Case{344,68,32},Case{512,96,64},
+                            Case{257,100,64},Case{512,128,64}}) {
+        const int k=test.k,m=test.m,n=test.n;
+        const int lda=k+3,ldb=k+1,ldc=m+5;
+        const size_t stride=lda*sizeof(block_q4_0);
+        std::vector<block_q4_0> w(m*lda);
+        std::vector<block_q8_0> x(n*ldb);
+        std::vector<float> empty(n*ldc+2,-312.5f), got=empty,want=empty;
+        llmcpu_row v[64];
+        for (int i=0; i<m; ++i) for (int j=0; j<k; ++j) {
+            auto & a=w[i*lda+j];
+            // Both signs of zero, subnormals, cancellation and finite scales.
+            a.d=uint16_t(i<2 ? i<<15 : ((i+j)%2<<15) | (1+(j*91+i*127)%0x4800));
+            for (int t=0;t<16;++t) a.qs[t]=i==2 ? 0x88 : i==3 ? 0 : uint8_t(i*153+j*139+t*41);
+        }
+        for (int i=0; i<n; ++i) {
+            v[i]={reinterpret_cast<const char *>(x.data()+i*ldb),got.data()+1+i*ldc};
+            for (int j=0; j<k; ++j) {
+                auto & a=x[i*ldb+j];
+                a.d=uint16_t(i ? (((i%3==1)<<15) | (1+(j*83+i*73)%0x4800)) : 1);
+                for (int t=0; t<32; ++t)
+                    a.qs[t]=int8_t(i==0 ? 127 : i==1 ? -127 : (j*61+t*43+i*11)%255-127);
+            }
+        }
+        auto panel=[&](int b,size_t pitch,int rows,int count) {
+            return llmcpu_q40_prompt512(b,reinterpret_cast<const char *>(w.data()),pitch,rows,v,count);
+        };
+        if (panel(k,stride,m,15) || panel(k,stride,m,65) || panel(k,stride,15,n) ||
+            panel(k,stride,129,n) || panel(k,k*18-1,m,n) || panel(513,stride,m,n) ||
+            panel(k,SIZE_MAX,m,n) || panel(k,0,m,n) ||
+            llmcpu_q40_prompt512(k,nullptr,stride,m,v,n) ||
+            llmcpu_q40_prompt512(k,reinterpret_cast<const char *>(w.data()),stride,m,nullptr,n)) std::exit(2);
+        compare("Q4_0 large panel guards",k,empty,got);
+        int accepted=0;
+        for (unsigned round=0; round<4; ++round) {
+            _mm_setcsr(0x1f80|(round<<13));
+            for (bool bad : {false,true}) {
+                const int index=(bad ? accepted-1 : n-1)*ldb+k-1;
+                const int8_t original=x[index].qs[31];
+                if (bad) x[index].qs[31]=-128;
+                std::fill(got.begin(),got.end(),empty[0]);
+                if (!llamafile_sgemm(&p,m,n,k,w.data(),lda,x.data(),ldb,want.data()+1,ldc,
+                                     GGML_TYPE_Q4_0,GGML_TYPE_Q8_0,GGML_TYPE_F32)) std::exit(2);
+                const int used=panel(k,stride,m,n);
+                if (bad) {
+                    if (used) std::exit(2);
+                    compare("Q4_0 large panel decline",k,empty,got);
+                } else {
+                    if (used!=(m<=96 && n>=32 ? 32 : 16)) std::exit(2);
+                    accepted=used;
+                    auto expected=want;
+                    std::fill(expected.begin()+1+used*ldc,expected.end(),empty[0]);
+                    compare("Q4_0 large panel",k,expected,got);
+                }
+                std::fill(got.begin(),got.end(),empty[0]);
+                if (!llmcpu_dense_packed(&p,m,n,k,w.data(),lda,x.data(),ldb,got.data()+1,ldc,
+                                         GGML_TYPE_Q4_0,GGML_TYPE_Q8_0,GGML_TYPE_F32,nullptr)) std::exit(2);
+                compare("Q4_0 large matrix",k,want,got);
+                x[index].qs[31]=original;
+            }
+        }
+    }
+    _mm_setcsr(saved);
+    for (int n : {15,16,17,29,31,32,33,63,64,65,128}) check_matrix<block_q4_0>(68,n,280,3,false);
+    for (int m : {180,188,216,224,228,236,364,400}) check_matrix<block_q4_0>(m,48,129,3,false);
+    // Trigger both single- and double-group paths at the gated shape.
+    check_matrix<block_q4_0>(1536,48,280,3,false);
+    check_matrix<block_q4_0>(1536,48,280,3,false,true);
+    std::puts("Q4_0 large prompts match the linked matrix at all four rounding modes.");
+}
+
+static void check_q40_prompt256() {
+    check_prompt256<block_q4_0>();
+    check_q40_large();
+}
 static void check_q50_prompt256() { check_prompt256<block_q5_0>(); }
 #endif

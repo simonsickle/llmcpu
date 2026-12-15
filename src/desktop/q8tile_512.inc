@@ -155,22 +155,9 @@ q8t_pack llmcpu_q50t_w3,5
     vaddps zmm\a,zmm\a,zmm\b
     vmovaps [rdx+\off],zmm\a
 .endm
-// Blocks, score scratch, packed W, packed X, group count and score
-// stride in bytes. Each register carries the same quartet of K codes
-// across sixteen tokens. Sum the eight quartets only after the final
-// K block and in GGML's original reduction order.
-kernel llmcpu_q8t_3x16,2
-    mov eax,ecx
-    shl rax,32
-    or r10,rax
-    mov eax,0x4b400000
-    vpbroadcastd zmm31,eax
-.Lq8t_group:
-    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
-        vpxord zmm\i,zmm\i,zmm\i
-    .endr
+.macro q8t_dot
 .p2align 5
-.Lq8t_dot:
+.Lq8t_dot\@:
     vmovaps zmm27,[r9+512]
     vmulps zmm24,zmm27,[r8+192]{1to16}
     vmulps zmm25,zmm27,[r8+196]{1to16}
@@ -186,10 +173,29 @@ kernel llmcpu_q8t_3x16,2
     add r8,208
     add r9,576
     dec ecx
-    jne .Lq8t_dot
+    jne .Lq8t_dot\@
+.endm
+.macro q8t_finish
     q8t_reduce 0,1,2,3,4,5,6,7,0
     q8t_reduce 8,9,10,11,12,13,14,15,64
     q8t_reduce 16,17,18,19,20,21,22,23,128
+.endm
+// Blocks, score scratch, packed W, packed X, group count and score
+// stride in bytes. Each register carries the same quartet of K codes
+// across sixteen tokens. Sum the eight quartets only after the final
+// K block and in GGML's original reduction order.
+kernel llmcpu_q8t_3x16,2
+    mov eax,ecx
+    shl rax,32
+    or r10,rax
+    mov eax,0x4b400000
+    vpbroadcastd zmm31,eax
+.Lq8t_group:
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+        vpxord zmm\i,zmm\i,zmm\i
+    .endr
+    q8t_dot
+    q8t_finish
     dec r10
     test r10d,r10d
     jz .Lq8t_out
@@ -201,3 +207,33 @@ kernel llmcpu_q8t_3x16,2
     jmp .Lq8t_group
 .Lq8t_out:
 end_kernel llmcpu_q8t_3x16
+
+// blocks, partial sums, packed W, packed X, flags, final 3x16 scratch.
+// Bit 0 continues a preceding slice. Bit 1 permits the final FP32
+// reduction. Reloading an accumulator preserves all of its bits.
+kernel llmcpu_q8t_partial,2
+    mov eax,0x4b400000
+    vpbroadcastd zmm31,eax
+    test r10d,1
+    jz .Lq8t_first
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+        vmovaps zmm\i,[rdx+64*\i]
+    .endr
+    jmp .Lq8t_body
+.Lq8t_first:
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+        vpxord zmm\i,zmm\i,zmm\i
+    .endr
+.Lq8t_body:
+    q8t_dot
+    test r10d,2
+    jnz .Lq8t_last
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+        vmovaps [rdx+64*\i],zmm\i
+    .endr
+    jmp .Lq8t_saved
+.Lq8t_last:
+    mov rdx,r11
+    q8t_finish
+.Lq8t_saved:
+end_kernel llmcpu_q8t_partial

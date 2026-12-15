@@ -62,4 +62,64 @@ static bool llmcpu_q8t(int blocks, const char * w, size_t stride, int rows, cons
     }
     return true;
 }
+
+// Keep one or two 3×16 products in the existing worker panel. Each
+// triple needs 24 full vectors until the last K slice. The low two
+// flag bits select resuming an accumulator and reducing it to scores.
+extern "C" void llmcpu_q8t_partial(int, void *, const void *, const void *, unsigned, float *);
+
+template<int Groups, size_t Capacity>
+static bool llmcpu_q40_split(int blocks, const char * w, size_t stride, int rows,
+                              const llmcpu_row * v, unsigned char (&panel)[Capacity]) {
+    static_assert(Groups==1 || Groups==2);
+    constexpr int cols=16;
+    constexpr size_t partial=8*cols*sizeof(float);
+    const size_t sums=size_t((rows+2)/3)*3*partial;
+    const size_t saved=Groups*sums;
+    if (saved>=Capacity) return false;
+    const int tile=int((Capacity-saved)/(Groups*576+208));
+    if (!tile) return false;
+
+    // Use equal slices where possible. For example, 280 blocks on a
+    // 60-row strip with two groups fit as five slices of 56 blocks.
+    const int slices=(blocks+tile-1)/tile;
+    const int length=(blocks+slices-1)/slices;
+    auto * x=panel+saved;
+    auto * pw=x+Groups*576*length;
+    for (int first=0; first<blocks; first+=length) {
+        const int take=std::min(length,blocks-first);
+        for (int g=0; g<Groups; ++g) {
+            llmcpu_row inputs[cols];
+            for (int i=0; i<cols; ++i) inputs[i]={v[g*cols+i].input+34*first,nullptr};
+            if (llmcpu_q8t_x16(take,x+576*length*g,inputs)) return false;
+        }
+        const unsigned flags=(first ? 1u : 0u) | (first+take==blocks ? 2u : 0u);
+        for (int row=0; row<rows; row+=3) {
+            // The last triple can overlap its predecessor. Save its
+            // chains at the logical row, not the repeated input row.
+            const int i=std::min(row,rows-3);
+            llmcpu_q40t_w3(take,pw,w+stride*i+18*first,stride);
+            for (int g=0; g<Groups; ++g) {
+                auto * base=panel+g*sums;
+                // The last slice loads all 24 chains before compacting
+                // their scores into the start of this group's storage.
+                // The next live triple is at (row+3)*512, well past
+                // the end of this store at (i+3)*64 bytes.
+                llmcpu_q8t_partial(take,base+partial*row,pw,x+576*length*g,flags,
+                                    reinterpret_cast<float *>(base)+i*cols);
+            }
+        }
+    }
+    // A late -128 in any group can still require the original dot.
+    // Do not expose partial answers or a different rounding order.
+    const int whole=rows&~15;
+    for (int g=0; g<Groups; ++g) {
+        const auto * y=reinterpret_cast<const float *>(panel+g*sums);
+        llmcpu_fold_scatter16(whole,v+g*cols,y,0,cols);
+        for (int i=whole; i<rows; ++i)
+            for (int j=0; j<cols; ++j)
+                v[g*cols+j].output[i]=y[i*cols+j];
+    }
+    return true;
+}
 #endif

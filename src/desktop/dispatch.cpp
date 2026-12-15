@@ -42,6 +42,8 @@ void llmcpu_q4k_avx2(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad_avx2(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_quad_avx2_prepared(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_512(int, float *, const void *, const void *, int);
+void llmcpu_q4k_packed8_512(int, float *, const void *, const void *, int);
+void llmcpu_q4k_packed16_512(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad_512(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_quad_512_prepared(int, float *, const void *, const void *, int, void *);
 llmcpu_route_fn llmcpu_q4k_route2_512, llmcpu_q4k_route3_512;
@@ -787,6 +789,15 @@ extern "C" bool llmcpu_signed_q8_exception(int blocks, const void * input, size_
     return false;
 }
 
+extern "C" bool llmcpu_use_q40_large() {
+    static const bool use=[] {
+        const char * flag=std::getenv("LLMCPU_Q40_LARGE");
+        return (!flag || !std::strcmp(flag,"1")) && llmcpu_avx512() && llmcpu_use_q40raw() &&
+               !std::getenv("LLMCPU_NO_OFFSETS") && !std::getenv("LLMCPU_NO_GROUPS");
+    }();
+    return use;
+}
+
 extern "C" bool llmcpu_use_q50_prompt() {
     static const bool use=[] {
         const char * flag=std::getenv("LLMCPU_Q50_PROMPT");
@@ -830,6 +841,29 @@ extern "C" int llmcpu_q50_prompt512(int blocks, const char * weights, size_t str
 extern "C" int llmcpu_q40_prompt512(int blocks, const char * weights, size_t stride, int rows,
                                     const llmcpu_row * vectors, int count) {
     if (!llmcpu_use_q40raw() || count<16) return 0;
+    if (blocks>128) {
+        // Stay inside row_panel. Two groups share each decoded weight
+        // triple when both sets of unreduced FP32 sums fit.
+        if (blocks>512 || !llmcpu_use_q40_large() || !weights || !vectors || count>64 ||
+            rows<16 || rows>128 || stride<size_t(blocks)*18 || size_t(rows)>SIZE_MAX/stride)
+            return 0;
+        const int groups=(rows<=96 && count>=32) ? 2 : 1;
+        for (int i=0; i<groups*16; ++i)
+            if (!vectors[i].input || !vectors[i].output) return 0;
+        const bool ok=groups==2 ? llmcpu_q40_split<2>(blocks,weights,stride,rows,vectors,row_panel)
+                                : llmcpu_q40_split<1>(blocks,weights,stride,rows,vectors,row_panel);
+        if (!ok) return 0;
+        if (groups==2) {
+            static const bool trace=std::getenv("LLMCPU_TRACE") &&
+                std::fprintf(stderr,"llmcpu Q4_0 split prompt x2 AVX-512 VNNI\n");
+            (void)trace;
+        } else {
+            static const bool trace=std::getenv("LLMCPU_TRACE") &&
+                std::fprintf(stderr,"llmcpu Q4_0 split prompt x1 AVX-512 VNNI\n");
+            (void)trace;
+        }
+        return 16*groups;
+    }
     const int groups = std::min(count/16,llmcpu_q8t_cap<sizeof(row_panel)>(blocks,rows));
     if (!llmcpu_q8t<4>(blocks,weights,stride,rows,vectors,groups,row_panel)) return 0;
     static const bool trace = std::getenv("LLMCPU_TRACE") &&
@@ -1244,6 +1278,27 @@ extern "C" void ggml_gemv_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void 
             static const bool trace = std::getenv("LLMCPU_TRACE") &&
                 std::fprintf(stderr,"llmcpu Q4_K GEMV AVX-512 VNNI\n");
             (void)trace;
+            static const bool paired = [] {
+                const auto * flag = std::getenv("LLMCPU_Q4_REPACK_GEMV");
+                return flag && !std::strcmp(flag, "1");
+            }();
+            if (paired) {
+                const int blocks = n / QK_K;
+                const int pairs = nc / 16;
+                if (pairs) {
+                    static const bool wide = std::getenv("LLMCPU_TRACE") &&
+                        std::fprintf(stderr,"llmcpu Q4_K packed x16 AVX-512 VNNI\n");
+                    (void)wide;
+                    llmcpu_q4k_packed16_512(blocks, s, w, a, pairs);
+                }
+                // The final odd x8 tile starts after both streams.
+                if (nc % 16) {
+                    const size_t offset = size_t(pairs) * 2 * blocks * sizeof(block_q4_Kx8);
+                    const auto * tail = static_cast<const unsigned char *>(w) + offset;
+                    llmcpu_q4k_packed8_512(blocks, s + pairs * 16, tail, a, 1);
+                }
+                return;
+            }
             llmcpu_q4k_512(n / QK_K, s, w, a, nc / 8);
             return;
         }
