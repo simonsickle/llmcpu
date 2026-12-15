@@ -4,6 +4,8 @@ Qwen3 0.6B uses Q8_0 for most of its matrices. The earlier [operator profile](av
 
 For generation on the same model, see the [AVX2 and VNNI row scheduling measurements](q8-rows.md). Those runs compare the single-token products and work assignments independently.
 
+An [experimental partial-panel kernel](q8-tails/README.md) reuses the 16-token product for a final group of 12–15 inputs. The study records which shapes reached the kernel and checks full final-position scores on Qwen3 0.6B.
+
 ## Throughput
 
 The new kernel achieved **1.28× the prompt throughput of the prior AVX-512 build** in the median of 15 round pairs. It won 13 of those pairs. Against native llama.cpp it won 15 of 15, with a paired median of **1.42×**. The three prompt lengths received equal weight. The 16-token tile never runs on single-token generation. The paired generation ratio against the previous version ranged from 0.82× to 1.62× with a median of 1.10×. We see no consistent improvement in generation.

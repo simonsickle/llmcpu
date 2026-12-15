@@ -1,0 +1,879 @@
+{
+  "format": 1,
+  "base": "567c6bc0affd2f3d119ff825d5f53a2afa337cdfc2daf71ee19b6ce4a003b54a",
+  "patch_sha256": "4274d48cb9af2f83b3490d0303865004a8430390dc7d70c869c2f13e3a18fedf",
+  "model_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "exe_sha256": "918eabdbdcb408b0aac319c131822600942c0f72bd5a69bd85f80ccaaf9aa978",
+  "sources": {
+    "base.sha256": "670c69df18359e568ce795e3173c24c38ddc4b5fce2dcf3e3c0b0fcf138ffe02",
+    "candidate.sha256": "94f648e1a8f7070268d3b5bbee4b12de92f5c28e943714bfc3433fe255812eaa",
+    "model.cpp": "4d2f705315bd0ef995c80f812bff9b9d27fb40384bf04b026d2a12848d933533",
+    "build.sh": "4e7e6d63fc9fc704376def28c047671ecde208405e157698684cd338fd1784b1",
+    "run.py": "1974893498205a8d4bfbff72b9379bacfce1d79c9f3a6337544c0b33d6ed10cf"
+  },
+  "env": {
+    "LLMCPU_Q8_TAIL": "1",
+    "LLMCPU_STOCK": "0",
+    "LLMCPU_TRACE": "1"
+  },
+  "context": {
+    "ctx": 4096,
+    "batch": 256,
+    "ubatch": 256,
+    "gpu_layers": 0,
+    "workers": 3,
+    "mapped": true,
+    "repack": false,
+    "strict": true,
+    "poll": 0,
+    "vocab": 151936
+  },
+  "cpus": [
+    0,
+    2,
+    4
+  ],
+  "lengths": [
+    12,
+    16,
+    28,
+    31
+  ],
+  "rounds": 2,
+  "steps": 2,
+  "events": [
+    "llmcpu parallel BPE vocabulary",
+    "llmcpu VNNI encoding AVX-512VL",
+    "llmcpu 32_value_rows AVX-VNNI",
+    "llmcpu activation_offsets AVX-VNNI",
+    "llmcpu 32_value_groups AVX-VNNI",
+    "llmcpu Q8_0 rows AVX-512 VNNI",
+    "llmcpu Q8_0 GEMV queue grain 128",
+    "llmcpu Q8_0 GEMV AVX-512 VNNI",
+    "llmcpu Q8_0 partial prompt AVX-512 VNNI",
+    "llmcpu Q8_0 16-token prompt AVX-512 VNNI"
+  ],
+  "rows": [
+    {
+      "kind": "input",
+      "n": 12,
+      "ids": [
+        13,
+        81917,
+        1817,
+        3019,
+        323,
+        2924,
+        14175,
+        10295,
+        382,
+        32,
+        14976,
+        8474
+      ]
+    },
+    {
+      "kind": "input",
+      "n": 16,
+      "ids": [
+        19556,
+        304,
+        264,
+        4625,
+        13,
+        81917,
+        1817,
+        3019,
+        323,
+        2924,
+        14175,
+        10295,
+        382,
+        32,
+        14976,
+        8474
+      ]
+    },
+    {
+      "kind": "input",
+      "n": 28,
+      "ids": [
+        17,
+        23,
+        9829,
+        624,
+        7985,
+        264,
+        14976,
+        8474,
+        311,
+        23890,
+        74468,
+        6301,
+        19556,
+        304,
+        264,
+        4625,
+        13,
+        81917,
+        1817,
+        3019,
+        323,
+        2924,
+        14175,
+        10295,
+        382,
+        32,
+        14976,
+        8474
+      ]
+    },
+    {
+      "kind": "input",
+      "n": 31,
+      "ids": [
+        20,
+        304,
+        220,
+        17,
+        23,
+        9829,
+        624,
+        7985,
+        264,
+        14976,
+        8474,
+        311,
+        23890,
+        74468,
+        6301,
+        19556,
+        304,
+        264,
+        4625,
+        13,
+        81917,
+        1817,
+        3019,
+        323,
+        2924,
+        14175,
+        10295,
+        382,
+        32,
+        14976,
+        8474
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 12,
+      "round": -1,
+      "place": 0,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        6825
+      ],
+      "logits_sha256": "1bad536f868e3e11cac5cdb437772253bdee06cdff5ad5d5faf979d5b4070f78",
+      "ns": [
+        106482092,
+        27690614
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 12,
+      "round": -1,
+      "place": 1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 5171576832,
+      "output": [
+        311,
+        6825
+      ],
+      "logits_sha256": "1bad536f868e3e11cac5cdb437772253bdee06cdff5ad5d5faf979d5b4070f78",
+      "ns": [
+        90960365,
+        38056573
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 16,
+      "round": -1,
+      "place": 0,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        1667
+      ],
+      "logits_sha256": "bcfcc07f8042f96f4ac02771d8c095edada5447e775773f0842397a640f38488",
+      "ns": [
+        80549597,
+        23629407
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 16,
+      "round": -1,
+      "place": 1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        1667
+      ],
+      "logits_sha256": "bcfcc07f8042f96f4ac02771d8c095edada5447e775773f0842397a640f38488",
+      "ns": [
+        78890448,
+        26609518
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 28,
+      "round": -1,
+      "place": 0,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "232bf501b0947c8fa83478a748fb85c9285c12e54062260034edac923b22fe70",
+      "ns": [
+        129245797,
+        23432580
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 28,
+      "round": -1,
+      "place": 1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 12067012608,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "232bf501b0947c8fa83478a748fb85c9285c12e54062260034edac923b22fe70",
+      "ns": [
+        125612728,
+        22678536
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 31,
+      "round": -1,
+      "place": 0,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "cc38459c8117d4cee461a15dee72f8c3b1514dd97a1d86cc9ef592870327e91c",
+      "ns": [
+        168946257,
+        23850088
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 31,
+      "round": -1,
+      "place": 1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 13359906816,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "cc38459c8117d4cee461a15dee72f8c3b1514dd97a1d86cc9ef592870327e91c",
+      "ns": [
+        127354838,
+        24120259
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 12,
+      "round": 0,
+      "place": 0,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        6825
+      ],
+      "logits_sha256": "1bad536f868e3e11cac5cdb437772253bdee06cdff5ad5d5faf979d5b4070f78",
+      "ns": [
+        66228721,
+        24727207
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 12,
+      "round": 0,
+      "place": 1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 5171576832,
+      "output": [
+        311,
+        6825
+      ],
+      "logits_sha256": "1bad536f868e3e11cac5cdb437772253bdee06cdff5ad5d5faf979d5b4070f78",
+      "ns": [
+        76888952,
+        23240026
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 16,
+      "round": 0,
+      "place": 0,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        1667
+      ],
+      "logits_sha256": "bcfcc07f8042f96f4ac02771d8c095edada5447e775773f0842397a640f38488",
+      "ns": [
+        92931895,
+        24450331
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 16,
+      "round": 0,
+      "place": 1,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        1667
+      ],
+      "logits_sha256": "bcfcc07f8042f96f4ac02771d8c095edada5447e775773f0842397a640f38488",
+      "ns": [
+        87263125,
+        27520778
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 28,
+      "round": 0,
+      "place": 0,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "232bf501b0947c8fa83478a748fb85c9285c12e54062260034edac923b22fe70",
+      "ns": [
+        144413833,
+        25149472
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 28,
+      "round": 0,
+      "place": 1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 12067012608,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "232bf501b0947c8fa83478a748fb85c9285c12e54062260034edac923b22fe70",
+      "ns": [
+        132487838,
+        44926895
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 31,
+      "round": 0,
+      "place": 0,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 13359906816,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "cc38459c8117d4cee461a15dee72f8c3b1514dd97a1d86cc9ef592870327e91c",
+      "ns": [
+        127633798,
+        25009111
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 31,
+      "round": 0,
+      "place": 1,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "cc38459c8117d4cee461a15dee72f8c3b1514dd97a1d86cc9ef592870327e91c",
+      "ns": [
+        151946101,
+        24574417
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 16,
+      "round": 1,
+      "place": 0,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        1667
+      ],
+      "logits_sha256": "bcfcc07f8042f96f4ac02771d8c095edada5447e775773f0842397a640f38488",
+      "ns": [
+        83093789,
+        24391823
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 16,
+      "round": 1,
+      "place": 1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        1667
+      ],
+      "logits_sha256": "bcfcc07f8042f96f4ac02771d8c095edada5447e775773f0842397a640f38488",
+      "ns": [
+        79442452,
+        25213078
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 28,
+      "round": 1,
+      "place": 0,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 12067012608,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "232bf501b0947c8fa83478a748fb85c9285c12e54062260034edac923b22fe70",
+      "ns": [
+        126565955,
+        118841008
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 28,
+      "round": 1,
+      "place": 1,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "232bf501b0947c8fa83478a748fb85c9285c12e54062260034edac923b22fe70",
+      "ns": [
+        161905790,
+        24510807
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 31,
+      "round": 1,
+      "place": 0,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "cc38459c8117d4cee461a15dee72f8c3b1514dd97a1d86cc9ef592870327e91c",
+      "ns": [
+        156395499,
+        23354877
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 31,
+      "round": 1,
+      "place": 1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 13359906816,
+      "output": [
+        311,
+        23890
+      ],
+      "logits_sha256": "cc38459c8117d4cee461a15dee72f8c3b1514dd97a1d86cc9ef592870327e91c",
+      "ns": [
+        131519123,
+        30659097
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 12,
+      "round": 1,
+      "place": 0,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 2799,
+      "panels": 2799,
+      "panel_macs": 5171576832,
+      "output": [
+        311,
+        6825
+      ],
+      "logits_sha256": "1bad536f868e3e11cac5cdb437772253bdee06cdff5ad5d5faf979d5b4070f78",
+      "ns": [
+        77938660,
+        22879382
+      ]
+    },
+    {
+      "kind": "trial",
+      "n": 12,
+      "round": 1,
+      "place": 1,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "matrix_workers": 579,
+      "mapped_workers": 579,
+      "calls": 0,
+      "panels": 0,
+      "panel_macs": 0,
+      "output": [
+        311,
+        6825
+      ],
+      "logits_sha256": "1bad536f868e3e11cac5cdb437772253bdee06cdff5ad5d5faf979d5b4070f78",
+      "ns": [
+        66933242,
+        22471309
+      ]
+    }
+  ],
+  "summary": {
+    "12": {
+      "prompt": {
+        "base_ms": 66.58098,
+        "tail_ms": 77.41381,
+        "paired": 0.860075,
+        "wins": 0
+      },
+      "panels": 2799,
+      "decode": {
+        "base_ms": 23.59926,
+        "tail_ms": 23.0597,
+        "paired": 1.023078,
+        "wins": 1
+      },
+      "compute": {
+        "base_ms": 90.18024,
+        "tail_ms": 100.47351,
+        "paired": 0.897589,
+        "wins": 0
+      }
+    },
+    "16": {
+      "prompt": {
+        "base_ms": 85.17846,
+        "tail_ms": 86.18717,
+        "paired": 0.992481,
+        "wins": 1
+      },
+      "panels": 0,
+      "decode": {
+        "base_ms": 25.9563,
+        "tail_ms": 24.8317,
+        "paired": 1.046503,
+        "wins": 1
+      },
+      "compute": {
+        "base_ms": 111.13476,
+        "tail_ms": 111.01888,
+        "paired": 1.002453,
+        "wins": 1
+      }
+    },
+    "28": {
+      "prompt": {
+        "base_ms": 153.15981,
+        "tail_ms": 129.5269,
+        "paired": 1.184618,
+        "wins": 2
+      },
+      "panels": 2799,
+      "decode": {
+        "base_ms": 24.83014,
+        "tail_ms": 81.88395,
+        "paired": 0.383018,
+        "wins": 0
+      },
+      "compute": {
+        "base_ms": 177.98995,
+        "tail_ms": 211.41085,
+        "paired": 0.857684,
+        "wins": 0
+      }
+    },
+    "31": {
+      "prompt": {
+        "base_ms": 154.1708,
+        "tail_ms": 129.57646,
+        "paired": 1.189816,
+        "wins": 2
+      },
+      "panels": 2799,
+      "decode": {
+        "base_ms": 23.96465,
+        "tail_ms": 27.8341,
+        "paired": 0.872189,
+        "wins": 0
+      },
+      "compute": {
+        "base_ms": 178.13545,
+        "tail_ms": 157.41056,
+        "paired": 1.132389,
+        "wins": 2
+      }
+    }
+  }
+}

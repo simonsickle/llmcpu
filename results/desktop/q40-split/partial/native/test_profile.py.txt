@@ -1,0 +1,84 @@
+"""Offline arithmetic and source tests for the private guarded Q4_0 study."""
+from copy import deepcopy
+import unittest
+from unittest.mock import patch
+
+import profile as p
+
+
+def plan(n, limit, candidate):
+    full, padded = [], []
+    while n >= 12:
+        count = min(n,64)
+        if candidate and count%16>=12 and count <= limit*16:
+            padded.append(count)
+            n -= count
+            continue
+        consume = min(count//16,limit)*16
+        if not consume:
+            break
+        full.append(consume)
+        n -= consume
+    return full, padded, n
+
+
+def fixture(n, mode):
+    rows = []
+    for order in "ABBABAAB":
+        on = order=="B"
+        full, tail, _ = plan(n,2,on and mode&2)
+        small = plan(n,3,on and mode&1)[1]
+        rows.append(dict(on=on, projections=81, smalls=480, eligible=5928, gates=561 if n%16>=12 else 0,
+            small_hit=5928*len(small), x1=729*full.count(16), x2=729*full.count(32),
+            pad1=729*sum(i<16 for i in tail),pad2=729*sum(i>16 for i in tail),
+            capacity=0, wall_ns=100 if on else 120,cpu_ns=225,runqueue_ns=None,
+            minor=0,major=0,voluntary=1,involuntary=0))
+    tokens = list(range(128))
+    data = dict(n=n,pairs=4,poll=50,context=256,batch=n,ubatch=n,width=151936,
+                basis=tokens, input_sha256=p.sha_ids(tokens[-n:]),logits_sha256="a"*64,top=123,
+                samples=rows,summary=p.summarize(rows,n),evidence=p.required(n,mode))
+    return dict(settings=p.settings(mode),build=dict(source=p.code(),binary="b"*64,
+                archives={k:"c"*64 for k in p.LIBS}), profile=data)
+
+
+class TestPanels(unittest.TestCase):
+    def test_complete_groups(self):
+        for n in range(2,2049):
+            for capacity in range(1,5):
+                full, partial, leftover = plan(n,capacity,True)
+                self.assertEqual(n,sum(full)+sum(partial)+leftover)
+                self.assertEqual(len(partial),int(n%16>=12))
+                self.assertEqual(leftover,0 if partial else n%16)
+                if partial:
+                    self.assertTrue(12<=partial[0]%16<=15)
+            full, partial, leftover = plan(n,2,True)
+            self.assertEqual(full.count(32), n//32)
+            self.assertEqual(full.count(16), int(16<=n%32<28))
+            self.assertEqual(sum(x>16 for x in partial), int(n%32>=28))
+
+    def test_generated_source(self):
+        cpp=p.source().decode()
+        for name in p.WRAPS:
+            self.assertIn("decltype(__wrap_"+name+")",cpp)
+        self.assertNotIn("__wrap_llmcpu_use_q40_large",cpp)
+        self.assertIn("std::memcmp(row,reference.data(),out_width*sizeof(float))",cpp)
+        self.assertEqual(p.digest(p.HERE/"candidate.patch"), p.PINS["candidate_sha256"])
+
+    def test_counts(self):
+        actual=p.sha_ids
+        # Only replace the input identity in memory. No real capture is written.
+        with patch.object(p, "sha_ids", lambda t:p.gen.old.INPUTS[128] if len(t)==128 else actual(t)):
+            for mode in (1,2,3):
+                for n in (11,15,16,31,47,63,79):
+                    doc=fixture(n,mode)
+                    row=p.validate(doc,n,mode,4)
+                    self.assertEqual(row["summary"]["wall_ns"]["paired"],1.2)
+            for field in ("projections","gates","small_hit","pad2","x1","x2"):
+                bad=deepcopy(doc)
+                bad["profile"]["samples"][1][field]+=1
+                with self.assertRaises(ValueError):
+                    p.validate(bad,n,mode,4)
+
+
+if __name__=="__main__":
+    unittest.main()

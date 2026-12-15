@@ -1,0 +1,207 @@
+--- a/src/desktop/rows.h
++++ b/src/desktop/rows.h
+@@ -166,6 +166,11 @@
+ bool llmcpu_ordered_enabled(enum ggml_type, bool routed);
+ bool llmcpu_ordered_panel(enum ggml_type type, int64_t width, int64_t rows, int count,
+                           const char * w, size_t stride, const struct llmcpu_row * vectors);
++// Only raw Q8_0. A complete panel of up to 63 columns must end in
++// 12–15 real inputs. A zero result leaves every destination unchanged.
++bool llmcpu_use_q8_tail(void);
++int llmcpu_q8_tail512(int blocks, const char * weights, size_t stride, int rows,
++                      const struct llmcpu_row * vectors, int count);
+ // Compute up to 64 Q8_0 input columns, returning a multiple of 16.
+ // A zero result declines the complete panel before its first store.
+ int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stride, int rows,
+@@ -217,6 +222,9 @@
+                          const char * x, size_t pitch, float * y, int ldc);
+ bool llmcpu_dense_packed(const struct ggml_compute_params *, int64_t, int64_t, int64_t,
+                   const void *, int64_t, const void *, int64_t, void *, int64_t, int, int, int, const void *);
++// Keep the identity of the original buffer through layout selection.
++bool llmcpu_dense_tensor(const struct ggml_compute_params *, int64_t, int64_t, int64_t,
++                  const void *, int64_t, const void *, int64_t, void *, int64_t, int, int, int, const struct ggml_tensor *);
+ // Retain the llamafile_sgemm signature for unprepared weights.
+ static inline bool llmcpu_dense(const struct ggml_compute_params * p, int64_t m, int64_t n, int64_t k,
+                                 const void * w, int64_t lda, const void * x, int64_t ldb, void * y,
+--- a/src/desktop/matrix.cpp
++++ b/src/desktop/matrix.cpp
+@@ -1,5 +1,6 @@
+ #include "ggml-cpu-impl.h"
+ #include "ggml-cpu.h"
++#include "ggml-backend.h"
+ #include "rows.h"
+ #include "cpu.hpp"
+ #include "tiles.hpp"
+@@ -499,11 +500,22 @@
+ static_assert(!q40_split_shape(1536,15,280) && !q40_split_shape(1532,16,280) &&
+               !q40_split_shape(1540,16,280) && !q40_split_shape(1536,16,279) && !q40_split_shape(1536,16,281));
+
++// An unknown extra can also yield a null tile descriptor. Require the
++// original Q8_0 matrix and a normal host buffer for the new tail path.
++static bool plain_q8(const ggml_tensor * w, const void * a, int64_t m, int64_t k, int64_t lda) {
++    if (!w || !w->buffer || w->extra || w->type!=GGML_TYPE_Q8_0 || w->data!=a ||
++        !ggml_is_matrix(w) || w->ne[0]!=32*k || w->ne[1]!=m || w->nb[0]!=34 ||
++        w->nb[1]!=size_t(lda)*34) return false;
++    const char * name=ggml_backend_buffer_name(w->buffer);
++    return name && (!std::strcmp(name,"CPU") || !std::strcmp(name,"CPU_Mapped"));
++}
++
+ // Called only for a single dense matrix after ggml sets the shared job
+ // counter to nth. Return false to use ggml's unmodified dispatch.
+-extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t m, int64_t n, int64_t k,
++static bool dense_impl(const ggml_compute_params * params, int64_t m, int64_t n, int64_t k,
+                                 const void * a, int64_t lda, const void * b, int64_t ldb, void * c,
+-                                int64_t ldc, int atype, int btype, int ctype, const void * packed) {
++                                int64_t ldc, int atype, int btype, int ctype, const void * packed,
++                                const ggml_tensor * source) {
+     const auto type = static_cast<ggml_type>(atype);
+     if (type == GGML_TYPE_F32 && btype == GGML_TYPE_F32 && ctype == GGML_TYPE_F32 &&
+         (n == 1 || llmcpu_stable(n, 2))) {
+@@ -534,6 +546,12 @@
+     const int block = k_quant ? 256 : 32;
+     const auto input_type = k_quant ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;
+     static const bool disabled = std::getenv("LLMCPU_NO_SGEMM") != nullptr;
++    const bool q8_tail=type==GGML_TYPE_Q8_0 && source && !packed && n>=12 && n<=65536 &&
++                       n%16>=12 && k>=1 && k<=128 && llmcpu_use_q8_tail() &&
++                       plain_q8(source,a,m,k,lda);
++    if (q8_tail && (!params || params->use_ref || params->nth<1 || params->ith<0 || params->ith>=params->nth ||
++                    !a || !b || !c || m<4LL*params->nth || m>INT32_MAX || lda<k || lda>INT32_MAX/34 ||
++                    ldb<k || ldb>INT32_MAX/34 || ldc<m || ldc>INT32_MAX/4)) return false;
+ #ifdef LLMCPU_HAVE_Q8_AVX2
+     // Only ordinary dense projections reach these kernels. Keep the
+     // palette, expert and packed-tile eligibility checks unchanged.
+@@ -712,7 +730,7 @@
+         }
+         // Let the existing packed and opt-in layouts run first. A
+         // declined group or trailing columns use the ordinary rows path.
+-        const int prompt_min=q50 ? 5 : 16;
++        const int prompt_min=q50 ? 5 : q8_tail ? 12 : 16;
+         if (end-start>=prompt_min && rows>=16 && rows<=128 && k<=((large_q40 || q50) ? 512 : 128) &&
+             (q40 || q50 || (type==GGML_TYPE_Q8_0 && !packed && !regroup &&
+                      !llmcpu_ordered_enabled(type,false) && llmcpu_avx512()))) {
+@@ -724,8 +742,10 @@
+                     vectors[j].input = static_cast<const char *>(b)+(start+j)*step;
+                     vectors[j].output = static_cast<float *>(c)+(start+j)*ldc+row;
+                 }
+-                const int done = prompt(int(k),static_cast<const char *>(a)+row*stride,
+-                                        stride,int(rows),vectors,count);
++                const auto * weights=static_cast<const char *>(a)+row*stride;
++                int done=0;
++                if (q8_tail && count%16>=12) done=llmcpu_q8_tail512(int(k),weights,stride,int(rows),vectors,count);
++                if (!done) done=prompt(int(k),weights,stride,int(rows),vectors,count);
+                 if (!done) break;
+                 start += done;
+             }
+@@ -820,3 +840,16 @@
+     }
+     return true;
+ }
++
++extern "C" bool llmcpu_dense_tensor(const ggml_compute_params * params, int64_t m, int64_t n, int64_t k,
++                                const void * a, int64_t lda, const void * b, int64_t ldb, void * c,
++                                int64_t ldc, int atype, int btype, int ctype, const ggml_tensor * w) {
++    const void * packed=n>1 && w && w->extra ? llmcpu_dense_tiles(w) : nullptr;
++    return dense_impl(params,m,n,k,a,lda,b,ldb,c,ldc,atype,btype,ctype,packed,w);
++}
++
++extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t m, int64_t n, int64_t k,
++                                const void * a, int64_t lda, const void * b, int64_t ldb, void * c,
++                                int64_t ldc, int atype, int btype, int ctype, const void * packed) {
++    return dense_impl(params,m,n,k,a,lda,b,ldb,c,ldc,atype,btype,ctype,packed,nullptr);
++}
+--- a/src/desktop/matrix.inc
++++ b/src/desktop/matrix.inc
+@@ -30,11 +30,10 @@
+     nb01 % ggml_type_size(src0->type) == 0 && nb1 % sizeof(float) == 0 &&
+     ((ne11 == 1 && src0->extra && dst->type == GGML_TYPE_F32 &&
+       llmcpu_dense_one(params, src0, params->wdata, dst->data)) ||
+-     llmcpu_dense_packed(params, ne01, ne11, ne00/ggml_blck_size(vec_dot_type),
++     llmcpu_dense_tensor(params, ne01, ne11, ne00/ggml_blck_size(vec_dot_type),
+                  src0->data, nb01/ggml_type_size(src0->type),
+                  params->wdata, ne00/ggml_blck_size(vec_dot_type), dst->data, nb1/sizeof(float),
+-                 src0->type, vec_dot_type, dst->type,
+-                 ne11 > 1 && src0->extra ? llmcpu_dense_tiles(src0) : NULL))) {
++                 src0->type, vec_dot_type, dst->type, src0))) {
+     ggml_compute_forward_mul_mat_scale(params, dst);
+     return;
+ }
+--- a/src/desktop/dispatch.cpp
++++ b/src/desktop/dispatch.cpp
+@@ -886,6 +886,46 @@
+ }
+ #endif
+
++extern "C" bool llmcpu_use_q8_tail() {
++#ifdef LLMCPU_TEST_AVX2_ONLY
++    return false;
++#else
++    static const bool use=[] {
++        const char * flag=std::getenv("LLMCPU_Q8_TAIL");
++        const char * stock=std::getenv("LLMCPU_STOCK");
++        if (!flag || std::strcmp(flag,"1") || !llmcpu_avx512() || (stock && !std::strcmp(stock,"1")) ||
++            std::getenv("LLMCPU_NO_PAIRS") || std::getenv("LLMCPU_NO_GROUPS") ||
++            std::getenv("LLMCPU_NO_OFFSETS") || std::getenv("LLMCPU_NO_SGEMM") ||
++            std::getenv("LLMCPU_NO_Q8_TILE16") || (llmcpu_panel_mode()&1) ||
++            llmcpu_ordered_enabled(GGML_TYPE_Q8_0,false)) return false;
++        for (int n=2; n<=8; ++n) if (llmcpu_transpose_enabled(n)) return false;
++        return true;
++    }();
++    // Verification ranges are local to each graph worker.
++    return use && !verifying.flags;
++#endif
++}
++
++extern "C" int llmcpu_q8_tail512(int blocks, const char * weights, size_t stride, int rows,
++                                 const llmcpu_row * vectors, int count) {
++#ifdef LLMCPU_TEST_AVX2_ONLY
++    (void)blocks; (void)weights; (void)stride; (void)rows; (void)vectors; (void)count;
++    return 0;
++#else
++    if (count<12 || count>63 || count%16<12 || !weights || !vectors || !llmcpu_use_q8_tail()) return 0;
++    const int groups=(count+4)/16;
++    if (groups>llmcpu_q8t_cap<sizeof(row_panel)>(blocks,rows)) return 0;
++    for (int i=0; i<count; ++i) if (!vectors[i].input || !vectors[i].output) return 0;
++    // Reuse the complete-panel reduction. Only the private input copy
++    // has duplicate lanes. The scatter writes exactly count columns.
++    if (!llmcpu_q8t<8>(blocks,weights,stride,rows,vectors,groups,row_panel,count)) return 0;
++    static const bool trace=std::getenv("LLMCPU_TRACE") &&
++        std::fprintf(stderr,"llmcpu Q8_0 partial prompt AVX-512 VNNI\n");
++    (void)trace;
++    return count;
++#endif
++}
++
+ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
+                               int64_t rows, const llmcpu_row * vectors, int count) {
+     llmcpu_matrix_rows(type,width,weights,stride,rows,vectors,count,false);
+--- a/tests/rows_512.inc
++++ b/tests/rows_512.inc
+@@ -103,6 +103,29 @@
+                         !llmcpu_transpose_enabled(8);
+     if (run() != (active ? n : 0)) std::exit(2);
+     if (active) compare(q4 ? "Q4_0 sixteen tokens" : q5 ? "Q5_0 sixteen tokens" : "Q8_0 sixteen tokens",k,ref,actual);
++    if constexpr (!q4 && !q5) {
++        const bool tail=llmcpu_use_q8_tail();
++        for (int count=11; count<=n; ++count) {
++            std::fill(actual.begin(),actual.end(),-73.f);
++            const auto ragged=[&] {
++                return llmcpu_q8_tail512(k,reinterpret_cast<const char *>(w.data()),
++                                          pitch*sizeof(w[0]),m,vectors,count);
++            };
++            const int done=tail && count%16>=12 ? count : 0;
++            if (ragged()!=done) std::exit(2);
++            auto expected=ref;
++            std::fill_n(expected.begin(),1+(n-done)*ldc,-73.f);
++            compare("Q8_0 partial prompt",k,expected,actual);
++            if (!done) continue;
++            std::fill(actual.begin(),actual.end(),-73.f);
++            auto & last=x[((count-1)*17%n)*pitch+k-1].qs[31];
++            const auto saved=last;
++            last=-128;
++            if (ragged() || std::any_of(actual.begin(),actual.end(),[](float f) { return f != -73.f; }))
++                std::exit(2);
++            last=saved;
++        }
++    }
+     std::fill(actual.begin(),actual.end(),-73.f);
+     x[((n-1)*17%n)*pitch+k-1].qs[31] = -128;
+     if (run() || std::any_of(actual.begin(),actual.end(),[](float f) { return f != -73.f; }))

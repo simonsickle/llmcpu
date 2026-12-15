@@ -21,6 +21,8 @@ The [threshold study](boundary/summary.md) checks 20 warm pairs at each of nine 
 
 The three separate fresh-process rotations at 31 tokens gave 1.223×. At 509 tokens the prompt ratio was 1.030× and the unchanged generation path gave 0.622×. The variation and disagreement between workloads leave the 16-token gate unchanged. See the [measurement protocol and checks](boundary/README.md).
 
+The [partial-panel study](partial/README.md) tries padding 12–15 remaining columns inside the AVX-512 scratch buffer. It checks the ordinary products and K=8,960 products separately. The released path still uses the ordinary row kernel for these short tails.
+
 ## Check an existing report offline
 
 Use Python 3.11+ from this directory. The tests and checker require no model or compiled code.

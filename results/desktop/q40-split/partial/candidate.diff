@@ -1,0 +1,300 @@
+--- a/src/desktop/rows.h
++++ b/src/desktop/rows.h
+@@ -172,6 +172,12 @@
+                         const struct llmcpu_row * vectors, int count);
+ int llmcpu_q40_prompt512(int blocks, const char * weights, size_t stride, int rows,
+                          const struct llmcpu_row * vectors, int count);
++// Tail bit 1 enables ordinary Q4_0, bit 2 the 8960-to-1536 split.
++// The separate tail entry consumes all valid columns or leaves every
++// output untouched. Only the last group may have 12 to 15 inputs.
++int llmcpu_q40_tail_mode(void);
++int llmcpu_q40_tail512(int blocks, const char * weights, size_t stride, int rows,
++                       const struct llmcpu_row * vectors, int count);
+ // Q5_0 also accepts 12–15 final lanes or a short group of five to eight.
+ bool llmcpu_use_q50_prompt(void);
+ int llmcpu_q50_prompt512(int blocks, const char * weights, size_t stride, int rows,
+--- a/src/desktop/q8tile_512.hpp
++++ b/src/desktop/q8tile_512.hpp
+@@ -68,11 +68,12 @@
+ // flag bits select resuming an accumulator and reducing it to scores.
+ extern "C" void llmcpu_q8t_partial(int, void *, const void *, const void *, unsigned, float *);
+
+-template<int Groups, size_t Capacity>
++template<int Groups, bool Padded=false, size_t Capacity>
+ static bool llmcpu_q40_split(int blocks, const char * w, size_t stride, int rows,
+-                              const llmcpu_row * v, unsigned char (&panel)[Capacity]) {
++                              const llmcpu_row * v, unsigned char (&panel)[Capacity], int count=16*Groups) {
+     static_assert(Groups==1 || Groups==2);
+     constexpr int cols=16;
++    if (Padded && (count<Groups*cols-4 || count>=Groups*cols)) return false;
+     constexpr size_t partial=8*cols*sizeof(float);
+     const size_t sums=size_t((rows+2)/3)*3*partial;
+     const size_t saved=Groups*sums;
+@@ -90,7 +91,11 @@
+         const int take=std::min(length,blocks-first);
+         for (int g=0; g<Groups; ++g) {
+             llmcpu_row inputs[cols];
+-            for (int i=0; i<cols; ++i) inputs[i]={v[g*cols+i].input+34*first,nullptr};
++            for (int i=0; i<cols; ++i) {
++                // Duplicate only the final real activation in the worker panel.
++                const int j=Padded ? std::min(g*cols+i,count-1) : g*cols+i;
++                inputs[i]={v[j].input+34*first,nullptr};
++            }
+             if (llmcpu_q8t_x16(take,x+576*length*g,inputs)) return false;
+         }
+         const unsigned flags=(first ? 1u : 0u) | (first+take==blocks ? 2u : 0u);
+@@ -115,9 +120,10 @@
+     const int whole=rows&~15;
+     for (int g=0; g<Groups; ++g) {
+         const auto * y=reinterpret_cast<const float *>(panel+g*sums);
+-        llmcpu_fold_scatter16(whole,v+g*cols,y,0,cols);
++        const int valid=Padded ? std::min(cols,count-g*cols) : cols;
++        llmcpu_fold_scatter16(whole,v+g*cols,y,0,valid);
+         for (int i=whole; i<rows; ++i)
+-            for (int j=0; j<cols; ++j)
++            for (int j=0; j<valid; ++j)
+                 v[g*cols+j].output[i]=y[i*cols+j];
+     }
+     return true;
+--- a/src/desktop/dispatch.cpp
++++ b/src/desktop/dispatch.cpp
+@@ -798,6 +798,64 @@
+     return use;
+ }
+
++// Opt in separately to short final groups on ordinary Q4_0 and to the
++// 8960-to-1536 down projection. Preserve the existing full-panel ABI.
++extern "C" int llmcpu_q40_tail_mode() {
++    static const int mode=[] {
++        const char * flag=std::getenv("LLMCPU_Q40_TAIL");
++        if (!flag || flag[0]<'1' || flag[0]>'3' || flag[1] ||
++            !llmcpu_avx512() || !llmcpu_use_q40raw() ||
++            std::getenv("LLMCPU_NO_OFFSETS") || std::getenv("LLMCPU_NO_GROUPS")) return 0;
++        const int bits=flag[0]-'0';
++        return (bits&2) && !llmcpu_use_q40_large() ? bits&1 : bits;
++    }();
++    return mode;
++}
++
++#ifdef LLMCPU_TEST_AVX2_ONLY
++extern "C" int llmcpu_q40_tail512(int, const char *, size_t, int, const llmcpu_row *, int) {
++    return 0;
++}
++#else
++extern "C" int llmcpu_q40_tail512(int blocks, const char * weights, size_t stride, int rows,
++                                  const llmcpu_row * vectors, int count) {
++    if (count<12 || count>63 || count%16<12 || blocks<1 || (blocks>128 && blocks!=280) ||
++        !weights || !vectors || rows<16 || rows>128 || stride<size_t(blocks)*18 ||
++        size_t(rows)>SIZE_MAX/stride) return 0;
++    const bool large=blocks==280;
++    if (!(llmcpu_q40_tail_mode() & (large ? 2 : 1))) return 0;
++    const int groups=(count+4)/16;
++    // A preceding full group may have to be consumed by the normal path
++    // first. Only pad when the entire remaining panel fits the workspace.
++    const int capacity=large ? (rows<=96 ? 2 : 1) : llmcpu_q8t_cap<sizeof(row_panel)>(blocks,rows);
++    if (groups>capacity) return 0;
++    for (int i=0;i<count;++i) {
++        if (!vectors[i].input || !vectors[i].output) return 0;
++    }
++    if (large) {
++        const bool ok=groups==2 ?
++            llmcpu_q40_split<2,true>(blocks,weights,stride,rows,vectors,row_panel,count) :
++            llmcpu_q40_split<1,true>(blocks,weights,stride,rows,vectors,row_panel,count);
++        if (!ok) return 0;
++        if (groups==2) {
++            static const bool trace=std::getenv("LLMCPU_TRACE") &&
++                std::fprintf(stderr,"llmcpu Q4_0 padded x2 AVX-512 VNNI\n");
++            (void)trace;
++        } else {
++            static const bool trace=std::getenv("LLMCPU_TRACE") &&
++                std::fprintf(stderr,"llmcpu Q4_0 padded x1 AVX-512 VNNI\n");
++            (void)trace;
++        }
++    } else {
++        if (!llmcpu_q8t<4>(blocks,weights,stride,rows,vectors,groups,row_panel,count)) return 0;
++        static const bool trace=std::getenv("LLMCPU_TRACE") &&
++            std::fprintf(stderr,"llmcpu Q4_0 padded prompt AVX-512 VNNI\n");
++        (void)trace;
++    }
++    return count;
++}
++#endif
++
+ extern "C" bool llmcpu_use_q50_prompt() {
+     static const bool use=[] {
+         const char * flag=std::getenv("LLMCPU_Q50_PROMPT");
+--- a/src/desktop/matrix.cpp
++++ b/src/desktop/matrix.cpp
+@@ -492,9 +492,11 @@
+
+ // Limit the split schedule to the measured 8960-to-1536 projection.
+ // K counts 32-value Q4_0 blocks. N counts tokens in this matrix call.
+-static constexpr bool q40_split_shape(int64_t m, int64_t n, int64_t k) {
+-    return m==1536 && k==8960/32 && n>=16;
+-}
++static constexpr bool q40_split_shape(int64_t m, int64_t n, int64_t k, bool tail=false) {
++    return m==1536 && k==8960/32 && n>=(tail ? 12 : 16);
++}
++static_assert(q40_split_shape(1536,12,280,true) && !q40_split_shape(1536,11,280,true) &&
++              !q40_split_shape(1540,15,280,true) && !q40_split_shape(1536,15,279,true));
+ static_assert(q40_split_shape(1536,16,280) && q40_split_shape(1536,509,280));
+ static_assert(!q40_split_shape(1536,15,280) && !q40_split_shape(1532,16,280) &&
+               !q40_split_shape(1540,16,280) && !q40_split_shape(1536,16,279) && !q40_split_shape(1536,16,281));
+@@ -546,7 +548,10 @@
+         llmcpu::q8_avx2::product(params,m,n,k,a,lda,b,ldb,c,ldc)) return true;
+ #endif
+     const bool q40 = type == GGML_TYPE_Q4_0;
+-    const bool large_q40=q40 && q40_split_shape(m,n,k) && llmcpu_use_q40_large();
++    // Only the final 12-15 inputs of a 16-column group may be padded.
++    const bool q40_tail=q40 && n%16>=12 && ((k>=1 && k<=128) || q40_split_shape(m,n,k,true)) &&
++                        (llmcpu_q40_tail_mode() & (k<=128 ? 1 : 2));
++    const bool large_q40=q40 && q40_split_shape(m,n,k,q40_tail) && llmcpu_use_q40_large();
+     const bool prompt_q50=type==GGML_TYPE_Q5_0 && n>=8 && llmcpu_use_q50_prompt256();
+     if ((q40 || prompt_q50) && (!params || params->use_ref || params->nth<1 || params->ith<0 || params->ith>=params->nth ||
+                 !a || !b || !c || m<(q40 ? 16LL : 4LL)*params->nth || m>INT32_MAX)) return false;
+@@ -712,7 +717,7 @@
+         }
+         // Let the existing packed and opt-in layouts run first. A
+         // declined group or trailing columns use the ordinary rows path.
+-        const int prompt_min=q50 ? 5 : 16;
++        const int prompt_min=q50 ? 5 : q40_tail ? 12 : 16;
+         if (end-start>=prompt_min && rows>=16 && rows<=128 && k<=((large_q40 || q50) ? 512 : 128) &&
+             (q40 || q50 || (type==GGML_TYPE_Q8_0 && !packed && !regroup &&
+                      !llmcpu_ordered_enabled(type,false) && llmcpu_avx512()))) {
+@@ -724,8 +729,11 @@
+                     vectors[j].input = static_cast<const char *>(b)+(start+j)*step;
+                     vectors[j].output = static_cast<float *>(c)+(start+j)*ldc+row;
+                 }
+-                const int done = prompt(int(k),static_cast<const char *>(a)+row*stride,
+-                                        stride,int(rows),vectors,count);
++                const auto * weights=static_cast<const char *>(a)+row*stride;
++                int done=0;
++                if (q40_tail && count%16>=12)
++                    done=llmcpu_q40_tail512(int(k),weights,stride,int(rows),vectors,count);
++                if (!done) done=prompt(int(k),weights,stride,int(rows),vectors,count);
+                 if (!done) break;
+                 start += done;
+             }
+--- a/tests/q40raw.inc
++++ b/tests/q40raw.inc
+@@ -399,9 +399,120 @@
+     std::puts("Q4_0 large prompts match the linked matrix at all four rounding modes.");
+ }
+
++static void check_q40_tail() {
++    const char * flag=std::getenv("LLMCPU_Q40_TAIL");
++    int expected=0;
++    if (flag && llmcpu_avx512() && llmcpu_use_q40raw() &&
++            !std::getenv("LLMCPU_NO_OFFSETS") && !std::getenv("LLMCPU_NO_GROUPS")) {
++        if (!std::strcmp(flag,"1") || !std::strcmp(flag,"3")) expected|=1;
++        if ((!std::strcmp(flag,"2") || !std::strcmp(flag,"3")) && llmcpu_use_q40_large()) expected|=2;
++    }
++    if (llmcpu_q40_tail_mode()!=expected) std::exit(2);
++    if (!expected) {
++        if (llmcpu_q40_tail512(48,nullptr,864,16,nullptr,15) ||
++            llmcpu_q40_tail512(280,nullptr,5040,16,nullptr,31)) std::exit(2);
++        std::puts("Q4_0 padded prompt disabled.");
++        return;
++    }
++
++    const auto stock=ggml_get_type_traits_cpu(GGML_TYPE_Q4_0)->vec_dot;
++    const unsigned saved=_mm_getcsr();
++    std::mt19937 gen(531904);
++    size_t scores=0;
++    struct Shape { int k,m; };
++    for (auto shape : {Shape{32,20},Shape{48,128},Shape{128,17},Shape{280,60},Shape{280,32},Shape{280,97}}) {
++        const int k=shape.k,m=shape.m,lda=k+3,ldb=k+1,ldc=m+7;
++        const size_t stride=lda*sizeof(block_q4_0);
++        std::vector<block_q4_0> w(m*lda);
++        std::vector<block_q8_0> x(64*ldb);
++        for (auto & b:w) {
++            b.d=uint16_t((gen()&0x8000)|(gen()%0x4900));
++            for (auto & q:b.qs) q=uint8_t(gen());
++        }
++        for (int j=0;j<k;++j) {
++            w[j].d=0x8000;
++            w[j+lda].d=1;
++            std::memset(w[j+2*lda].qs,0x88,16);
++        }
++        for (auto & b:x) {
++            b.d=uint16_t((gen()&0x8000)|(gen()%0x4900));
++            for (auto & q:b.qs) q=int8_t(int(gen()%255)-127);
++        }
++        const std::vector<float> empty(64*ldc+2,-8123.f);
++        auto got=empty;
++        llmcpu_row v[64];
++        for (int j=0;j<64;++j)
++            v[j]={reinterpret_cast<const char *>(x.data()+j*ldb),got.data()+1+(63-j)*ldc};
++        auto panel=[&](int b,size_t pitch,int rows,int count) {
++            return llmcpu_q40_tail512(b,reinterpret_cast<const char *>(w.data()),pitch,rows,v,count);
++        };
++        if (panel(k,stride,15,12) || panel(k,stride,129,12) || panel(k,0,m,12) ||
++            panel(k,SIZE_MAX,m,12) || panel(k,k*18-1,m,12) || panel(0,stride,m,12) ||
++            panel(129,stride,m,12) || panel(281,stride,m,12) || panel(k,stride,m,11) ||
++            panel(k,stride,m,16) || panel(k,stride,m,27) || panel(k,stride,m,64) ||
++            panel(k,stride,m,76) || llmcpu_q40_tail512(k,nullptr,stride,m,v,12) ||
++            llmcpu_q40_tail512(k,reinterpret_cast<const char *>(w.data()),stride,m,nullptr,12))
++            std::exit(2);
++        const auto last=v[11];
++        v[11].output=nullptr;
++        if (panel(k,stride,m,12)) std::exit(2);
++        v[11]={nullptr,last.output};
++        if (panel(k,stride,m,12)) std::exit(2);
++        v[11]=last;
++        compare("Q4_0 padded panel guards",k,empty,got);
++
++        for (int n:{12,13,14,15,28,29,30,31,44,45,46,47,60,61,62,63}) {
++            // Shape-specific limits independent of the dispatch formula.
++            const int limit=k==32 ? 63 : k==48 ? 47 : k==128 || m==97 ? 15 : 31;
++            if (n>limit || !(expected&(k==280 ? 2 : 1))) {
++                std::fill(got.begin(),got.end(),empty[0]);
++                if (panel(k,stride,m,n)) std::exit(2);
++                compare("Q4_0 padded panel capacity",k,empty,got);
++                continue;
++            }
++            for (unsigned round=0;round<4;++round) {
++                _mm_setcsr(0x1f80|(round<<13));
++                auto want=empty;
++                for (int j=0;j<n;++j)
++                    for (int i=0;i<m;++i)
++                        stock(32*k,want.data()+1+(63-j)*ldc+i,0,w.data()+i*lda,0,v[j].input,0,1);
++                std::fill(got.begin(),got.end(),empty[0]);
++                // Any access past the final valid descriptor is invalid.
++                auto spare=v[n];
++                v[n]={nullptr,nullptr};
++                if (panel(k,stride,m,n)!=n) std::exit(2);
++                compare("Q4_0 padded valid lanes",k,want,got);
++                scores+=size_t(m)*n;
++                for (int j:{0,n-1}) {
++                    auto & q=x[j*ldb+k-1].qs[31];
++                    const auto prior=q;
++                    q=-128;
++                    std::fill(got.begin(),got.end(),empty[0]);
++                    if (panel(k,stride,m,n)) std::exit(2);
++                    compare("Q4_0 padded -128 decline",k,empty,got);
++                    q=prior;
++                }
++                v[n]=spare;
++                if ((_mm_getcsr()&_MM_ROUND_MASK)!=(round<<13)) std::exit(2);
++            }
++        }
++    }
++    _mm_setcsr(saved);
++    if (expected&1) for (int n:{11,12,15,16,27,28,31,32,44,47,60,63,76,95}) {
++        check_matrix<block_q4_0>(68,n,48,3,false);
++        check_matrix<block_q4_0>(68,n,48,3,false,true);
++    }
++    if (expected&2) {
++        for (int n:{12,15,28,31,47,63}) check_matrix<block_q4_0>(1536,n,280,3,false);
++        check_matrix<block_q4_0>(1536,31,280,3,false,true);
++    }
++    std::printf("Q4_0 padded mode %d matched %zu direct scores plus padded SGEMM controls.\n",expected,scores);
++}
++
+ static void check_q40_prompt256() {
+     check_prompt256<block_q4_0>();
+     check_q40_large();
++    check_q40_tail();
+ }
+ static void check_q50_prompt256() { check_prompt256<block_q5_0>(); }
+ #endif

@@ -1,0 +1,23 @@
+build/q40tails54/check-desktop-logits: OK
+build/q40tails54/check-kquants: OK
+20:46:33 q40tails54 direct1
+llmcpu Q4_0 padded prompt AVX-512 VNNI
+llmcpu Q4_0 raw prompt AVX-512 VNNI
+Q4_0 padded mode 1 matched 232920 direct scores plus padded SGEMM controls.
+20:46:33 q40tails54 direct2
+llmcpu Q4_0 padded x1 AVX-512 VNNI
+llmcpu Q4_0 padded x2 AVX-512 VNNI
+Q4_0 padded mode 2 matched 84248 direct scores plus padded SGEMM controls.
+20:46:34 q40tails54 guard
+PASS protected Q4_0 mode=0 scores=0 accepted=0 declines=2
+PASS protected Q4_0 mode=1 scores=267144 accepted=192 declines=333
+PASS protected Q4_0 mode=0 scores=0 accepted=0 declines=2
+20:46:37 q40tails54 profiler
+Verified Q4_0 candidate postimages, link wrappers and static archives
+20:46:39 q40tails54 tests
+Ran 3 tests in 0.128s
+
+OK
+build/q40tails54-guard: OK
+build/q40tails54-profile/profile: OK
+20:46:39 q40tails54 guards complete
