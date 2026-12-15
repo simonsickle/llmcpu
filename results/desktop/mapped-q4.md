@@ -2,6 +2,8 @@
 
 Use `--weights mapped` to work directly from a GGUF without first rearranging its matrices in RAM. On an AMD EPYC 9V74 with three workers, the new kernels nearly doubled prompt throughput on Granite MoE and improved it by 81% on Qwen2.5 1.5B compared with the earlier mapped build. Both gains held in every round. Generation improved on Qwen and regressed on Granite. The fastest choice varied with the model and the phase of inference.
 
+In a later [Granite generation experiment](granite-routing/table.md), three CPU workers divided the rows of eight selected experts into ten pieces. The mapped schedule won 10 of 12 pairs over the standard mapping and the repacked schedule won 9 of 12 against its own baseline. The measurement covers a fixed 16-token continuation after prefill.
+
 ## Full-model results
 
 Each entry is the median in tokens per second. Each process warmed up before a 128-token prompt test and a separate 32-token generation test. These are synthetic throughput measurements in `llama-bench`. They exclude model loading, real prompt tokenization and sampling.
