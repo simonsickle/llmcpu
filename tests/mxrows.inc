@@ -2,6 +2,9 @@
 
 #ifndef LLMCPU_TEST_AVX2_ONLY
 static void check_mxrows() {
+    if (!std::getenv("LLMCPU_MX_STRIP") &&
+            (llmcpu_mx_strip(1) || llmcpu_mx_strip(31) ||
+             llmcpu_mx_strip(32)!=128 || llmcpu_mx_strip(512)!=128)) std::exit(2);
     for (int m : {16,20,28,32,36,68,72,76,128,2880,2884}) {
         for (int request : {16,20,64,96,128,512}) for (int active : {1,4,32}) for (int workers : {1,14,28,256}) {
             const auto p = llmcpu_mx_partition(m,request,active,workers);

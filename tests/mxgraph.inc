@@ -19,6 +19,11 @@ static void check_mxgraph() {
         { 8,136, 9, 1, per_expert},
         { 6, 32, 5, 1, scalar, false, true},
         { 8,140,17, 4, per_channel, true},
+        // Bracket the automatic row-major strip threshold. A 268-row
+        // projection uses 128 + 140, folding a twelve-row remainder.
+        { 4,268,31, 1, per_expert},
+        { 4,268,32, 1, per_expert},
+        { 4,268,32, 4, per_channel, true},
         // Long enough for the opt-in packed queue. Neither 3 nor 4
         // workers divides the token count, and a 64-row strip leaves 8.
         { 3,136,37, 1, per_channel},

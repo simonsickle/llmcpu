@@ -143,7 +143,7 @@ bool llmcpu_ordered_enabled(enum ggml_type, bool routed);
 bool llmcpu_ordered_panel(enum ggml_type type, int64_t width, int64_t rows, int count,
                           const char * w, size_t stride, const struct llmcpu_row * vectors);
 int llmcpu_raw_strip(void);
-int llmcpu_mx_strip(void);
+int llmcpu_mx_strip(int64_t tokens);
 // Width in output rows. A final group of fewer than sixteen rows joins
 // its predecessor so every worker can use the four-row MXFP4 kernel.
 struct llmcpu_mx_strips { int width, count; };

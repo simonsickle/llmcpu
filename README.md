@@ -24,7 +24,7 @@ On Linux, `python3 scripts/prepare_weights.py granite-moe` can prepare a 577 MiB
 
 For repeated edits and table conversions, try `--draft splice`. In [end-to-end Qwen3 4B tests](results/desktop/row-forecast.md#qwen3-4b-instruct-2507), CSV conversion finished 1.80× faster and generating 24 Python print statements finished 2.04× faster than direct decoding. Both passed strict output checks. All guesses are verified by the model. Spontaneous writing can be slower.
 
-For a larger mixture-of-experts model, [run GPT-OSS 20B](DESKTOP.md#gpt-oss-20b) directly from an 11.28 GiB GGUF. On a 16 GiB Linux VM with three CPU workers, [AVX-512 MXFP4 and Q8_0](results/desktop/mxfp4.md) reached **38.55 prompt tokens/s and 10.48 generated tokens/s**. Across four rotations that was 2.31× and 1.39× the throughput of native llama.cpp on the same CPU.
+For a larger mixture-of-experts model, [run GPT-OSS 20B](DESKTOP.md#gpt-oss-20b) directly from an 11.28 GiB GGUF. On a 16 GiB Linux VM with three CPU workers, [AVX-512 MXFP4 and Q8_0](results/desktop/mxfp4.md) reached **44.28 prompt tokens/s and 10.46 generated tokens/s**. Median paired speedups over native llama.cpp on the same CPU were 2.66× and 1.30× across four rotations.
 
 ## Results at a glance
 

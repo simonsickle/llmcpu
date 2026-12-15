@@ -72,10 +72,10 @@ extern "C" int llmcpu_raw_strip() {
     return strip;
 }
 
-extern "C" int llmcpu_mx_strip() {
+extern "C" int llmcpu_mx_strip(int64_t tokens) {
     static const int strip = [] {
         const char * value = std::getenv("LLMCPU_MX_STRIP");
-        if (!value) return 0;
+        if (!value) return -1;
         char * end;
         const long rows = std::strtol(value, &end, 10);
         if (*end || rows < 16 || rows > INT32_MAX || rows%4) return 0;
@@ -83,7 +83,9 @@ extern "C" int llmcpu_mx_strip() {
             std::fprintf(stderr,"llmcpu requested MXFP4 strip %ld rows\n",rows);
         return int(rows);
     }();
-    return strip;
+    // Share the full routed panel across 128-row strips for long
+    // prompts. Small batches keep ggml's original dynamic grain.
+    return strip<0 ? (tokens>=32 ? 128 : 0) : strip;
 }
 
 extern "C" bool llmcpu_ordered_enabled(ggml_type type, bool routed) {

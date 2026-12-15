@@ -4,20 +4,37 @@ The [ggml-org GPT-OSS 20B GGUF](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF
 
 ## Original GGUF layout
 
-With `--weights mapped` the runtime reads the tensors directly from the file. The [raw timing samples and score hashes](avx512/gpt-oss-20b-mapped.json) cover four rotations on Linux with three workers pinned to logical CPUs 0, 2 and 4 on an AMD EPYC 9V74 VM. The VM exposes five logical CPUs, a four-CPU quota and 16 GiB of memory. The host supports AVX-512 VNNI and lacks AVX-VNNI. All builds use [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa).
+With `--weights mapped` the runtime reads the tensors directly from the file. The [raw timing samples and score hashes](avx512/gpt-oss-20b-strips.json) cover four rotations on Linux with three workers pinned to logical CPUs 0, 2 and 4 on an AMD EPYC 9V74 VM. The VM exposes five logical CPUs, a four-CPU quota and 16 GiB of memory. The host supports AVX-512 VNNI and lacks AVX-VNNI. All builds use [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa).
 
 | CPU implementation | Prompt tokens/s | Generated tokens/s |
 |---|---:|---:|
-| Stock AVX2 in the same build | 16.52 | 7.90 |
-| 256-bit VNNI, original MXFP4 kernels | 18.15 | 8.03 |
-| **512-bit VNNI, MXFP4 and Q8_0** | **38.55** | **10.48** |
-| Upstream native build, timing only | 16.01 | 7.27 |
+| Stock AVX2 in the same build | 15.41 | 7.63 |
+| 256-bit VNNI, original MXFP4 kernels | 16.19 | 7.52 |
+| **512-bit VNNI, MXFP4 and Q8_0** | **44.28** | **10.46** |
+| Upstream native build, timing only | 16.45 | 7.85 |
 
-Each invocation warmed up both workloads and measured two repetitions of a 128-token prompt and a separate 32-token generation. Rates are medians of the per-round median rates. Comparing within each round, the median speedups over the stock AVX2 control were **2.33× for prompts and 1.34× for generation**. Against native llama.cpp they were **2.31× and 1.39×**. AVX-512 won all four prompt rounds and three of four generation rounds against native. In the other generation round native reached 10.11 tokens/s and AVX-512 reached 10.03. Timings vary on this shared machine.
+Each invocation warmed up both workloads and measured two repetitions of a 128-token prompt and a separate 32-token generation. Rates are medians of the per-round median rates. Comparing within each round, the median speedups over the stock AVX2 control were **2.92× for prompts and 1.34× for generation**. Against native llama.cpp they were **2.66× and 1.30×**. AVX-512 won all four rounds against every control on both workloads.
 
-Before timing, stock, 256-bit and 512-bit modes processed the same nine input chunks at 456 positions. The input IDs, top choices and all **91,696,128 FP32 scores matched bit for bit**. The pinned model SHA-256 is `27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901`. The score SHA-256 is `64d064938733a3c8452177aaab26fbe30e44c47bd6330bb1d6ccef204fcc56c9`.
+Before timing, the unmodified AVX2 reference, stock, 256-bit and 512-bit modes processed the same nine input chunks at 456 positions. The input IDs, top choices and all **91,696,128 FP32 scores matched bit for bit**. The pinned model SHA-256 is `27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901`. The score SHA-256 is `64d064938733a3c8452177aaab26fbe30e44c47bd6330bb1d6ccef204fcc56c9`.
 
 The timing workload uses synthetic token IDs, excludes startup, and runs entirely on CPU. Native llama.cpp was compiled separately with `GGML_NATIVE=ON`. Its numerical output is outside the parity comparison. This run provides no GPU measurement.
+
+## Assigning mapped rows to workers
+
+The [mapped scheduler](../../src/desktop/raw_tasks.inc) now gives each worker 128 output rows at a time on batches of at least 32 tokens. Each worker can share the unpacked weights across the full list of inputs routed to that expert. Assigning more rows at once also reduces repeated activation preparation. A very short final piece joins the previous strip. Expert selection, numerical reductions and the order of output rows stay the same.
+
+In the [64-token prompt sweep](avx512/mxfp4-strip-sweep.json), all three alternatives beat the original schedule in all four rounds. Each invocation measured one prompt and a separate 16-token generation. The widest tested strip gave the highest median throughput. The 96-row and 128-row configurations had similar paired gains.
+
+| Requested rows | Prompt tokens/s | Paired prompt speedup | Generated tokens/s |
+|---|---:|---:|---:|
+| Original | 39.72 | 1.000× | 12.29 |
+| 64 | 45.34 | 1.197× | 12.04 |
+| 96 | 47.52 | 1.253× | 12.75 |
+| 128 | 48.06 | 1.245× | 12.30 |
+
+Forcing the same strip sizes on single-token generation gave mixed results. A [second sweep](avx512/mxfp4-decode-sweep.json) tested 240, 480 and 960 rows with 32 generated tokens and two repetitions. Median paired speedups were 1.093×, 1.124× and 1.113×. Every setting lost at least one of four rounds. Small batches retain the original scheduling.
+
+The [initial implementation](avx512/gpt-oss-20b-mapped.json) reached 38.55 prompt and 10.48 generated tokens/s with a 128-token prompt. It used ggml scheduling at every batch length. The two full benchmarks ran at different times on the shared host. Use the within-round sweep above to isolate the effect of scheduling.
 
 ## Repacked layout
 
@@ -79,4 +96,17 @@ To check against the unmodified backend too, build the independent checker and a
 cmake -S src/desktop -B build/upstream -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DLLMCPU_REFERENCE_ONLY=ON
 cmake --build build/upstream --target check-desktop-logits --parallel 3
+```
+
+To repeat the mapped prompt sweep directly, put the GGUF path in `MODEL`. The inner loop changes which setting runs first. Use `sizes=(0 480 960 240)`, `-p 0 -n 32 -r 2` for the separate generation sweep.
+
+```bash
+sizes=(0 64 96 128)
+for first in 0 1 2 3; do
+    for offset in 0 1 2 3; do
+        rows=${sizes[$(((first+offset)%4))]}
+        LLMCPU_MX_STRIP="$rows" LLMCPU_TRACE=1 build/linux/bin/llama-bench \
+          -m "$MODEL" -t 3 -C 0x15 --cpu-strict 1 -ngl 0 --repack 0 -p 64 -n 16 -r 1 -o jsonl
+    done
+done
 ```

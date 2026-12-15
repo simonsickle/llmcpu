@@ -640,7 +640,9 @@ python3 scripts/local.py gpt-oss-20b "What is the capital of France? Respond wit
 
 The [AVX-512 results](results/desktop/mxfp4.md) include all 456 vocabulary vectors and a comparison with native llama.cpp. The mapped mode reads [row-major MXFP4](src/desktop/mxrows_512.inc) from the GGUF. The default `repack` mode uses an [eight-row layout](src/desktop/mxfp4_512.inc) and allocates about 9.5 GiB for repacked tensors at startup. The GGUF can stay on disk in both modes. Compare scores within the same layout. Models with private reasoning may consume several tokens before the first visible text.
 
-Run `check-kquants --mxgraph` to test real expert graphs including skipped slots, different numbers of input slots, per-channel scales and worker splits. For scheduling experiments, `LLMCPU_MX_STRIP=64` assigns row-major expert weights in strips of 64 output rows. For packed prompts of at least 32 tokens, `LLMCPU_MX_QUANT=1` divides single-slot activation conversion across workers and `LLMCPU_MX_ROUTE_ROWS=128` distributes strips of packed rows across them. The default uses ggml scheduling.
+Run `check-kquants --mxgraph` to test real expert graphs including skipped slots, different numbers of input slots, per-channel scales and worker splits. On AVX-512 VNNI, the mapped kernels share each expert's active inputs across 128 output rows at a time for batches of 32 or more tokens. Shorter batches still use ggml scheduling. Set `LLMCPU_MX_STRIP=0` to disable this or use a multiple of four from 16 up to force a strip size on all batch lengths. See the [scheduling sweep](results/desktop/mxfp4.md#assigning-mapped-rows-to-workers).
+
+For packed prompts of at least 32 tokens, `LLMCPU_MX_QUANT=1` divides single-slot activation conversion across workers and `LLMCPU_MX_ROUTE_ROWS=128` distributes strips of packed rows across them. These packed scheduling experiments are opt-in.
 
 ### Linux x86-64
 

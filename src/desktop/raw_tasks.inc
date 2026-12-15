@@ -6,7 +6,7 @@ if (!params->use_ref && n_as > 0 && ne01 <= INT32_MAX &&
      (type == GGML_TYPE_Q8_0 || type == GGML_TYPE_Q5_0)))) {
     int strip = 0, strips = 0;
     if (type == GGML_TYPE_MXFP4) {
-        const int requested = llmcpu_mx_strip();
+        const int requested = llmcpu_mx_strip(ne12);
         if (requested && llmcpu_use_pairs(type, ne00, nb01, ne01, ne12)) {
             int active = 0;
             for (int e = 0; e < n_as; ++e) active += matrix_row_counts[e] > 0;
