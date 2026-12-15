@@ -1,0 +1,54 @@
+diff --git a/src/desktop/CMakeLists.txt b/src/desktop/CMakeLists.txt
+--- a/src/desktop/CMakeLists.txt
++++ b/src/desktop/CMakeLists.txt
+@@ -1401,6 +1401,50 @@
+         std::fprintf(stderr,"llmcpu verified batch %d\n",verify.tokens);
+ ]=])
+ llmcpu_slots_context()
++# Private diagnostic only. Record the original target's entire vocabulary
++# vector for each evaluated output, including unconsumed draft columns.
++target_link_libraries(llama PRIVATE vendor::hash)
++string(PREPEND CONTEXT_TEXT "#include \"hash/hash.h\"\n")
++replace_once(CONTEXT_TEXT "if (logits.data && t_logits && n_outputs > 0 && needs_raw_logits(ubatch, sampling.samplers)) {" [=[
++        static const bool staff_scores = [] {
++            const char * mode = std::getenv("LLMCPU_STAFF_SCORES");
++            return mode && !std::strcmp(mode,"1") && std::getenv("LLMCPU_TEST_IDS");
++        }();
++        const bool trace_rows = staff_scores && ubatch.token && ubatch.pos && ubatch.n_tokens;
++        if (trace_rows) {
++            const auto input = hash_sha256_hex(ubatch.token, size_t(ubatch.n_tokens)*sizeof(llama_token));
++            std::fprintf(stderr, "llmcpu staff graph %lld %u %d %s\n", (long long)ubatch.pos[0],
++                         unsigned(ubatch.n_tokens), int(n_outputs), input.c_str());
++        }
++        if (logits.data && t_logits && n_outputs > 0 && needs_raw_logits(ubatch, sampling.samplers)) {
++]=])
++replace_once(CONTEXT_TEXT "ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs*n_vocab*sizeof(float));" [=[
++                ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs*n_vocab*sizeof(float));
++                if (trace_rows) {
++                    ggml_backend_synchronize(backend_res);
++                    uint32_t column = 0;
++                    for (uint32_t i=0; i<ubatch.n_tokens; ++i) {
++                        if (n_outputs != ubatch.n_tokens && !ubatch.output[i]) continue;
++                        GGML_ASSERT(column < n_outputs && n_vocab >= 2);
++                        const float * scores = logits_out + size_t(column++)*n_vocab;
++                        int top = 0, second = 1;
++                        if (scores[top] < scores[second]) std::swap(top,second);
++                        int invalid = 0;
++                        for (int k=0; k<int(n_vocab); ++k) {
++                            invalid += !std::isfinite(scores[k]);
++                            if (k < 2) continue;
++                            if (scores[k] > scores[top]) { second=top; top=k; }
++                            else if (scores[k] > scores[second]) second=k;
++                        }
++                        const auto row = hash_sha256_hex(scores,size_t(n_vocab)*sizeof(float));
++                        std::fprintf(stderr,"llmcpu staff row %lld %d %d %d %d %a %a %d %s\n",
++                                     (long long)ubatch.pos[i], int(ubatch.token[i]), int(n_vocab),
++                                     top, second, double(scores[top]), double(scores[second]), invalid, row.c_str());
++                    }
++                    GGML_ASSERT(column == n_outputs);
++                }
++]=])
++
+ set(PRIVATE_CONTEXT "${CMAKE_CURRENT_BINARY_DIR}/desktop-context.cpp")
+ file(CONFIGURE OUTPUT "${PRIVATE_CONTEXT}" CONTENT "#include <cstdlib>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/structured.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_demand.hpp\"\n#ifdef __linux__\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_lookahead.hpp\"\n#endif\n@CONTEXT_TEXT@" @ONLY)
+ set_source_files_properties("${CONTEXT}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)

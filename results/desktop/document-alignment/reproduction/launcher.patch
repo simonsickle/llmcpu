@@ -1,0 +1,134 @@
+--- a/scripts/local.py
++++ b/scripts/local.py
+@@ -414,9 +414,16 @@
+     return 2
+
+
++DOCUMENT_DRAFTS = ("Document proposals support Qwen4 extrapolation on CPU or CUDA, "
++                   "or --draft schema on Qwen3 0.6B or Qwen2.5 1.5B CPU.")
++
++
+ def document_draft_supported(model, backend, draft):
+-    # Extrapolation rebuilds its lookup table from the full prompt, including
+-    # the restored prefix. A neural head would also need its own KV state.
++    # Source forecasts rebuild from the complete prompt after restore.
++    # The schema sampler belongs to the new request, outside the saved KV.
++    if draft == "schema":
++        return backend == "cpu" and model.name in (QWEN_GRAMMAR["qwen3-0.6b"], QWEN_GRAMMAR["qwen2.5-1.5b"])
++    # A neural head would also need its own KV state.
+     return draft is None or (backend in ("cpu", "cuda") and model.name == MODELS["qwen4"]
+                              and draft == "extrapolate")
+
+@@ -863,16 +870,17 @@
+         cmd += ["--cpu-strict-batch", "1"]
+     if prefix_dir is not None:
+         if server or bench or not document_draft_supported(model, backend, draft):
+-            raise ValueError("Document checkpoints require bundled chat. "
+-                             "The only supported draft is --draft extrapolate on Qwen4 CPU or CUDA.")
++            raise ValueError("Document checkpoints require bundled chat. " + DOCUMENT_DRAFTS)
++        if draft == "schema" and (not 1 <= draft_tokens <= 15 or
++                                  (ubatch_size is not None and ubatch_size <= draft_tokens)):
++            raise ValueError("Use 1–15 schema proposals and leave space for the anchor in the microbatch.")
+         client.prefix_dir = Path(prefix_dir).resolve()
+         client.prefix_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+         cmd += ["--slot-save-path", str(client.prefix_dir) + os.sep]
+         # The same GGUF and prompt can produce a different KV state when
+         # regrouping products. Never mix those checkpoints across settings.
+         client.settings = dict(backend=backend, threads=threads, mask=mask, batch=batch,
+-                               ctx=ctx, weights=mode, think=think, extra=list(extra), ubatch_size=ubatch_size,
+-                               block_sum=env.get("LLMCPU_BLOCK_SUM", "0"))
++                               ctx=ctx, weights=mode, think=think, ubatch_size=ubatch_size, gpu_layers=gpu_layers)
+         if operators:
+             client.settings["operators"] = operators
+         if draft:
+@@ -882,7 +890,7 @@
+             cmd += ["--ctx-checkpoints", "0"]
+             client.settings["draft"] = dict(kind=draft, tokens=draft_tokens, minimum=draft_min,
+                                             ctx_checkpoints=0,
+-                                            replay=env["LLMCPU_SUFFIX_REPLAY"],
++                                            replay=None if draft=="schema" else env["LLMCPU_SUFFIX_REPLAY"],
+                                             stable=env.get("LLMCPU_STABLE"),
+                                             verify_batch=env.get("LLMCPU_VERIFY_BATCH"),
+                                             private_kv=env.get("LLMCPU_PRIVATE_KV"))
+@@ -909,6 +917,11 @@
+     # comparable when switching between packed files, stock CPU and CUDA.
+     if "--no-warmup" not in cmd and "--no-warmup" not in extra:
+         cmd.append("--no-warmup")
++    if prefix_dir is not None:
++        client.settings["kernel_settings_sha256"] = prefix_cache.kernel_settings(env, extra)
++        # Pin the files the process is about to open. A long-lived chat
++        # may outlast a rebuild or replacement of a model shard.
++        client.document_inputs = weight_cache.sources(model), weight_cache.identity(binary)
+     client.started = start
+     with tempfile.TemporaryFile() as log:
+         proc = subprocess.Popen(cmd + list(extra), stdout=log, stderr=log, env=env,
+@@ -1311,8 +1324,7 @@
+     document = args.context_file.read_text(encoding="utf-8-sig") if args.context_file else ""
+     if args.cache_document and (not document or args.server or args.bench or
+                                 not document_draft_supported(model, args.backend, args.draft)):
+-        p.error("--cache-document needs a nonempty --context-file and bundled chat. "
+-                "The only supported draft is --draft extrapolate on Qwen4 CPU or CUDA.")
++        p.error("--cache-document needs a nonempty --context-file and bundled chat. " + DOCUMENT_DRAFTS)
+     if args.keep_models and (args.backend != "cpu" or args.prompt is not None or args.server or
+                              args.draft in HEAD_DRAFTS or args.answer_only):
+         p.error("--keep-models is for interactive CPU chat with the bundled server and no model-specific draft.")
+--- a/scripts/prefix_cache.py
++++ b/scripts/prefix_cache.py
+@@ -4,16 +4,44 @@
+ from pathlib import Path
+ import re
+ import secrets
++import sys
+ import time
+
+ from weight_cache import identity, sha256, sources
+
+ STORE = Path(__file__).resolve().parents[1] / "models" / ".llmcpu-context"
+-FORMAT = "llmcpu-document-v1"
++FORMAT = "llmcpu-document-v2"
+
+
+ def digest(value):
+     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
++
++
++def vector_state():
++    """Cheap hints for automatic dispatch. The runtime still checks CPUID and OS support."""
++    try:
++        if sys.platform == "linux":
++            with Path("/proc/cpuinfo").open(encoding="ascii", errors="replace") as info:
++                for line in info:
++                    key, _, values = line.partition(":")
++                    if key.strip() == "flags":
++                        return sorted(f for f in values.split() if f.startswith(("avx", "fma", "f16c", "xsave")))
++        if sys.platform == "win32":
++            import ctypes
++            return ctypes.windll.kernel32.GetEnabledXStateFeatures() & 0xe6  # XMM, YMM, ZMM state
++    except (AttributeError, OSError):
++        pass
++    return None
++
++
++def kernel_settings(env, extra):
++    # Use the final child environment, including presets and inherited
++    # switches. Missing, empty and "0" can select different kernels. Keep
++    # paths and values out of reports and exclude the per-launch API key.
++    prefixes = ("LLMCPU_", "GGML_", "LLAMA_ATTN_", "LLAMA_GRAPH_", "LLAMA_KV_", "LLAMA_MOE_")
++    settings = {k: v for k, v in env.items() if k.startswith(prefixes)
++                and not k.startswith("LLMCPU_TRACE") and k not in ("LLMCPU_TEST_IDS", "LLMCPU_REPORT_COMMAND")}
++    return digest([sys.platform, env.get("PROCESSOR_IDENTIFIER"), vector_state(), settings, list(extra)])
+
+
+ def prefix_tokens(client, make_request):
+@@ -87,7 +115,10 @@
+ def prepare(client, model, make_request):
+     start = time.perf_counter()
+     ids = prefix_tokens(client, make_request)
+-    key = digest([FORMAT, sources(model), identity(client.binary), client.settings, ids])
++    inputs = sources(model), identity(client.binary)
++    if inputs != client.document_inputs:
++        raise RuntimeError("The model or server changed after launch. Restart before reusing document checkpoints.")
++    key = digest([FORMAT, *inputs, client.settings, ids])
+     index = client.prefix_dir / (key + ".json")
+     reused = index.is_file()
+     size = restore(client, index, len(ids)) if reused else save(client, index, ids)
