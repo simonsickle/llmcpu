@@ -27,6 +27,11 @@ PACKAGES = {
         "granite-3.0-1b-a400m-instruct-Q4_K_M.gguf":
             "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
     }),
+    "qwen2.5-1.5b": ("Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+                    "91cad51170dc346986eccefdc2dd33a9da36ead9", {
+        "qwen2.5-1.5b-instruct-q4_k_m.gguf":
+            "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+    }),
     "qwen3-4b": ("unsloth/Qwen3-4B-Instruct-2507-GGUF",
                  "a06e946bb6b655725eafa393f4a9745d460374c9", {
         "Qwen3-4B-Instruct-2507-Q4_K_M.gguf":
@@ -78,6 +83,7 @@ PACKAGES = {
 SINGLE_FILE_BYTES = {
     "qwen3-0.6b": 639_446_688,
     "granite-moe": 821_845_024,
+    "qwen2.5-1.5b": 1_117_320_736,
     "qwen3-4b": 2_497_281_120,
     "gpt-oss-20b": 12_109_566_624,
 }

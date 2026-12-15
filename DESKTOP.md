@@ -620,7 +620,10 @@ After building the desktop runtime, try one of these models. The [fetcher](scrip
 |---|---|---:|---|
 | `qwen3-0.6b` | [Qwen3 0.6B](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF) | 610 MiB | Q8_0 |
 | `granite-moe` | [Granite 3.0 1B A400M Instruct](https://huggingface.co/bartowski/granite-3.0-1b-a400m-instruct-GGUF) | 784 MiB | Q4_K_M |
+| `qwen2.5-1.5b` | [Qwen2.5 1.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) | 1,066 MiB | Q4_K_M |
 | `qwen3-4b` | [Qwen3 4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) | 2,382 MiB | Q4_K_M |
+
+The Qwen2.5 alias downloads the publisher's GGUF. Earlier [AVX-512 tests](results/desktop/avx512.md) used a locally quantized 1.5B file with shared embedding and output weights. Check the file digest when reproducing a result.
 
 ```sh
 python3 scripts/fetch_desktop.py qwen3-4b

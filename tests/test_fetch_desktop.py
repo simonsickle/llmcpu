@@ -48,9 +48,9 @@ class DesktopFetch(unittest.TestCase):
                 self.assertEqual(local.resolve_model(str(path)), path.resolve())
 
     def test_cli_download_then_verify_offline(self):
-        packages = ("qwen3-0.6b", "granite-moe", "qwen3-4b", "gpt-oss-20b")
+        packages = ("qwen3-0.6b", "granite-moe", "qwen2.5-1.5b", "qwen3-4b", "gpt-oss-20b")
         self.assertEqual([fetch.SINGLE_FILE_BYTES[p] for p in packages],
-                         [639446688, 821845024, 2497281120, 12109566624])
+                         [639446688, 821845024, 1117320736, 2497281120, 12109566624])
         for package in packages:
             with self.subTest(package=package):
                 repo, revision, files = fetch.PACKAGES[package]
