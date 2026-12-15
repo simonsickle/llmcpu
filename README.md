@@ -4,8 +4,17 @@ llmcpu measures how fast a desktop CPU can run a large language model **without 
 
 There are two parts.
 
-- The **[desktop runtime](DESKTOP.md)** runs Inkling 2 Mini, Qwen4 35B A3B and Qwen3.8 27B from their ordinary Q4_K_M GGUFs, fully offline. It is a pinned llama.cpp build with [AVX2 and AVX-VNNI](src/desktop/kquants.S), [AVX-512 VNNI](src/desktop/kquants_vl.S) and target-verified token proposals. Windows 11 is the main target and [Linux builds too](DESKTOP.md#linux-x86-64).
+- The **[desktop runtime](DESKTOP.md)** runs text GGUFs offline, from [small Qwen3 and Granite models](DESKTOP.md#smaller-ggufs) to Inkling 2 Mini, Qwen4 35B A3B and Qwen3.8 27B. It is a pinned llama.cpp build with [AVX2 and AVX-VNNI](src/desktop/kquants.S), [AVX-512 VNNI](src/desktop/kquants_vl.S) and target-verified token proposals. Windows 11 is the main target and [Linux builds too](DESKTOP.md#linux-x86-64).
 - The **standalone Linux engine** runs Qwen2.5 Instruct 0.5B, 1.5B and 3B, TinyLlama 1.1B Chat and TinyStories without llama.cpp. Its kernels include [AVX-512 BF16](src/qwen/bf16.S), [AVX2](src/qwen/avx2.S) and [INT8 and Q4](src/dot.S).
+
+## Try a small model
+
+Build the CPU runtime for [Windows](DESKTOP.md#windows-setup) or [Linux](DESKTOP.md#linux-x86-64). The following example downloads a 784 MiB mixture-of-experts GGUF once. Chat runs locally. On Windows use `python` in place of `python3` if needed.
+
+```sh
+python3 scripts/fetch_desktop.py granite-moe
+python3 scripts/local.py granite-moe "What is a CPU cache?" --ctx 2048 --steps 96
+```
 
 ## Results at a glance
 

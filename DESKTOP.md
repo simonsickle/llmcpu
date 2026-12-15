@@ -571,6 +571,23 @@ For operator-level profiling, run two passes. The second pass captures the matri
 
 The last command restores the normal configuration. The profiler counts logical matrix operand bytes and elapsed operation time including thread synchronization. Hardware memory traffic can differ because of cache hits, other transfers and repeated reads.
 
+### Smaller GGUFs
+
+After building the desktop runtime, try one of these models. The [fetcher](scripts/fetch_desktop.py) downloads just the requested GGUF from a pinned Hugging Face revision, verifies the byte count and SHA-256 and prints a chat command. A matching local LM Studio file can be checked in place. Only this download step needs network access. The short names below use ordinary CPU settings. Use the full path if you have multiple copies of a file.
+
+| Name | Model | GGUF size | Weight format |
+|---|---|---:|---|
+| `qwen3-0.6b` | [Qwen3 0.6B](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF) | 610 MiB | Q8_0 |
+| `granite-moe` | [Granite 3.0 1B A400M Instruct](https://huggingface.co/bartowski/granite-3.0-1b-a400m-instruct-GGUF) | 784 MiB | Q4_K_M |
+| `qwen3-4b` | [Qwen3 4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) | 2,382 MiB | Q4_K_M |
+
+```sh
+python3 scripts/fetch_desktop.py qwen3-4b
+python3 scripts/local.py qwen3-4b "Explain CPU caches in two sentences." --steps 96
+```
+
+Running a model also requires memory for the runtime, working buffers and KV cache. Reduce `--ctx` for short requests on machines with limited RAM.
+
 ### Linux x86-64
 
 A separate CMake build works with GCC, Ninja and a local checkout of the pinned dependency. Use Python 3.11 or newer. Use `build/desktop` for the native runtime on a Linux host. In a Windows checkout shared with WSL, keep the build trees distinct.

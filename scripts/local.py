@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import cpu_cache
+import fetch_desktop
 import prefix_cache
 import prepare_dense
 import prepare_palette
@@ -40,15 +41,19 @@ MODELS = {
     "qwen38": "Qwen3.8-27B-Q4_K_M.gguf",
     "qwen4": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
 }
+# Extra aliases resolve to ordinary GGUF paths. The model-specific operator,
+# verification and prediction presets below only apply to MODELS.
+MODEL_FILES = {**MODELS, **{key: next(iter(fetch_desktop.PACKAGES[key][2]))
+                            for key in fetch_desktop.SINGLE_FILE_BYTES}}
 
 
 def resolve_model(name):
-    if name not in MODELS:
+    if name not in MODEL_FILES:
         path = Path(name).expanduser()
         if path.is_file() and path.suffix.lower() == ".gguf":
             return path.resolve()
-        raise ValueError(f"Expected a local GGUF path or one of {', '.join(MODELS)}")
-    return unique_model(MODELS[name], name)
+        raise ValueError(f"Expected a local GGUF path or one of {', '.join(MODEL_FILES)}")
+    return unique_model(MODEL_FILES[name], name)
 
 
 def unique_model(filename, name, *, optional=False):
@@ -57,7 +62,7 @@ def unique_model(filename, name, *, optional=False):
     if optional and not matches:
         return None
     if len(matches) != 1:
-        remedy = "Specify the GGUF path explicitly." if name in MODELS else f"Expected exactly one {filename}."
+        remedy = "Specify the GGUF path explicitly." if name in MODEL_FILES else f"Expected exactly one {filename}."
         raise ValueError(f"Found {len(matches)} local files for {name}. {remedy}")
     return matches.pop()
 
@@ -1047,7 +1052,7 @@ def interactive(sessions, active, args, document, schema):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("model", help="inkling2, qwen38, qwen4 or a local .gguf path")
+    p.add_argument("model", help=f"{', '.join(MODEL_FILES)} or a local .gguf path")
     p.add_argument("prompt", nargs="?", help="Omit for interactive chat")
     p.add_argument("--backend", choices=["cpu", "stock", "cuda"], default="cpu")
     p.add_argument("--weights", choices=weight_cache.MODES, default="auto",

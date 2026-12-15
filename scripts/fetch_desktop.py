@@ -2,7 +2,9 @@
 import argparse
 import hashlib
 from pathlib import Path
+import shlex
 import subprocess
+import sys
 import zipfile
 
 MODELS = Path(__file__).resolve().parents[1] / "models"
@@ -15,6 +17,21 @@ CUDA = {
 }
 QWEN = ("ggml-org/Qwen4-35B-A3B-GGUF", "3491e7cd686ae33d406931faf76db98fc6cb9c06")
 PACKAGES = {
+    "qwen3-0.6b": ("Qwen/Qwen3-0.6B-GGUF",
+                   "23749fefcc72300e3a2ad315e1317431b06b590a", {
+        "Qwen3-0.6B-Q8_0.gguf":
+            "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+    }),
+    "granite-moe": ("bartowski/granite-3.0-1b-a400m-instruct-GGUF",
+                    "0e1c3cecaa6e49ac0721be91ef441ec72eae62d4", {
+        "granite-3.0-1b-a400m-instruct-Q4_K_M.gguf":
+            "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
+    }),
+    "qwen3-4b": ("unsloth/Qwen3-4B-Instruct-2507-GGUF",
+                 "a06e946bb6b655725eafa393f4a9745d460374c9", {
+        "Qwen3-4B-Instruct-2507-Q4_K_M.gguf":
+            "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    }),
     "inkling2": ("lmstudio-community/Inkling-2-Mini-GGUF",
                  "23c938b028945d4b0fa9f71fb603b5cd1a683e71", {
         "Inkling-2-Mini-Q4_K_M.gguf":
@@ -52,6 +69,22 @@ PACKAGES = {
     }),
 }
 
+# These single-file models use local.py's ordinary GGUF path, with no preset.
+SINGLE_FILE_BYTES = {
+    "qwen3-0.6b": 639_446_688,
+    "granite-moe": 821_845_024,
+    "qwen3-4b": 2_497_281_120,
+}
+
+
+def chat_command(model):
+    """Use the same Python and the verified file, including LM Studio paths."""
+    args = [sys.executable, str(Path(__file__).resolve().with_name("local.py")), str(model)]
+    if sys.platform == "win32":
+        # PowerShell needs the call operator for a quoted executable.
+        return "& " + " ".join("'" + arg.replace("'", "''") + "'" for arg in args)
+    return shlex.join(args)
+
 
 def fetch(package, offline=False):
     if package == "cuda":
@@ -63,6 +96,7 @@ def fetch(package, offline=False):
         dest = MODELS / package
         base = f"https://huggingface.co/{repo}/resolve/{revision}"
     dest.mkdir(parents=True, exist_ok=True)
+    expected = SINGLE_FILE_BYTES.get(package)
     for name, digest in files.items():
         target = dest / name
         if package != "cuda" and not target.exists():
@@ -79,6 +113,10 @@ def fetch(package, offline=False):
             subprocess.run(["curl", "-fLsS", "--retry", "4", "--continue-at", "-",
                             "--connect-timeout", "30", "--output", path,
                             f"{base}/{name}"], check=True)
+        if expected is not None:
+            size = path.stat().st_size
+            if size != expected:
+                raise ValueError(f"Incorrect size for {path} ({size} bytes, expected {expected})")
         with path.open("rb") as f:
             actual = hashlib.file_digest(f, "sha256").hexdigest()
         if actual != digest:
@@ -86,15 +124,22 @@ def fetch(package, offline=False):
         if path != target:
             path.rename(target)
         print(f"Verified {digest}  {name}", flush=True)
+        if expected is not None:
+            print(chat_command(target), flush=True)
         if package == "cuda" and not offline:
             with zipfile.ZipFile(target) as archive:
                 archive.extractall(dest)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None):
+    sizes = ", ".join(f"{name} ({size / 2**20:.0f} MiB)" for name, size in SINGLE_FILE_BYTES.items())
+    parser = argparse.ArgumentParser(description=__doc__, epilog=f"Smaller downloads include {sizes}.")
     parser.add_argument("packages", nargs="+", choices=[*PACKAGES, "cuda"])
     parser.add_argument("--offline", action="store_true", help="Only verify existing files")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     for package in args.packages:
         fetch(package, args.offline)
+
+
+if __name__ == "__main__":
+    main()
