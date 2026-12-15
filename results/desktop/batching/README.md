@@ -29,6 +29,8 @@ For questions about one shared document, [the one-slot prefix experiment](prefix
 
 The [Qwen2.5 rebuild checks](qwen25/rebuilds/README.md) compare complete score vectors across the original run, a fresh Linux build and the AVX2-only build.
 
+The [GPT-OSS 20B experiment](gpt-oss/README.md) uses four 256-token slots on one mapped model. It reproduced all 15,282,688 checked scores while reducing 76 calls to 34 on a short queue. This experimental server is separate from the JSON Lines client.
+
 Run from the repository root with the bundled Linux CPU server and local GGUFs. Choose allowed CPU IDs and a new output path on each machine. The [manifest](batch44/raw-map.json) gives commands, file sizes and hashes for every run. Run the score check and benchmark separately.
 
 ```sh

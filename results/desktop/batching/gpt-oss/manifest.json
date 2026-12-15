@@ -1,0 +1,60 @@
+{
+  "inputs": {
+    "audit.py": {
+      "bytes": 10604,
+      "sha256": "a70ce20c522e7e206916bca46a0683d9d3e52dcd86dd96e3764a71c3e2d1becd"
+    },
+    "candidate.py": {
+      "bytes": 4499,
+      "sha256": "31c22cb0afd2372f1a8b6a7a897fe1175ee61c0983bbe437e98b5a413a887e5e"
+    },
+    "fixtures.py": {
+      "bytes": 4280,
+      "sha256": "e33fe281e339e42024343bd87eace6b64d59d8ee5bcd9cd6bc4b017aed861bff"
+    },
+    "gate.inc": {
+      "bytes": 3517,
+      "sha256": "b132b1f6d9c6896324c63b214a34ac73fd4df303757baf99fab1bdad160c2b09"
+    },
+    "inputs.py": {
+      "bytes": 3961,
+      "sha256": "7ffe73de46af82d9de247bacd4057b7d2a9d2db0dcfc436b0700e73942463368"
+    },
+    "proof.py": {
+      "bytes": 11197,
+      "sha256": "d321713e4a52b0e922c5a7dede094c9c1a9e15f3049c5dbf9434fe2198ed783d"
+    },
+    "replay.py": {
+      "bytes": 11573,
+      "sha256": "f9b11cb18722215982845afe180e7516fac247d711313e4eeef1bbcb8882f38b"
+    },
+    "review.py": {
+      "bytes": 4179,
+      "sha256": "e6d0b6b60e4ad1df021fe0e2c017a9701f392856a212d837b31d07d6d88358f2"
+    },
+    "sources.json": {
+      "bytes": 3712,
+      "sha256": "e08a1df0145a5fa53963dfbeff0cc2d37a824e0b81788cd9258aa94b73781fbd"
+    },
+    "test_archive.py": {
+      "bytes": 3412,
+      "sha256": "0bd3d1742606a1b6895b953ba01193ddef92ed81eade5585e05c52db73d31f6b"
+    }
+  },
+  "reports": {
+    "quick": {
+      "report": {
+        "path": "raw/oss50-quick.json",
+        "bytes": 38952,
+        "sha256": "a60294ca2b2fdf7a86e3f98fee0515712794baea3e7d0bf582b3abc338ca4193"
+      },
+      "transcript": {
+        "path": "raw/oss50-quick.log",
+        "bytes": 377,
+        "sha256": "bb0f0131c239459c3ac65fb6aa27c48b9de57956cedee724824fa383ef5aa93a"
+      },
+      "score_report": null,
+      "command": "taskset -c 0,2,4 python3 -Bu \"$study/replay.py\" --binary \"$binary\" --binary-sha256 \"$server_sha\" --model \"$gguf\" --slots 4 --scenario short --steps 6 --controls exact --scores --out \"$out/oss50-quick.json\" > \"$out/oss50-quick.log\" 2>&1"
+    }
+  }
+}
