@@ -6,6 +6,8 @@ For the released `--reuse-prefix` option, see [the user guide](../../../../DESKT
 
 The Qwen3 proof covers 64 output steps with 151,936 FP32 scores per step. Blocks matched all 64 full-row hashes, 64 output IDs and eight text digests. It reused 7,168 of the 7,619 later prompt tokens. Ordinary automatic caching reused 7,574 and changed 56 score hashes. All generated IDs and text digests still matched. A hash mismatch does not quantify the size of a numerical difference. These score runs give no timing estimate.
 
+The [long-context experiment](long/README.md) extends the mapped slot beyond 2,048 tokens. On Granite, three different questions about an expanded staff directory required 3,415 prompt evaluations instead of 9,559 in total. A separate control filled the context with 4,086 prompt tokens, eight generated IDs and two spare positions.
+
 The [three-document experiment](banks/README.md) tests alternating requests without reading ahead. It can keep three separate prefixes in memory. On four requests per model, it reused 256 tokens that a single slot missed. The second and third KV streams together cost 448 MiB on Qwen3 and 192 MiB on Granite.
 
 The [eight-request scheduling experiment](window/README.md) keeps one set of keys and values. It groups related questions within the next eight input rows. Across three interleaved documents, this increased reuse from 768 to 5,120 prompt tokens on both models. [All four plain-text command pairs](window/commands/summary.md) finished sooner on each model, at 1.87× on Qwen3 and 1.79× on Granite. The client writes answers in input order, so earlier questions can wait for later ones to finish. On Qwen3 the second answer arrived at 17.11 seconds instead of 8.85.

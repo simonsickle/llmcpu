@@ -10,6 +10,15 @@ On [32 questions with natural stopping](gaps/natural/summary.md), indexing reduc
 
 Two [chat queues](release/summary.md#whole-command-checks) and two [plain-text queues](raw-commands/summary.md) checked the actual client from process start to exit. Within each model, one, four and eight slots emitted identical JSON Lines. The 24 plain-text requests included 11 repeated inputs and mixed-language text. The 11 chat requests per model included early stops.
 
+On the follow-up build, [six rotations through all launch orders](release/summary.md) ran the same 16 short requests with a fixed total of 184 generated IDs. Eight slots beat four on both models in every rotation. The three CPU workers shared one repacked model. The following table reports medians. The gain is the median of the within-rotation ratios, so it can differ from the ratio of median times.
+
+| Model | Four slots | Eight slots | Paired gain | Median first token at four | Median first token at eight |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen3 0.6B | 4.00 s | 3.53 s | 1.108× | 259 ms | 494 ms |
+| Granite | 2.99 s | 2.54 s | 1.167× | 199 ms | 314 ms |
+
+These queues forced each answer to its token limit. Individual requests waited longer for an answer. The evidence supports an optional setting for throughput on this workload. The regular client defaults to four slots.
+
 ## Controls
 
 | Name | Slots | Maximum rows | Purpose |
