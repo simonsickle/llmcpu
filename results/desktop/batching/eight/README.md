@@ -4,6 +4,8 @@ This experiment lets one CPU server process up to eight independent continuation
 
 The [follow-up build](release/README.md) drops the pilot's four-row cap control and keeps a single opt-in eight-slot policy. Each parallel policy matched the [solo scores](release/summary.md) across 2,192 positions, including repeated runs with AVX2. With natural stops, eight slots took fewer model calls than four on Qwen3 (59 versus 63) and more on Granite (65 versus 58). Some completed requests left gaps between active slots. The call count alone does not measure time saved.
 
+The [fragmented-slot study](gaps/README.md) tests what happens when requests finish and leave gaps. With slots 0, 2 and 5 active, the original policy needs three model calls. The indexed version can process them together while reading each sequence's keys and values in their original order. In the [627-position checks](gaps/study/summary.md), the revised indexed version used 273 calls instead of 506 on Granite and 279 instead of 503 on Qwen3. All 126,084,057 scores per policy matched one-slot inference across both models. These counts include prompts and reset checks. They do not measure wall time.
+
 ## Controls
 
 | Name | Slots | Maximum rows | Purpose |
