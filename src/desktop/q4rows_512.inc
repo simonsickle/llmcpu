@@ -1,0 +1,245 @@
+// Ordinary 144-byte GGUF Q4_K blocks. The main dot keeps eight FP32
+// chains per token. The minimum correction keeps four more, as in
+// GGML's AVX2 vec_dot. Never combine the two before their final sums.
+.text
+
+// A panel groups one Q8_K block per token. Store the 256 codes in four
+// ZMM vectors interleaving corresponding dwords of groups (0,2), (1,3),
+// (4,6), (5,7). Append eight 32-element sums per token, negative scales
+// repeated four times and positive scales repeated twice.
+.macro q4r_prepare name,n
+kernel \name,0,0
+    .set .Lq4r_groups\@,(\n+3)/4
+    .set .Lq4r_meta\@,256*\n
+    vmovdqa64 zmm16,[rip+.Lq4r_x02]
+    vmovdqa64 zmm17,[rip+.Lq4r_x13]
+    vmovd xmm18,ecx
+    vmovq xmm19,rdx
+    mov eax,0x80000000
+    vpbroadcastd xmm20,eax
+    vpxord zmm21,zmm21,zmm21
+    xor r10d,r10d
+.Lq4r_token\@:
+    mov r9,[r8+r10]
+    mov r11,r10
+    shl r11,4
+    mov rax,r10
+    shr rax,1
+    vmovd ecx,xmm18
+    vmovq rdx,xmm19
+.p2align 5
+.Lq4r_pack\@:
+    .irp off,0,128
+        vmovdqu64 zmm0,[r9+4+\off]
+        vmovdqu64 zmm1,[r9+68+\off]
+        vmovdqa64 zmm2,zmm0
+        vpermt2d zmm0,zmm16,zmm1
+        vpermt2d zmm2,zmm17,zmm1
+        vmovdqu64 [rdx+r11+\off],zmm0
+        vmovdqu64 [rdx+r11+64+\off],zmm2
+    .endr
+    .if \n%4
+        // Initialize every padded entry before a full-width read.
+        test r10d,r10d
+        jne .Lq4r_pad_done\@
+        vmovdqu64 [rdx+.Lq4r_meta\@+64*(.Lq4r_groups\@-1)],zmm21
+        vmovdqu64 [rdx+.Lq4r_meta\@+64*(2*.Lq4r_groups\@-1)],zmm21
+        .if \n%2
+            vmovq [rdx+.Lq4r_meta\@+128*.Lq4r_groups\@+8*\n],xmm21
+        .endif
+.Lq4r_pad_done\@:
+    .endif
+    vmovdqu xmm0,[r9+260]
+    vphaddw xmm0,xmm0,[r9+276]
+    vbroadcastss xmm1,[r9]
+    vxorps xmm2,xmm1,xmm20
+    vmovdqu [rdx+r10+.Lq4r_meta\@],xmm0
+    vmovups [rdx+r10+.Lq4r_meta\@+64*.Lq4r_groups\@],xmm2
+    vmovq [rdx+rax+.Lq4r_meta\@+128*.Lq4r_groups\@],xmm1
+    add r9,292
+    add rdx,.Lq4r_meta\@+192*.Lq4r_groups\@
+    dec ecx
+    jne .Lq4r_pack\@
+    add r10d,16
+    cmp r10d,16*\n
+    jne .Lq4r_token\@
+end_kernel \name,0
+.endm
+
+// Header dwords D,A,B,C. Low six bits of A,B are the first four
+// scales and minima. Their top two bits complete the nibbles of C.
+.macro q4r_header
+    vbroadcasti32x4 zmm16,[r8]
+    vpshufd zmm17,zmm16,0xa5
+    vpshufd zmm18,zmm16,0xff
+    vpsrlvd zmm17,zmm17,[rip+.Lq4r_ab_shift]
+    vpsrlvd zmm18,zmm18,[rip+.Lq4r_c_shift]
+    vpandd zmm17,zmm17,[rip+.Lq4r_ab_mask]
+    vpternlogd zmm17,zmm18,zmm30,0xf8
+    vpshufb zmm20,zmm17,[rip+.Lq4r_s0]
+    vpshufb zmm21,zmm17,[rip+.Lq4r_s1]
+    vpshufb zmm22,zmm17,[rip+.Lq4r_min]
+    vpbroadcastd ymm24,[r8]
+    vcvtph2ps zmm24,ymm24
+    vmovsldup zmm23,zmm24
+    vmovshdup zmm24,zmm24
+.endm
+.macro q4r_minimum n,i,acc
+    vpmaddwd zmm25,zmm22,[r9+256*\n+64*\i]
+    vmulps zmm26,zmm24,[r9+256*\n+64*((\n+3)/4+\i)]
+    vcvtdq2ps zmm25,zmm25
+    vfmadd231ps zmm\acc,zmm26,zmm25
+.endm
+
+// A dot sums four products in [-7680,7620], so VPACKSSDW is exact
+// including -128 activations. Each packed 128-bit lane has scale order
+// 0,2,0,2,1,3,1,3 for the first half and 4,6,4,6,5,7,5,7 for the next.
+.macro q4r_dot i,out
+    vpxord zmm24,zmm24,zmm24
+    vpxord zmm25,zmm25,zmm25
+    vpxord zmm26,zmm26,zmm26
+    vpxord zmm27,zmm27,zmm27
+    vpdpbusd zmm24,zmm16,[r9+256*\i]
+    vpdpbusd zmm25,zmm17,[r9+256*\i+64]
+    vpdpbusd zmm26,zmm18,[r9+256*\i+128]
+    vpdpbusd zmm27,zmm19,[r9+256*\i+192]
+    vpackssdw zmm24,zmm24,zmm25
+    vpackssdw zmm26,zmm26,zmm27
+    vpmaddwd zmm\out,zmm24,zmm20
+    vpdpwssd zmm\out,zmm26,zmm21
+.endm
+
+// Adjacent qwords contain the even and odd subgroup totals. Sum them
+// in int32, retaining the AVX2 lanes [A0,A1,B0,B1,A2,A3,B2,B3,...].
+.macro q4r_pair n,i,acc
+    q4r_dot \i,28
+    .if \n>\i+1
+        q4r_dot (\i+1),29
+        vpunpcklqdq zmm24,zmm28,zmm29
+        vpunpckhqdq zmm25,zmm28,zmm29
+        vpaddd zmm24,zmm24,zmm25
+    .else
+        vpshufd zmm24,zmm28,0x4e
+        vpaddd zmm24,zmm24,zmm28
+    .endif
+    vbroadcastf32x4 zmm25,[r9+256*\n+128*((\n+3)/4)+8*\i]
+    vcvtdq2ps zmm24,zmm24
+    vmulps zmm25,zmm25,zmm23
+    vfmadd231ps zmm\acc,zmm25,zmm24
+.endm
+
+// hsum_float_8 combines lanes 4 apart, then 2 apart, then neighbors.
+// The four minimum lanes combine 2 apart and then 1 apart.
+.macro q4r_reduce a,b,m,off
+    .irp v,\a,\b
+        vextractf64x4 ymm16,zmm\v,1
+        vaddps ymm\v,ymm16,ymm\v
+        vextractf32x4 xmm16,ymm\v,1
+        vaddps xmm\v,xmm\v,xmm16
+    .endr
+    vhaddps xmm\a,xmm\a,xmm\b
+    vshufps zmm16,zmm\m,zmm\m,0x4e
+    vaddps zmm\m,zmm\m,zmm16
+    vpermpd zmm\m,zmm17,zmm\m
+    vextractf128 xmm\b,ymm\m,1
+    vhaddps xmm\m,xmm\m,xmm\b
+    vaddps xmm\a,xmm\a,xmm\m
+    vmovups [rdx+\off],xmm\a
+.endm
+
+.macro q4r_row name,n
+kernel \name,0,0
+    .irp v,0,1,4
+        vxorps zmm\v,zmm\v,zmm\v
+    .endr
+    .if \n>4
+        .irp v,2,3,5
+            vxorps zmm\v,zmm\v,zmm\v
+        .endr
+    .endif
+    mov eax,0x0f0f0f0f
+    vpbroadcastd zmm30,eax
+    vmovdqa64 zmm31,[rip+.Lq4r_weight]
+.p2align 5
+.Lq4r_block\@:
+    q4r_header
+    vpermd zmm17,zmm31,[r8+16]
+    vpermd zmm19,zmm31,[r8+80]
+    vpandd zmm16,zmm30,zmm17
+    vpandd zmm18,zmm30,zmm19
+    vpsrlw zmm17,zmm17,4
+    vpsrlw zmm19,zmm19,4
+    vpandd zmm17,zmm17,zmm30
+    vpandd zmm19,zmm19,zmm30
+    q4r_minimum \n,0,4
+    .if \n>4
+        q4r_minimum \n,1,5
+    .endif
+    q4r_pair \n,0,0
+    .if \n>2
+        q4r_pair \n,2,1
+    .endif
+    .if \n>4
+        q4r_pair \n,4,2
+    .endif
+    .if \n>6
+        q4r_pair \n,6,3
+    .endif
+    add r8,144
+    add r9,256*\n+192*((\n+3)/4)
+    dec ecx
+    jne .Lq4r_block\@
+    vmovdqa64 zmm17,[rip+.Lq4r_min_order]
+    q4r_reduce 0,1,4,0
+    .if \n>4
+        q4r_reduce 2,3,5,16
+    .endif
+end_kernel \name,0
+.endm
+
+.irp n,2,3,4,5,6,7,8
+    q4r_prepare llmcpu_q4rows_pack\n,\n
+    q4r_row llmcpu_q4rows_\n,\n
+.endr
+.purgem q4r_prepare
+.purgem q4r_header
+.purgem q4r_minimum
+.purgem q4r_dot
+.purgem q4r_pair
+.purgem q4r_reduce
+.purgem q4r_row
+
+#ifdef _WIN32
+.section .rdata,"dr"
+#else
+.section .rodata
+#endif
+.p2align 6
+.Lq4r_x02: .long 0,16,1,17,2,18,3,19,4,20,5,21,6,22,7,23
+.Lq4r_x13: .long 8,24,9,25,10,26,11,27,12,28,13,29,14,30,15,31
+.Lq4r_weight: .long 0,8,1,9,2,10,3,11,4,12,5,13,6,14,7,15
+.Lq4r_min_order: .quad 0,2,4,6,1,3,5,7
+.Lq4r_ab_shift:
+    .rept 4
+        .long 0,2,0,2
+    .endr
+.Lq4r_c_shift:
+    .rept 4
+        .long 32,0,32,4
+    .endr
+.Lq4r_ab_mask:
+    .rept 4
+        .long 0x3f3f3f3f,0x30303030,0x3f3f3f3f,0x30303030
+    .endr
+.Lq4r_s0:
+    .rept 4
+        .byte 0,128,2,128,0,128,2,128,1,128,3,128,1,128,3,128
+    .endr
+.Lq4r_s1:
+    .rept 4
+        .byte 4,128,6,128,4,128,6,128,5,128,7,128,5,128,7,128
+    .endr
+.Lq4r_min:
+    .rept 4
+        .byte 8,128,9,128,10,128,11,128,12,128,13,128,14,128,15,128
+    .endr

@@ -78,6 +78,8 @@ static void check_fold6() {
                     tiled_run_microtile<16,false,32,true>(a,y,i,j,1,0,ref->acc,256);
             }
         }
+        check_folded_graphs(GGML_TYPE_Q6_K,m,n,b,weights.data(),x.data(),*ref);
+        check_folded_routes(llmcpu_fold6_routed,m,n,b,weights.data(),x.data(),*ref,ws->data);
         // Reconstruct a noncontiguous selection in the order the
         // assembly emits it. Match the compiled reference epilogue.
         std::vector<llmcpu::Slab8> slabs(b);

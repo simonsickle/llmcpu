@@ -53,10 +53,12 @@ if tool == "check-kquants":
     print(json.dumps(dict(AVX2=1, VNNI_512=int(not avx2), VNNI_VL=int(not avx2), AVX_VNNI=0)))
     sys.exit()
 
+mapped = env.get("LLMCPU_CHECK_ROW_MAJOR") == "1" or opt("--repack") == "0"
 if avx2:
     assert folder == "cpu" and env["LLMCPU_STOCK"] == "0"
     mode = "avx2"
-    print("llmcpu Q4_K AVX2-FMA\nllmcpu Q4_K_batch AVX2-FMA\nllmcpu Q6_K stock", file=sys.stderr)
+    if not mapped:
+        print("llmcpu Q4_K AVX2-FMA\nllmcpu Q4_K_batch AVX2-FMA\nllmcpu Q6_K stock", file=sys.stderr)
 elif folder == "cpu":
     mode = "stock" if env["LLMCPU_STOCK"] == "1" else env["LLMCPU_AVX512"]
 else:
@@ -69,6 +71,9 @@ elif mode not in ("native","avx2","cuda"):
     print("llmcpu Q4_K " + ("stock" if mode in ("stock","base") else "AVX-VNNI"), file=sys.stderr)
 if mode == "1":
     print("llmcpu Q4_K GEMV AVX-512 VNNI", file=sys.stderr)
+if mapped and mode in ("avx2", "256", "1"):
+    isa = {"avx2":"AVX2", "256":"AVX-VNNI", "1":"AVX-512 VNNI"}[mode]
+    print(f"llmcpu Q4_K raw GEMV {isa}\nllmcpu Q4_K tiled {isa} 128x256 fma tail 2", file=sys.stderr)
 if tool == "check-desktop-logits":
     assert mode != "native" and args[2:] == ["3","3"]
     if env.get("LLMCPU_CHECK_ROW_MAJOR") == "1" and "OLD_CHECKER" not in env:
@@ -210,6 +215,33 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(report["parity"]["matching"], ["stock", "avx2", "base"])
         self.assertEqual(report["decode"]["median_paired_avx2_over"], {"stock":2, "base":2.5})
         self.assertNotIn("median_paired_avx512_over", report["decode"])
+
+    def test_mapped_avx2_requires_actual_tiles(self):
+        self.invoke("--no-repack", "--include-avx2", "--rounds", "1")
+        report = json.loads(self.out.read_text())
+        self.assertFalse(report["repack"])
+        self.assertIn("llmcpu Q4_K tiled AVX2", report["parity"]["evidence"]["avx2"])
+        routed = b"llmcpu Q4_K routed tiled AVX2"
+        self.assertIn("llmcpu Q4_K tiled AVX2 128x256 fma tail 2", report["parity"]["evidence"]["avx2"])
+        gemv = b"llmcpu Q4_K raw GEMV AVX2"
+        self.assertIn(routed.decode(), bench.evidence("avx2", routed + b"\n" + gemv, no_repack=True))
+        for trace in (b"llmcpu Q4_K AVX2-FMA", b"llmcpu Q4_K_tiled AVX2-FMA\nllmcpu Q4_K raw stock",
+                      routed + b"\nllmcpu Q6_K dot AVX-512 VNNI"):
+            with self.assertRaisesRegex(ValueError, "AVX2 dispatch"):
+                bench.evidence("avx2", trace, no_repack=True)
+        with self.assertRaises(ValueError):
+            bench.evidence("stock", routed + b"\nllmcpu Q4_K raw stock", no_repack=True)
+        for event in bench.AVX2_EVENTS:
+            with self.assertRaises(ValueError):
+                bench.evidence("stock", event.encode() + b"\nllmcpu Q4_K raw stock", no_repack=True)
+        for mode, isa in bench.Q4_ISA.items():
+            dot = f"llmcpu Q4_K raw dot {isa}".encode()
+            tile = f"llmcpu Q4_K tiled {isa} 128x256 fma tail 2".encode()
+            for incomplete in (dot, tile, tile+b"\nllmcpu Q4_K raw stock"):
+                with self.assertRaises(ValueError):
+                    bench.evidence(mode, incomplete, no_repack=True, require_q4=True)
+            bench.evidence(mode, dot, no_repack=True, require_q4=True, prompt=7)
+            bench.evidence(mode, dot+b"\n"+tile, no_repack=True, require_q4=True, prompt=8)
 
     def test_bad_dispatch(self):
         narrow = b"llmcpu Q4_K AVX-VNNI\nllmcpu VNNI encoding AVX-512VL"

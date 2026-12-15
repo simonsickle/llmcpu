@@ -22,6 +22,10 @@ python3 scripts/local.py granite-moe "What is a CPU cache?" --ctx 2048 --steps 9
 
 On Linux, `python3 scripts/prepare_weights.py granite-moe` can prepare a 577 MiB file for repeated launches. The [disk read-ahead experiments](results/desktop/read-ahead.md) found that reading the shared weights first and the selected experts on demand gave faster first tokens than loading the whole pack in the background.
 
+For a smaller download, try `smollm2-135m` (101 MiB) or `danube3-0.5b` (303 MiB) in both commands above. [Reading the original GGUF](results/desktop/mapped-q4.md) with `--weights mapped` avoids a separate weight pack. SmolLM2 reached 949 prompt tokens/s and 206 generated tokens/s with three CPU workers on the AVX-512 test machine. These are throughput tests on a 135M model. Larger models have different memory requirements and speeds.
+
+For turning a list into JSON, try `--schema tests/qwen/string-list.json --draft schema` on `qwen3-0.6b` or `qwen2.5-1.5b`. In [five rounds with 24 names](results/desktop/grammar-qwen.md) the target verified every proposal and completed the list 2.28× and 1.91× faster than direct constrained generation, respectively.
+
 For repeated edits and table conversions, try `--draft splice`. In [four rounds on Qwen3 4B](results/desktop/row-forecast.md#making-the-first-prediction-earlier), CSV conversion finished 2.14× faster, generating 24 Python print statements finished 2.39× faster and verbatim copying finished 2.22× faster than direct decoding. All three outputs passed strict checks. All guesses are verified by the model. Spontaneous writing can be slower.
 
 For a larger mixture-of-experts model, [run GPT-OSS 20B](DESKTOP.md#gpt-oss-20b) directly from an 11.28 GiB GGUF. On a 16 GiB Linux VM with three CPU workers, [AVX-512 MXFP4 and Q8_0](results/desktop/mxfp4.md) reached **44.28 prompt tokens/s and 10.46 generated tokens/s**. Median paired speedups over native llama.cpp on the same CPU were 2.66× and 1.30× across four rotations.

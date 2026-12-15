@@ -9,6 +9,7 @@ static constexpr bool tiled_fma = false;
 #endif
 #include "ggml-cpu-impl.h"
 #include "cpu.hpp"
+#include "fold_routes.hpp"
 #include "tiles.hpp"
 #include "slab8.hpp"
 #include <algorithm>
@@ -123,17 +124,11 @@ static_assert(sizeof(ByteInputs)==4160 && offsetof(ByteInputs,delta)==4096);
 static_assert(sizeof(ByteWeights)==3072 && offsetof(ByteWeights,scales)==2048 && offsetof(ByteWeights,row)==2560);
 static_assert(sizeof(ByteWorkspace)<=sizeof(Workspace) && alignof(ByteWorkspace)==alignof(Workspace));
 
-void product(ByteWorkspace & panel, int blocks, int rows, int tokens, const char * weights, const char * input,
-             float * dst, size_t pitch) {
-    const int groups = (tokens+15)/16;
+const float * accumulate(ByteWorkspace & panel, int blocks, int rows, int groups,
+                         const char * weights, const char * const * src) {
     const int stride = rows*16;
     const int row_bytes = blocks*weight_bytes;
-    const size_t token_bytes = size_t(blocks)*input_bytes;
     const auto kernel = tiled_fma ? llmcpu_fold6_fma_512 : llmcpu_fold6_tile_512;
-    // Duplicate only the final input in the private panel. No extra row
-    // is read from the GGUF and only the requested outputs are copied.
-    const char * src[max_tokens];
-    for (int j=0; j<groups*16; ++j) src[j] = input+std::min(j, tokens-1)*token_bytes;
     std::fill_n(panel.sums, stride*groups, 0.f);
     for (int k=0; k<blocks; ++k) {
         llmcpu_fold6_x16(groups,panel.x,src,size_t(k)*input_bytes);
@@ -152,6 +147,19 @@ void product(ByteWorkspace & panel, int blocks, int rows, int tokens, const char
             kernel(groups,panel.sums+i*16,&panel.w,panel.x,stride*4);
         }
     }
+    return panel.sums;
+}
+
+void product(ByteWorkspace & panel, int blocks, int rows, int tokens, const char * weights, const char * input,
+             float * dst, size_t pitch) {
+    const int groups = (tokens+15)/16;
+    const size_t token_bytes = size_t(blocks)*input_bytes;
+    // Duplicate only the final input in the private panel. No extra row
+    // is read from the GGUF and only the requested outputs are copied.
+    const char * src[max_tokens];
+    src[0] = input;
+    for (int j=1; j<groups*16; ++j) src[j] = input+std::min(j,tokens-1)*token_bytes;
+    accumulate(panel,blocks,rows,groups,weights,src);
     for (int j=0; j<tokens; j+=16) {
         const float * tile = panel.sums+j*rows;
         const int count = std::min(16,tokens-j);
@@ -232,3 +240,18 @@ extern "C" bool llmcpu_tiled6(const ggml_compute_params * p, ggml_tensor * dst, 
     (void) traced;
     return true;
 }
+
+#ifdef LLMCPU_TEST_AVX2_ONLY
+extern "C" bool llmcpu_fold6_routed(int, const char *, size_t, int64_t, const llmcpu_row *,
+                                   int, void *, size_t) { return false; }
+#else
+extern "C" bool llmcpu_fold6_routed(int blocks, const char * weights, size_t stride, int64_t rows,
+                                    const llmcpu_row * vectors, int count, void * workspace, size_t capacity) {
+    if (!llmcpu::folded_routes<weight_bytes>(blocks,weights,stride,rows,vectors,count,workspace,capacity,accumulate))
+        return false;
+    static const bool trace = std::getenv("LLMCPU_TRACE") &&
+        std::fprintf(stderr,"llmcpu Q6_K routed tiled AVX-512 VNNI\n");
+    (void)trace;
+    return true;
+}
+#endif

@@ -1170,6 +1170,8 @@ dense_quad llmcpu_q4k_quad_prepared,1
 #if !defined(LLMCPU_VL) && !defined(LLMCPU_TEST_AVX2_ONLY)
 #include "q4_avx2.inc"
 #endif
+#include "fold4_256.inc"
+#include "q4raw_256.inc"
 
 // In the routed kernel each token has its own input and output pointer.
 // Unlike dense GEMM, the expert path scales only after all 256 terms.

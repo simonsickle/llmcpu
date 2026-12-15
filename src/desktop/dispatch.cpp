@@ -5,6 +5,7 @@
 #include "ggml-cpu.h"
 #include "rows.h"
 #include "rows_512.hpp"
+#include "q4rows_512.hpp"
 #include "mxrows_512.hpp"
 #include "routes.hpp"
 #include "tiles.hpp"
@@ -20,6 +21,7 @@
 
 static_assert(sizeof(block_q4_0x8) == 144 && offsetof(block_q4_0x8, qs) == 16);
 static_assert(QK_K == 256 && sizeof(block_q4_Kx8) == 1152 && offsetof(block_q4_Kx8, qs) == 128);
+static_assert(sizeof(block_q4_K) == 144 && offsetof(block_q4_K, scales) == 4 && offsetof(block_q4_K, qs) == 16);
 static_assert(sizeof(block_q6_K) == 210 && offsetof(block_q6_K, scales) == 192);
 static_assert(sizeof(block_q8_K) == 292 && offsetof(block_q8_K, bsums) == 260);
 static_assert(sizeof(block_q8_Kx4) == 1168 && offsetof(block_q8_Kx4, bsums) == 1040);
@@ -83,6 +85,16 @@ void llmcpu_q8x4_offset_pair(int, float *, const void *, const void *, int, cons
 void stock_q40(int, float *, size_t, const void *, const void *, int, int);
 void stock_q4k(int, float *, size_t, const void *, const void *, int, int);
 void stock_q4k_batch(int, float *, size_t, const void *, const void *, int, int);
+void stock_q4raw(int, float *, size_t, const void *, size_t, const void *, size_t, int);
+void llmcpu_q4raw_prep_avx2(int, void *, const void *);
+using q4raw_dot_fn = void(int, float *, const void *, const void *);
+using q4raw_strip_fn = void(int, float *, const void *, const void *, int, size_t);
+q4raw_dot_fn llmcpu_q4raw_avx2;
+q4raw_strip_fn llmcpu_q4raw_strip_avx2;
+#ifndef LLMCPU_TEST_AVX2_ONLY
+q4raw_dot_fn llmcpu_q4raw_vnni;
+q4raw_strip_fn llmcpu_q4raw_strip_vnni;
+#endif
 void stock_q6k(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 void stock_q5(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 void stock_q8(int, float *, size_t, const void *, size_t, const void *, size_t, int);
@@ -187,6 +199,8 @@ static bool enabled(const char * kernel, bool needs_vnni = true) {
     }
     return use;
 }
+
+#include "q8k_quant.inc"
 
 extern "C" bool llmcpu_use_fold6() {
     static const bool use = [] {
@@ -470,6 +484,10 @@ llmcpu_mx_schedule llmcpu_mx_prefill(int64_t tokens, int64_t slots, int64_t rows
     return {quantize,grain};
 }
 
+// Reuse the worker's dense/row-major activation panel. The packed
+// expert and row-major paths are mutually exclusive.
+alignas(64) static thread_local unsigned char row_panel[256*576];
+
 llmcpu_route_fn * llmcpu_mx_route_kernel(int count) {
 #ifndef LLMCPU_TEST_AVX2_ONLY
     static const bool use=use_mxfp4() && !std::getenv("LLMCPU_NO_PAIRS");
@@ -486,7 +504,33 @@ llmcpu_route_fn * llmcpu_mx_route_kernel(int count) {
     return nullptr;
 }
 
+// Ordinary GGUF Q4_K has different integer lanes and FP32 reductions
+// from CPU-repacked Q4_Kx8. Never substitute one layout for the other.
+static bool raw_q4_requested() {
+    const char * flag=std::getenv("LLMCPU_RAW_Q4");
+    return !flag || !std::strcmp(flag,"1");
+}
+
+static bool use_q4raw() {
+    static const bool use=raw_q4_requested() && enabled("Q4_K_raw",llmcpu_vnni());
+    return use;
+}
+
+extern "C" bool llmcpu_use_fold4() {
+    static const bool use=[] {
+        const char * flag=std::getenv("LLMCPU_FOLD4");
+        if (flag && std::strcmp(flag,"1")) return false;
+        return use_q4raw();
+    }();
+    return use;
+}
+
 extern "C" bool llmcpu_use_pairs(ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count) {
+    if (type==GGML_TYPE_Q4_K) {
+        static const bool use=use_q4raw() && !std::getenv("LLMCPU_NO_PAIRS");
+        return use && count>0 && rows>=8 && width>0 && width<=INT32_MAX && !(width%QK_K) &&
+               stride>=size_t(width/QK_K)*sizeof(block_q4_K) && size_t(rows)<=SIZE_MAX/stride;
+    }
     if (type==GGML_TYPE_MXFP4) {
         static const bool use=use_mxfp4() && !std::getenv("LLMCPU_NO_PAIRS");
         return use && width>=64 && width<=8192 && !(width%64) && count>0 &&
@@ -690,6 +734,47 @@ extern "C" void llmcpu_q8_prepared(int blocks, const char * weights, size_t stri
 
 extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
                               int64_t rows, const llmcpu_row * vectors, int count) {
+    if (type==GGML_TYPE_Q4_K) {
+        const int blocks=int(width/QK_K);
+#ifndef LLMCPU_TEST_AVX2_ONLY
+        if (llmcpu_avx512() && use_q4raw() && rows>=8) {
+            if (llmcpu_q4rows512(blocks,weights,stride,rows,vectors,count,row_panel)) return;
+            // One input, or a K dimension too large for a full group.
+            // Transform only the activation, once for the whole strip.
+            if (blocks>0 && size_t(blocks)<=sizeof(row_panel)/288) {
+                static const bool trace=std::getenv("LLMCPU_TRACE") &&
+                    std::fprintf(stderr,"llmcpu Q4_K raw GEMV AVX-512 VNNI\n");
+                (void)trace;
+                for (int j=0; j<count; ++j) {
+                    llmcpu_q4raw_prep_512(blocks,row_panel,vectors[j].input);
+                    for (int64_t i=0; i<rows; ++i)
+                        llmcpu_q4raw_prepared_512(blocks,vectors[j].output+i,weights+i*stride,row_panel);
+                }
+                return;
+            }
+        }
+#endif
+        if (!llmcpu_avx512() && use_q4raw() && rows>=8 && rows<=INT32_MAX &&
+                blocks>0 && size_t(blocks)<=sizeof(row_panel)/288 &&
+                stride>=size_t(blocks)*144 && size_t(rows)<=SIZE_MAX/stride) {
+            auto strip=llmcpu_q4raw_strip_avx2;
+#ifndef LLMCPU_TEST_AVX2_ONLY
+            if (llmcpu_vnni()) strip=llmcpu_q4raw_strip_vnni;
+#endif
+            static const bool trace=std::getenv("LLMCPU_TRACE") &&
+                std::fprintf(stderr,"llmcpu Q4_K raw GEMV %s\n",llmcpu_vnni() ? "AVX-VNNI" : "AVX2");
+            (void)trace;
+            for (int j=0; j<count; ++j) {
+                llmcpu_q4raw_prep_avx2(blocks,row_panel,vectors[j].input);
+                strip(blocks,vectors[j].output,weights,row_panel,int(rows),stride);
+            }
+            return;
+        }
+        const auto dot=ggml_get_type_traits_cpu(type)->vec_dot;
+        for (int j=0; j<count; ++j) for (int64_t i=0; i<rows; ++i)
+            dot(int(width),vectors[j].output+i,0,weights+i*stride,0,vectors[j].input,0,1);
+        return;
+    }
     if (type == GGML_TYPE_Q6_K) {
         const auto blocks = int(width/QK_K);
         int j = 0;
@@ -741,7 +826,7 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     // entire slab of neurons. No model-side expansion or extra disk data.
     constexpr int max_blocks = 256;
     // Two four-token panels occupy 2 * (4 * 64 + 32) bytes per block.
-    alignas(32) static thread_local unsigned char packed[max_blocks*576];
+    auto & packed=row_panel;
     if (type==GGML_TYPE_MXFP4) {
 #ifndef LLMCPU_TEST_AVX2_ONLY
         if (use_mxfp4() && llmcpu_mxrows512(blocks,weights,stride,rows,vectors,count,packed)) return;
@@ -1150,6 +1235,28 @@ extern "C" void ggml_gemm_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void 
             kernel(int(blocks), s + row * bs + col, weights, x, int(bs), &scratch);
         }
     }
+}
+
+extern "C" void ggml_vec_dot_q4_K_q8_K(int n, float * s, size_t bs, const void * w, size_t bx,
+                                       const void * a, size_t by, int nrc) {
+    if (use_q4raw() && nrc==1 && n>0 && !(n%QK_K)) {
+        static const auto dot=[] {
+#ifndef LLMCPU_TEST_AVX2_ONLY
+            if (llmcpu_avx512()) return llmcpu_q4raw_512;
+            if (llmcpu_vnni()) return llmcpu_q4raw_vnni;
+#endif
+            return llmcpu_q4raw_avx2;
+        }();
+        static const bool trace=std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu Q4_K raw dot %s\n",llmcpu_avx512() ? "AVX-512 VNNI" :
+                         llmcpu_vnni() ? "AVX-VNNI" : "AVX2");
+        (void)trace;
+        dot(n/QK_K,s,w,a);
+        return;
+    }
+    static const bool trace=std::getenv("LLMCPU_TRACE") && std::fprintf(stderr,"llmcpu Q4_K raw stock\n");
+    (void)trace;
+    stock_q4raw(n,s,bs,w,bx,a,by,nrc);
 }
 
 extern "C" void ggml_vec_dot_q6_K_q8_K(int n, float * s, size_t bs, const void * w, size_t bx,

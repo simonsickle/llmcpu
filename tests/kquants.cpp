@@ -96,6 +96,7 @@ void llmcpu_q8x4_pair(int, float *, const void *, const void *, int, const void 
 void stock_q40(int, float *, size_t, const void *, const void *, int, int);
 void stock_q4k(int, float *, size_t, const void *, const void *, int, int);
 void stock_q4k_batch(int, float *, size_t, const void *, const void *, int, int);
+void stock_q4raw(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 void stock_q6k(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 void stock_q5(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 void stock_q8(int, float *, size_t, const void *, size_t, const void *, size_t, int);
@@ -1705,7 +1706,9 @@ static void check_palette(bool bench, bool five) {
 
 // Construct independent source and sidecar matrices. Check both ends of
 // the table directory, odd work splits and the no-write fallback.
+#include "fold_routes.inc"
 #include "fold6.inc"
+#include "fold4.inc"
 
 static void check_dense_layout(bool bench, bool bf, bool diagonal=false) {
     struct alignas(32) Tile { uint8_t bytes[544]; };
@@ -2904,6 +2907,8 @@ static void check_matrix_plans() {
 #include "recent.inc"
 #include "q40.inc"
 #include "avx2q4.inc"
+#include "q4raw.inc"
+#include "quant_q8k.inc"
 #include "rows_512.inc"
 #include "mxfp4.inc"
 #include "mxgraph.inc"
@@ -2916,6 +2921,18 @@ static void check_matrix_plans() {
 extern "C" bool llmcpu_use_bf16();
 
 int main(int argc, char ** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--q8k-quant")) {
+        ggml_cpu_init();
+        check_q8k_quant();
+        bench_q8k_quant();
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--raw-q4")) {
+        ggml_cpu_init();
+        check_raw_q4();
+        check_fold4();
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--mxgraph")) {
         ggml_cpu_init();
         check_mxgraph();
@@ -2931,11 +2948,13 @@ int main(int argc, char ** argv) {
         }
         ggml_cpu_init();
         if (llmcpu_use_f32() || llmcpu_use_bf16() || llmcpu_use_routed() ||
-            llmcpu_use_route3() || llmcpu_use_route4() || llmcpu_use_fold6() ||
+            llmcpu_use_route3() || llmcpu_use_route4() || llmcpu_use_fold6() || llmcpu_use_fold4() ||
+            llmcpu_use_pairs(GGML_TYPE_Q4_K,256,144,16,4) ||
             llmcpu_use_pairs(GGML_TYPE_Q6_K,256,210,16,4) ||
             llmcpu_use_pairs(GGML_TYPE_Q8_0,64,68,16,4) ||
             llmcpu_use_pairs(GGML_TYPE_Q5_0,64,44,16,4) ||
             llmcpu_use_pairs(GGML_TYPE_MXFP4,64,34,16,4) || llmcpu_mx_route_kernel(2)) return 2;
+        check_q8k_quant();
         check_avx2_q4();
         check_mxfp4();
         check_mxgraph();
@@ -3107,6 +3126,8 @@ int main(int argc, char ** argv) {
     check_scale_fields();
     ggml_cpu_init(); // populate the stock kernel's half-to-float lookup table
     check_raw_demand();
+    check_raw_q4();
+    check_q8k_quant();
     check_avx2_q4();
     check_mxfp4();
     check_mxgraph();
@@ -3133,6 +3154,7 @@ int main(int argc, char ** argv) {
     check_bound_split();
     check_upper(argc == 2);
     check_dense_layout(argc == 2, true);
+    check_fold4();
     if (llmcpu_vnni()) {
         check_q40(false);
         if (llmcpu_avx512()) {

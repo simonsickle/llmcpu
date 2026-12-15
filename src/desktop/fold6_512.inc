@@ -192,3 +192,28 @@ kernel llmcpu_fold6_store16,0
     sub ecx,16
     jne .Lf6_store
 end_kernel llmcpu_fold6_store16
+
+// Scatter a 16-token block of folded values into the existing GGML
+// routes. Each output pointer already includes the worker's row offset.
+// (whole rows as multiple of 16, vectors, tile, row offset in bytes, tokens)
+.text
+kernel llmcpu_fold_scatter16,1
+.Lfold_route_store:
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        vmovaps zmm\i,[r8+64*\i]
+    .endr
+    f6_transpose
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        .if \i
+            cmp r10d,\i
+            je .Lfold_route_next
+        .endif
+        mov rax,[rdx+16*\i+8]
+        vmovups [rax+r9],zmm\i
+    .endr
+.Lfold_route_next:
+    add r8,1024
+    add r9,64
+    sub ecx,16
+    jne .Lfold_route_store
+end_kernel llmcpu_fold_scatter16

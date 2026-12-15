@@ -469,8 +469,12 @@ Set these environment variables **before starting a new process**. The CPU check
 | Default | Full-width kernels where supported, then 256-bit VNNI or AVX2 |
 | `LLMCPU_AVX512=256` | Keep 256-bit VNNI on either instruction set and disable the full-width kernels |
 | `LLMCPU_AVX512=0` | Disable all AVX-512, including VL. AVX-VNNI remains available if supported |
-| `LLMCPU_VNNI=0` | Disable both instruction sets. Use AVX2 for dense and routed Q4_K and the original quantized kernels elsewhere |
+| `LLMCPU_VNNI=0` | Disable VNNI. Use AVX2 for dense and routed Q4_K and Q8_K activation conversion |
+| `LLMCPU_RAW_Q4=0` | Disable the new Q4_K products for the original GGUF layout |
+| `LLMCPU_FOLD4=0` | Disable the Q4_K prompt tiles while keeping the new single-position and short-batch products |
 | `LLMCPU_FOLD6=0` | Disable the Q6_K prompt tile while keeping the other wide kernels |
+| `LLMCPU_FOLD_ROUTES=0` | Leave the tiled expert products to GGML while keeping dense prompt tiles |
+| `LLMCPU_Q8K_QUANT=256` | Limit Q8_K activation conversion to AVX2. Use `0` to restore the original conversion |
 | `LLMCPU_NO_MXFP4=1` | Keep the original MXFP4 matrix products while allowing other CPU kernels |
 | `LLMCPU_NO_MX_PACK=1` | Use the original MXFP4 packer on load, independently of the matrix products |
 | `LLMCPU_STOCK=1` | Select the original CPU control in direct binary invocations. Use `--backend stock` with the launcher |
@@ -478,6 +482,8 @@ Set these environment variables **before starting a new process**. The CPU check
 Run `check-kquants --features` to inspect the selection. `VNNI_512` means full-width kernels are available. `VNNI_VL` means the 256-bit kernels need EVEX. In `LLMCPU_TRACE=1` logs the historical `AVX-VNNI` operator labels are retained for report compatibility. Look for `VNNI encoding AVX-512VL` and the separate `AVX-512 VNNI` events to identify the encodings used. See the [Zen 4 checks](results/desktop/avx512.md).
 
 Run `check-kquants` with default settings for the full suite. Some tests require optimized dispatch. The separate `LLMCPU_STOCK=1 check-kquants --stock` check verifies disabled dispatch and compares the replay controller against independent single-column ggml projections. For model-level checks use `check-desktop-logits` in both modes.
+
+**Read Q4_K directly.** Use `--weights mapped` for the original GGUF layout. The [four-model comparison](results/desktop/mapped-q4.md) covers AVX2, 256-bit VNNI and AVX-512. Repacking is still faster on some models and can change the order of floating-point operations. Choose the same layout when checking outputs. Run `check-kquants --raw-q4` for the direct products and `check-kquants --q8k-quant` to isolate activation conversion. The [benchmark runner](scripts/bench_avx512.py) accepts `--no-repack --include-avx2` to time all three paths on an AVX-512 VNNI CPU, or `--no-repack --only-avx2` on an AVX2 CPU.
 
 Use [bench_avx512.py](scripts/bench_avx512.py) with a local Q4_K_M model to compare the available kernels. It checks all logits from 456 positions before timing prompt processing and generation separately. `--include-avx2` includes the AVX2 dense Q4_K kernels in the rotation. On a machine without AVX-512 VNNI, use `--only-avx2` instead. For a full rotation, leave `--rounds` unset. Select the right binary directory for your build.
 

@@ -24,6 +24,10 @@ EXE = ".exe" if os.name == "nt" else ""
 # Discard loader diagnostics, including model paths. AVX-512VL is a 256-bit
 # encoding here. Its trace alone does not establish a full-width kernel ran.
 KERNEL = re.compile(r"llmcpu [a-zA-Z0-9_ -]+ (stock|AVX2-FMA|AVX-VNNI|AVX-512 VNNI)\b")
+MAPPED_AVX2 = re.compile(r"llmcpu Q4_K (?:routed )?tiled AVX2\b")
+AVX2_EVENTS = {"llmcpu Q8_K quantize AVX2", "llmcpu Q4_K raw dot AVX2", "llmcpu Q4_K raw GEMV AVX2"}
+Q4_TILES = re.compile(r"llmcpu Q4_K tiled (?:AVX2|AVX-VNNI|AVX-512 VNNI) \d+x\d+ (?:fma|separate) tail \d+")
+Q4_ISA = {"avx2": "AVX2", "vnni256": "AVX-VNNI", "avx512": "AVX-512 VNNI"}
 VL = "llmcpu VNNI encoding AVX-512VL"
 UPSTREAM = "llmcpu checker upstream b13171"
 TIMING_ONLY = ("native", "cuda")
@@ -56,9 +60,10 @@ def environment(mode):
     return env
 
 
-def evidence(mode, stderr):
+def evidence(mode, stderr, *, no_repack=False, require_q4=False, prompt=256):
     lines = stderr.decode(errors="replace").splitlines()
     matches = [m for line in lines if (m := KERNEL.match(line))]
+    tiled = {m[0] for line in lines if (m := MAPPED_AVX2.match(line))}
     tags = {m[1] for m in matches}
     if mode == "upstream":
         if lines.count(UPSTREAM) != 1 or any(
@@ -71,18 +76,31 @@ def evidence(mode, stderr):
             raise ValueError("Expected an upstream build for the timing-only control")
     elif mode == "avx2":
         # Q6_K and other operators may legitimately stay on stock routines.
-        if ("llmcpu Q4_K AVX2-FMA" not in lines or VL in lines or
+        active = no_repack or "llmcpu Q4_K AVX2-FMA" in lines
+        if (not active or VL in lines or
                 tags & {"AVX-VNNI", "AVX-512 VNNI"} or
                 any(line in lines for line in ("llmcpu Q4_K stock", "llmcpu Q4_K_batch stock"))):
-            raise ValueError("Expected Q4_K AVX2-FMA dispatch without VNNI")
-    elif (not tags or (mode == "stock" and tags != {"stock"}) or
+            raise ValueError("Expected Q4_K AVX2 dispatch without VNNI")
+    elif (not tags or (mode == "stock" and (tags != {"stock"} or tiled)) or
           (mode == "vnni256" and "AVX-VNNI" not in tags) or
           ("AVX-512 VNNI" in tags) != (mode in ("avx512", "previous_avx512"))):
         raise ValueError(f"Missing or unexpected kernel dispatch for {mode}")
-    return sorted({m[0] for m in matches} | ({VL} if VL in lines else set()))
+    avx2 = AVX2_EVENTS.intersection(lines)
+    if mode == "stock" and avx2:
+        raise ValueError("Unexpected AVX2 dispatch in stock mode")
+    seen = {m[0] for m in matches} | tiled | avx2 | ({VL} if VL in lines else set())
+    # A CPU feature banner or the Q8_K conversion can run even if the
+    # multiplication fell back. Require both operations on Q4_K trials.
+    if no_repack and mode in Q4_ISA and (mode == "avx2" or require_q4):
+        isa = Q4_ISA[mode]
+        if not any(f"llmcpu Q4_K raw {op} {isa}" in seen for op in ("dot", "GEMV")):
+            raise ValueError(f"Missing mapped Q4_K {isa} dispatch for single-token generation")
+        if prompt >= 8 and not any(f"llmcpu Q4_K {op} {isa}" in seen for op in ("tiled", "routed tiled")):
+            raise ValueError(f"Missing mapped Q4_K {isa} dispatch for tiled prompts")
+    return sorted(seen | {line for line in lines if Q4_TILES.fullmatch(line)})
 
 
-def check_logits(binary, mode, model, threads, no_repack=False):
+def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False):
     cmd = [binary, model, str(threads), str(threads)]
     env = environment(mode)
     if no_repack:
@@ -101,7 +119,7 @@ def check_logits(binary, mode, model, threads, no_repack=False):
         if no_repack != (b"llmcpu checker repack disabled" in stderr.splitlines()):
             layout = "row-major" if no_repack else "repacked"
             raise ValueError(f"{mode} checker did not confirm the {layout} layout")
-        return values, evidence(mode, stderr)
+        return values, evidence(mode, stderr, no_repack=no_repack, require_q4=require_q4)
 
 
 def cuda_evidence(stderr, audit):
@@ -166,7 +184,8 @@ def measure(binary, mode, args, verified_cuda=None):
         if not audit and any(verified_cuda[k] != v for k, v in proof.items()):
             raise ValueError("CUDA device or layer count changed after preflight")
     else:
-        evidence(mode, run.stderr)
+        evidence(mode, run.stderr, no_repack=not repack, prompt=args.prompt,
+                 require_q4=getattr(args, "include_avx2", False))
     rows = [json.loads(line) for line in run.stdout.splitlines()]
     if len(rows) != 2:
         raise ValueError("Expected exactly one prompt and one generation result")
@@ -249,7 +268,7 @@ def benchmark(args):
         checks["upstream"] = args.reference_dir
     for mode, folder in checks.items():
         values, traces[mode] = check_logits(folder / ("check-desktop-logits" + EXE), mode,
-                                             args.model, args.threads, args.no_repack)
+                                             args.model, args.threads, args.no_repack, args.include_avx2)
         if mode == "stock":
             reference = values
         elif values != reference:
@@ -311,8 +330,8 @@ def main():
         p.error("--native-dir and --cuda-dir supply timing-only controls")
     if args.only_avx2 and args.previous_avx512_dir:
         p.error("--previous-avx512-dir requires AVX-512")
-    if args.no_repack and (args.cuda_dir or args.only_avx2 or args.include_avx2):
-        p.error("CUDA comparisons and AVX2 Q4_K tests require the default repacking")
+    if args.no_repack and args.cuda_dir:
+        p.error("CUDA comparisons require the default repacking")
     if (not 1 <= args.threads <= 256 or min(args.prompt, args.generate, args.repeats) < 1 or
             (args.rounds is not None and args.rounds < 1)):
         p.error("Use 1 to 256 threads and positive token and trial counts")

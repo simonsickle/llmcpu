@@ -511,11 +511,11 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     if (type == GGML_TYPE_BF16 && btype == GGML_TYPE_BF16 && ctype == GGML_TYPE_F32)
         return bf16_product(params, m, n, k, a, lda, b, ldb, c, ldc,
                             static_cast<const llmcpu::DenseData *>(packed));
-    const bool q6 = type == GGML_TYPE_Q6_K;
-    const int block = q6 ? 256 : 32;
-    const auto input_type = q6 ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;
+    const bool k_quant = type == GGML_TYPE_Q6_K || type == GGML_TYPE_Q4_K;
+    const int block = k_quant ? 256 : 32;
+    const auto input_type = k_quant ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;
     static const bool disabled = std::getenv("LLMCPU_NO_SGEMM") != nullptr;
-    if (disabled || (!q6 && type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0 && type != GGML_TYPE_MXFP4) ||
+    if (disabled || (!k_quant && type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0 && type != GGML_TYPE_MXFP4) ||
         btype != input_type ||
         ctype != GGML_TYPE_F32 || k < 1 || k > INT32_MAX/block || m < params->nth*4 || m%4 ||
         !llmcpu_use_pairs(type, k*block, lda*ggml_type_size(type), m, n)) {

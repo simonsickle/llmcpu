@@ -158,6 +158,14 @@ static inline struct llmcpu_mx_strips llmcpu_mx_partition(int64_t rows, int requ
     plan.count = (int)(rows/plan.width) + (rows%plan.width >= 16);
     return plan;
 }
+bool llmcpu_use_fold4(void);
+bool llmcpu_tiled4(const struct ggml_compute_params *, struct ggml_tensor *, void *, size_t);
+bool llmcpu_fold4_product(const struct ggml_compute_params *, const struct ggml_tensor *, void *, size_t,
+                          int row_tile, int token_tile, int tail_tasks);
+bool llmcpu_fold4_routed(int blocks, const char * weights, size_t stride, int64_t rows,
+                          const struct llmcpu_row * vectors, int count, void * workspace, size_t capacity);
+bool llmcpu_fold6_routed(int blocks, const char * weights, size_t stride, int64_t rows,
+                          const struct llmcpu_row * vectors, int count, void * workspace, size_t capacity);
 bool llmcpu_use_fold6(void);
 bool llmcpu_tiled6(const struct ggml_compute_params *, struct ggml_tensor *, void *, size_t);
 bool llmcpu_fold6_product(const struct ggml_compute_params *, const struct ggml_tensor *, void *, size_t,

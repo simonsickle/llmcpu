@@ -84,14 +84,20 @@ set(CPU "${LLAMA}/ggml/src/ggml-cpu")
 set_source_files_properties("${CPU}/arch/x86/repack.cpp" TARGET_DIRECTORY ggml-cpu
     PROPERTIES COMPILE_DEFINITIONS "ggml_gemv_q4_0_8x8_q8_0=stock_q40;ggml_gemv_q4_K_8x8_q8_K=stock_q4k;ggml_gemm_q4_K_8x8_q8_K=stock_q4k_batch;ggml_gemv_mxfp4_8x8_q8_0=stock_mxfp4")
 set_source_files_properties("${CPU}/arch/x86/quants.c" TARGET_DIRECTORY ggml-cpu
-    PROPERTIES COMPILE_DEFINITIONS "ggml_vec_dot_q6_K_q8_K=stock_q6k;ggml_vec_dot_q5_0_q8_0=stock_q5;ggml_vec_dot_q8_0_q8_0=stock_q8")
+    PROPERTIES COMPILE_DEFINITIONS "ggml_vec_dot_q4_K_q8_K=stock_q4raw;quantize_row_q8_K=stock_q8k_quant;ggml_vec_dot_q6_K_q8_K=stock_q6k;ggml_vec_dot_q5_0_q8_0=stock_q5;ggml_vec_dot_q8_0_q8_0=stock_q8")
 set(ASM_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kquants.S")
 option(LLMCPU_TEST_AVX2_ONLY "Exercise AVX2 fallback even on a VNNI host" OFF)
 if(LLMCPU_TEST_AVX2_ONLY)
     # Make an accidental call fail even when the test machine does have
     # VNNI. Only the generated copy changes. A normal build keeps dispatch.
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ASM_SOURCE}")
+    set(FOLD4_ASM "${CMAKE_CURRENT_SOURCE_DIR}/fold4_256.inc")
+    set(Q4RAW_ASM "${CMAKE_CURRENT_SOURCE_DIR}/q4raw_256.inc")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ASM_SOURCE}" "${FOLD4_ASM}" "${Q4RAW_ASM}")
     file(READ "${ASM_SOURCE}" ASM_TEXT)
+    file(READ "${FOLD4_ASM}" FOLD4_TEXT)
+    replace_once(ASM_TEXT "#include \"fold4_256.inc\"" "${FOLD4_TEXT}")
+    file(READ "${Q4RAW_ASM}" Q4RAW_TEXT)
+    replace_once(ASM_TEXT "#include \"q4raw_256.inc\"" "${Q4RAW_TEXT}")
     string(REGEX REPLACE "[{]vex[}][ \t]+vpdp(busd|wssd)[ \t]+[^\n]*" "ud2" AVX2_TEXT "${ASM_TEXT}")
     if(AVX2_TEXT STREQUAL ASM_TEXT OR AVX2_TEXT MATCHES "[{]vex[}][ \t]+vpdp")
         message(FATAL_ERROR "Unexpected AVX-VNNI assembly in kquants.S")
@@ -99,6 +105,7 @@ if(LLMCPU_TEST_AVX2_ONLY)
     set(ASM_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/avx2-only.S")
     file(CONFIGURE OUTPUT "${ASM_SOURCE}" CONTENT "#define LLMCPU_TEST_AVX2_ONLY\n@AVX2_TEXT@" @ONLY)
     set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/fold4.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/fold6.cpp" TARGET_DIRECTORY ggml-cpu
         PROPERTIES COMPILE_DEFINITIONS LLMCPU_TEST_AVX2_ONLY)
 else()
@@ -119,10 +126,18 @@ if(WIN32)
         target_sources(ggml-cpu PRIVATE "${obj}")
         set(asm_objects ${asm_objects} "${obj}" PARENT_SCOPE)
     endfunction()
-    assemble(kquants "${ASM_SOURCE}" "${CMAKE_CURRENT_SOURCE_DIR}/q4_avx2.inc")
+    assemble(kquants "${ASM_SOURCE}" "${CMAKE_CURRENT_SOURCE_DIR}/q4_avx2.inc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/fold4_256.inc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/q4raw_256.inc")
     if(ASM_VL)
         assemble(kquants_vl "${ASM_VL}" "${CMAKE_CURRENT_SOURCE_DIR}/fold6_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/fold4_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/fold4_256.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/q4raw_256.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/rows_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/q8k_quant_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/q4raw_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/q4rows_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/read_router_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/mxfp4_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/mxrows_512.inc")
@@ -140,17 +155,26 @@ target_sources(ggml-cpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp" "${CM
     "${CMAKE_CURRENT_SOURCE_DIR}/depth.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/conv.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/structured_rows.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/gate.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/rms.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/controller.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/dense_layout.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/fold6.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/dense_layout.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/fold4.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fold6.cpp")
 
 # Use the same eligibility checks, activation quantizer, barrier and
-# per-worker temporary storage as the upstream tiled Q6_K prompt driver.
+# per-worker temporary storage as the upstream tiled prompt driver.
 set(TILED "${CPU}/tiled/tiled.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TILED}")
 file(READ "${TILED}" TILED_TEXT)
 replace_once(TILED_TEXT "while (current_chunk < nchunk0 * nchunk1) {" [=[
-    if (src0->type == GGML_TYPE_Q6_K && llmcpu_tiled6(params, dst, ws, sizeof(*ws))) return;
+    if ((src0->type == GGML_TYPE_Q4_K && llmcpu_tiled4(params, dst, ws, sizeof(*ws))) ||
+        (src0->type == GGML_TYPE_Q6_K && llmcpu_tiled6(params, dst, ws, sizeof(*ws)))) {
+        // A later unmodified tile may reuse this worker's scratch slot.
+        ::new (static_cast<void *>(ws)) tiled_ws;
+        return;
+    }
     while (current_chunk < nchunk0 * nchunk1) {
 ]=])
+# Keep the tiled expert decision and the original worker ranges.
+replace_once(TILED_TEXT "for (int64_t g = g0; g < g1; g++) {"
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/fold_routes.inc\"\n        for (int64_t g = g0; g < g1; g++) {")
 # A sparse projection must use the rounding order of the complete
 # product. Ask the same compiled tiled driver about its shape and flags.
 string(APPEND TILED_TEXT [=[
@@ -159,7 +183,7 @@ extern "C" bool llmcpu_tiled_eligible(const ggml_tensor * w, const ggml_tensor *
 }
 ]=])
 set(PRIVATE_TILED "${CMAKE_CURRENT_BINARY_DIR}/desktop-tiled.cpp")
-file(CONFIGURE OUTPUT "${PRIVATE_TILED}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n@TILED_TEXT@" @ONLY)
+file(CONFIGURE OUTPUT "${PRIVATE_TILED}" CONTENT "#include <new>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n@TILED_TEXT@" @ONLY)
 set_source_files_properties("${TILED}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)
 set_source_files_properties("${PRIVATE_TILED}" TARGET_DIRECTORY ggml-cpu
     PROPERTIES INCLUDE_DIRECTORIES "${CPU}/tiled")
