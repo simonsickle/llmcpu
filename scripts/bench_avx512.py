@@ -51,7 +51,7 @@ def environment(mode):
         env["LLMCPU_STOCK"] = "1" if mode == "stock" else "0"
     if mode == "avx2":
         env["LLMCPU_VNNI"] = "0"
-    if mode in ("vnni256", "avx512"):
+    if mode in ("vnni256", "avx512", "previous_avx512"):
         env["LLMCPU_AVX512"] = "256" if mode == "vnni256" else "1"
     return env
 
@@ -77,7 +77,7 @@ def evidence(mode, stderr):
             raise ValueError("Expected Q4_K AVX2-FMA dispatch without VNNI")
     elif (not tags or (mode == "stock" and tags != {"stock"}) or
           (mode == "vnni256" and "AVX-VNNI" not in tags) or
-          ("AVX-512 VNNI" in tags) != (mode == "avx512")):
+          ("AVX-512 VNNI" in tags) != (mode in ("avx512", "previous_avx512"))):
         raise ValueError(f"Missing or unexpected kernel dispatch for {mode}")
     return sorted({m[0] for m in matches} | ({VL} if VL in lines else set()))
 
@@ -99,7 +99,8 @@ def check_logits(binary, mode, model, threads, no_repack=False):
         log.seek(0)
         stderr = log.read()
         if no_repack != (b"llmcpu checker repack disabled" in stderr.splitlines()):
-            raise ValueError(f"{mode} checker did not confirm the row-major layout")
+            layout = "row-major" if no_repack else "repacked"
+            raise ValueError(f"{mode} checker did not confirm the {layout} layout")
         return values, evidence(mode, stderr)
 
 
@@ -210,6 +211,8 @@ def benchmark(args):
         modes.update(vnni256=args.bin_dir, avx512=args.bin_dir)
     if args.base_dir:
         modes["base"] = args.base_dir
+    if args.previous_avx512_dir:
+        modes["previous_avx512"] = args.previous_avx512_dir
     if args.native_dir:
         modes["native"] = args.native_dir
     if args.cuda_dir:
@@ -219,10 +222,12 @@ def benchmark(args):
     tools = {"probe": probe}
     if args.reference_dir:
         tools["upstream_checker"] = args.reference_dir / ("check-desktop-logits" + EXE)
-    for label, folder in (("current", args.bin_dir), ("base", args.base_dir), ("native", args.native_dir),
-                          ("cuda", args.cuda_dir)):
+    for label, folder in (("current", args.bin_dir), ("base", args.base_dir),
+                          ("previous_avx512", args.previous_avx512_dir),
+                          ("native", args.native_dir), ("cuda", args.cuda_dir)):
         if folder:
-            tools[label + "_bench"] = folder / ("llama-bench" + EXE)
+            if not args.check_only:
+                tools[label + "_bench"] = folder / ("llama-bench" + EXE)
             if label not in TIMING_ONLY:
                 tools[label + "_checker"] = folder / ("check-desktop-logits" + EXE)
     identities = {p: weight_cache.identity(p) for p in tools.values()}
@@ -257,7 +262,8 @@ def benchmark(args):
         settings = dict(cpu_gpu_layers=0, context=CONTEXT, cuda=dict(**cuda, requested_gpu_layers=999))
     order = list(modes)
     rounds = []
-    for i in range(args.rounds or len(order)):
+    timed_rounds = 0 if args.check_only else (args.rounds or len(order))
+    for i in range(timed_rounds):
         print(f"Round {i+1}  {' '.join(order)}", file=sys.stderr, flush=True)
         rounds.append({k: measure(modes[k] / ("llama-bench" + EXE), k, args, cuda) for k in order})
         order = order[1:] + order[:1]
@@ -265,22 +271,27 @@ def benchmark(args):
         raise ValueError("The model changed during benchmarking")
     if any(weight_cache.identity(p) != before for p, before in identities.items()):
         raise ValueError("The executables changed during benchmarking")
-    return dict(shards=shards, binaries_sha256=binaries, features=features, threads=args.threads,
-                benchmark_mask=hex(args.mask),
-                **settings, warmup=True, prompt_tokens=args.prompt, decode_tokens=args.generate,
-                repeats=args.repeats, parity=dict(chunks=CHUNKS, matching=list(traces), evidence=traces,
-                                                 **reference),
-                timing_only=[name for name in TIMING_ONLY if name in modes],
-                prompt=summarize(rounds, "prompt", args.prompt),
-                decode=summarize(rounds, "decode", args.generate), rounds_ns=rounds)
+    report = dict(shards=shards, binaries_sha256=binaries, features=features, threads=args.threads,
+                  **settings, parity=dict(chunks=CHUNKS, matching=list(traces), evidence=traces, **reference))
+    if hasattr(os, "sched_getaffinity"):
+        report["checker_affinity"] = sorted(os.sched_getaffinity(0))
+    if not args.check_only:
+        report.update(benchmark_mask=hex(args.mask), warmup=True, prompt_tokens=args.prompt,
+                      decode_tokens=args.generate, repeats=args.repeats,
+                      timing_only=[name for name in TIMING_ONLY if name in modes],
+                      prompt=summarize(rounds, "prompt", args.prompt),
+                      decode=summarize(rounds, "decode", args.generate), rounds_ns=rounds)
+    return report
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=resolve_model)
     p.add_argument("--bin-dir", type=Path, default=ROOT / "build" / ("desktop" if EXE else "linux") / "bin")
-    p.add_argument("--base-dir", type=Path, help="Pre-change llmcpu binaries for parity and timing")
+    p.add_argument("--base-dir", type=Path, help="Earlier llmcpu binaries without AVX-512 kernels")
+    p.add_argument("--previous-avx512-dir", type=Path, help="Another llmcpu build with full-width AVX-512 dispatch")
     p.add_argument("--reference-dir", type=Path, help="Unmodified b13171 checker for parity only (LLMCPU_REFERENCE_ONLY)")
+    p.add_argument("--check-only", action="store_true", help="Verify scores without building or running llama-bench")
     p.add_argument("--native-dir", type=Path, help="Upstream native llama-bench, timing only")
     p.add_argument("--cuda-dir", type=Path, help="b13171 CUDA llama-bench directory, timing only on CUDA0")
     p.add_argument("--no-repack", action="store_true", help="Check and time the original row-major GGUF layout")
@@ -296,6 +307,10 @@ def main():
     p.add_argument("--repeats", type=int, default=1, help="Measured repetitions per invocation after warmup")
     p.add_argument("--out", type=Path, help="Write a new JSON file instead of printing to stdout")
     args = p.parse_args()
+    if args.check_only and (args.native_dir or args.cuda_dir):
+        p.error("--native-dir and --cuda-dir supply timing-only controls")
+    if args.only_avx2 and args.previous_avx512_dir:
+        p.error("--previous-avx512-dir requires AVX-512")
     if args.no_repack and (args.cuda_dir or args.only_avx2 or args.include_avx2):
         p.error("CUDA comparisons and AVX2 Q4_K tests require the default repacking")
     if (not 1 <= args.threads <= 256 or min(args.prompt, args.generate, args.repeats) < 1 or
@@ -311,7 +326,8 @@ def main():
         with args.out.open("x", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
             f.write("\n")
-        print(json.dumps({k: data[k] for k in ("prompt", "decode")}, indent=2))
+        keys = ("parity",) if args.check_only else ("prompt", "decode")
+        print(json.dumps({k: data[k] for k in keys}, indent=2))
     else:
         print(json.dumps(data, indent=2))
 

@@ -461,6 +461,12 @@ python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --threads
 
 For independent verification, [build a second checker](results/desktop/mxfp4.md#reproduce) with `-DLLMCPU_REFERENCE_ONLY=ON` in a separate directory and add `--reference-dir build/upstream/bin`. This runs the same 456 inputs through the unmodified b13171 backend and requires identical scores before benchmarking. Use matching weight layouts on both sides. On [GPT-OSS 20B](results/desktop/mxfp4.md#independent-layout-check), switching between the original GGUF and CPU-repacked weights changed 61 upstream top choices.
 
+Use `--check-only` to compare scores without running timings. To measure a change between two AVX-512 builds, add `--previous-avx512-dir` with the directory holding the earlier binaries. This requires each build to run a full-width kernel. The [four independent checks](results/desktop/avx512.md#independent-checks-on-four-ggufs) include the executable and GGUF digests.
+
+```sh
+python3 scripts/bench_avx512.py qwen3-0.6b --threads 3 --reference-dir build/upstream/bin --check-only --out local-runs/independent.json
+```
+
 Use `--no-repack` to compare the original row-major weights on a model with a supported wide kernel, such as Q8_0. Every checker and timed run must confirm that layout. Compare results within a layout because repacking can change FP32 reduction order. The AVX2 Q4_K comparison requires repacking.
 
 To compare a GPU on the same host, supply a separate b13171 CUDA build with CUDA graphs enabled. The optional control checks that CUDA0 holds every repeating layer and the output layer. It requires evidence of CUDA graph execution in both workloads during a separate preflight. The timed runs use the same GGUF, context options, warmups, thread count and token counts. CPU logit equality is checked separately. The CUDA result measures throughput only. A CPU-only binary fails the CUDA preflight. Actual CUDA performance requires a run on GPU hardware.

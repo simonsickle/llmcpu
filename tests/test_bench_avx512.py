@@ -224,6 +224,17 @@ class Benchmark(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.evidence(mode, trace)
 
+    def test_previous_wide_build_requires_full_width(self):
+        self.assertEqual(bench.environment("previous_avx512"), bench.environment("avx512"))
+        with self.assertRaisesRegex(ValueError, "dispatch"):
+            self.invoke("--previous-avx512-dir", str(self.root/"base"))
+        self.invoke("--previous-avx512-dir", str(self.root/"cpu"), "--rounds", "1")
+        report = json.loads(self.out.read_text())
+        self.assertIn("previous_avx512", report["parity"]["matching"])
+        self.assertEqual(report["prompt"]["median_paired_avx512_over"]["previous_avx512"], 1)
+        self.assertEqual(report["binaries_sha256"]["previous_avx512_bench"],
+                         report["binaries_sha256"]["current_bench"])
+
     def test_independent_upstream_is_check_only(self):
         args = ["--reference-dir", str(self.root/"upstream"), "--no-repack", "--rounds", "1"]
         with patch.dict(os.environ, BAD_REF="1"), self.assertRaisesRegex(ValueError, "differ from stock"):
@@ -239,6 +250,16 @@ class Benchmark(unittest.TestCase):
         with patch.dict(os.environ, BAD_SAMPLE="1"), self.assertRaisesRegex(ValueError, "samples"):
             self.invoke("--rounds", "1")
         self.assertFalse(self.out.exists())
+
+    def test_check_only_skips_timing_tools(self):
+        binary = self.root / "cpu" / ("llama-bench" + bench.EXE)
+        binary.rename(binary.with_suffix(".unused"))
+        self.invoke("--check-only", "--reference-dir", str(self.root/"upstream"))
+        data = json.loads(self.out.read_text())
+        self.assertEqual(data["parity"]["matching"], ["stock", "vnni256", "avx512", "upstream"])
+        self.assertNotIn("current_bench", data["binaries_sha256"])
+        self.assertNotIn("rounds_ns", data)
+        self.assertNotIn("benchmark_mask", data)
 
     def test_mask_limits(self):
         with patch.object(os, "name", "posix"):
