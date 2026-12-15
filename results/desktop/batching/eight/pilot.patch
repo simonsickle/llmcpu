@@ -1,0 +1,189 @@
+diff --git a/src/desktop/slot_context.inc b/src/desktop/slot_context.inc
+index 64363a1..b4c2b2b 100644
+--- a/src/desktop/slot_context.inc
++++ b/src/desktop/slot_context.inc
+@@ -2,13 +2,17 @@
+ namespace llmcpu_slots {
+ policy supported(const llama_context * ctx) {
+     const policy requested=option("LLMCPU_SLOT_POLICY","exact") ? exact :
+-                           option("LLMCPU_SLOT_POLICY","serial") ? serial : native;
++                           option("LLMCPU_SLOT_POLICY","serial") ? serial :
++                           option("LLMCPU_SLOT_POLICY","pool8") ? pool8 :
++                           option("LLMCPU_SLOT_POLICY","cap4") ? cap4 : native;
+     if (requested==native) return native;
+     const auto & p=ctx->get_cparams();
+     const auto & m=ctx->get_model();
+     if (m.n_gpu_layers() || p.ctx_type!=LLAMA_CONTEXT_TYPE_DEFAULT || p.training ||
+         p.embeddings || p.embeddings_nextn || !p.causal_attn || p.kv_unified || p.kv_quantized ||
+-        (p.n_seq_max!=2 && p.n_seq_max!=4) || (p.n_ctx_seq!=256 && p.n_ctx_seq!=512) ||
++        !pool_layout(requested,p.n_seq_max,p.n_ctx_seq) ||
++        (eight_slots(requested) && (!p.flash_attn || llama_model_n_swa(&m) ||
++                                   option("LLMCPU_GROUPED_KV","1"))) ||
+         p.n_outputs_max_per_seq!=1 || p.n_ubatch!=p.n_ctx_seq || p.n_batch<p.n_seq_max*p.n_ctx_seq ||
+         p.moe_random_routing) return native;
+     const bool qwen=m.arch==LLM_ARCH_QWEN3 && m.hparams.n_layer()==28 && m.hparams.n_embd==1024 &&
+diff --git a/src/desktop/slot_order.inc b/src/desktop/slot_order.inc
+index 3dc5297..a0af05d 100644
+--- a/src/desktop/slot_order.inc
++++ b/src/desktop/slot_order.inc
+@@ -1,6 +1,8 @@
+     if (llmcpu_slots::active.owner==this) {
+         bool eligible=llmcpu_slots::active.count==int(ubatch.n_tokens) &&
+-            ubatch.n_tokens>=2 && ubatch.n_tokens<=4 && ubatch.equal_seqs() &&
++            ubatch.n_tokens>=2 && ubatch.n_tokens<=8 &&
++            (ubatch.n_tokens<=4 || llmcpu_slots::supported(this)==llmcpu_slots::pool8) &&
++            ubatch.equal_seqs() &&
+             ubatch.n_seq_tokens==1 && ubatch.n_seqs==ubatch.n_tokens &&
+             ubatch.n_seqs_unq==ubatch.n_tokens && ubatch.n_pos==1 && ubatch.token &&
+             !ubatch.embd && ubatch.pos && ubatch.output && ubatch.n_seq_id && ubatch.seq_id &&
+@@ -21,6 +23,13 @@
+             return true;
+         }();
+         (void)reported;
++        // A timing run leaves score instrumentation off. Report an
++        // actual eight-row ordered graph once, independently of /slots.
++        if (ubatch.n_tokens==8) {
++            static const bool wide=llmcpu_slots::option("LLMCPU_TRACE","1") &&
++                std::fprintf(stderr,"llmcpu independent eight rows\n");
++            (void)wide;
++        }
+         if (llmcpu_slots::trace())
+             std::fprintf(stderr,"llmcpu slots order %u %d\n",ubatch.n_tokens,verify.flags);
+     }
+diff --git a/src/desktop/slots.cmake b/src/desktop/slots.cmake
+index 034a567..fb99361 100644
+--- a/src/desktop/slots.cmake
++++ b/src/desktop/slots.cmake
+@@ -6,9 +6,12 @@ function(llmcpu_slots_server)
+     replace_once(SERVER_TEXT "struct server_slot {" [=[struct server_slot {
+     llmcpu_slots::policy llmcpu_mode = llmcpu_slots::native;]=])
+     replace_once(SERVER_TEXT "            slot.n_ctx   = n_ctx_slot();" [=[            slot.n_ctx   = n_ctx_slot();
+-            slot.llmcpu_mode = llmcpu_slots::configured(ctx_tgt,params_base,spec || mctx || ctx_dft);]=])
++            slot.llmcpu_mode = llmcpu_slots::configured(ctx_tgt,params_base,spec || mctx || ctx_dft);
++            if (llmcpu_slots::eight_slots(slot.llmcpu_mode) &&
++                (params_base.cache_type_k!=GGML_TYPE_F16 || params_base.cache_type_v!=GGML_TYPE_F16))
++                slot.llmcpu_mode=llmcpu_slots::native;]=])
+     replace_once(SERVER_TEXT "        const auto & ptask = task ? task : task_prev;" [=[        if (llmcpu_mode!=llmcpu_slots::native)
+-            res["llmcpu_slot_policy"]=llmcpu_mode==llmcpu_slots::exact ? "exact" : "serial";
++            res["llmcpu_slot_policy"]=llmcpu_slots::policy_name(llmcpu_mode);
+         const auto & ptask = task ? task : task_prev;]=])
+     replace_once(SERVER_TEXT "    void update_slots() {"
+         "#include \"${here}/slot_server.inc\"\n    void update_slots() {")
+@@ -23,7 +26,8 @@ function(llmcpu_slots_server)
+                     throw std::runtime_error("Insufficient KV space for a whole prompt");
+                 batch.render(off,n_tokens);
+                 if (llmcpu_slots::trace()) llmcpu_slots::view(batch,off,llmcpu_mode);
+-                const bool ordered=llmcpu_mode==llmcpu_slots::exact && n_tokens>1 && !first.is_prompt;
++                const bool ordered=(llmcpu_mode==llmcpu_slots::exact || llmcpu_slots::eight_slots(llmcpu_mode)) &&
++                                   n_tokens>1 && !first.is_prompt;
+                 bool ok=decode(n_batch,off,ordered);]=])
+     replace_once(SERVER_TEXT "bool decode(int32_t & n_batch, int32_t off) {"
+         "bool decode(int32_t & n_batch, int32_t off, bool ordered) {")
+diff --git a/src/desktop/slots.hpp b/src/desktop/slots.hpp
+index 0cff680..ac7e1a0 100644
+--- a/src/desktop/slots.hpp
++++ b/src/desktop/slots.hpp
+@@ -7,7 +7,26 @@ struct llama_context;
+ struct llama_batch_ext;
+
+ namespace llmcpu_slots {
+-enum policy { native, serial, exact };
++enum policy { native, serial, exact, pool8=8, cap4=9 };
++
++// Both pilot policies use eight independent streams. cap4 limits only
++// generation windows, preserving the complete prompt for every user.
++inline bool eight_slots(policy mode) {
++    return mode==pool8 || mode==cap4;
++}
++inline bool pool_layout(policy mode, int count, int ctx) {
++    if (eight_slots(mode)) return count==8 && ctx==256;
++    return (mode==serial || mode==exact) && (count==2 || count==4) && (ctx==256 || ctx==512);
++}
++inline const char * policy_name(policy mode) {
++    switch (mode) {
++        case pool8: return "pool8";
++        case cap4: return "cap4";
++        case exact: return "exact";
++        case serial: return "serial";
++        default: return nullptr;
++    }
++}
+
+ inline bool option(const char * key, const char * expected) {
+     const auto * value=std::getenv(key);
+@@ -31,8 +50,10 @@ template<class Params>
+ policy configured(const llama_context * ctx, const Params & p, bool auxiliary) {
+     if (!option("LLMCPU_STOCK","0") || !ctx || auxiliary || p.ctx_shift || p.cache_prompt ||
+         p.n_ctx_checkpoints || p.cache_ram_mib || p.kv_unified || !p.cont_batching ||
+-        p.n_gpu_layers!=0 || (p.n_parallel!=2 && p.n_parallel!=4)) return native;
+-    return supported(ctx);
++        p.n_gpu_layers!=0) return native;
++    const auto mode=supported(ctx);
++    if (eight_slots(mode) ? p.n_parallel!=8 : (p.n_parallel!=2 && p.n_parallel!=4)) return native;
++    return mode;
+ }
+
+ // Keep the upstream render and post_decode indices. Each prompt is a
+@@ -54,6 +75,8 @@ int window(const Batch & batch, int off, int limit, policy mode) {
+         return !row.is_prompt && row.output && row.pos[0]>0 && row.pos[0]<256;
+     };
+     if (mode==serial || !early(first)) return 1;
++    if (mode==cap4 && limit>4) limit=4;
++    if (mode==pool8 && limit>8) limit=8;
+     for (; n<limit; ++n) {
+         const auto & row=batch.tokens[off+n];
+         if (!early(row) || row.id_slot!=first.id_slot+n) break;
+diff --git a/tests/slot_windows.cpp b/tests/slot_windows.cpp
+index d2c4e3a..17c06a3 100644
+--- a/tests/slot_windows.cpp
++++ b/tests/slot_windows.cpp
+@@ -39,12 +39,35 @@ int main() {
+             if (worker_layout(n,n+1,false,disabled) || worker_layout(n,n+1,true,disabled)) std::abort();
+         }
+     }
++    for (int n=0;n<=10;++n) for (int ctx : {0,128,256,512,768}) {
++        const bool old=(n==2 || n==4) && (ctx==256 || ctx==512);
++        if (pool_layout(native,n,ctx) || pool_layout(exact,n,ctx)!=old ||
++            pool_layout(serial,n,ctx)!=old) std::abort();
++        for (auto mode : {pool8,cap4}) {
++            if (pool_layout(mode,n,ctx)!=(n==8 && ctx==256)) std::abort();
++        }
++    }
++    if (policy_name(native) || std::strcmp(policy_name(exact),"exact") ||
++        std::strcmp(policy_name(serial),"serial") || std::strcmp(policy_name(pool8),"pool8") ||
++        std::strcmp(policy_name(cap4),"cap4")) std::abort();
+     Batch mixed;
+     mixed.step(0,53); mixed.step(1,255); mixed.step(2,256);
+     mixed.prompt(3,89); mixed.prompt(4,16); mixed.prompt(5,1);
+     expect(mixed,exact,{2,1,89,16,1});
+     expect(mixed,serial,{1,1,1,89,16,1});
+     expect(mixed,native,{109});
++    expect(mixed,pool8,{2,1,89,16,1});
++    expect(mixed,cap4,{2,1,89,16,1});
++    Batch refill;
++    for (int i=0;i<7;++i) refill.step(i,15+i);
++    refill.prompt(7,123);
++    expect(refill,pool8,{7,123});
++    expect(refill,cap4,{4,3,123});
++    Batch absent;
++    for (int i=0;i<8;++i) absent.step(i,33+i);
++    absent.tokens[2].output=false;
++    expect(absent,pool8,{2,1,5});
++    expect(absent,cap4,{2,1,4,1});
+     Batch gap;
+     gap.step(0,8); gap.step(2,25); gap.step(3,12); gap.step(4,17);
+     expect(gap,exact,{1,3});
+@@ -62,6 +85,13 @@ int main() {
+             ++plan.back();
+         }
+         expect(b,exact,plan);
++        expect(b,pool8,plan);
++        std::vector<int> split;
++        for (int width : plan) {
++            if (width>4) { split.push_back(4); width-=4; }
++            split.push_back(width);
++        }
++        expect(b,cap4,split);
+     }
+     std::puts("window checks passed");
+ }

@@ -1,0 +1,390 @@
+{
+  "executables": {
+    "check-slot-windows": "b4e5ccaa4b9f0d41a48f614681fe90f09c2ba5504aa600fe27ef040b6e31673d",
+    "llama-server": "5dcc8bffd35ca2a11b6f64a9d53b299c1ad6884b8bc5afa87d00acd686475305"
+  },
+  "files": [
+    {
+      "bytes": 90,
+      "file": "raw/version.txt",
+      "sha256": "54e4587877d89b2c0fd9b0aabed8187af92a40904eb71e79a1bf6304af07e1bc"
+    },
+    {
+      "bytes": 65,
+      "file": "raw/base.txt",
+      "sha256": "bc232ab3a13df0202de1167e5061579350843fa1373f824b2d44d06df249c8c2"
+    },
+    {
+      "bytes": 65,
+      "file": "raw/tree.txt",
+      "sha256": "e47929860e402c95cb7a92037adf5bbfb691b9c5749df086eac4d13b99425b54"
+    },
+    {
+      "bytes": 192,
+      "file": "raw/binaries.sha256",
+      "sha256": "a242aa48b1d4db68dd18eeb28073c7bee884d4539c519ee1458997e38ac6dfa7"
+    },
+    {
+      "bytes": 21,
+      "file": "raw/window.txt",
+      "sha256": "bed0c5673ec35fc8c3e47a270aabbac9b1e488f312d8b96bfd2dc01036949525"
+    },
+    {
+      "bytes": 57,
+      "file": "raw/index.txt",
+      "sha256": "59c17343b2e57fb1e5035961f495c9969e1b0dc9559a8801246a576d51079a27"
+    },
+    {
+      "bytes": 68,
+      "file": "raw/hashes.txt",
+      "sha256": "fa4c777ed335f165bb4ebbf428865c9bfcb13c5fceb2de854e4976cff373ad03"
+    },
+    {
+      "bytes": 9485,
+      "file": "pilot.patch",
+      "sha256": "eb7c95f2fc2eb9fbc0b4168344f67e396302db6a328ccc62e79636cd4e64db8f"
+    },
+    {
+      "bytes": 2443,
+      "file": "source.json",
+      "sha256": "16413d41e734132b1a41abb2da603e705caca93dad9b387d78a3e40479d8cba1"
+    },
+    {
+      "bytes": 11486,
+      "file": "protocol.py",
+      "sha256": "6dd25660ae93423741156295d1bcf3306f7fb6a604f7ad46324065085df4812a"
+    },
+    {
+      "bytes": 9124,
+      "file": "replay.py",
+      "sha256": "9b4c9bb80948defd942d4346f5bc78ffbff227cd988101ce5d98a31ecec10b28"
+    },
+    {
+      "bytes": 3897,
+      "file": "audit.py",
+      "sha256": "29fcfe1e2104d67978833983d6d6ec2a90f3fb944a2f94c8c7dfa432ad60d47a"
+    },
+    {
+      "bytes": 7806,
+      "file": "fixtures.py",
+      "sha256": "fc10813fc4708e24894384e8f69fb3b64e8a770f23d7b4f0f5aba5c02e6bc009"
+    },
+    {
+      "bytes": 18914,
+      "file": "validate.py",
+      "sha256": "66af82ee55b9d97313d94d74067faee8f66e235e3707bea77bdb008ed3cf7d1e"
+    },
+    {
+      "bytes": 1940,
+      "file": "test_validate.py",
+      "sha256": "0716fff9984f5dde893114d2f1848bc0b5fd6d9c2254604b5d58b874ac7f8b87"
+    }
+  ],
+  "reports": [
+    {
+      "bytes": 92745,
+      "cpus": [
+        0,
+        2,
+        4
+      ],
+      "file": "raw/slots8-avx2-granite.json",
+      "forced_avx2": true,
+      "gguf_sha256": "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
+      "mode": "scores",
+      "model": "granite-moe",
+      "proof": null,
+      "replay": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-B",
+        "replay.py",
+        "granite-moe",
+        "--binary",
+        "$SERVER",
+        "--weights",
+        "repack",
+        "--scenario",
+        "queue",
+        "--steps",
+        "8",
+        "--rounds",
+        "1",
+        "--requests",
+        "16",
+        "--avx2",
+        "--scores",
+        "--out",
+        "$OUT/slots8-avx2-granite.json"
+      ],
+      "requests": 16,
+      "rounds": 1,
+      "scenario": "queue",
+      "sha256": "b6456f6bf3c724c0ee99ae4b72781983f5cabeef9e31860c8c0a2691d373da7e",
+      "steps_base": 8,
+      "weights": "repack"
+    },
+    {
+      "bytes": 91924,
+      "cpus": [
+        0,
+        2,
+        4
+      ],
+      "file": "raw/slots8-avx2-q3.json",
+      "forced_avx2": true,
+      "gguf_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+      "mode": "scores",
+      "model": "qwen3-0.6b",
+      "proof": null,
+      "replay": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-B",
+        "replay.py",
+        "qwen3-0.6b",
+        "--binary",
+        "$SERVER",
+        "--weights",
+        "repack",
+        "--scenario",
+        "queue",
+        "--steps",
+        "8",
+        "--rounds",
+        "1",
+        "--requests",
+        "16",
+        "--avx2",
+        "--scores",
+        "--out",
+        "$OUT/slots8-avx2-q3.json"
+      ],
+      "requests": 16,
+      "rounds": 1,
+      "scenario": "queue",
+      "sha256": "a724d6b05e5cff55cb6cada69448ff9eaec6f078199a8c48e3b3ea498497b8ed",
+      "steps_base": 8,
+      "weights": "repack"
+    },
+    {
+      "bytes": 148445,
+      "cpus": [
+        0,
+        2,
+        4
+      ],
+      "file": "raw/slots8-avx2-widths-granite.json",
+      "forced_avx2": true,
+      "gguf_sha256": "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
+      "mode": "scores",
+      "model": "granite-moe",
+      "proof": null,
+      "replay": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-B",
+        "replay.py",
+        "granite-moe",
+        "--binary",
+        "$SERVER",
+        "--weights",
+        "repack",
+        "--scenario",
+        "widths",
+        "--steps",
+        "8",
+        "--rounds",
+        "1",
+        "--avx2",
+        "--scores",
+        "--out",
+        "$OUT/slots8-avx2-widths-granite.json"
+      ],
+      "requests": 26,
+      "rounds": 1,
+      "scenario": "widths",
+      "sha256": "d4bfcac774a73848732c5e56405bb1739cda3ede6119f1e550f368bd7c162731",
+      "steps_base": 8,
+      "weights": "repack"
+    },
+    {
+      "bytes": 95121,
+      "cpus": [
+        0,
+        2,
+        4
+      ],
+      "file": "raw/slots8-granite.json",
+      "forced_avx2": false,
+      "gguf_sha256": "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
+      "mode": "scores",
+      "model": "granite-moe",
+      "proof": null,
+      "replay": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-B",
+        "replay.py",
+        "granite-moe",
+        "--binary",
+        "$SERVER",
+        "--weights",
+        "repack",
+        "--scenario",
+        "queue",
+        "--steps",
+        "8",
+        "--rounds",
+        "1",
+        "--requests",
+        "16",
+        "--scores",
+        "--out",
+        "$OUT/slots8-granite.json"
+      ],
+      "requests": 16,
+      "rounds": 1,
+      "scenario": "queue",
+      "sha256": "83a47cd8669fd85cf3d9b6c8de2617de279639b6f88c00d432817cd08f0cea2f",
+      "steps_base": 8,
+      "weights": "repack"
+    },
+    {
+      "bytes": 92808,
+      "cpus": [
+        0,
+        2,
+        4
+      ],
+      "file": "raw/slots8-q3.json",
+      "forced_avx2": false,
+      "gguf_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+      "mode": "scores",
+      "model": "qwen3-0.6b",
+      "proof": null,
+      "replay": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-B",
+        "replay.py",
+        "qwen3-0.6b",
+        "--binary",
+        "$SERVER",
+        "--weights",
+        "repack",
+        "--scenario",
+        "queue",
+        "--steps",
+        "8",
+        "--rounds",
+        "1",
+        "--requests",
+        "16",
+        "--scores",
+        "--out",
+        "$OUT/slots8-q3.json"
+      ],
+      "requests": 16,
+      "rounds": 1,
+      "scenario": "queue",
+      "sha256": "7fb3e8a88a24b138c81f44fb5a9d67654f46e4084cc8ad0dd4ee63b1dea78344",
+      "steps_base": 8,
+      "weights": "repack"
+    },
+    {
+      "bytes": 150799,
+      "cpus": [
+        0,
+        2,
+        4
+      ],
+      "file": "raw/slots8-widths-granite.json",
+      "forced_avx2": false,
+      "gguf_sha256": "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
+      "mode": "scores",
+      "model": "granite-moe",
+      "proof": null,
+      "replay": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-B",
+        "replay.py",
+        "granite-moe",
+        "--binary",
+        "$SERVER",
+        "--weights",
+        "repack",
+        "--scenario",
+        "widths",
+        "--steps",
+        "8",
+        "--rounds",
+        "1",
+        "--scores",
+        "--out",
+        "$OUT/slots8-widths-granite.json"
+      ],
+      "requests": 26,
+      "rounds": 1,
+      "scenario": "widths",
+      "sha256": "8911951d8612b8dc63b11020b857bfaf9ffac3393acb68bace9ca53e0fdd4f4f",
+      "steps_base": 8,
+      "weights": "repack"
+    },
+    {
+      "bytes": 148513,
+      "cpus": [
+        0,
+        2,
+        4
+      ],
+      "file": "raw/slots8-widths-q3.json",
+      "forced_avx2": false,
+      "gguf_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+      "mode": "scores",
+      "model": "qwen3-0.6b",
+      "proof": null,
+      "replay": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-B",
+        "replay.py",
+        "qwen3-0.6b",
+        "--binary",
+        "$SERVER",
+        "--weights",
+        "repack",
+        "--scenario",
+        "widths",
+        "--steps",
+        "8",
+        "--rounds",
+        "1",
+        "--scores",
+        "--out",
+        "$OUT/slots8-widths-q3.json"
+      ],
+      "requests": 26,
+      "rounds": 1,
+      "scenario": "widths",
+      "sha256": "4f05909682a34efc815a00186c979d959910887ee6788fc34935430a59994146",
+      "steps_base": 8,
+      "weights": "repack"
+    }
+  ]
+}

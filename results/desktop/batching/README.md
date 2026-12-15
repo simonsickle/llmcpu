@@ -13,6 +13,8 @@ These are the [guarded runtime results](batch44/README.md). The rates are separa
 
 For a separate [whole-command test](commands/README.md), we enabled natural stopping and included startup and shutdown. Four slots finished 1.33× as fast as one on Qwen3 0.6B. The short Granite queue broke even.
 
+A separate [eight-slot experiment](eight/README.md) exercised every graph width from five to eight. Across seven score runs, the wider policy matched 1,636 single-user outputs and 149,075,288 FP32 scores. In two shaped queues with 300 output IDs each, eight slots needed 101 model calls on Qwen3 and 102 on Granite. These counts include prefill. The extra calls avoided by grouping can reduce repeated weight reads, but call counts alone do not establish a speedup.
+
 For [Qwen2.5 1.5B](qwen25/README.md), we checked each weight layout against its own one-slot reference and tested the attention boundary with repacked weights. Use the same layout for all runs when checking an answer.
 
 ## Why keep the rows ordered?

@@ -6,7 +6,7 @@ For the released `--reuse-prefix` option, see [the user guide](../../../../DESKT
 
 The Qwen3 proof covers 64 output steps with 151,936 FP32 scores per step. Blocks matched all 64 full-row hashes, 64 output IDs and eight text digests. It reused 7,168 of the 7,619 later prompt tokens. Ordinary automatic caching reused 7,574 and changed 56 score hashes. All generated IDs and text digests still matched. A hash mismatch does not quantify the size of a numerical difference. These score runs give no timing estimate.
 
-The [three-document experiment](banks/README.md) tests alternating requests without reading ahead. It can keep three separate prefixes in memory. On the first Qwen3 check, it reused 256 tokens that a single slot missed. The second and third KV streams together cost 448 MiB on that model.
+The [three-document experiment](banks/README.md) tests alternating requests without reading ahead. It can keep three separate prefixes in memory. On four requests per model, it reused 256 tokens that a single slot missed. The second and third KV streams together cost 448 MiB on Qwen3 and 192 MiB on Granite.
 
 ## Offline verification
 

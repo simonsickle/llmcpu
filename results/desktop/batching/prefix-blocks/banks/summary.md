@@ -9,6 +9,7 @@ Both cached policies matched fresh prefill on all input IDs, output IDs, respons
 | Model | Check | Output IDs | FP32 values per arm | Cached, adjacent | Cached, banks | Computed, adjacent | Computed, banks | Peak MiB, adjacent | Peak MiB, banks |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | qwen3-0.6b | [smoke](raw/cross54-smoke-q3.json.gz) | 12 | 1,823,232 | 0 | 256 | 1,034 | 778 | 909.3 | 1357.2 |
+| granite-moe | [smoke](raw/cross54-smoke-granite.json.gz) | 12 | 589,860 | 0 | 256 | 1,034 | 778 | 926.9 | 1119.4 |
 
 ## Four paired launches per policy
 
