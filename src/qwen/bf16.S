@@ -46,7 +46,7 @@
 
 // llama.cpp's multi-token BF16 GEMM accumulates successive 32-element
 // blocks in one chain. Use the spare registers for twelve prompt columns.
-.macro tile name, batch, compressed, prompt=0
+.macro tile name, batch, compressed, prompt=0, mapped=0
 .p2align 6
 .globl \name
 .type \name,@function
@@ -57,6 +57,11 @@
         vpbroadcastd zmm31, eax
 #endif
         vbroadcasti32x4 zmm30, [r9]
+    .endif
+    .if \mapped
+        // One column from the interleaved inputs. r8 is the byte stride
+        // to its next 64 elements, r9 the row stride of the GGUF weights.
+        lea r9, [rcx*4]
     .endif
     mov r10, rcx
     shr r10, 5
@@ -98,6 +103,12 @@
         add rsi,192
 .Lready\@:
         inc r8
+    .elseif \mapped
+        vmovdqu64 zmm24, [rsi]
+        vmovdqu64 zmm25, [rsi+64]
+        vmovdqu64 zmm26, [rsi+r9]
+        vmovdqu64 zmm27, [rsi+r9+64]
+        add rsi,128
     .else
         vmovdqa64 zmm24, [rsi]
         vmovdqa64 zmm25, [rsi+64]
@@ -160,7 +171,11 @@
             madd zmm20,zmm21,zmm22,zmm23,5
         .endif
     .endif
-    add rdx,128*\batch
+    .if \mapped
+        add rdx,r8
+    .else
+        add rdx,128*\batch
+    .endif
     dec rcx
     jne .Lloop\@
     .if \prompt
@@ -218,6 +233,9 @@
             two_rows 20,21,22,23,1280
         .endif
     .endif
+    .if \mapped
+        add rsi,r9
+    .endif
     add rdi,8
     dec eax
     jne .Lrow\@
@@ -242,4 +260,7 @@
     tile bf_prompt_raw_\b,\b,0,1
     tile bf_prompt_dict_\b,\b,1,1
 .endr
+// Keep madd, sum16 and the final adds identical, including NaN ordering.
+tile bf_mapped,1,0,0,1
+tile bf_prompt_mapped,1,0,1,1
 .section .note.GNU-stack,"",@progbits

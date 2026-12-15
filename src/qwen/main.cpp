@@ -35,7 +35,7 @@ struct Options {
     string model,input,dump,draft;
     int speculate=3,branches=0,shortlist=0;
     float margin=0,confidence=0;
-    bool separate_draft_kv=false;
+    bool separate_draft_kv=false,screen_head=false,shadow_head=false;
     int threads=available_threads(),steps=64,repeat=1,lookup=0,streams=1,group=24;
     bool single_math=false,batch_math=false,raw=false,huge=true,profile=false,stop=false,score=false,warm=true,serial=false;
     static float decimal(const string &v) {
@@ -47,7 +47,7 @@ struct Options {
     Options(int argc,char **argv) {
         require(argc>=2,"Usage: qwen MODEL.gguf [--input token_ids.txt] [--steps N] "
                 "[--threads N] [--draft PATH [--separate-draft-kv]] [--lookup 0..47] "
-                "[--repeat N] [--profile] [--stop]");
+                "[--repeat N] [--profile] [--stop] [--screen-head | --shadow-head]");
         model=argv[1];
         for(int i=2;i<argc;i++) {
             string key=argv[i];
@@ -67,6 +67,11 @@ struct Options {
             else if(key=="--lookup") lookup=number(value());
             else if(key=="--group") group=number(value());
             else if(key=="--dump") dump=value();
+            else if(key=="--screen-head" || key=="--shadow-head") {
+                require(!screen_head,"Choose only one head screening mode");
+                screen_head=true;
+                shadow_head=key=="--shadow-head";
+            }
             else if(key=="--raw") raw=true;
             else if(key=="--single-math") single_math=true;
             else if(key=="--batch-math") batch_math=true;
@@ -93,6 +98,11 @@ struct Options {
         require(streams==1 || (!lookup && !score && !stop),"Use fixed-length decoding with multiple streams");
         require(dump.empty() || (score && repeat==1),"--dump requires --score and one trial");
         require(!score || !lookup,"Scoring and speculation cannot be combined");
+#if defined(QW_AVX2) || defined(WITH_LLAMA) || defined(CHECK_BATCH_VERIFIER)
+        require(!screen_head,"Head screening needs the standalone AVX-512 BF16 runner");
+#endif
+        require(!screen_head || (!score && !raw && draft.empty() && !lookup && streams==1),
+                "Head screening requires direct single-stream greedy decoding");
     }
 };
 static vector<vector<int>> prompts(const Options &o) {
@@ -285,8 +295,11 @@ static void generate(Target &e,const Options &o,vector<vector<int>> ids,int tria
         // Test only. llama.cpp batches candidates with GEMM. Independently
         // reproduce that arithmetic to validate its alternate-sequence adapter.
         e.evaluate(r,n+side,true,n+side);
-#else
+#elif defined(QW_AVX2) || defined(WITH_LLAMA)
         e.evaluate(r,n+side);
+#else
+        // Scoring, warm-up and verification always request complete logits.
+        e.evaluate(r,n+side,true,1,o.screen_head?Engine::Output::greedy:Engine::Output::full);
 #endif
         leaves+=side;
         passes++;
@@ -386,6 +399,7 @@ int main(int argc,char **argv) try {
             __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512dq") &&
             __builtin_cpu_supports("avx512bf16"),"This build needs AVX-512 BF16, DQ, VL and BW");
     require(o.draft.empty() || __builtin_cpu_supports("avx512vnni"),"INT4 drafts need VNNI");
+    require(!o.screen_head || __builtin_cpu_supports("avx512vnni"),"Head screening requires AVX-512 VNNI");
 #endif
     omp_set_dynamic(0);
     omp_set_num_threads(o.threads);
@@ -401,8 +415,12 @@ int main(int argc,char **argv) try {
     double start=omp_get_wtime();
 #ifdef WITH_LLAMA
     Target e(o.model.c_str(),cap,o.streams,o.branches>0);
-#else
+#elif defined(QW_AVX2)
     Target e(o.model.c_str(),cap,o.streams,!o.raw,o.huge);
+#else
+    const auto head=o.screen_head && !o.shadow_head?Engine::Output::greedy:Engine::Output::full;
+    Target e(o.model.c_str(),cap,o.streams,!o.raw,o.huge,false,nullptr,head);
+    if(o.shadow_head) e.enable_screen(true,o.huge);
 #endif
     std::unique_ptr<Engine> draft;
     if (!o.draft.empty()){
@@ -441,6 +459,13 @@ int main(int argc,char **argv) try {
             else generate(e,o,{p},rep+1,draft.get());
         }
     }
+#if !defined(QW_AVX2) && !defined(WITH_LLAMA)
+    if(e.screen) {
+        const auto &s=*e.screen;
+        std::fprintf(stderr,"screen_rows=%zu screen_kept=%zu screen_errors=%zu screen_fallbacks=%zu\n"
+                            "screen_checked=%zu\n",s.screened,s.kept,s.errors,s.fallbacks,s.checked);
+    }
+#endif
     if(dump.is_open()) dump.close();
     return 0;
 } catch(const std::exception &e) {

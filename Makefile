@@ -33,8 +33,9 @@ integration: all
 QWFLAGS = -std=c++20 -O3 -Wall -Wextra -Wno-maybe-uninitialized -Wno-uninitialized -fopenmp -fno-math-errno -march=native -mprefer-vector-width=512 -Isrc/qwen
 build/draft.o: src/kernel.c src/kernel.h | build
 	$(CC) $(CFLAGS) $(ARCH) -c $< -o $@
-BF = src/qwen/bf16.S src/qwen/weights.hpp src/qwen/draft.hpp src/qwen/compat.hpp src/dot.S build/draft.o
-build/check-bf: tests/bf16.cpp $(BF) | build
+BF = src/qwen/bf16.S src/qwen/weights.hpp src/qwen/draft.hpp src/qwen/compat.hpp src/qwen/head_screen.hpp src/dot.S build/draft.o
+BF_TEST = tests/bf16.cpp tests/qwen_head.hpp
+build/check-bf: $(BF_TEST) $(BF) | build
 	$(CXX) $(QWFLAGS) $(filter-out %.hpp,$^) -o $@
 build/qwen: src/qwen/main.cpp src/qwen/engine.hpp $(BF) | build
 	$(CXX) $(QWFLAGS) $(filter-out %.hpp,$^) -o $@
@@ -47,14 +48,14 @@ LLAMA ?= .deps/llama.cpp-v1.1.1
 build/llama-reference: src/qwen/main.cpp src/qwen/llama_reference.hpp src/qwen/engine.hpp $(BF) | build
 	$(CXX) $(QWFLAGS) -DWITH_LLAMA -Wno-deprecated-declarations -I$(LLAMA)/include -I$(LLAMA)/ggml/include $(filter-out %.hpp,$^) -L$(LLAMA)/build/bin -Wl,-rpath,$(abspath $(LLAMA)/build/bin) -lllama -o $@
 
-build/check-compat: tests/bf16.cpp $(BF) | build
+build/check-compat: $(BF_TEST) $(BF) | build
 	$(CXX) $(QWFLAGS) -DCOMPARE_GGML $(filter-out %.hpp,$^) -L$(LLAMA)/build/bin -Wl,-rpath,$(abspath $(LLAMA)/build/bin) -lggml-cpu -o $@
 
 .PHONY: integration-bf check-bf-generic sanitize-bf
 integration-bf: build/qwen
 	python3 tests/qwen_integration.py
 
-build/check-bf-generic: tests/bf16.cpp $(BF) | build
+build/check-bf-generic: $(BF_TEST) $(BF) | build
 	$(CXX) $(QWFLAGS) -mno-avx512vbmi $(filter-out %.hpp,$^) -o $@
 check-bf-generic: build/check-bf-generic
 	build/check-bf-generic
@@ -62,7 +63,7 @@ check-bf-generic: build/check-bf-generic
 SAN = -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie
 build/draft-san.o: src/kernel.c src/kernel.h | build
 	$(CC) $(CFLAGS) $(ARCH) $(SAN) -c $< -o $@
-build/check-bf-san: tests/bf16.cpp $(subst draft.o,draft-san.o,$(BF)) | build
+build/check-bf-san: $(BF_TEST) $(subst draft.o,draft-san.o,$(BF)) | build
 	$(CXX) $(QWFLAGS) $(SAN) $(filter-out %.hpp,$^) -o $@
 build/qwen-san: src/qwen/main.cpp src/qwen/engine.hpp $(subst draft.o,draft-san.o,$(BF)) | build
 	$(CXX) $(QWFLAGS) $(SAN) $(filter-out %.hpp,$^) -o $@

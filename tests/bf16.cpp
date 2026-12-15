@@ -1,5 +1,6 @@
 #include "weights.hpp"
 #include "compat.hpp"
+#include "qwen_head.hpp"
 #include <random>
 #include <cstdio>
 using namespace qw;
@@ -258,6 +259,7 @@ int main(int argc,char **) {
     omp_set_dynamic(0);
     omp_set_num_threads(4);
     if(argc==2){bandwidth();return 0;}
+    qwen_head_test::run();
     check_prompt_attention<64>(); check_prompt_attention<128>();
     puts("144 causal prompt attention cases passed, including partial tiles and strides.");
     check_draft_packing();

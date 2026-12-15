@@ -136,6 +136,8 @@ The launcher builds and tests the kernel, downloads pinned weights from Qwen, th
 
 Results stay in `local-runs/<model>-<timestamp>/`. See `summary.json` for rates and agreement, `workers.csv` for the sweep and `machine.json` for the CPU features and limits. Model weights stay in `models/`. The first run needs Internet access. Use `--offline` to rerun with local dependencies. To update the benchmark table from the reference suite, run `python3 scripts/report.py`. Desktop runs leave it untouched.
 
+For direct greedy decoding on AVX-512 BF16 and VNNI, the standalone `build/qwen` binary also accepts `--screen-head`. This [memory-saving option](results/bf16/head.md) lowered peak resident memory by 69 MiB on Qwen2.5 0.5B and 115 MiB on 1.5B. All 512 generated tokens matched full scoring. Speed varied by model, so full scoring remains the default.
+
 ## Benchmark tracker
 
 <!-- begin measurements -->

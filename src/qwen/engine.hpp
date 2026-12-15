@@ -7,6 +7,7 @@
 #include "compat_avx2.hpp"
 #else
 #include "compat.hpp"
+#include "head_screen.hpp"
 #endif
 namespace qw {
 struct Layer {
@@ -81,7 +82,28 @@ struct Engine {
     const uint16_t *embedding;
     const float *last_norm;
     vector<Layer> layer;
+    enum class Output { full, greedy };
     Matrix classifier;
+#ifndef QW_AVX2
+    std::unique_ptr<HeadScreen> screen;
+    void enable_screen(bool shadow,bool huge) {
+        const auto &file=context->file;
+        require(!draft && streams==1 && (shadow?classifier.compact:!classifier.data.p) &&
+                file.architecture=="qwen2" &&
+                !file.tensors.contains("output.weight") && !file.tensors.contains("output.bias"),
+                "Head screening requires a tied Qwen2.5 classifier without output bias");
+        require(__builtin_cpu_supports("avx512vnni"),"Head screening requires AVX-512 VNNI");
+        auto next=std::make_unique<HeadScreen>();
+        if(!next->prepare(embedding,vocab,d,shadow,huge)) {
+            require(!shadow,"Cannot shadow an unsupported BF16 classifier");
+            std::fprintf(stderr,"head_screen=disabled reason=unsupported_weights\n");
+            return;
+        }
+        std::fprintf(stderr,"head_screen=%s plane_bytes=%zu\n",shadow?"shadow":"greedy",next->plane_bytes());
+        std::fprintf(stderr,"head_storage=%s\n",classifier.data.p?"packed":"mapped");
+        screen=std::move(next);
+    }
+#endif
     vector<float> sine,cosine,x,norm,qkv,attn,tmp,gu,hidden,logits;
     std::unique_ptr<uint32_t[],decltype(&std::free)> pairs{nullptr,&std::free};
     size_t body_bytes=0;
@@ -107,7 +129,8 @@ struct Engine {
     }
 
     Engine(const char *path,int ctx,int streams_,bool compress,bool huge=true,bool is_draft=false,
-           const Engine *verifier=nullptr):capacity(ctx),streams(streams_),draft(is_draft) {
+           const Engine *verifier=nullptr,[[maybe_unused]] Output head=Output::full)
+           :capacity(ctx),streams(streams_),draft(is_draft) {
         if(verifier && verifier->context->path==path) {
             require(draft && !verifier->draft && streams==1 && verifier->streams==1 &&
                     ctx==verifier->capacity,"Incompatible shared draft context");
@@ -144,7 +167,16 @@ struct Engine {
         embedding=f.tensor<uint16_t>("token_embd.weight",d,vocab);
         last_norm=f.tensor<float>("output_norm.weight",d);
         auto output=interleaved?f.tensor<uint16_t>("output.weight",d,vocab):embedding;
-        classifier.pack(d,{{output,vocab}},compress,huge,draft);
+#ifndef QW_AVX2
+        // Try the auxiliary table before allocating any packed head. If
+        // preparation rejects a weight, use the ordinary classifier.
+        if(head==Output::greedy) {
+            require(compress,"Head screening requires a lossless body");
+            enable_screen(false,huge);
+        }
+        if(!screen)
+#endif
+            classifier.pack(d,{{output,vocab}},compress,huge,draft);
         layer.resize(layers);
         for(int i=0;i<layers;i++){
             string p="blk."+std::to_string(i)+".";
@@ -300,9 +332,13 @@ struct Engine {
     // A batch contains adjacent positions or independent sequences. A rejected
     // speculation needs no cache copies: positions past the accepted prefix are
     // invisible to attention and are overwritten before being read again.
-    void evaluate(const Request *r,int n,bool want_logits=true,int reference_batch=1) {
+    void evaluate(const Request *r,int n,bool want_logits=true,int reference_batch=1,
+                  Output output=Output::full) {
         prompt=!draft && reference_batch>1;
         require(n>0 && n<=max_batch,"Invalid batch");
+        if(output==Output::greedy)
+            require(!draft && want_logits && !prompt && n==1 && streams==1 && r->side<0,
+                    "Head screening requires one direct greedy position");
         for(int b=0;b<n;b++) {
             require(r[b].id>=0 && r[b].id<vocab && r[b].pos>=0 && r[b].pos<capacity &&
                     r[b].stream>=0 && r[b].stream<streams && r[b].side<lanes,"Invalid token or position");
@@ -381,10 +417,20 @@ struct Engine {
                 if(draft && !draft_tiles.empty()) {
                     project_draft(classifier.data.p,1,vocab,d,draft_input,logits.data(),
                                   draft_tiles.data(),draft_tiles.size());
-                } else classifier.run(draft?1:n,pairs.get(),logits.data(),&draft_input,prompt);
+                }
+#ifndef QW_AVX2
+                else if(screen && output==Output::greedy)
+                    screen->run(classifier,pairs.get(),logits.data());
+                else if(screen && !classifier.data.p)
+                    screen->mapped(n,pairs.get(),logits.data(),prompt);
+#endif
+                else classifier.run(draft?1:n,pairs.get(),logits.data(),&draft_input,prompt);
                 lap(profile.vocab);
             }
         }
+#ifndef QW_AVX2
+        if(screen && screen->errors) throw std::runtime_error("Greedy head bound, score or tie mismatch");
+#endif
     }
 };
 } // namespace qw
