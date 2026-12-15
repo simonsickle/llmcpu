@@ -379,9 +379,12 @@ void hint_experts(const ggml_tensor * t, const int64_t * counts, int experts, co
             const bool forecast=mem.lookahead>=2 && input && input->data &&
                     input->type==GGML_TYPE_F32 && ggml_is_vector(input) && ggml_is_contiguous(input) &&
                     input->ne[0]>0 && input->ne[0]==t->ne[0] && !std::strstr(t->name,"down_exps.");
+            // src1 is [width, slots, tokens, 1]. A multi-token batch can
+            // select disjoint experts, leaving every nonzero count at one.
+            const bool single=input && ggml_is_matrix(input);
             mem.reader->select(group.reads,size_t(it-group.weights.begin()),counts,group.requested.size(),
                                forecast ? static_cast<const float *>(input->data) : nullptr,
-                               forecast ? size_t(input->ne[0]) : 0,mem.lookahead!=0);
+                               forecast ? size_t(input->ne[0]) : 0,mem.lookahead!=0,single);
         }
         return;
     }

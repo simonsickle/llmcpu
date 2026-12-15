@@ -65,7 +65,7 @@ public:
     ReadStats stats{};
     explicit ExpertReads(int lookahead): mode(lookahead) {}
 
-    bool select(ReadLayer & layer, size_t projection, const int64_t * counts, size_t n) {
+    bool select(ReadLayer & layer, size_t projection, const int64_t * counts, size_t n, bool single=true) {
         if (n!=layer.streak.size() || !counts || projection>=layer.projections.size()) return false;
         const unsigned bit = 1u << projection;
         if (&layer==current && !(seen & bit)) {
@@ -88,7 +88,6 @@ public:
         predicted=deferred=nullptr;
         ++stats.routes;
         layer.selected.clear();
-        bool single=true;
         for (size_t i=0; i<n; ++i) if (counts[i]>0) {
             layer.selected.push_back(unsigned(i));
             layer.visited[i]=1;
@@ -220,9 +219,9 @@ public:
     ~ExpertReader() { stop(); }
 
     void select(ReadLayer & layer, size_t projection, const int64_t * counts, size_t n,
-                const float * x=nullptr, size_t width=0, bool foreground=false) {
+                const float * x=nullptr, size_t width=0, bool foreground=false, bool single=true) {
         std::unique_lock<std::mutex> lock(mutex);
-        if (stopping || !plan.select(layer,projection,counts,n)) return;
+        if (stopping || !plan.select(layer,projection,counts,n,single)) return;
         if (x && width && plan.width()==width && width<=input.size()) std::copy_n(x,width,input.begin());
         else plan.cancel();
         // File-backed loads can outrun a sleeping worker. On those

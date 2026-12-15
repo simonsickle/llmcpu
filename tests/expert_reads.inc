@@ -55,6 +55,17 @@ static void check_expert_reads() {
     check(plan.select(a,0,batch,4));
     drain(6*chunk+3,0);
 
+    // Three batches with disjoint per-token routes must still read the
+    // selected experts without training single-token history.
+    ReadLayer p,q;
+    check(p.add(bytes,0,chunk,4) && q.add(bytes,4*chunk,chunk,4));
+    ExpertReads batched(1);
+    for (int pass=0; pass<3; ++pass) {
+        check(batched.select(p,0,first,4,false) && batched.has_demand());
+        check(batched.select(q,0,first,4,false) && batched.has_demand());
+    }
+    check(!batched.stats.predicted && !p.streak[0] && !q.streak[2]);
+
     std::mutex lock;
     std::condition_variable wake;
     bool release=false;

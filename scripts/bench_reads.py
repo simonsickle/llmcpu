@@ -15,11 +15,14 @@ from pathlib import Path
 import re
 import stat
 from statistics import median
+import subprocess
 import sys
+import tempfile
 import time
 from unittest.mock import patch
 
 from bench_desktop import digest
+from check_desktop import read_stream
 import local
 import weight_cache
 
@@ -33,14 +36,25 @@ PROMPTS = {"tiny": "The", "short": "What is the capital of France? Reply with th
 CTX = 2048
 
 
+# ACCESS_COPY exposes a writable buffer to ctypes. Keep the potential
+# private-write reservation bounded even for a multi-GiB pack on Linux.
+MINCORE_WINDOW = 64 << 20
+
+
 def resident_pages(fd):
-    with mmap.mmap(fd, 0, access=mmap.ACCESS_COPY) as view:
-        vector = (ctypes.c_ubyte * ((len(view)+mmap.PAGESIZE-1)//mmap.PAGESIZE))()
-        addr = ctypes.addressof(ctypes.c_char.from_buffer(view))
-        if ctypes.CDLL(None, use_errno=True).mincore(ctypes.c_void_p(addr), ctypes.c_size_t(len(view)), vector):
-            code = ctypes.get_errno()
-            raise OSError(code, os.strerror(code))
-        return sum(v & 1 for v in vector)
+    size = os.fstat(fd).st_size
+    resident = 0
+    libc = ctypes.CDLL(None, use_errno=True)
+    for offset in range(0, size, MINCORE_WINDOW):
+        length = min(size-offset, MINCORE_WINDOW)
+        with mmap.mmap(fd, length, access=mmap.ACCESS_COPY, offset=offset) as view:
+            vector = (ctypes.c_ubyte * ((length+mmap.PAGESIZE-1)//mmap.PAGESIZE))()
+            addr = ctypes.addressof(ctypes.c_char.from_buffer(view))
+            if libc.mincore(ctypes.c_void_p(addr), ctypes.c_size_t(length), vector):
+                code = ctypes.get_errno()
+                raise OSError(code, os.strerror(code))
+            resident += sum(v & 1 for v in vector)
+    return resident
 
 
 def prepare(folder, info, drop, verify):
@@ -83,28 +97,40 @@ def evidence(lines, packed, mode, lookahead):
     readers = re.findall(r"^llmcpu expert reader (\d+) layers lookahead ([0-3])$", text, re.M)
     logs = re.findall(r"^llmcpu expert reads (.*)$", text, re.M)
     routers = re.findall(r"^llmcpu expert router forecasts (\d+) matches (\d+)$", text, re.M)
+    prepared = re.findall(r"^llmcpu prepared (\d+) expert read routers$", text, re.M)
     selected = "llmcpu selected expert read-ahead" in lines
     if (sorted(mapped) != sorted((name, str(v["bytes"])) for name, v in packed.items()) or
             (mode != "adaptive" and selected != (mode == "stream")) or bool(readers) != (mode == "pipeline") or
             len(logs) != len(readers) or any(not int(n) or int(flag) != lookahead for n, flag in readers) or
             len(routers) != (len(readers) if lookahead >= 2 else 0)):
         raise ValueError(f"Missing or unexpected {mode} mapping, read-ahead or reader evidence")
+    # An idle but prepared gate is valid when all pages are warm. A
+    # missing or unsupported gate cannot establish a router comparison.
+    gates = sum(map(int, prepared))
+    if lookahead >= 2 and (not gates or gates > sum(int(n) for n, _ in readers)):
+        raise ValueError("Gate comparison requires prepared next-layer routers")
     stats = Counter()
     for line in logs:
         parts = line.split()
         if parts[::2] != ["routes", "replaced", "forecasts", "matches", "demand_bytes", "forecast_bytes", "skipped_bytes"]:
             raise ValueError("Unexpected expert reader counters")
-        stats.update({k: int(v) for k, v in zip(parts[::2], parts[1::2], strict=True)})
-    if readers and (not stats["routes"] or stats["matches"] > stats["forecasts"] or
-                    (not lookahead and (stats["forecasts"] or stats["forecast_bytes"]))):
+        values = {k: int(v) for k, v in zip(parts[::2], parts[1::2], strict=True)}
+        if (min(values.values()) < 0 or values["replaced"] > values["routes"] or
+                not values["matches"] <= values["forecasts"] <= values["routes"] or
+                values["forecast_bytes"] > values["forecasts"] * (512 << 10)):
+            raise ValueError("Inconsistent expert reader counters")
+        stats.update(values)
+    if readers and (not stats["routes"] or (not lookahead and stats["forecasts"])):
         raise ValueError("Inconsistent expert reader activity")
     router = Counter()
     for forecasts, matches in routers:
         if int(matches) > int(forecasts):
             raise ValueError("Inconsistent router matches")
         router.update(forecasts=int(forecasts), matches=int(matches))
+    if lookahead >= 2 and any(stats[key] != router[key] for key in ("forecasts", "matches")):
+        raise ValueError("Router and reader forecast counters disagree")
     dense = sum(map(int, re.findall(r"^llmcpu prefetched dense pack (\d+) bytes$", text, re.M)))
-    return dict(selected=selected, dense_hint_bytes=dense, gguf_hint="llmcpu GGUF expert read-ahead" in lines,
+    return dict(selected=selected, prepared_routers=gates, dense_hint_bytes=dense, gguf_hint="llmcpu GGUF expert read-ahead" in lines,
                 background="llmcpu started background pack read-ahead" in lines,
                 reader_layers=[int(n) for n, _ in readers], reader_totals=stats, router_totals=router)
 
@@ -141,6 +167,47 @@ def launch(args, folder, info, name, verify):
     if name == "selected" and row["dense_hint_bytes"]:
         raise ValueError("Dense pack prefetch ran in the selected-only control")
     return row
+
+
+def score_checks(model, threads, steps, drop):
+    """Read one prefix token and compare all vocabulary scores on singleton batches."""
+    folder = weight_cache.check(model)
+    info = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    checker = local.runtime("cpu", None, {}).with_name("check-desktop-logits")
+    before = weight_cache.identity(checker)
+    data = {}
+    for name, (mode, lookahead) in MODES.items():
+        env = {k: v for k, v in os.environ.items() if not k.startswith("LLMCPU_")}
+        weight_cache.options(model, "cpu", mode, env, pack_dir=folder)
+        env.update(LLMCPU_STOCK="0", LLMCPU_TRACE="1", LLMCPU_LOOKAHEAD=str(lookahead),
+                   LLMCPU_PACK_DENSE="0" if name == "selected" else "1")
+        pages = prepare(folder, info, drop, not data)
+        cmd = [checker, model, str(threads), str(threads), "1", "1", str(steps)]
+        with tempfile.TemporaryFile() as log, subprocess.Popen(
+                cmd, env=env, stdout=subprocess.PIPE, stderr=log) as proc:
+            try:
+                prefix = proc.stdout.read(4)
+                values, _ = read_stream(proc.stdout, steps)
+                if len(prefix) != 4 or proc.wait(timeout=60):
+                    raise RuntimeError(f"Score check failed for {name}")
+            except BaseException:
+                proc.kill()
+                raise
+            log.seek(0)
+            lines = log.read().decode(errors="replace").splitlines()
+        values["prefix_sha256"] = hashlib.sha256(prefix).hexdigest()
+        if data and data["packed"]["scores"] != values:
+            raise ValueError(f"Scores differ for {name}")
+        stats = evidence(lines, info["packed"], mode, lookahead)
+        if name == "selected" and stats["dense_hint_bytes"]:
+            raise ValueError("Dense pack prefetch ran in the selected-only control")
+        data[name] = dict(prelaunch_resident_pages=pages, scores=values, **stats)
+        print(name, values["logits"], "scores,", stats["reader_totals"]["forecasts"], "forecasts", flush=True)
+    if before != weight_cache.identity(checker) or weight_cache.check(model) != folder:
+        raise ValueError("Model, pack or score checker changed")
+    return dict(threads=threads, steps=steps, drop_pack=drop, checker_sha256=weight_cache.sha256(checker),
+                model_sha256=[info["sha256"][s] for s in info["sources"]],
+                pack_sha256=[info["sha256"][s] for s in info["packed"]], modes=data)
 
 
 def run(args):
@@ -187,6 +254,7 @@ def main():
     p.add_argument("--steps", type=int, default=16)
     p.add_argument("--prompt", choices=PROMPTS, default="tiny")
     p.add_argument("--drop-pack", action="store_true", help="Advise eviction of verified prepared packs before each launch")
+    p.add_argument("--scores-only", action="store_true", help="Compare the full vocabulary after each singleton input")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     if sys.platform != "linux":
@@ -194,12 +262,15 @@ def main():
     args.threads, args.mask = local.cpu_options(args.model, args.threads, args.mask)
     if args.rounds < 1 or not 1 <= args.steps <= 1024 or not 1 <= args.threads <= 256 or args.out.exists():
         p.error("Choose positive rounds, 1–1024 steps, 1–256 threads and a new output file")
-    data = run(args)
+    if args.scores_only and (args.steps > 512 or args.mask):
+        p.error("Score checks support up to 512 steps. Use taskset for CPU affinity.")
+    data = score_checks(args.model, args.threads, args.steps, args.drop_pack) if args.scores_only else run(args)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("x", encoding="utf-8") as f:
         json.dump(data, f, indent=2, allow_nan=False)
         f.write("\n")
-    print(json.dumps(data["median_paired_speedup_over_packed"], indent=2))
+    if not args.scores_only:
+        print(json.dumps(data["median_paired_speedup_over_packed"], indent=2))
 
 
 if __name__ == "__main__":

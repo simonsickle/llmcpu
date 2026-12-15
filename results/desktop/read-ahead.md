@@ -42,7 +42,8 @@ Restricting guesses to previously unseen experts in the estimated top eight rais
 ## What the checks cover
 
 - The Linux test host was an AMD EPYC 9V74 VM with 16 GiB of RAM, three workers on CPUs 0, 2 and 4, context 2,048 and no GPU. It can hold the whole model. Only the prepared pack was advised away before each launch. All 192 launches reported zero resident pack pages before server start. The GGUF, device caches and storage behind the VM could remain warm.
-- The runner makes two identical uncached requests per launch and requires matching input and output hashes across modes. All 384 requests matched their respective references. They use raw completions of 16 tokens even after an end token, so they test equal work and do not grade text. An independent [full-score check](read-ahead/checks.json) matched **22,414,680 FP32 logits** in all seven weight and prediction configurations.
+- The runner makes two identical uncached requests per launch and requires matching input and output hashes across modes. All 384 requests matched their respective references. They use raw completions of 16 tokens even after an end token, so they test equal work and do not grade text. A [warm full-score check](read-ahead/checks.json) matched **22,414,680 FP32 logits** in seven weight and prediction configurations. That run issued no speculative reads.
+- A [second check with cold pack pages](read-ahead/active.json) used a one-token prefix and 16 singleton inputs. All eight modes started with zero pack pages resident and matched on all **786,480 scores**, inputs and top tokens. The next-gate reader issued 34.5 MiB of forecast hints and matched 279 of 280 guesses. The unseen-expert reader issued 91.5 MiB and matched 164 of 190. Disjoint routes from a multi-token prompt no longer train single-token history. The timings above predate this refinement to the opt-in predictor.
 - `/proc/<pid>/io` counts reads charged to the server, which includes reads outside the pack. These figures do not measure physical SSD traffic. Hint counters measure submitted ranges and can count repeated bytes. Forecast counts cover the entire process, including the warm repeat.
 - The [scheduler tests](../../tests/expert_reads.inc) cover interrupted queues, delayed callbacks, stale predictions, activation lifetime, demand priority and shutdown. Separate [routing tests](../../tests/read_router.inc) check scalar and AVX-512 scoring. A sanitizer run exercised 50,000 randomized bounded schedules per backend.
 
@@ -53,6 +54,8 @@ Close other servers using this pack before `--drop-pack`. The benchmark checks a
 ```sh
 python3 scripts/fetch_desktop.py granite-moe
 python3 scripts/prepare_weights.py granite-moe
+taskset -c 0,2,4 python3 scripts/bench_reads.py granite-moe --threads 3 \
+    --scores-only --steps 16 --drop-pack --out local-runs/granite-scores.json
 for prompt in tiny short code; do
     python3 scripts/bench_reads.py granite-moe --threads 3 --mask 0x15 \
         --steps 16 --prompt "$prompt" --rounds 8 --drop-pack \
