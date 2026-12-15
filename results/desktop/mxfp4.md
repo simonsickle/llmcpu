@@ -25,6 +25,16 @@ The [row-major kernel](../../src/desktop/mxrows_512.inc) reads pairs of 17-byte 
 
 The [packed kernel](../../src/desktop/mxfp4_512.inc) works on the separate 8×8 layout. It visits eight output rows at a time and accepts one to four independently routed inputs. The two layouts use different reductions in the original library. Always check each layout against its own stock reference.
 
+## Packing the weights on load
+
+The [AVX2 packer](../../src/desktop/dispatch.cpp) writes eight exponents together and interleaves four pairs of adjacent rows. It uses exact 16-byte payload reads for the 17-byte blocks. The original ggml packer supplied the byte-level reference. The generated layout is compatible with existing prepared files.
+
+In the [single-worker comparison](avx512/mxfp4-pack.txt), we alternated the implementation order over six trials per matrix. At width 2,880 the selected implementation (`avx2_p`) reached 40.95 GB/s on 286 KiB and 7.69 GB/s on 16,351 KiB, compared with 21.12 and 6.26 GB/s for stock. The AVX-512 insert variant (`zmm`) reached 29.69 and 7.09 GB/s. The gather variant (`zmm_g`) trailed both. Rates count original matrix bytes divided by elapsed time.
+
+The [loader callback trials](avx512/mxfp4-grain.txt) compared adding workers every 4 or 8 MiB. At 4,303 KiB, starting another thread increased the time in both 4 MiB trials. The loader now uses 8 MiB for MXFP4, keeps small tensors on the calling thread and caps the worker count at the Linux affinity mask size. These are in-memory packing tests. Total startup also depends on reading the model and allocating the destination.
+
+Run `check-kquants` to check the installed packers against stock for unaligned and multi-expert tensors. `check-kquants --bench` includes an in-memory MXFP4 timing at width 2,880. Set `LLMCPU_NO_MX_PACK=1` to force the original loader routine without changing matrix computation.
+
 ## Reproduce
 
 Follow the [Linux build instructions](../../DESKTOP.md#linux-x86-64) and use a mask that selects one logical CPU per worker on your machine. Set the binary directory to the one you built. To include native llama.cpp, build the pinned source in a separate directory.

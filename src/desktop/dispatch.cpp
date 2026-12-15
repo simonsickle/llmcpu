@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <immintrin.h>
 
 static_assert(sizeof(block_q4_0x8) == 144 && offsetof(block_q4_0x8, qs) == 16);
 static_assert(QK_K == 256 && sizeof(block_q4_Kx8) == 1152 && offsetof(block_q4_Kx8, qs) == 128);
@@ -25,9 +26,11 @@ static_assert(sizeof(block_q8_Kx4) == 1168 && offsetof(block_q8_Kx4, bsums) == 1
 static_assert(QK5_0 == 32 && sizeof(block_q5_0) == 22 && offsetof(block_q5_0, qs) == 6);
 static_assert(QK8_0 == 32 && sizeof(block_q8_0) == 34 && offsetof(block_q8_0, qs) == 2);
 static_assert(sizeof(llmcpu_row) == 16 && offsetof(llmcpu_row, input) == 0);
-static_assert(sizeof(block_mxfp4)==17 && sizeof(block_mxfp4x8)==136 && offsetof(block_mxfp4x8,qs)==8);
+static_assert(QK_MXFP4==32 && sizeof(block_mxfp4)==17 && offsetof(block_mxfp4,qs)==1);
+static_assert(sizeof(block_mxfp4x8)==136 && offsetof(block_mxfp4x8,qs)==8);
 
 extern "C" {
+void llmcpu_pack_mxfp4(int, void *, const void *, size_t, int);
 void stock_mxfp4(int, float *, size_t, const void *, const void *, int, int);
 void llmcpu_mxfp4_512(int, float *, const void *, const void *, int);
 llmcpu_route_fn llmcpu_mxfp4_route2_512, llmcpu_mxfp4_route3_512, llmcpu_mxfp4_route4_512;
@@ -83,6 +86,31 @@ void stock_q4k_batch(int, float *, size_t, const void *, const void *, int, int)
 void stock_q6k(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 void stock_q5(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 void stock_q8(int, float *, size_t, const void *, size_t, const void *, size_t, int);
+}
+
+// Eight 17-byte MXFP4 blocks become eight exponents followed by
+// the low and high 8-byte halves of all eight rows. Only read the
+// exact 16-byte payload, even in the last block of the last expert.
+extern "C" void llmcpu_pack_mxfp4(int blocks, void * dst, const void * src, size_t stride, int tiles) {
+    auto out = static_cast<unsigned char *>(dst);
+    auto in = static_cast<const unsigned char *>(src);
+    for (int t = 0; t < tiles; ++t, in += 8*stride) {
+        for (int i = 0; i < blocks; ++i, out += sizeof(block_mxfp4x8)) {
+            const auto p = in + i*sizeof(block_mxfp4);
+            uint64_t exponents = 0;
+            for (int r = 0; r < 8; ++r) exponents |= uint64_t(p[r*stride]) << (r*8);
+            std::memcpy(out, &exponents, sizeof exponents);
+            auto load = [&](int r) {
+                return _mm_loadu_si128(reinterpret_cast<const __m128i *>(p+1+r*stride));
+            };
+            for (int r = 0; r < 8; r += 4) {
+                auto even = _mm256_set_m128i(load(r+2),load(r));
+                auto odd  = _mm256_set_m128i(load(r+3),load(r+1));
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(out+8+r*8),_mm256_unpacklo_epi64(even,odd));
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(out+72+r*8),_mm256_unpackhi_epi64(even,odd));
+            }
+        }
+    }
 }
 
 // These controls are read once, before any ggml workers start. A setting

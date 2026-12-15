@@ -2,6 +2,8 @@
 // eight rows together. Either produce that layout in RAM, or map a prepared
 // copy directly as the ggml buffer. The OS can page experts in independently.
 #include "ggml-alloc.h"
+#include "ggml-cpu.h"
+#include "cpu.hpp"
 #include "ggml-backend-impl.h"
 #include "llama-mmap.h"
 #include "routes.hpp"
@@ -33,6 +35,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #endif
 
 extern "C" bool llmcpu_vnni();
@@ -40,6 +45,7 @@ extern "C" void llmcpu_record_pack(int, void *, const void *);
 extern "C" void llmcpu_split_pack(int, void *, const void *);
 extern "C" unsigned llmcpu_touch(unsigned, const void *, size_t);
 extern "C" void llmcpu_pack(int, void *, const void *, size_t, int);
+extern "C" void llmcpu_pack_mxfp4(int, void *, const void *, size_t, int);
 
 namespace {
 bool stock() {
@@ -47,20 +53,27 @@ bool stock() {
     return s && !std::strcmp(s, "1");
 }
 
-void pack_q4(ggml_tensor * t, const void * src, size_t bytes) {
-    const auto blocks = int(t->ne[0] / 256);
-    const auto stride = size_t(blocks) * 144;
+void pack_tiles(ggml_tensor * t, const void * src, size_t bytes) {
+    const auto blocks = int(t->ne[0] / ggml_blck_size(t->type));
+    const auto stride = size_t(blocks) * ggml_type_size(t->type);
+    const auto pack = t->type == GGML_TYPE_MXFP4 ? llmcpu_pack_mxfp4 : llmcpu_pack;
     const auto tiles = ggml_nrows(t) / 8;
     // Give each worker whole eight-row groups, including at expert
     // boundaries. Small tensors stay on the calling thread.
-    const int nth = int(std::min<uint64_t>({1 + bytes/(4u << 20), uint64_t(tiles),
-                          std::max(1u, std::thread::hardware_concurrency()), 8}));
+    const unsigned grain = (t->type == GGML_TYPE_MXFP4 ? 8u : 4u) << 20;
+    unsigned workers=std::max(1u,std::thread::hardware_concurrency());
+#ifdef __linux__
+    cpu_set_t mask;
+    if (!sched_getaffinity(0,sizeof mask,&mask) && CPU_COUNT(&mask)>0)
+        workers=std::min(workers,unsigned(CPU_COUNT(&mask)));
+#endif
+    const int nth = int(std::min<uint64_t>({1 + bytes/grain, uint64_t(tiles), workers, 8}));
     auto run = [&](int ith) {
         const auto begin = tiles * ith / nth;
         const auto end   = tiles * (ith+1) / nth;
         const auto off   = begin * stride * 8;
-        llmcpu_pack(blocks, static_cast<char *>(t->data) + off,
-                    static_cast<const char *>(src) + off, stride, int(end-begin));
+        pack(blocks, static_cast<char *>(t->data) + off,
+             static_cast<const char *>(src) + off, stride, int(end-begin));
     };
     std::array<std::thread, 7> pool;
     int launched = 0;
@@ -524,15 +537,22 @@ extern "C" void llmcpu_set_tensor(ggml_tensor * t, const void * data, size_t off
     auto cache = t->buffer->iface.free_buffer == unmap ? static_cast<mapping *>(t->buffer->context) : nullptr;
     if (cache && !cache->creating) return; // already resident or faulted in by the first expert use
 
-    if (t->type == GGML_TYPE_Q4_K && t->ne[0] > 0 && t->ne[0] % 256 == 0 && t->ne[1] % 8 == 0 &&
-        t->ne[0] / 256 <= INT32_MAX && ggml_nrows(t) >= 8 && ggml_nrows(t) / 8 <= INT32_MAX &&
-        ggml_is_contiguous(t)) {
-        static const bool traced = [] {
-            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr, "llmcpu Q4_K_pack AVX2\n");
-            return true;
-        }();
-        (void) traced;
-        pack_q4(t, data, bytes);
+    // In the pinned ggml build only AVX2 selects the MXFP4 8x8 layout.
+    // Keep the 4x4 layout and all partial writes on their original path.
+    static const bool mx8 = llmcpu::detect().supported() && ggml_cpu_has_avx2() &&
+                            !std::getenv("LLMCPU_NO_MX_PACK");
+    const bool mx = t->type == GGML_TYPE_MXFP4 && mx8;
+    const int block = mx ? 32 : 256;
+    if ((mx || t->type == GGML_TYPE_Q4_K) && t->ne[0] > 0 && t->ne[0] % block == 0 &&
+        t->ne[1] > 0 && t->ne[1] % 8 == 0 && t->ne[0] / block <= INT32_MAX &&
+        ggml_nrows(t) >= 8 && ggml_nrows(t) / 8 <= INT32_MAX && ggml_is_contiguous(t)) {
+        if (std::getenv("LLMCPU_TRACE")) {
+            static std::once_flag traced[2];
+            std::call_once(traced[mx], [mx] {
+                std::fprintf(stderr, "llmcpu %s_pack AVX2\n", mx ? "MXFP4" : "Q4_K");
+            });
+        }
+        pack_tiles(t, data, bytes);
     } else {
         ggml_backend_tensor_set(t, data, off, bytes);
     }

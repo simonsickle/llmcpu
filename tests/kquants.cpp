@@ -62,6 +62,7 @@ void llmcpu_screen3_pair(int, float *, const void *, const void *, int, size_t);
 void llmcpu_screen3_quad(int, float *, const void *, const void *, int, size_t);
 int llmcpu_sign_dot(int, const uint8_t *, const int8_t *);
 void llmcpu_pack(int, void *, const void *, size_t, int);
+void llmcpu_pack_mxfp4(int, void *, const void *, size_t, int);
 void llmcpu_q4k(int, float *, const void *, const void *, int);
 void llmcpu_q6k_five(int, float *, const void *, const void *, int);
 void llmcpu_q6k_eight(int, float *, const void *, const void *, int);
@@ -1921,30 +1922,32 @@ static void check_upper(bool bench) {
     std::puts("Reversible FP32 matches every high word and stock dot. Nonzero low bits reject the entire matrix.");
 }
 
-static void check_pack(int blocks, int tiles, int experts, bool bench) {
-    const size_t stride = blocks * sizeof(block_q4_K);
+static void check_pack(int blocks, int tiles, int experts, bool bench, ggml_type type = GGML_TYPE_Q4_K) {
+    const size_t stride = blocks * ggml_type_size(type);
+    const int width = int(ggml_blck_size(type)) * blocks;
+    const auto pack = type == GGML_TYPE_MXFP4 ? llmcpu_pack_mxfp4 : llmcpu_pack;
     const size_t bytes = stride * tiles * 8 * experts;
     std::vector<unsigned char> src(bytes + 3), dst(bytes + 2, 0xcd);
     randomize(src.data(), src.size());
     ggml_context * ctx = ggml_init({ggml_tensor_overhead()*2, nullptr, true});
-    auto t = ggml_new_tensor_3d(ctx, GGML_TYPE_Q4_K, 256*blocks, 8*tiles, experts);
+    auto t = ggml_new_tensor_3d(ctx, type, width, 8*tiles, experts);
     auto buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, ggml_backend_cpu_repack_buffer_type());
     auto old = [&] { ggml_backend_tensor_set(t, src.data()+3, 0, bytes); };
-    auto run = [&] { llmcpu_pack(blocks, dst.data()+1, src.data()+3, stride, tiles*experts); };
+    auto run = [&] { pack(blocks, dst.data()+1, src.data()+3, stride, tiles*experts); };
     old();
     run();
     if (dst.front() != 0xcd || dst.back() != 0xcd || std::memcmp(t->data, dst.data()+1, bytes)) {
         auto ref = static_cast<unsigned char *>(t->data);
         size_t i = 0;
         while (i < bytes && ref[i] == dst[i+1]) ++i;
-        std::fprintf(stderr, "Q4_K packing mismatch at %zu of %zu bytes\n", i, bytes);
+        std::fprintf(stderr, "%s packing mismatch at %zu of %zu bytes\n", ggml_type_name(type), i, bytes);
         std::exit(1);
     }
     if (bench) {
         const int reps = int(32*1024*1024/bytes)+1;
         double t1 = time_it(old, reps), t2 = time_it(run, reps);
-        std::printf("K=%d repack %.3f -> %.3f ms (%.2fx, %.2f GB/s)\n",
-                    blocks*256, t1, t2, t1/t2, bytes*reps/t2/1e6);
+        std::printf("%s K=%d repack %.3f -> %.3f ms (%.2fx, %.2f GB/s)\n",
+                    ggml_type_name(type), width, t1, t2, t1/t2, bytes*reps/t2/1e6);
     }
     ggml_backend_buffer_free(buf);
     ggml_free(ctx);
@@ -3152,6 +3155,13 @@ int main(int argc, char ** argv) {
         for (int experts : {1, 3, 8})
             check_pack(blocks, experts == 1 ? 1 : 7, experts, false);
     std::puts("Q4_Kx8 packing matches upstream byte for byte, including multi-expert tensors.");
+    if (ggml_cpu_has_avx2()) {
+        for (int blocks : {1, 2, 3, 7, 32, 89, 90, 91, 180})
+            for (int experts : {1, 3, 32})
+                check_pack(blocks, experts == 1 ? 1 : 7, experts, false, GGML_TYPE_MXFP4);
+        std::puts("MXFP4x8 packing matches upstream byte for byte, including multi-expert tensors.");
+        if (argc > 1) check_pack(90, 360, 4, true, GGML_TYPE_MXFP4);
+    }
     if (argc > 1) for (int blocks : {9, 12, 20}) check_pack(blocks, 256, 4, true);
 #ifdef LLMCPU_SGEMM
     llmcpu_set_verify({509,LLMCPU_VERIFY_LIMIT+1,15});
