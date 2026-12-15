@@ -12,24 +12,26 @@ import bench_rewrite as rewrite
 import local
 
 
-def run(folder, rounds, cuda):
+def run(folder, rounds, cuda, cuda_sequence=False):
     model = local.resolve_model("qwen4")
     case, prompt, expected = next(rewrite.wide_tasks())
     question, document = prompt.split("\n\n", 1)
     messages = local.user_turn([], question, document)
     threads, mask = local.cpu_options(model, None, None)
+    proposals = {"lookup", "cuda"} if cuda_sequence else {"lookup"}
+    cuda = cuda or cuda_sequence
 
     def launch(engine):
         cpu = engine != "cuda"
         # The document lookup path keeps only the final prefix state.
         # Use that same rollback policy on both direct controls.
         flags = ["-lv", "4"]
-        if engine != "lookup":
+        if engine not in proposals:
             flags += ["--ctx-checkpoints", "0"]
         return local.running(model, "cpu" if cpu else "cuda", threads if cpu else 8, 4096,
                              mask=mask if cpu else None, tuned_ops=cpu, prefix_dir=folder,
-                             draft="extrapolate" if engine == "lookup" else None,
-                             draft_tokens=511, record_ids=cpu, extra=flags)
+                             draft="extrapolate" if engine in proposals else None,
+                             draft_tokens=511, record_ids=cpu or cuda_sequence, extra=flags)
 
     def warm(client):
         result = local.chat(client, local.user_turn([], bench.QUESTION), 512,
@@ -52,9 +54,9 @@ def run(folder, rounds, cuda):
             raise ValueError("Unexpected cached tokens in fresh run")
         if not rewrite.check_lines(reply, expected):
             raise ValueError(f"Incorrect {engine} edit in trial {trial}")
-        if engine == "lookup" and not timing.get("draft_n_accepted"):
+        if engine in proposals and not timing.get("draft_n_accepted"):
             raise ValueError("No verified proposals were used")
-        if engine != "lookup" and timing.get("draft_n"):
+        if engine not in proposals and timing.get("draft_n"):
             raise ValueError("Unexpected proposals in direct control")
         print(f"{engine} {trial} reused {cached} tokens, {elapsed:.3f}s including restore, "
               f"{timing['predicted_per_second']:.2f} tok/s", flush=True)
@@ -88,29 +90,34 @@ def run(folder, rounds, cuda):
                             reference["inputs"], reference["text"], reference["finish"]):
                         raise ValueError("Mismatched input length, answer or finish reason")
                     rows.append(row)
-    cpu = [r for r in rows if r["engine"] == "lookup"]
-    rewrite.capture_widths(cpu, clients["lookup"].evidence, warmup["lookup"])
-    trace = bench.delivered(dict(trials=cpu), clients["lookup"].evidence, warmup["lookup"])
-    bench.evidence("cpu-extrapolate", trace)
-    evidence = dict(lookup=trace, direct=direct_trace)
-    if cuda:
-        bench.evidence("cuda", clients["cuda"].evidence)
-        evidence["cuda"] = clients["cuda"].evidence
-    if any(r["output_sha256"] != reference["output_sha256"] for r in cpu):
-        raise ValueError("CPU proposal or checkpoint changed delivered tokens")
+    evidence = dict(direct=direct_trace)
+    for engine in engines:
+        trace = clients[engine].evidence
+        if engine in proposals:
+            measured = [r for r in rows if r["engine"] == engine]
+            rewrite.capture_widths(measured, trace, warmup[engine])
+            trace = bench.delivered(dict(trials=measured), trace, warmup[engine])
+            if any(r["output_sha256"] != reference["output_sha256"] for r in measured):
+                raise ValueError(f"{engine} proposal or checkpoint changed delivered tokens")
+        bench.evidence("cpu-extrapolate" if engine == "lookup" else "cuda", trace)
+        if engine == "cuda" and ("llmcpu sequence drafter" in trace) != cuda_sequence:
+            raise ValueError("CUDA planner does not match the requested control")
+        evidence[engine] = trace
     for engine in engines:
         for reuse in (False, True):
             times = [r["elapsed_s"] for r in rows if r["engine"] == engine and r["reuse"] == reuse]
             print(f"{engine} reuse={reuse} median {statistics.median(times):.3f}s")
     return dict(model=model.name, settings={k: v.settings for k, v in clients.items()},
                 preparation=prepared, reference=reference, trials=rows, evidence=evidence,
-                control_settings=control.settings, rounds=rounds)
+                control_settings=control.settings, rounds=rounds, cuda_sequence=cuda_sequence)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=2)
-    parser.add_argument("--cuda", action="store_true", help="Also time ordinary CUDA on the same prompts")
+    device = parser.add_mutually_exclusive_group()
+    device.add_argument("--cuda", action="store_true", help="Also time ordinary CUDA on the same prompts")
+    device.add_argument("--cuda-sequence", action="store_true", help="Use the same proposal method on CUDA and CPU")
     parser.add_argument("--out", type=Path, default=local.ROOT / "local-runs" /
                         time.strftime("document-edit-%Y%m%d-%H%M%S.json"))
     args = parser.parse_args()
@@ -118,7 +125,7 @@ if __name__ == "__main__":
         parser.error("Use positive rounds and a new output path.")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix="edit-") as tmp:
-        result = run(tmp, args.rounds, args.cuda)
+        result = run(tmp, args.rounds, args.cuda, args.cuda_sequence)
     with args.out.open("x", encoding="utf-8") as output:
         json.dump(result, output, indent=2)
         output.write("\n")

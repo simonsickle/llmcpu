@@ -33,6 +33,14 @@ PACKAGES = {
         "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf":
             "70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7",
     }),
+    "qwen4-q8": (*QWEN, {
+        "Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf":
+            "b03df4acf9c15005f646f0fe5800e08f6612d8e91542037c5efec740752afe97",
+        "Qwen4-35B-A3B-Q8_0-00002-of-00003.gguf":
+            "3c4409015f3c39342f41797094ba5d0789c4001c8cf5ad0162292f9737146ff7",
+        "Qwen4-35B-A3B-Q8_0-00003-of-00003.gguf":
+            "1711040e2f336c3772a028c25efd184327278ee07461ae4f2e913da883f15a8d",
+    }),
     "qwen4-mtp": (*QWEN, {
         "mtp-Qwen4-35B-A3B-Q4_0.gguf":
             "a0ffbc982c16e9a51d47a1cd71259ee1aef68bcf37f1435b1d6df23949e2ae57",

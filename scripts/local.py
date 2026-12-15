@@ -345,7 +345,7 @@ def default_proposals(model, kind):
 def document_draft_supported(model, backend, draft):
     # Extrapolation rebuilds its lookup table from the full prompt, including
     # the restored prefix. A neural head would also need its own KV state.
-    return draft is None or (backend == "cpu" and model.name == MODELS["qwen4"]
+    return draft is None or (backend in ("cpu", "cuda") and model.name == MODELS["qwen4"]
                              and draft == "extrapolate")
 
 
@@ -750,7 +750,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     if prefix_dir is not None:
         if server or bench or not document_draft_supported(model, backend, draft):
             raise ValueError("Document checkpoints require bundled chat. "
-                             "The only supported draft is --draft extrapolate on Qwen4 CPU.")
+                             "The only supported draft is --draft extrapolate on Qwen4 CPU or CUDA.")
         client.prefix_dir = Path(prefix_dir).resolve()
         client.prefix_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         cmd += ["--slot-save-path", str(client.prefix_dir) + os.sep]
@@ -1176,7 +1176,7 @@ def main():
     if args.cache_document and (not document or args.server or args.bench or
                                 not document_draft_supported(model, args.backend, args.draft)):
         p.error("--cache-document needs a nonempty --context-file and bundled chat. "
-                "The only supported draft is --draft extrapolate on Qwen4 CPU.")
+                "The only supported draft is --draft extrapolate on Qwen4 CPU or CUDA.")
     if args.keep_models and (args.backend != "cpu" or args.prompt is not None or args.server or
                              args.draft in HEAD_DRAFTS or args.answer_only):
         p.error("--keep-models is for interactive CPU chat with the bundled server and no model-specific draft.")

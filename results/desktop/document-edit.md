@@ -24,3 +24,20 @@ Reproduce from the repository root after building and preparing the weights. The
 ```powershell
 .\.venv-win\Scripts\python.exe scripts\bench_document_edit.py --cuda --rounds 4
 ```
+
+## What if the GPU makes the same guesses?
+
+The [matched rerun](document-edit-matched.json) used the same 511-token planner, identical prompt and the same checkpoint policy on both devices. The RTX 4090 finished first in all eight pairs, including every restored edit. All 16 completions matched the separate direct CPU control on every one of the 689 generated token IDs. Both devices checked groups of 32, 512 and 143 positions and accepted 684 out of 684 proposed tokens. The bundled server loaded the matching b13171 CUDA plugin and offloaded 41 of 41 layers.
+
+| Device and mode | First output s | Longest pause s | Complete s | Range s |
+|---|---:|---:|---:|---:|
+| CPU, fresh | 3.817 | 2.903 | 8.023 | 7.609–9.162 |
+| CPU, restored | 0.527 | 2.857 | 4.719 | 4.648–4.884 |
+| RTX 4090, fresh | 0.311 | 0.142 | 0.586 | 0.559–0.817 |
+| RTX 4090, restored | 0.241 | 0.140 | 0.565 | 0.483–0.701 |
+
+These are medians of four requests per row, with the same alternating order and timing boundaries as above. Saving the prefix once took 6.801 s on CPU and 0.555 s on CUDA. Both checkpoints were 134.5 MiB. The separate direct CPU control took 44.025 s fresh. The large speedup on this edit comes from predicting a near-copy of the input and checking it in batches. The GPU benefits from the same method.
+
+```powershell
+.\.venv-win\Scripts\python.exe scripts\bench_document_edit.py --cuda-sequence --rounds 4
+```

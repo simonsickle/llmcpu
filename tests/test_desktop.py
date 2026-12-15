@@ -3723,7 +3723,7 @@ class Documents(unittest.TestCase):
     def prepare(self, text="source text"):
         return local.prepare_document(self.client, self.model, text, display=False)
 
-    def test_document_drafts_require_qwen4_cpu_extrapolation(self):
+    def test_document_drafts_require_bundled_qwen4_extrapolation(self):
         for name, filename in local.MODELS.items():
             for backend in ("cpu", "cuda", "stock"):
                 model = Path(filename)
@@ -3731,16 +3731,16 @@ class Documents(unittest.TestCase):
                 for draft in (*local.LOOKUP_DRAFTS, *local.HEAD_DRAFTS):
                     with self.subTest(model=name, backend=backend, draft=draft):
                         self.assertEqual(local.document_draft_supported(model, backend, draft),
-                                         (name, backend, draft) == ("qwen4", "cpu", "extrapolate"))
+                                         name == "qwen4" and backend in ("cpu", "cuda") and draft == "extrapolate")
 
     def test_document_restores_only_matching_draft_settings(self):
         model = self.folder / local.MODELS["qwen4"]
         for shard in cache.shards(model):
             shard.touch()
 
-        def restored(count, replay=31):
+        def restored(count, replay=31, backend="cpu"):
             with patch.dict(os.environ, {"LLMCPU_EDIT_REPLAY": str(replay)}), \
-                    local.running(model, "cpu", 8, 4096, prefix_dir=self.folder,
+                    local.running(model, backend, 8, 4096, prefix_dir=self.folder,
                                   draft="extrapolate" if count else None, draft_tokens=count or 2) as client:
                 client.json = self.route
                 return local.prepare_document(client, model, "source text", display=False)["restored"]
@@ -3765,6 +3765,13 @@ class Documents(unittest.TestCase):
             self.assertFalse(restored(255, replay=63))
             self.assertTrue(restored(255, replay=63))
             self.assertTrue(restored(None))
+            with patch.object(local, "cuda_verifier", return_value=Path(__file__)):
+                self.assertFalse(restored(511, backend="cuda"))
+                command = process.call_args.args[0]
+                self.assertEqual(command[command.index("--device")+1], "CUDA0")
+                self.assertEqual(command[command.index("-ngl")+1], "all")
+                self.assertTrue(restored(511, backend="cuda"))
+                self.assertTrue(restored(511))
 
     def test_prefix_only_and_invalidation(self):
         self.assertFalse(self.prepare()["restored"])
