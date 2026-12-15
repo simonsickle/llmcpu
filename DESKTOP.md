@@ -442,6 +442,12 @@ Use [bench_avx512.py](scripts/bench_avx512.py) with a local Q4_K_M model to comp
 python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --threads 4 --include-avx2 --out local-runs/kernels.json
 ```
 
+To compare a GPU on the same host, supply a separate b13171 CUDA build with CUDA graphs enabled. The optional control checks that CUDA0 holds every repeating layer and the output layer. It requires evidence of CUDA graph execution in both workloads during a separate preflight. The timed runs use the same GGUF, context options, warmups, thread count and token counts. CPU logit equality is checked separately. The CUDA result measures throughput only. A CPU-only binary fails the CUDA preflight. Actual CUDA performance requires a run on GPU hardware.
+
+```sh
+python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --cuda-dir /path/to/b13171-cuda/bin --threads 4 --prompt 128 --generate 32 --repeats 3 --out local-runs/cpu-cuda.json
+```
+
 ## What the assembly changes
 
 - [The 512-bit path](src/desktop/kquants_vl.S) reads all eight Q4_K rows with one 64-byte load. It packs two independent tokens into each ZMM accumulator. The prompt kernel applies scales every 64 terms. The single-token and routed kernels keep integer sums for all 256 terms first. The Q6_K dot combines two groups of 32 in integers before restoring the original eight FP32 lanes. All use the existing weight layouts.

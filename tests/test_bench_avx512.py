@@ -16,6 +16,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_avx512 as bench
 
 
+CUDA_LOG = """llama-bench: benchmark 1/2: starting
+llama_prepare_model_devices: using device CUDA0 (NVIDIA Test GPU) (private:00) - 4096 MiB free
+load_tensors: layer   0 assigned to device CUDA0, is_swa = 0
+load_tensors: layer   1 assigned to device CUDA0, is_swa = 0
+load_tensors: offloaded 2/2 layers to GPU
+load_tensors:        CUDA0 model buffer size =   456.70 MiB
+sched_reserve:      CUDA0 compute buffer size =    64.00 MiB
+llama-bench: benchmark 1/2: warmup prompt run
+llama-bench: benchmark 1/2: prompt run 1/2
+ggml_backend_cuda_graph_compute: CUDA graph warmup complete
+llama-bench: benchmark 1/2: prompt run 2/2
+llama-bench: benchmark 2/2: starting
+sched_reserve:      CUDA0 compute buffer size =    32.00 MiB
+llama-bench: benchmark 2/2: warmup generation run
+llama-bench: benchmark 2/2: generation run 1/2
+CUDA Graph id 2 reused
+llama-bench: benchmark 2/2: generation run 2/2
+"""
+
+
 # Each mock still runs in a fresh process, with the real env, pipes and arguments.
 TOOL = r'''
 import json, os, struct, sys
@@ -41,7 +61,7 @@ elif folder == "cpu":
     mode = "stock" if env["LLMCPU_STOCK"] == "1" else env["LLMCPU_AVX512"]
 else:
     mode = folder
-if mode not in ("native","avx2"):
+if mode not in ("native","avx2","cuda"):
     print("llmcpu mapped /private/model.gguf", file=sys.stderr)
     print("llmcpu Q4_K " + ("stock" if mode in ("stock","base") else "AVX-VNNI"), file=sys.stderr)
 if mode == "1":
@@ -55,14 +75,31 @@ if tool == "check-desktop-logits":
 else:
     assert tool == "llama-bench" and "--no-warmup" not in args
     assert opt("-C") == "0x15" and opt("--cpu-strict") == "1"
-    assert opt("-o") == "jsonl" and opt("-ngl") == "0"
+    cuda = mode == "cuda"
+    assert opt("-o") == "jsonl" and opt("-ngl") == ("999" if cuda else "0")
+    audit = cuda and "--progress" in args
+    if cuda:
+        assert opt("--device") == "CUDA0" and "--verbose" in args and "LLMCPU_STOCK" not in env
+        assert env.get("GGML_CUDA_GRAPH_DEBUG") == ("1" if audit else None)
+        if audit:
+            assert opt("-r") == "2"
+        for line in CUDA_LOG.splitlines():
+            if audit or line.startswith(("llama_prepare_", "load_tensors:", "sched_reserve:")):
+                print(line, file=sys.stderr)
+    context = dict(n_batch=2048, n_ubatch=512, type_k="f16", type_v="f16", poll=50, embeddings=False,
+                   flash_attn=-1, fit_target=0, fit_min_ctx=0, devices="CUDA0" if cuda else "auto",
+                   no_op_offload=0, n_cpu_moe=0, main_gpu=0, no_kv_offload=False, no_host=False,
+                   split_mode="layer", load_mode="auto", lazy_mode="auto", repack=True,
+                   gpu_info="NVIDIA Test GPU" if cuda else "", tensor_buft_overrides="none")
+    if cuda and not audit and "BAD_CONTEXT" in env:
+        context["type_k"] = "q8_0"
     for p, n in [(int(opt("-p")), 0), (0, int(opt("-n")))]:
-        t = {"stock":4, "avx2":2, "256":2, "1":1, "base":5, "native":3}[mode]
-        print(json.dumps(dict(model_filename=opt("-m"), n_prompt=p, n_gen=n, n_depth=0,
-                              n_gpu_layers=0, n_threads=int(opt("-t")), backends="CPU",
+        t = {"stock":4, "avx2":2, "256":2, "1":1, "base":5, "native":3, "cuda":9 if audit else 0.5}[mode]
+        print(json.dumps(dict(**context, model_filename=opt("-m"), n_prompt=p, n_gen=n, n_depth=0,
+                              n_gpu_layers=int(opt("-ngl")), n_threads=int(opt("-t")), backends="CUDA" if cuda else "CPU",
                               cpu_mask=opt("-C"), cpu_strict=opt("--cpu-strict") == "1",
-                              samples_ns=[0 if "BAD_SAMPLE" in env else t * 1000] * int(opt("-r")))))
-'''
+                              samples_ns=[0 if "BAD_SAMPLE" in env else int(t * 1000)] * int(opt("-r")))))
+'''.replace("CUDA_LOG", repr(CUDA_LOG))
 
 
 class Benchmark(unittest.TestCase):
@@ -74,7 +111,7 @@ class Benchmark(unittest.TestCase):
         self.model.write_bytes(b"first")
         (self.root / "secret-00002-of-00002.gguf").write_bytes(b"last")
         self.out = self.root / "results" / "trial.json"
-        for directory in ("cpu", "base", "native"):
+        for directory in ("cpu", "base", "native", "cuda"):
             folder = self.root / directory
             folder.mkdir()
             for tool in ("check-kquants", "check-desktop-logits", "llama-bench"):
@@ -116,6 +153,33 @@ class Benchmark(unittest.TestCase):
                 self.invoke()
             measure.assert_not_called()
         self.assertFalse(self.out.exists())
+
+    def test_cuda_timing_only(self):
+        self.invoke("--cuda-dir", str(self.root/"cuda"), "--rounds", "1")
+        report = json.loads(self.out.read_text())
+        self.assertNotIn("private", json.dumps(report))
+        self.assertEqual(report["parity"]["matching"], ["stock", "vnni256", "avx512"])
+        self.assertEqual(report["timing_only"], ["cuda"])
+        self.assertEqual(report["cuda"]["offloaded_layers"], 2)
+        self.assertEqual(report["cuda"]["graph_preflight"]["generation"], "CUDA Graph id 2 reused")
+        self.assertEqual(report["rounds_ns"][0]["cuda"]["decode"], [500])
+        self.assertEqual(report["prompt"]["median_paired_avx512_over"]["cuda"], .5)
+
+    def test_cuda_reject_different_context(self):
+        with patch.dict(os.environ, BAD_CONTEXT="1"), self.assertRaisesRegex(ValueError, "workload"):
+            self.invoke("--cuda-dir", str(self.root/"cuda"), "--rounds", "1")
+        self.assertFalse(self.out.exists())
+
+    def test_cuda_reject_fallback_ambiguous_and_missing_evidence(self):
+        for old, new in [("offloaded 2/2", "offloaded 1/2"), ("assigned to device CUDA0", "assigned to device CPU"),
+                         ("CUDA0 model", "CPU model"), ("CUDA0 compute", "CPU compute"),
+                         ("using device CUDA0", "using device CUDA1"), ("warmup generation run", ""),
+                         ("CUDA graph warmup complete", ""), ("CUDA Graph id 2 reused", ""),
+                         ("2/2: starting", ""), ("load_tensors:", CUDA_LOG+"load_tensors:"),
+                         ("load_tensors:", "cannot be used with preferred buffer type CUDA0, using CPU instead\nload_tensors:")]:
+            log = CUDA_LOG.replace(old, new, 1)
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                bench.cuda_evidence(log.encode(), True)
 
     def test_include_avx2(self):
         self.invoke("--include-avx2", "--rounds", "1")

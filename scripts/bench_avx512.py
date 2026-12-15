@@ -1,8 +1,9 @@
-"""Check all 456 logit vectors, then time CPU-only prompt and decode throughput.
+"""Check all 456 CPU logit vectors, then time prompt and decode throughput.
 
 llama-bench feeds synthetic IDs. Each invocation warms up both workloads before
 timing. Median rates within a round are paired across builds in the same round.
-Only llmcpu builds participate in the separate full-vocabulary equality check.
+Only llmcpu CPU builds participate in the full-vocabulary equality check.
+Optional CUDA timing requires b13171 with CUDA graphs and full layer offload.
 """
 import argparse
 import json
@@ -24,6 +25,12 @@ EXE = ".exe" if os.name == "nt" else ""
 # encoding here. Its trace alone does not establish a full-width kernel ran.
 KERNEL = re.compile(r"llmcpu [a-zA-Z0-9_ -]+ (stock|AVX2-FMA|AVX-VNNI|AVX-512 VNNI)\b")
 VL = "llmcpu VNNI encoding AVX-512VL"
+TIMING_ONLY = ("native", "cuda")
+# Validate b13171's context defaults on both sides of a CPU/CUDA comparison.
+CONTEXT = dict(n_batch=2048, n_ubatch=512, type_k="f16", type_v="f16", flash_attn=-1,
+               poll=50, embeddings=False, n_cpu_moe=0, main_gpu=0, split_mode="layer",
+               tensor_buft_overrides="none", fit_target=0, fit_min_ctx=0, no_kv_offload=False,
+               no_op_offload=0, no_host=False, load_mode="auto", lazy_mode="auto", repack=True)
 
 
 def parse_mask(text):
@@ -39,7 +46,7 @@ def parse_mask(text):
 def environment(mode):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LLMCPU_", "GGML_CPU_TILED_MM"))}
     env["LLMCPU_TRACE"] = "1"
-    if mode != "native":
+    if mode not in TIMING_ONLY:
         env["LLMCPU_STOCK"] = "1" if mode == "stock" else "0"
     if mode == "avx2":
         env["LLMCPU_VNNI"] = "0"
@@ -83,31 +90,86 @@ def check_logits(binary, mode, model, threads):
         return values, evidence(mode, log.read())
 
 
-def measure(binary, mode, args):
-    cmd = [binary, "-m", args.model, "-t", str(args.threads), "-ngl", "0", "-o", "jsonl",
-           "-r", str(args.repeats), "-p", str(args.prompt), "-n", str(args.generate)]
+def cuda_evidence(stderr, audit):
+    log = stderr.decode(errors="replace").replace("\r\n", "\n")
+    devices = re.findall(r"^llama_prepare_model_devices: using device (.*)$", log, re.M)
+    gpu = re.fullmatch(r"CUDA0 \(([\w .()+-]+)\) \([^)]+\) - \d+ MiB free", devices[0]) if len(devices) == 1 else None
+    counts = re.findall(r"^load_tensors: offloaded (\d+)/(\d+) layers to GPU$", log, re.M)
+    assigned = re.findall(r"^load_tensors: layer +(\d+) assigned to device (\w+), is_swa = [01]$", log, re.M)
+    layers = len(assigned)
+    if (not gpu or not 2 <= layers <= 999 or counts != [(str(layers), str(layers))] or
+            "cannot be used with preferred buffer type CUDA0," in log or "MoE cache size =" in log or
+            assigned != [(str(i), "CUDA0") for i in range(layers)]):
+        raise ValueError("Expected every repeating and output layer on CUDA0")
+    for kind, minimum in (("model", 1), ("compute", 2)):
+        sizes = re.findall(rf"^\w+: +CUDA0 {kind} buffer size = +(\d+\.\d+) MiB$", log, re.M)
+        if sum(float(s) > 0 for s in sizes) < minimum:
+            raise ValueError(f"Missing CUDA0 {kind} buffers")
+    proof = dict(device="CUDA0", gpu=gpu[1], offloaded_layers=layers)
+    if audit:
+        # The graph debug callback can log every token. Never time it.
+        sections = log.split("llama-bench: benchmark 2/2: starting\n")
+        if len(sections) != 2:
+            raise ValueError("Missing or ambiguous CUDA preflight workloads")
+        marker = r"^(?:ggml_backend_cuda_graph_compute: CUDA graph warmup complete|CUDA Graph id [1-9]\d* reused)$"
+        proof["graph_preflight"] = {}
+        for i, kind in enumerate(("prompt", "generation"), 1):
+            prefix = f"llama-bench: benchmark {i}/2: "
+            before, _, runs = sections[i-1].partition(prefix + f"{kind} run 1/2\n")
+            match = re.search(marker, runs, re.M)
+            if prefix + f"warmup {kind} run\n" not in before or not match:
+                raise ValueError(f"Missing CUDA graph execution during {kind} preflight")
+            proof["graph_preflight"][kind] = match[0]
+    return proof
+
+
+def measure(binary, mode, args, verified_cuda=None):
+    cuda = mode == "cuda"
+    compare_cuda = bool(getattr(args, "cuda_dir", None))
+    audit = cuda and verified_cuda is None
+    repeats = 2 if audit else args.repeats
+    env = environment(mode)
+    cmd = [binary, "-m", args.model, "-t", str(args.threads), "-ngl", "999" if cuda else "0", "-o", "jsonl",
+           "-r", str(repeats), "-p", str(args.prompt), "-n", str(args.generate)]
+    if compare_cuda:
+        env = {k: v for k, v in env.items() if not k.startswith("GGML_")}
+        cmd.append("--verbose")
+    if cuda:
+        cmd += ["--device", "CUDA0"]
+        if audit:
+            cmd.append("--progress")
+            env["GGML_CUDA_GRAPH_DEBUG"] = "1"
     if args.mask:
         cmd += ["-C", hex(args.mask), "--cpu-strict", "1"]
-    run = subprocess.run(cmd, env=environment(mode), capture_output=True, check=True)
+    run = subprocess.run(cmd, env=env, capture_output=True, check=True)
     if args.mask and b"failed to set affinity mask" in run.stderr:
         raise ValueError("llama-bench could not apply the selected CPU mask")
-    evidence(mode, run.stderr)
+    if cuda:
+        proof = cuda_evidence(run.stderr, audit)
+        if not audit and any(verified_cuda[k] != v for k, v in proof.items()):
+            raise ValueError("CUDA device or layer count changed after preflight")
+    else:
+        evidence(mode, run.stderr)
     rows = [json.loads(line) for line in run.stdout.splitlines()]
     if len(rows) != 2:
         raise ValueError("Expected exactly one prompt and one generation result")
     result = {}
     for name, row, p, n in (("prompt", rows[0], args.prompt, 0), ("decode", rows[1], 0, args.generate)):
-        expected = dict(n_prompt=p, n_gen=n, n_depth=0, n_gpu_layers=0, n_threads=args.threads,
-                        cpu_mask=hex(args.mask), cpu_strict=bool(args.mask), backends="CPU",
+        expected = dict(n_prompt=p, n_gen=n, n_depth=0, n_gpu_layers=999 if cuda else 0, n_threads=args.threads,
+                        cpu_mask=hex(args.mask), cpu_strict=bool(args.mask), backends="CUDA" if cuda else "CPU",
                         model_filename=str(args.model))
+        if compare_cuda:
+            expected.update(CONTEXT, devices="CUDA0" if cuda else "auto")
+        if cuda and proof["gpu"] not in str(row.get("gpu_info", "")).split(", "):
+            raise ValueError("CUDA0 missing from the reported GPU list")
         if any(row.get(k) != v for k, v in expected.items()):
             raise ValueError(f"Wrong model, CPU settings or workload for {mode} {name}")
         samples = row.get("samples_ns")
-        if (not isinstance(samples, list) or len(samples) != args.repeats or
+        if (not isinstance(samples, list) or len(samples) != repeats or
                 not all(type(t) is int and t > 0 for t in samples)):
             raise ValueError(f"Invalid {mode} {name} timing samples")
         result[name] = samples
-    return result
+    return proof if audit else result
 
 
 def summarize(rounds, workload, tokens):
@@ -132,13 +194,16 @@ def benchmark(args):
         modes["base"] = args.base_dir
     if args.native_dir:
         modes["native"] = args.native_dir
+    if args.cuda_dir:
+        modes["cuda"] = args.cuda_dir
     probe = args.bin_dir / ("check-kquants" + EXE)
     # A concurrent rebuild must not silently mix two versions in one report.
     tools = {"probe": probe}
-    for label, folder in (("current", args.bin_dir), ("base", args.base_dir), ("native", args.native_dir)):
+    for label, folder in (("current", args.bin_dir), ("base", args.base_dir), ("native", args.native_dir),
+                          ("cuda", args.cuda_dir)):
         if folder:
             tools[label + "_bench"] = folder / ("llama-bench" + EXE)
-            if label != "native":
+            if label not in TIMING_ONLY:
                 tools[label + "_checker"] = folder / ("check-desktop-logits" + EXE)
     identities = {p: weight_cache.identity(p) for p in tools.values()}
     env = environment("avx2" if args.only_avx2 else "avx512")
@@ -155,7 +220,7 @@ def benchmark(args):
 
     traces = {}
     for mode, folder in modes.items():
-        if mode == "native":
+        if mode in TIMING_ONLY:
             continue
         values, traces[mode] = check_logits(folder / ("check-desktop-logits" + EXE), mode,
                                              args.model, args.threads)
@@ -165,11 +230,15 @@ def benchmark(args):
             raise ValueError(f"{mode} inputs, top IDs or logits differ from stock")
         print(f"{mode} checked {values['logits']:,} logits", file=sys.stderr, flush=True)
 
+    cuda = measure(tools["cuda_bench"], "cuda", args) if args.cuda_dir else None
+    settings = dict(gpu_layers=0)
+    if cuda:
+        settings = dict(cpu_gpu_layers=0, context=CONTEXT, cuda=dict(**cuda, requested_gpu_layers=999))
     order = list(modes)
     rounds = []
     for i in range(args.rounds or len(order)):
         print(f"Round {i+1}  {' '.join(order)}", file=sys.stderr, flush=True)
-        rounds.append({k: measure(modes[k] / ("llama-bench" + EXE), k, args) for k in order})
+        rounds.append({k: measure(modes[k] / ("llama-bench" + EXE), k, args, cuda) for k in order})
         order = order[1:] + order[:1]
     if weight_cache.sources(args.model) != sources:
         raise ValueError("The model changed during benchmarking")
@@ -177,10 +246,10 @@ def benchmark(args):
         raise ValueError("The executables changed during benchmarking")
     return dict(shards=shards, binaries_sha256=binaries, features=features, threads=args.threads,
                 benchmark_mask=hex(args.mask),
-                gpu_layers=0, warmup=True, prompt_tokens=args.prompt, decode_tokens=args.generate,
+                **settings, warmup=True, prompt_tokens=args.prompt, decode_tokens=args.generate,
                 repeats=args.repeats, parity=dict(chunks=CHUNKS, matching=list(traces), evidence=traces,
                                                  **reference),
-                timing_only=["native"] if args.native_dir else [],
+                timing_only=[name for name in TIMING_ONLY if name in modes],
                 prompt=summarize(rounds, "prompt", args.prompt),
                 decode=summarize(rounds, "decode", args.generate), rounds_ns=rounds)
 
@@ -191,6 +260,7 @@ def main():
     p.add_argument("--bin-dir", type=Path, default=ROOT / "build" / ("desktop" if EXE else "linux") / "bin")
     p.add_argument("--base-dir", type=Path, help="Pre-change llmcpu binaries for parity and timing")
     p.add_argument("--native-dir", type=Path, help="Upstream native llama-bench, timing only")
+    p.add_argument("--cuda-dir", type=Path, help="b13171 CUDA llama-bench directory, timing only on CUDA0")
     isa = p.add_mutually_exclusive_group()
     isa.add_argument("--include-avx2", action="store_true", help="Also test Q4_K AVX2 with VNNI disabled")
     isa.add_argument("--only-avx2", action="store_true", help="Compare Q4_K AVX2 with stock, skipping VNNI modes")
