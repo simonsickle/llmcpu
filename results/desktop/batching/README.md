@@ -11,6 +11,8 @@ These are the [guarded runtime results](batch44/README.md). The rates are separa
 
 **Interactive requests wait longer.** On Granite, median time from submission to finish rose from 237 to 717 ms. On Qwen it rose from 392 to 991 ms. Later jobs can begin sooner because they no longer have to wait behind every earlier prompt. The benchmark measures a queue with pending work. A single user waiting for a reply benefits from the single-slot client.
 
+For a separate [whole-command test](commands/README.md), we enabled natural stopping and included startup and shutdown. Four slots finished 1.33× as fast as one on Qwen3 0.6B. The short Granite queue broke even.
+
 ## Why keep the rows ordered?
 
 Ordinary parallel batching can change floating-point reductions even when all requests are greedy. On Granite, the original multi-slot scheduler in the same executable changed between 9 and 33 delivered IDs in every timing round. On Qwen it kept all the short answers and beat ordered batching in five of eight rounds. However, its scores changed on 14 rows in the Qwen boundary check. Some later scores can differ simply because earlier decisions changed. The [score report](batch44/README.md#ordinary-parallel-batching) counts differences while histories were still identical separately.
