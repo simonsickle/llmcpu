@@ -6,6 +6,8 @@ The [two-token replay](mxfp4-tickets/routes/README.md) checks whether grouping p
 
 The [full-model replay](mxfp4-tickets/model/README.md) uses the known input history and checks the prompt and all 64 continuation vectors independently. Each worker selected the new schedule only for ordered verification pairs, leaving prompt dispatch intact. All four schedules reproduced the single-token scores. The inputs in this replay are supplied in advance, so it measures no proposal acceptance rate.
 
+In [six additional controls](mxfp4-tickets/orders/README.md), selecting the ordered FP32 path alone restored every singleton score on this history. The GGUF's only FP32 matrix weights are its 24 routers. The general verification setting still preserves all four operation families.
+
 ## Original GGUF layout
 
 With `--weights mapped` the runtime reads the tensors directly from the file. The [raw timing samples and score hashes](avx512/gpt-oss-20b-strips.json) cover four rotations on Linux with three workers pinned to logical CPUs 0, 2 and 4 on an AMD EPYC 9V74 VM. The VM exposes five logical CPUs, a four-CPU quota and 16 GiB of memory. The host supports AVX-512 VNNI and lacks AVX-VNNI. All builds use [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa).
