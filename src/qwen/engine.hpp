@@ -1,6 +1,7 @@
 #pragma once
 #include "weights.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #ifdef QW_AVX2
 #include "compat_avx2.hpp"
@@ -82,7 +83,7 @@ struct Engine {
     vector<Layer> layer;
     Matrix classifier;
     vector<float> sine,cosine,x,norm,qkv,attn,tmp,gu,hidden,logits;
-    vector<uint32_t> pairs;
+    std::unique_ptr<uint32_t[],decltype(&std::free)> pairs{nullptr,&std::free};
     size_t body_bytes=0;
     Profile profile;
     bool timing=false, draft, interleaved, prompt=false;
@@ -102,7 +103,7 @@ struct Engine {
     }
     void prepare(const float *v,int width,int n) {
         if (draft) draft_prepare(v,width,n,draft_input.input,draft_input.correction,draft_input.scales);
-        else interleave(v,width,n,pairs.data(),prompt?prompt_lanes:lanes);
+        else interleave(v,width,n,pairs.get(),prompt?prompt_lanes:lanes);
     }
 
     Engine(const char *path,int ctx,int streams_,bool compress,bool huge=true,bool is_draft=false,
@@ -182,11 +183,17 @@ struct Engine {
         x.resize(d*max_batch); norm.resize(x.size()); attn.resize(x.size()); tmp.resize(x.size());
         gu.resize(2*h*max_batch); hidden.resize(h*max_batch);
         qkv.resize((d+2*kv)*max_batch); logits.resize(vocab*(draft?1:max_batch));
-#ifdef QW_AVX2
-        pairs.resize(std::max(h,d)*max_batch);
-#else
-        pairs.resize(std::max(h,d)*max_batch/2);
+        if (!draft) {
+            // Each row pair reuses the same activation cache lines. Start on a
+            // 64-byte boundary so no vector crosses into the next line.
+            size_t words=size_t(std::max(h,d))*max_batch;
+#ifndef QW_AVX2
+            words/=2; // Native BF16 packs two elements per word.
 #endif
+            // All supported projection widths are multiples of 64.
+            pairs.reset(static_cast<uint32_t *>(std::aligned_alloc(64,words*sizeof(uint32_t))));
+            require(bool(pairs),"Out of memory allocating interleaved activations");
+        }
     }
 
     void clear() {
@@ -314,10 +321,17 @@ struct Engine {
                 const Layer &a=layer[i];
                 #pragma omp single
                 normalize(x.data(),a.attn_norm,n);
-                a.qkv.run(n,pairs.data(),qkv.data(),&draft_input,prompt);
+                a.qkv.run(n,pairs.get(),qkv.data(),&draft_input,prompt);
                 lap(profile.qkv);
                 #pragma omp for schedule(static)
                 for(int b=0;b<n;b++) rotate(i,b,r[b]);
+                // Prompt-only passes need the complete KV cache. The barrier
+                // above finishes its last writes. With no logits requested,
+                // the final attention and FFN would only feed discarded x.
+                if(!want_logits && i+1==layers) {
+                    lap(profile.attention);
+                    break;
+                }
                 if(prompt && reference_batch>=64) {
                     #pragma omp for schedule(static)
                     for(int a=0;a<heads;a++) {
@@ -342,21 +356,21 @@ struct Engine {
                 lap(profile.attention);
                 #pragma omp single
                 prepare(attn.data(),d,n);
-                a.attn_out.run(n,pairs.data(),tmp.data(),&draft_input,prompt);
+                a.attn_out.run(n,pairs.get(),tmp.data(),&draft_input,prompt);
                 lap(profile.output);
                 #pragma omp single
                 {
                     for(int j=0;j<n*d;j++) x[j]+=tmp[j];
                     normalize(x.data(),a.ffn_norm,n);
                 }
-                a.gate_up.run(n,pairs.data(),gu.data(),&draft_input,prompt);
+                a.gate_up.run(n,pairs.get(),gu.data(),&draft_input,prompt);
                 lap(profile.up);
                 #pragma omp for schedule(static)
                 for(int b=0;b<n;b++)
                     swiglu(h,hidden.data()+b*h,gu.data()+2*b*h,gu.data()+(2*b+1)*h);
                 #pragma omp single
                 prepare(hidden.data(),h,n);
-                a.down.run(n,pairs.data(),tmp.data(),&draft_input,prompt);
+                a.down.run(n,pairs.get(),tmp.data(),&draft_input,prompt);
                 #pragma omp single
                 for(int j=0;j<n*d;j++) x[j]+=tmp[j];
                 lap(profile.down);
@@ -367,7 +381,7 @@ struct Engine {
                 if(draft && !draft_tiles.empty()) {
                     project_draft(classifier.data.p,1,vocab,d,draft_input,logits.data(),
                                   draft_tiles.data(),draft_tiles.size());
-                } else classifier.run(draft?1:n,pairs.data(),logits.data(),&draft_input,prompt);
+                } else classifier.run(draft?1:n,pairs.get(),logits.data(),&draft_input,prompt);
                 lap(profile.vocab);
             }
         }

@@ -17,6 +17,7 @@ sanitize:
 	$(MAKE) clean
 	$(MAKE) CFLAGS='-O1 -g -Wall -Wextra -fopenmp -fsanitize=address,undefined -no-pie' check all
 clean:
+	$(RM) build/check-prefill build/check-prefill-avx2
 	$(RM) build/llm build/check build/bench build/check-bf build/qwen build/draft.o build/llama-reference build/check-compat build/draft-san.o build/qwen-san build/check-bf-san build/check-bf-generic build/check-verifier build/draft-avx2.o build/qwen-avx2 build/check-avx2 build/check-avx2-native build/llama-reference-avx2
 
 build/bench: tests/bench.c $(COMMON) | build
@@ -71,6 +72,8 @@ sanitize-bf: build/check-bf-san build/qwen-san
 
 build/check-verifier: src/qwen/main.cpp src/qwen/engine.hpp $(BF) | build
 	$(CXX) $(QWFLAGS) -DCHECK_BATCH_VERIFIER $(filter-out %.hpp,$^) -o $@
+build/check-prefill: tests/qwen_prefill.cpp src/qwen/engine.hpp $(BF) | build
+	$(CXX) $(QWFLAGS) $(filter-out %.hpp,$^) -o $@
 
 # Intel desktop CPUs often expose AVX2 and AVX-VNNI without AVX-512.
 ARCH2 = -march=x86-64 -mavx2 -mfma -mf16c -mprefer-vector-width=256
@@ -79,6 +82,8 @@ BF2 = src/qwen/avx2.S src/qwen/weights.hpp src/qwen/draft.hpp build/draft-avx2.o
 build/draft-avx2.o: src/kernel.c src/kernel.h | build
 	$(CC) $(CFLAGS) $(ARCH2) -ffunction-sections -fdata-sections -c $< -o $@
 build/qwen-avx2: src/qwen/main.cpp src/qwen/engine.hpp src/qwen/compat_avx2.hpp $(BF2) | build
+	$(CXX) $(FLAGS2) -Wl,--gc-sections $(filter-out %.hpp,$^) -o $@
+build/check-prefill-avx2: tests/qwen_prefill.cpp src/qwen/engine.hpp src/qwen/compat_avx2.hpp $(BF2) | build
 	$(CXX) $(FLAGS2) -Wl,--gc-sections $(filter-out %.hpp,$^) -o $@
 .PHONY: qwen-avx2 integration-avx2
 qwen-avx2: build/qwen-avx2

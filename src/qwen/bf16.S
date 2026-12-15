@@ -52,8 +52,10 @@
 .type \name,@function
 \name:
     .if \compressed
+#ifndef __AVX512VBMI__
         mov eax, 0x0f0f0f0f
         vpbroadcastd zmm31, eax
+#endif
         vbroadcasti32x4 zmm30, [r9]
     .endif
     mov r10, rcx
@@ -74,20 +76,25 @@
         cmp byte ptr [r8], 0
         jne .Lliteral\@
         // Each dictionary index is a nibble. The other byte is verbatim.
-        vmovdqa64 zmm24, [rsi]
+        vmovdqa64 zmm28, [rsi]
         vmovdqa64 zmm25, [rsi+64]
         vmovdqa64 zmm26, [rsi+128]
-        vpsrlw zmm27, zmm24, 4
-        vpandd zmm24, zmm24, zmm31
-        vpandd zmm27, zmm27, zmm31
-        vpshufb zmm24, zmm30, zmm24
-        vpshufb zmm27, zmm30, zmm27
-        vpunpcklbw zmm28, zmm25, zmm24
-        vpunpckhbw zmm25, zmm25, zmm24
-        vpunpckhbw zmm29, zmm26, zmm27
-        vpunpcklbw zmm26, zmm26, zmm27
-        vmovdqa64 zmm24, zmm28
-        vmovdqa64 zmm27, zmm29
+        vpsrlw zmm29, zmm28, 4
+#ifdef __AVX512VBMI__
+        // The same 16 bytes fill all four lanes. VPERMB ignores bits 6-7,
+        // and bits 4-5 select identical copies of the dictionary.
+        vpermb zmm28, zmm28, zmm30
+        vpermb zmm29, zmm29, zmm30
+#else
+        vpandd zmm28, zmm28, zmm31
+        vpandd zmm29, zmm29, zmm31
+        vpshufb zmm28, zmm30, zmm28
+        vpshufb zmm29, zmm30, zmm29
+#endif
+        vpunpcklbw zmm24, zmm25, zmm28
+        vpunpckhbw zmm25, zmm25, zmm28
+        vpunpckhbw zmm27, zmm26, zmm29
+        vpunpcklbw zmm26, zmm26, zmm29
         add rsi,192
 .Lready\@:
         inc r8

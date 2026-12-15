@@ -16,10 +16,10 @@ inline bool has_avx_vnni() {
     return use;
 }
 #else
-// Expand a 16 x 32 BF16 tile into 32 FP32 vectors, one row per lane.
+// Sixteen rows, each with sixteen adjacent pairs of 16-bit elements.
 // Transposing pairs keeps power-of-two strides from thrashing L1.
-inline void draft_transpose(__m512 *x,const uint16_t *src,int width) {
-    __m512i a[16],b[16];
+inline void transpose_pairs16(__m512i *a,const uint16_t *src,int width) {
+    __m512i b[16];
     for(int i=0;i<16;i++) a[i]=_mm512_loadu_si512(src+i*width);
     for(int i=0;i<16;i+=2) {
         b[i]=_mm512_unpacklo_epi32(a[i],a[i+1]);
@@ -41,6 +41,11 @@ inline void draft_transpose(__m512 *x,const uint16_t *src,int width) {
         a[j+8]=_mm512_shuffle_i32x4(b[j+4],b[j+12],0x88);
         a[j+12]=_mm512_shuffle_i32x4(b[j+4],b[j+12],0xdd);
     }
+}
+// Expand a 16 x 32 BF16 tile into 32 FP32 vectors, one row per lane.
+inline void draft_transpose(__m512 *x,const uint16_t *src,int width) {
+    __m512i a[16];
+    transpose_pairs16(a,src,width);
     for(int j=0;j<16;j++) {
         x[2*j]=_mm512_castsi512_ps(_mm512_slli_epi32(a[j],16));
         x[2*j+1]=_mm512_castsi512_ps(_mm512_and_si512(a[j],_mm512_set1_epi32(-65536)));

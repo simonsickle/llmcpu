@@ -164,6 +164,67 @@ static void check_attention() {
         }
 }
 
+// Check the multi-token attention order without transposing keys or sharing
+// values between rows. Use the same exponential and sum within 16 lanes.
+template<int W>
+static void check_prompt_attention() {
+    constexpr int stride=W+11,query_stride=W+23,positions=512+max_batch;
+    std::mt19937 rng(20115+W);
+    const float scale=1.f/std::sqrt(float(W));
+    auto random=[&]{return (int(rng()%2001)-1000)/512.f;};
+    vector<uint16_t> k(positions*W),v(k.size());
+    vector<float> query(query_stride*max_batch);
+    for(auto &x:k) x=_cvtss_sh(random(),0);
+    for(auto &x:v) x=_cvtss_sh(random(),0);
+    for(auto &x:query) x=random();
+    // Ties and repeated changes of peak across tiles.
+    std::fill_n(query.data(),W,0.f);
+    query[0]=1.f;
+    for(int t=0;t<positions;t++) k[t*W]=_cvtss_sh(float(t/2),0);
+    for(int first:{0,15,31,62,63,64,127,512}) for(int n:{1,2,3,4,7,17,24,47,48}) {
+        vector<float> actual(n*stride+2,315.5f),expected(actual);
+        for(int i=0;i<n;i++) {
+            float *y=expected.data()+1+i*stride;
+            std::fill_n(y,W,0.f);
+            float peak=-INFINITY,total=0;
+            for(int start=0;start<=first+i;start+=64) {
+                const int count=std::min(64,first+i+1-start);
+                alignas(64) float p[64];
+                std::fill_n(p,64,-INFINITY);
+                for(int t=0;t<count;t++) {
+                    float dot=0;
+                    for(int j=0;j<W;j++)
+                        dot=std::fma(_cvtsh_ss(k[(start+t)*W+j]),query[i*query_stride+j],dot);
+                    p[t]=dot*scale;
+                }
+                float m=*std::max_element(p,p+count);
+                if(m>peak) {
+                    float shrink=std::exp(peak-m);
+                    for(int j=0;j<W;j++) y[j]*=shrink;
+                    total*=shrink;
+                    peak=m;
+                }
+                double denom=0;
+                for(int t=0;t<64;t+=16) {
+                    auto z=exp_vector(_mm512_sub_ps(_mm512_load_ps(p+t),_mm512_set1_ps(peak)));
+                    _mm512_store_ps(p+t,z);
+                    denom+=_mm512_reduce_add_ps(z);
+                }
+                total+=denom;
+                for(int t=0;t<count;t++) for(int j=0;j<W;j++)
+                    y[j]=std::fma(_cvtsh_ss(v[(start+t)*W+j]),p[t],y[j]);
+            }
+            for(int j=0;j<W;j++) y[j]*=1.f/total;
+        }
+        prompt_attention<W>(actual.data()+1,stride,query.data(),query_stride,
+                            k.data(),v.data(),first,n,scale);
+        if(std::memcmp(actual.data(),expected.data(),actual.size()*sizeof(float))) {
+            std::fprintf(stderr,"Prompt attention mismatch W=%d first=%d n=%d\n",W,first,n);
+            std::exit(1);
+        }
+    }
+}
+
 static void bandwidth() {
     // One 1 GiB sequential streaming read per pass, no projection arithmetic.
     Mapping a; a.alloc(1ull<<30);
@@ -197,6 +258,8 @@ int main(int argc,char **) {
     omp_set_dynamic(0);
     omp_set_num_threads(4);
     if(argc==2){bandwidth();return 0;}
+    check_prompt_attention<64>(); check_prompt_attention<128>();
+    puts("144 causal prompt attention cases passed, including partial tiles and strides.");
     check_draft_packing();
     puts("AVX-512 Q4 draft packing matches the C packer byte for byte.");
     check_attention<64,1>(); check_attention<64,2>(); check_attention<64,3>(); check_attention<64,4>();

@@ -114,6 +114,28 @@ inline void online_attention(float *out,const float *query,const uint16_t *k,
         _mm512_storeu_ps(out+h*W+16*j,_mm512_mul_ps(sum[h][j],_mm512_set1_ps(1.f/total[h])));
 }
 
+// Consecutive prompt rows consume the same complete 64-value tile.
+// Keep at most sixteen accumulator registers live across those rows.
+template<int W,int N>
+inline void prompt_values(float *out,int stride,const uint16_t *v,
+                          const float (*prob)[64],int visible) {
+    __m512 acc[N][W/16];
+    for(int i=0;i<N;i++) for(int j=0;j<W/16;j++)
+        acc[i][j]=_mm512_loadu_ps(out+i*stride+16*j);
+    for(int t=0;t<visible;t++) {
+        __m512 p[N];
+        for(int i=0;i<N;i++) p[i]=_mm512_set1_ps(prob[i][t]);
+        for(int j=0;j<W/16;j++){
+            auto val=_mm256_loadu_si256((const __m256i *)(v+t*W+16*j));
+            auto value=_mm512_cvtph_ps(val);
+            for(int i=0;i<N;i++)
+                acc[i][j]=_mm512_fmadd_ps(value,p[i],acc[i][j]);
+        }
+    }
+    for(int i=0;i<N;i++) for(int j=0;j<W/16;j++)
+        _mm512_storeu_ps(out+i*stride+16*j,acc[i][j]);
+}
+
 // For a native prompt group of at least 64 positions, the comparison CPU
 // backend uses 64-key tiles, a sequential FMA for every query/key dot, and
 // one softmax rescale per tile. Reuse a transposed FP16 key tile across all
@@ -135,6 +157,21 @@ inline void prompt_attention(float *out,int out_stride,const float *query,int qu
         for(int t=0;t<block;t+=16) {
             if(t>=count) {
                 for(int j=0;j<W;j++) _mm512_store_ps(kt[j]+t,_mm512_setzero_ps());
+                continue;
+            }
+            if(t+16<=count) {
+                // Every key in this slice exists. Transpose sixteen rows
+                // of packed FP16 pairs before widening them to FP32.
+                for(int j=0;j<W;j+=32) {
+                    __m512i words[16];
+                    transpose_pairs16(words,k+(start+t)*W+j,W);
+                    for(int a=0;a<16;a++) {
+                        auto lo=_mm512_cvtepi32_epi16(words[a]);
+                        auto hi=_mm512_cvtepi32_epi16(_mm512_srli_epi32(words[a],16));
+                        _mm512_store_ps(kt[j+2*a]+t,_mm512_cvtph_ps(lo));
+                        _mm512_store_ps(kt[j+2*a+1]+t,_mm512_cvtph_ps(hi));
+                    }
+                }
                 continue;
             }
             __mmask16 valid=(1u<<std::min(16,count-t))-1;
@@ -159,6 +196,7 @@ inline void prompt_attention(float *out,int out_stride,const float *query,int qu
                         scores[b][a]=_mm512_fmadd_ps(key[a],q,scores[b][a]);
                 }
             }
+            alignas(64) float prob[4][block];
             for(int bi=0;bi<active;bi++) {
                 int b=base+bi,visible=std::min(block,first+b+1-start);
                 float *y=out+b*out_stride;
@@ -177,24 +215,26 @@ inline void prompt_attention(float *out,int out_stride,const float *query,int qu
                     total[b]*=shrink;
                     peak[b]=m;
                 }
-                alignas(64) float prob[block];
                 double denom=0;
                 for(int a=0;a<4;a++) {
                     auto z=exp_vector(_mm512_sub_ps(scores[bi][a],_mm512_set1_ps(peak[b])));
-                    _mm512_store_ps(prob+a*16,z);
+                    _mm512_store_ps(prob[bi]+a*16,z);
                     denom+=_mm512_reduce_add_ps(z);
                 }
                 total[b]+=denom;
-                __m512 acc[W/16];
-                for(int j=0;j<W/16;j++) acc[j]=_mm512_loadu_ps(y+16*j);
-                for(int t=0;t<visible;t++) {
-                    auto p=_mm512_set1_ps(prob[t]);
-                    for(int j=0;j<W/16;j++){
-                        auto val=_mm256_loadu_si256((const __m256i *)(v+(start+t)*W+16*j));
-                        acc[j]=_mm512_fmadd_ps(_mm512_cvtph_ps(val),p,acc[j]);
-                    }
-                }
-                for(int j=0;j<W/16;j++) _mm512_storeu_ps(y+16*j,acc[j]);
+            }
+            // A partial tile can have a different causal limit for each
+            // query. Keep the original single-row path in that case.
+            constexpr int group=W==64?4:2;
+            int bi=0;
+            if(first+base+1-start>=block) {
+                for(;bi+group<=active;bi+=group)
+                    prompt_values<W,group>(out+(base+bi)*out_stride,out_stride,v+start*W,
+                                           prob+bi,block);
+            }
+            for(;bi<active;bi++) {
+                int visible=std::min(block,first+base+bi+1-start);
+                prompt_values<W,1>(out+(base+bi)*out_stride,out_stride,v+start*W,prob+bi,visible);
             }
         }
     }
