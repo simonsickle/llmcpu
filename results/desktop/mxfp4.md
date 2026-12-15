@@ -79,6 +79,8 @@ The [full GPT-OSS 20B experiment](mxfp4-mapped/README.md) kept the mapped reduct
 
 With [128 input tokens and 32 outputs](mxfp4-mapped/README.md#request-timing), the eight-row path won two of four warm pairs. Its paired median speedup was 1.001×. Median time from launch to the first complete reply rose from 9.61 to 16.08 seconds. Replaying the delivered tokens reproduced all 6,233,728 checked scores after the first token.
 
+The [Win64 bridge tests](mxfp4-mapped/win64/README.md) exercised three experimental assembly entry points on Linux. The first test accidentally used an earlier header and reached only one of them. The corrected test and a fresh replay of the Windows object each reached all three and matched 309,760 FP32 values. The earlier Linux model timings used a separately linked implementation.
+
 ## How the kernels work
 
 The [row-major kernel](../../src/desktop/mxrows_512.inc) reads pairs of 17-byte blocks. It decodes E2M1 codes with a lookup table and applies E8M0 exponents. It shares the weight decode across as many as eight routed inputs and preserves the x86 accumulation order for each output. The panel uses the worker's existing 144 KiB scratch space. Odd block counts, short strips and exceptional signed inputs can fall back to ggml.
