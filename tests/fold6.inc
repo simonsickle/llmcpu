@@ -1,3 +1,5 @@
+#include <xmmintrin.h>
+
 #include "slab8.hpp"
 
 // Compare the folded integer identity against every legal code and scale,
@@ -38,6 +40,37 @@ static void check_fold6() {
     struct alignas(64) Slot { unsigned char data[TILED_WS_SLOT]; };
     auto ws = std::make_unique<Slot>();
     auto ref = std::make_unique<tiled_ws>();
+    // Check the signed half zero through both weight loaders and the
+    // separate eight-column projection used for selected vocabulary rows.
+    const unsigned saved_mxcsr=_mm_getcsr();
+    for (unsigned mode : {0u,0x2000u,0x4000u,0x6000u}) {
+        _mm_setcsr(0x1f80 | mode);
+        std::memset(ref.get(),0,sizeof(*ref));
+        block_q6_K w[16]{};
+        block_q8_K x[16]{};
+        for (int i=0; i<16; ++i) {
+            w[i].d=(i&1) ? 0x8000 : 0;
+            ref->src0.d[i]=ggml_fp16_to_fp32(w[i].d);
+            ref->src0.scales[i*16]=w[i].scales[0]=-1;
+            ref->src1.d[i]=x[i].d=(i&1) ? -1.f : 1.f;
+            ref->src1.q[i*256]=x[i].qs[0]=1;
+            ref->src1.bsums[i]=x[i].bsums[0]=1;
+        }
+        tiled_repack_src0<16>(&ref->src0,16,1,32,true);
+        tiled_repack_src1(&ref->src1,0,1,true);
+        tiled_run_microtile<16,false,32,true>(ref->src0,ref->src1,0,0,1,0,ref->acc,TILED_TILE_ROWS);
+        check_folded_routes(llmcpu_fold6_routed,16,16,1,w,x,*ref,ws->data);
+        if (llmcpu_vnni()) {
+            llmcpu::Slab8 slab;
+            for (int j=0; j<8; ++j) slab.put(j,x[j]);
+            for (int i=0; i<2; ++i) {
+                float out[8];
+                llmcpu_q6k_tiled8(1,out,w+i,&slab);
+                if (std::memcmp(out,ref->acc+i*TILED_TILE_ROWS,sizeof(out))) std::exit(2);
+            }
+        }
+    }
+    _mm_setcsr(saved_mxcsr);
     std::mt19937 gen(9973);
     struct Case { int m, n, blocks, rows, tokens; };
     for (Case shape : {Case{8,1,1,24,4}, {16,3,3,48,16}, {24,7,68,24,4}, {8,8,1,24,8}, {24,8,9,24,8}, {32,17,9,48,64},
@@ -69,7 +102,7 @@ static void check_fold6() {
                     y.q[256*i+j]=t.qs[j]=i==0 ? -128 : i==1 ? 127 : i==2 ? 0 : int8_t(gen());
                     t.bsums[j/16]+=t.qs[j];
                 }
-                for (int j=0; j<16; ++j) y.bsums[i*16+j]=t.bsums[j];
+                for (int j=0; j<16; ++j) y.bsums[j*TILED_TILE_ROWS+i]=t.bsums[j];
             }
             tiled_repack_src0<16>(&a,m,1,32,true);
             for (int j=0; j<n; j+=16) {

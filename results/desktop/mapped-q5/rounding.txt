@@ -1,0 +1,39 @@
+Regression checks on Linux x86-64, three CPU paths
+The diagnostic is from the new tests against the prior tiled loaders.
+All revised kernels passed tests in all four rounding modes.
+
+LLMCPU_STOCK=0 check-kquants --raw-q4
+Before    Routed tile mismatch block size 144 M=16 N=16 blocks=1 at 0,0
+After     Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles.
+
+LLMCPU_AVX512=256 check-kquants --raw-q4
+Before    Routed tile mismatch block size 144 M=16 N=16 blocks=1 at 0,0
+After     Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles.
+
+LLMCPU_VNNI=0 check-kquants --raw-q4
+Before    Routed tile mismatch block size 144 M=16 N=16 blocks=1 at 0,0
+After     Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles.
+
+LLMCPU_STOCK=0 check-kquants --fold5
+Before    Routed tile mismatch block size 176 M=16 N=16 blocks=1 at 0,0
+After     Q5_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles.
+
+LLMCPU_AVX512=256 check-kquants --fold5
+Before    Routed tile mismatch block size 176 M=16 N=16 blocks=1 at 0,0
+After     Q5_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles.
+
+LLMCPU_VNNI=0 check-kquants --fold5
+Before    Routed tile mismatch block size 176 M=16 N=16 blocks=1 at 0,0
+After     Q5_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles.
+
+LLMCPU_STOCK=0 check-kquants --fold6
+Before    Routed tile mismatch block size 210 M=16 N=16 blocks=1 at 0,0
+After     Folded Q6_K matches all 16,384 code/scale pairs and tiled dense and routed outputs, including padded tails.
+
+LLMCPU_AVX512=256 check-kquants --fold6
+Before    Routed tile mismatch block size 210 M=16 N=16 blocks=1 at 0,0
+After     Folded Q6_K matches all 16,384 code/scale pairs and tiled dense and routed outputs, including padded tails.
+
+LLMCPU_VNNI=0 check-kquants --fold6
+Before    Routed tile mismatch block size 210 M=16 N=16 blocks=1 at 0,0
+After     Folded Q6_K matches all 16,384 code/scale pairs and tiled dense and routed outputs, including padded tails.

@@ -1,4 +1,4 @@
-// 256-bit tiled row-major Q4_K x Q8_K. The activation tile holds two
+// Tiled Q4_K and Q5_K x Q8_K. The activation tile holds two
 // banks of eight tokens. Each dword lane carries one token throughout.
 // All workspace is private to one worker and matches fold4.cpp's sizes.
 .text
@@ -124,15 +124,33 @@ f4v_store llmcpu_fold4_scatter16_avx2,1
 .purgem f4v_store
 .purgem f4v_transpose
 
-// (weight row stride, 3072-byte scratch, first Q4_K block)
+// Select a bit of Q5_K.qh into bit four of every byte. The mask
+// discards any crossing bits from the neighboring bytes in the shift.
+.macro f5v_high dst,bit
+    .if (\bit) < 4
+        vpslld ymm3,ymm0,4-(\bit)
+    .else
+        vpsrld ymm3,ymm0,(\bit)-4
+    .endif
+    vpand ymm3,ymm3,ymm4
+    vpor ymm\dst,ymm\dst,ymm3
+.endm
+
+// (weight row stride, 3072-byte scratch, first Q4_K or Q5_K block)
 // Eight 384-byte rows. Each holds 256 unsigned codes, 8 scales,
 // 8 [minimum,minimum] pairs and two FP32 deltas.
-kernel llmcpu_fold4_w8_avx2,0,0
+.macro f4v_weights name,five
+kernel \name,0,0
     mov ecx,ecx
+    .if \five
+        mov eax,0x10101010
+        vmovd xmm4,eax
+        vpbroadcastd ymm4,xmm4
+    .endif
     mov eax,8
     vmovdqa ymm5,[rip+.Lf4v_nib]
 .p2align 5
-.Lf4v_weight:
+.Lf4v_weight\@:
     vmovdqu xmm0,[r8]
     vpshufd xmm1,xmm0,0xa5
     vpshufd xmm2,xmm0,0xff
@@ -148,20 +166,36 @@ kernel llmcpu_fold4_w8_avx2,0,0
     vmovdqa [rdx+288],ymm2
     vmovd xmm3,[r8]
     vcvtph2ps xmm3,xmm3
+    // GGML converts half zero with 0.5f - 0.5f. Subtracting +0 here
+    // reproduces its -0 under round-down and preserves nonzero scales.
+    vxorps xmm2,xmm2,xmm2
+    vsubps xmm3,xmm3,xmm2
     vmovq [rdx+320],xmm3
+    .if \five
+        vmovdqu ymm0,[r8+16]
+    .endif
     .irp i,0,1,2,3
-        vmovdqu ymm1,[r8+16+32*\i]
+        vmovdqu ymm1,[r8+16+32*\five+32*\i]
         vpand ymm2,ymm1,ymm5
         vpsrld ymm1,ymm1,4
         vpand ymm1,ymm1,ymm5
+        .if \five
+            f5v_high 2,2*\i
+            f5v_high 1,2*\i+1
+        .endif
         vmovdqa [rdx+64*\i],ymm2
         vmovdqa [rdx+64*\i+32],ymm1
     .endr
     add r8,rcx
     add rdx,384
     dec eax
-    jne .Lf4v_weight
-end_kernel llmcpu_fold4_w8_avx2,0
+    jne .Lf4v_weight\@
+end_kernel \name,0
+.endm
+f4v_weights llmcpu_fold4_w8_avx2,0
+f4v_weights llmcpu_fold5_w8_avx2,1
+.purgem f4v_weights
+.purgem f5v_high
 
 #ifdef _WIN32
 .section .rdata,"dr"
@@ -178,9 +212,9 @@ end_kernel llmcpu_fold4_w8_avx2,0
 .text
 
 // Each bank of eight input dwords contributes to an output row.
-// Unsigned Q4 codes multiply signed Q8 inputs directly, including
+// Unsigned Q4/Q5 codes multiply signed Q8 inputs directly, including
 // -128. The minimum dot instead multiplies both original int16 sums.
-.macro f4v_mac a,b,w,t,vnni,minimum
+.macro f4v_mac a,b,w,t,vnni,minimum,split=0
     .if \vnni
         .if \minimum
             {vex} vpdpwssd ymm\a,ymm\w,ymm12
@@ -189,7 +223,7 @@ end_kernel llmcpu_fold4_w8_avx2,0
             {vex} vpdpbusd ymm\a,ymm\w,ymm12
             {vex} vpdpbusd ymm\b,ymm\w,ymm13
         .endif
-    .elseif \t == 0
+    .elseif \t == 0 || (\split && \t == 4)
         .if \minimum
             vpmaddwd ymm\a,ymm\w,ymm12
             vpmaddwd ymm\b,ymm\w,ymm13
@@ -203,8 +237,8 @@ end_kernel llmcpu_fold4_w8_avx2,0
         vpaddd ymm\a,ymm\a,ymm4
         vpaddd ymm\b,ymm\b,ymm5
     .else
-        // Eight stripes sum sixteen products per signed word.
-        // 16*15*128 = 30720, so neither operation overflows.
+        // A signed word holds 16 Q4 products (16*15*128=30720)
+        // or eight Q5 products (8*31*128=31744).
         vpmaddubsw ymm4,ymm\w,ymm12
         vpmaddubsw ymm5,ymm\w,ymm13
         vpaddw ymm\a,ymm\a,ymm4
@@ -212,7 +246,7 @@ end_kernel llmcpu_fold4_w8_avx2,0
     .endif
 .endm
 
-.macro f4v_partial rows,vnni,minimum
+.macro f4v_partial rows,vnni,minimum,split=0
     .if \vnni
         .irp i,6,7,8,9,10,11
             .if \i < 6+2*\rows
@@ -221,6 +255,12 @@ end_kernel llmcpu_fold4_w8_avx2,0
         .endr
     .endif
     .irp t,0,1,2,3,4,5,6,7
+        .if \split && \t == 4
+            // Widen and apply the same scale before the Q5_K words
+            // overflow. The second half starts fresh in f4v_mac.
+            f4v_scaled 0,1,6,7,0,0
+            f4v_scaled 2,3,8,9,1,0
+        .endif
         .if \minimum
             vmovdqa ymm12,[r11+64*\t]
             vmovdqa ymm13,[r11+64*\t+32]
@@ -232,8 +272,8 @@ end_kernel llmcpu_fold4_w8_avx2,0
             vpbroadcastd ymm14,[r8+rax*8+4*\t]
             vpbroadcastd ymm15,[r8+rax*8+384+4*\t]
         .endif
-        f4v_mac 6,7,14,\t,\vnni,\minimum
-        f4v_mac 8,9,15,\t,\vnni,\minimum
+        f4v_mac 6,7,14,\t,\vnni,\minimum,\split
+        f4v_mac 8,9,15,\t,\vnni,\minimum,\split
         .if \rows == 3
             .if \minimum
                 vpbroadcastd ymm14,[r8+768+288+4*\t]
@@ -289,7 +329,7 @@ end_kernel llmcpu_fold4_w8_avx2,0
     vmovaps [rdx+64*\off+32],ymm\b
 .endm
 
-.macro f4v_rows rows,fused,vnni
+.macro f4v_rows rows,fused,vnni,split=0
     .irp i,0,1,2,3,4,5
         .if \i < 2*\rows
             vpxor ymm\i,ymm\i,ymm\i
@@ -298,7 +338,7 @@ end_kernel llmcpu_fold4_w8_avx2,0
     xor eax,eax
 .p2align 5
 .Lf4v_scale\@:
-    f4v_partial \rows,\vnni,0
+    f4v_partial \rows,\vnni,0,\split
     f4v_scaled 0,1,6,7,0,\vnni
     f4v_scaled 2,3,8,9,1,\vnni
     .if \rows == 3
@@ -323,7 +363,7 @@ end_kernel llmcpu_fold4_w8_avx2,0
 // panel, byte pitch between output groups, transposed signed sums)
 // AVX2 keeps two rows in registers. VNNI frees two temporaries for
 // a third row, so each group of eight can use a 3+3+2 schedule.
-.macro f4v_kernel name,fused,vnni
+.macro f4v_kernel name,fused,vnni,split=0
     .if \vnni
         vnni_entry \name,2
         add ecx,ecx
@@ -343,7 +383,7 @@ end_kernel llmcpu_fold4_w8_avx2,0
         kernel \name,2
         shl ecx,2
 .Lf4v_group\@:
-        f4v_rows 2,\fused,0
+        f4v_rows 2,\fused,0,\split
         add r8,2*384
         add rdx,2*64
         dec ecx
@@ -367,6 +407,8 @@ end_kernel llmcpu_fold4_w8_avx2,0
 #ifndef LLMCPU_VL
 f4v_kernel llmcpu_fold4_tile_avx2,0,0
 f4v_kernel llmcpu_fold4_fma_avx2,1,0
+f4v_kernel llmcpu_fold5_tile_avx2,0,0,1
+f4v_kernel llmcpu_fold5_fma_avx2,1,0,1
 #endif
 #ifndef LLMCPU_TEST_AVX2_ONLY
 f4v_kernel llmcpu_fold4_tile_vnni,0,1

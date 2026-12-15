@@ -84,7 +84,7 @@ set(CPU "${LLAMA}/ggml/src/ggml-cpu")
 set_source_files_properties("${CPU}/arch/x86/repack.cpp" TARGET_DIRECTORY ggml-cpu
     PROPERTIES COMPILE_DEFINITIONS "ggml_gemv_q4_0_8x8_q8_0=stock_q40;ggml_gemv_q4_K_8x8_q8_K=stock_q4k;ggml_gemm_q4_K_8x8_q8_K=stock_q4k_batch;ggml_gemv_mxfp4_8x8_q8_0=stock_mxfp4")
 set_source_files_properties("${CPU}/arch/x86/quants.c" TARGET_DIRECTORY ggml-cpu
-    PROPERTIES COMPILE_DEFINITIONS "ggml_vec_dot_q4_K_q8_K=stock_q4raw;quantize_row_q8_K=stock_q8k_quant;ggml_vec_dot_q6_K_q8_K=stock_q6k;ggml_vec_dot_q5_0_q8_0=stock_q5;ggml_vec_dot_q8_0_q8_0=stock_q8")
+    PROPERTIES COMPILE_DEFINITIONS "ggml_vec_dot_q4_K_q8_K=stock_q4raw;ggml_vec_dot_q5_K_q8_K=stock_q5raw;quantize_row_q8_K=stock_q8k_quant;ggml_vec_dot_q6_K_q8_K=stock_q6k;ggml_vec_dot_q5_0_q8_0=stock_q5;ggml_vec_dot_q8_0_q8_0=stock_q8")
 set(ASM_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kquants.S")
 option(LLMCPU_TEST_AVX2_ONLY "Exercise AVX2 fallback even on a VNNI host" OFF)
 if(LLMCPU_TEST_AVX2_ONLY)
@@ -166,6 +166,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TILED}")
 file(READ "${TILED}" TILED_TEXT)
 replace_once(TILED_TEXT "while (current_chunk < nchunk0 * nchunk1) {" [=[
     if ((src0->type == GGML_TYPE_Q4_K && llmcpu_tiled4(params, dst, ws, sizeof(*ws))) ||
+        (src0->type == GGML_TYPE_Q5_K && llmcpu_tiled5(params, dst, ws, sizeof(*ws))) ||
         (src0->type == GGML_TYPE_Q6_K && llmcpu_tiled6(params, dst, ws, sizeof(*ws)))) {
         // A later unmodified tile may reuse this worker's scratch slot.
         ::new (static_cast<void *>(ws)) tiled_ws;

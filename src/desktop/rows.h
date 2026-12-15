@@ -168,6 +168,12 @@ bool llmcpu_fold4_product(const struct ggml_compute_params *, const struct ggml_
                           int row_tile, int token_tile, int tail_tasks);
 bool llmcpu_fold4_routed(int blocks, const char * weights, size_t stride, int64_t rows,
                           const struct llmcpu_row * vectors, int count, void * workspace, size_t capacity);
+bool llmcpu_use_fold5(void);
+bool llmcpu_tiled5(const struct ggml_compute_params *, struct ggml_tensor *, void *, size_t);
+bool llmcpu_fold5_product(const struct ggml_compute_params *, const struct ggml_tensor *, void *, size_t,
+                          int row_tile, int token_tile, int tail_tasks);
+bool llmcpu_fold5_routed(int blocks, const char * weights, size_t stride, int64_t rows,
+                          const struct llmcpu_row * vectors, int count, void * workspace, size_t capacity);
 bool llmcpu_fold6_routed(int blocks, const char * weights, size_t stride, int64_t rows,
                           const struct llmcpu_row * vectors, int count, void * workspace, size_t capacity);
 bool llmcpu_use_fold6(void);

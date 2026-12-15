@@ -471,9 +471,11 @@ Set these environment variables **before starting a new process**. The CPU check
 | Default | Full-width kernels where supported, then 256-bit VNNI or AVX2 |
 | `LLMCPU_AVX512=256` | Keep 256-bit VNNI on either instruction set and disable the full-width kernels |
 | `LLMCPU_AVX512=0` | Disable all AVX-512, including VL. AVX-VNNI remains available if supported |
-| `LLMCPU_VNNI=0` | Disable VNNI. Use AVX2 for Q4_K products, Q6_K prompt tiles and Q8_K activation conversion |
+| `LLMCPU_VNNI=0` | Disable VNNI. Use AVX2 for Q4_K and Q5_K products, Q6_K prompt tiles and Q8_K activation conversion |
 | `LLMCPU_RAW_Q4=0` | Disable the new Q4_K products for the original GGUF layout |
 | `LLMCPU_FOLD4=0` | Disable the Q4_K prompt tiles while keeping the new single-position and short-batch products |
+| `LLMCPU_RAW_Q5=0` | Use GGML's original Q5_K dots during generation and short batches |
+| `LLMCPU_FOLD5=0` | Use GGML's original tiled Q5_K products for dense and routed prompts |
 | `LLMCPU_FOLD6=0` | Disable dense and routed Q6_K prompt tiles on all CPU paths |
 | `LLMCPU_FOLD_ROUTES=0` | Leave the tiled expert products to GGML while keeping dense prompt tiles |
 | `LLMCPU_Q8K_QUANT=256` | Limit Q8_K activation conversion to AVX2. Use `0` to restore the original conversion |
@@ -488,7 +490,15 @@ Run `check-kquants` with default settings for the full suite. Some tests require
 
 **Read Q4_K directly.** Use `--weights mapped` for the original GGUF layout. The [four-model comparison](results/desktop/mapped-q4.md) covers AVX2, 256-bit VNNI and AVX-512. Repacking is still faster on some models and can change the order of floating-point operations. Choose the same layout when checking outputs. Run `check-kquants --raw-q4` for the direct products and `check-kquants --q8k-quant` to isolate activation conversion. The [benchmark runner](scripts/bench_avx512.py) accepts `--no-repack --include-avx2` to time all three paths on an AVX-512 VNNI CPU, or `--no-repack --only-avx2` on an AVX2 CPU.
 
-Use [bench_avx512.py](scripts/bench_avx512.py) with a local Q4_K_M model to compare the available kernels. It checks all logits from 456 positions before timing prompt processing and generation separately. `--include-avx2` includes the AVX2 dense Q4_K kernels in the rotation. On a machine without AVX-512 VNNI, use `--only-avx2` instead. For a full rotation, leave `--rounds` unset. Select the right binary directory for your build.
+**Run Q5_K_M models.** The [Q5_K comparison](results/desktop/mapped-q5.md) covers Danube3 500M and Qwen2.5 1.5B. Run `check-kquants --raw-q5` for single positions and short batches and `check-kquants --fold5` for prompt tiles. These products work with the files as downloaded. No separate cache or conversion step is needed.
+
+```sh
+python3 scripts/fetch_desktop.py danube3-0.5b-q5
+python3 scripts/local.py danube3-0.5b-q5 "What is the capital of France?" --weights mapped --ctx 1024 --steps 24
+python3 scripts/bench_avx512.py danube3-0.5b-q5 --threads 3 --no-repack --include-avx2 --compare-q5 --out local-runs/q5.json
+```
+
+Use [bench_avx512.py](scripts/bench_avx512.py) with a local Q4_K_M model to compare the available kernels. For Q5_K_M, add `--compare-q5`. This also repeats each CPU path with both Q5_K kernels disabled. The script checks all logits from 456 positions before timing prompt processing and generation separately. `--include-avx2` adds an AVX2 run to the rotation. On a machine without AVX-512 VNNI, use `--only-avx2` instead. For a full rotation, leave `--rounds` unset. Select the right binary directory for your build.
 
 ```sh
 python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --threads 4 --include-avx2 --out local-runs/kernels.json
@@ -502,7 +512,7 @@ Use `--check-only` to compare scores without running timings. To measure a chang
 python3 scripts/bench_avx512.py qwen3-0.6b --threads 3 --reference-dir build/upstream/bin --check-only --out local-runs/independent.json
 ```
 
-Use `--no-repack` to compare the original row-major weights on a model with a supported wide kernel, such as Q8_0. Every checker and timed run must confirm that layout. Compare results within a layout because repacking can change FP32 reduction order. The AVX2 Q4_K comparison requires repacking.
+Use `--no-repack` to compare the original row-major weights on a model with a supported wide kernel, such as Q8_0. Every checker and timed run must confirm that layout. Compare results within a layout because repacking can change FP32 reduction order.
 
 To compare a GPU on the same host, supply a separate b13171 CUDA build with CUDA graphs enabled. The optional control checks that CUDA0 holds every repeating layer and the output layer. It requires evidence of CUDA graph execution in both workloads during a separate preflight. The timed runs use the same GGUF, context options, warmups, thread count and token counts. CPU logit equality is checked separately. The CUDA result measures throughput only. A CPU-only binary fails the CUDA preflight. Actual CUDA performance requires a run on GPU hardware.
 

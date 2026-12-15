@@ -24,9 +24,10 @@ EXE = ".exe" if os.name == "nt" else ""
 # Discard loader diagnostics, including model paths. AVX-512VL is a 256-bit
 # encoding here. Its trace alone does not establish a full-width kernel ran.
 KERNEL = re.compile(r"llmcpu [a-zA-Z0-9_ -]+ (stock|AVX2-FMA|AVX-VNNI|AVX-512 VNNI)\b")
-MAPPED_AVX2 = re.compile(r"llmcpu (?:Q4_K (?:routed )?tiled|Q6_K routed tiled|folded Q6_K tiled prompt) AVX2\b")
-AVX2_EVENTS = {"llmcpu Q8_K quantize AVX2", "llmcpu Q4_K raw dot AVX2", "llmcpu Q4_K raw GEMV AVX2"}
-TILES = re.compile(r"llmcpu (?:Q4_K tiled|folded Q6_K tiled prompt) (?:AVX2|AVX-VNNI|AVX-512 VNNI)"
+MAPPED_AVX2 = re.compile(r"llmcpu (?:Q[45]_K (?:routed )?tiled|Q6_K routed tiled|folded Q6_K tiled prompt) AVX2\b")
+AVX2_EVENTS = {"llmcpu Q8_K quantize AVX2", "llmcpu Q4_K raw dot AVX2", "llmcpu Q4_K raw GEMV AVX2",
+               "llmcpu Q5_K raw dot AVX2", "llmcpu Q5_K raw GEMV AVX2"}
+TILES = re.compile(r"llmcpu (?:Q[45]_K tiled|folded Q6_K tiled prompt) (?:AVX2|AVX-VNNI|AVX-512 VNNI)"
                    r" \d+x\d+ (?:fma|separate) tail \d+")
 Q4_ISA = {"avx2": "AVX2", "vnni256": "AVX-VNNI", "avx512": "AVX-512 VNNI"}
 VL = "llmcpu VNNI encoding AVX-512VL"
@@ -55,6 +56,9 @@ def environment(mode):
     if mode.endswith("_no_fold6"):
         env["LLMCPU_FOLD6"] = "0"
         mode = mode.removesuffix("_no_fold6")
+    if mode.endswith("_no_q5"):
+        env.update(LLMCPU_RAW_Q5="0", LLMCPU_FOLD5="0")
+        mode = mode.removesuffix("_no_q5")
     if mode not in (*TIMING_ONLY, "upstream"):
         env["LLMCPU_STOCK"] = "1" if mode == "stock" else "0"
     if mode == "avx2":
@@ -64,9 +68,11 @@ def environment(mode):
     return env
 
 
-def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=False, prompt=256):
+def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=False, compare_q5=False, prompt=256):
     disabled = mode.endswith("_no_fold6")
     mode = mode.removesuffix("_no_fold6")
+    stock_q5 = mode.endswith("_no_q5")
+    mode = mode.removesuffix("_no_q5")
     lines = stderr.decode(errors="replace").splitlines()
     matches = [m for line in lines if (m := KERNEL.match(line))]
     tiled = {m[0] for line in lines if (m := MAPPED_AVX2.match(line))}
@@ -82,11 +88,11 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
             raise ValueError("Expected an upstream build for the timing-only control")
     elif mode == "avx2":
         # Q6_K and other operators may legitimately stay on stock routines.
-        active = no_repack or "llmcpu Q4_K AVX2-FMA" in lines
+        active = no_repack or compare_q5 or "llmcpu Q4_K AVX2-FMA" in lines
         if (not active or VL in lines or
                 tags & {"AVX-VNNI", "AVX-512 VNNI"} or
                 any(line in lines for line in ("llmcpu Q4_K stock", "llmcpu Q4_K_batch stock"))):
-            raise ValueError("Expected Q4_K AVX2 dispatch without VNNI")
+            raise ValueError("Expected AVX2 dispatch without VNNI")
     elif (not tags or (mode == "stock" and (tags != {"stock"} or tiled)) or
           (mode == "vnni256" and "AVX-VNNI" not in tags) or
           ("AVX-512 VNNI" in tags) != (mode in ("avx512", "previous_avx512"))):
@@ -104,17 +110,23 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
         if not disabled and not any(s.endswith(" " + isa) for s in products):
             raise ValueError(f"Missing {isa} Q6_K prompt tiles")
     # A CPU feature banner or the Q8_K conversion can run even if the
-    # multiplication fell back. Require both operations on Q4_K trials.
-    if no_repack and mode in Q4_ISA and (mode == "avx2" or require_q4):
+    # multiplication fell back. Check actual products on both workloads.
+    if stock_q5:
+        products = {s for s in seen if s.startswith("llmcpu Q5_K ")}
+        if products != {"llmcpu Q5_K raw stock"}:
+            raise ValueError(f"Expected stock Q5_K products in {mode} control")
+    elif mode in Q4_ISA and (compare_q5 or (no_repack and (mode == "avx2" or require_q4))):
         isa = Q4_ISA[mode]
-        if not any(f"llmcpu Q4_K raw {op} {isa}" in seen for op in ("dot", "GEMV")):
-            raise ValueError(f"Missing mapped Q4_K {isa} dispatch for single-token generation")
-        if prompt >= 8 and not any(f"llmcpu Q4_K {op} {isa}" in seen for op in ("tiled", "routed tiled")):
-            raise ValueError(f"Missing mapped Q4_K {isa} dispatch for tiled prompts")
+        kind = "Q5_K" if compare_q5 else "Q4_K"
+        if not any(f"llmcpu {kind} raw {op} {isa}" in seen for op in ("dot", "GEMV")):
+            raise ValueError(f"Missing mapped {kind} {isa} dispatch for single-token generation")
+        if prompt >= 8 and not any(f"llmcpu {kind} {op} {isa}" in seen for op in ("tiled", "routed tiled")):
+            raise ValueError(f"Missing mapped {kind} {isa} dispatch for tiled prompts")
     return sorted(seen | {line for line in lines if TILES.fullmatch(line)})
 
 
-def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False, compare_fold6=False):
+def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False, compare_fold6=False,
+                 compare_q5=False):
     cmd = [binary, model, str(threads), str(threads)]
     env = environment(mode)
     if no_repack:
@@ -134,7 +146,7 @@ def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False
             layout = "row-major" if no_repack else "repacked"
             raise ValueError(f"{mode} checker did not confirm the {layout} layout")
         return values, evidence(mode, stderr, no_repack=no_repack, require_q4=require_q4,
-                                compare_fold6=compare_fold6)
+                                compare_fold6=compare_fold6, compare_q5=compare_q5)
 
 
 def cuda_evidence(stderr, audit):
@@ -201,7 +213,8 @@ def measure(binary, mode, args, verified_cuda=None):
     else:
         evidence(mode, run.stderr, no_repack=not repack, prompt=args.prompt,
                  require_q4=getattr(args, "include_avx2", False),
-                 compare_fold6=getattr(args, "compare_fold6", False))
+                 compare_fold6=getattr(args, "compare_fold6", False),
+                 compare_q5=getattr(args, "compare_q5", False))
     rows = [json.loads(line) for line in run.stdout.splitlines()]
     if len(rows) != 2:
         raise ValueError("Expected exactly one prompt and one generation result")
@@ -247,6 +260,8 @@ def benchmark(args):
     if args.compare_fold6:
         # Keep every other optimization unchanged for each ISA pair.
         modes.update({name + "_no_fold6": args.bin_dir for name in modes if name in Q4_ISA})
+    if args.compare_q5:
+        modes.update({name + "_no_q5": args.bin_dir for name in modes if name in Q4_ISA})
     if args.base_dir:
         modes["base"] = args.base_dir
     if args.previous_avx512_dir:
@@ -274,7 +289,7 @@ def benchmark(args):
     if "avx2" in modes and flags.get("AVX2") != 1:
         raise ValueError("This CPU must support AVX2")
     if "avx512" in modes and flags.get("VNNI_512") != 1:
-        raise ValueError("AVX-512 VNNI is unavailable. Use --only-avx2 with a Q4_K model.")
+        raise ValueError("AVX-512 VNNI is unavailable. Use --only-avx2, adding --compare-q5 for Q5_K.")
     features = {name: int(flags[name]) for name in ("AVX2", "AVX_VNNI", "VNNI_VL", "VNNI_512")}
     binaries = {name: weight_cache.sha256(p) for name, p in tools.items()}
     sources = weight_cache.sources(args.model)
@@ -288,7 +303,7 @@ def benchmark(args):
     for mode, folder in checks.items():
         values, traces[mode] = check_logits(folder / ("check-desktop-logits" + EXE), mode,
                                              args.model, args.threads, args.no_repack, args.include_avx2,
-                                             args.compare_fold6)
+                                             args.compare_fold6, args.compare_q5)
         if mode == "stock":
             reference = values
         elif values != reference:
@@ -334,11 +349,14 @@ def main():
     p.add_argument("--native-dir", type=Path, help="Upstream native llama-bench, timing only")
     p.add_argument("--cuda-dir", type=Path, help="b13171 CUDA llama-bench directory, timing only on CUDA0")
     p.add_argument("--no-repack", action="store_true", help="Check and time the original row-major GGUF layout")
-    p.add_argument("--compare-fold6", action="store_true",
-                   help="Repeat each selected ISA with only its Q6_K prompt tiles disabled")
+    comparison = p.add_mutually_exclusive_group()
+    comparison.add_argument("--compare-fold6", action="store_true",
+                            help="Repeat each selected ISA with only its Q6_K prompt tiles disabled")
+    comparison.add_argument("--compare-q5", action="store_true",
+                            help="Check Q5_K prompt and decode kernels and repeat with only those kernels disabled")
     isa = p.add_mutually_exclusive_group()
-    isa.add_argument("--include-avx2", action="store_true", help="Also test Q4_K AVX2 with VNNI disabled")
-    isa.add_argument("--only-avx2", action="store_true", help="Compare Q4_K AVX2 with stock, skipping VNNI modes")
+    isa.add_argument("--include-avx2", action="store_true", help="Also test AVX2 with VNNI disabled")
+    isa.add_argument("--only-avx2", action="store_true", help="Compare AVX2 with stock, skipping VNNI modes")
     p.add_argument("--threads", type=int, default=1)
     p.add_argument("--mask", type=parse_mask, default=0,
                    help="Pin llama-bench workers to this hexadecimal CPU mask")
@@ -356,6 +374,8 @@ def main():
         p.error("CUDA comparisons require the default repacking")
     if args.compare_fold6 and not args.check_only and args.prompt < 8:
         p.error("Q6_K tiles need at least eight prompt tokens")
+    if args.compare_q5 and not args.check_only and args.prompt < 8:
+        p.error("Q5_K tiles need at least eight prompt tokens")
     if (not 1 <= args.threads <= 256 or min(args.prompt, args.generate, args.repeats) < 1 or
             (args.rounds is not None and args.rounds < 1)):
         p.error("Use 1 to 256 threads and positive token and trial counts")

@@ -5,7 +5,7 @@ if (!params->use_ref && ne12 == 1 && ne13 == 1 && src1->type != vec_dot_type &&
      (vec_dot_type == GGML_TYPE_Q8_0 && (src0->type == GGML_TYPE_Q8_0 || src0->type == GGML_TYPE_Q5_0 ||
                                         src0->type == GGML_TYPE_MXFP4)) ||
      (vec_dot_type == GGML_TYPE_Q8_K && ((src0->type == GGML_TYPE_Q6_K && ne11 > 1) ||
-                                        (src0->type == GGML_TYPE_Q4_K && !src0->extra)))) &&
+                                        ((src0->type == GGML_TYPE_Q4_K || src0->type == GGML_TYPE_Q5_K) && !src0->extra)))) &&
     nb01 % ggml_type_size(src0->type) == 0 && nb1 % sizeof(float) == 0 &&
     ((ne11 == 1 && src0->extra && dst->type == GGML_TYPE_F32 &&
       llmcpu_dense_one(params, src0, params->wdata, dst->data)) ||

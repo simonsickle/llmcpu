@@ -526,11 +526,26 @@ extern "C" bool llmcpu_use_fold4() {
     return use;
 }
 
+#include "q5raw.inc"
+
+extern "C" bool llmcpu_use_fold5() {
+    static const bool use=[] {
+        const char * flag=std::getenv("LLMCPU_FOLD5");
+        return (!flag || !std::strcmp(flag,"1")) && enabled("Q5_K_tiled",llmcpu_vnni());
+    }();
+    return use;
+}
+
 extern "C" bool llmcpu_use_pairs(ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count) {
     if (type==GGML_TYPE_Q4_K) {
         static const bool use=use_q4raw() && !std::getenv("LLMCPU_NO_PAIRS");
         return use && count>0 && rows>=8 && width>0 && width<=INT32_MAX && !(width%QK_K) &&
                stride>=size_t(width/QK_K)*sizeof(block_q4_K) && size_t(rows)<=SIZE_MAX/stride;
+    }
+    if (type==GGML_TYPE_Q5_K) {
+        static const bool use=raw_q5().dot && !std::getenv("LLMCPU_NO_PAIRS");
+        return use && count>0 && rows>=8 && width>0 && width<=INT32_MAX && !(width%QK_K) &&
+               stride>=size_t(width/QK_K)*sizeof(block_q5_K) && size_t(rows)<=SIZE_MAX/stride;
     }
     if (type==GGML_TYPE_MXFP4) {
         static const bool use=use_mxfp4() && !std::getenv("LLMCPU_NO_PAIRS");
@@ -755,6 +770,12 @@ extern "C" int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stri
 
 extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
                               int64_t rows, const llmcpu_row * vectors, int count) {
+    if (type==GGML_TYPE_Q5_K) {
+        if (raw_q5_rows(width,weights,stride,rows,vectors,count)) return;
+        for (int j=0; j<count; ++j) for (int64_t i=0; i<rows; ++i)
+            ggml_vec_dot_q5_K_q8_K(int(width),vectors[j].output+i,0,weights+i*stride,0,vectors[j].input,0,1);
+        return;
+    }
     if (type==GGML_TYPE_Q4_K) {
         const int blocks=int(width/QK_K);
 #ifndef LLMCPU_TEST_AVX2_ONLY

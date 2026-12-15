@@ -1,37 +1,44 @@
+#include <xmmintrin.h>
+
 // Exercise the GGUF layout directly. The Q4_Kx8 CPU repacker has its
 // own arithmetic and is deliberately absent from this reference.
-static void check_raw_q4() {
+template<ggml_type Type, class Block>
+static void check_raw_q45(decltype(stock_q4raw) * reference) {
+    constexpr bool q5=Type==GGML_TYPE_Q5_K;
+    constexpr auto bytes=sizeof(Block);
     std::mt19937 gen(6983);
-    const auto dot=ggml_get_type_traits_cpu(GGML_TYPE_Q4_K)->vec_dot;
+    const auto dot=ggml_get_type_traits_cpu(Type)->vec_dot;
     const auto quantize=ggml_get_type_traits_cpu(GGML_TYPE_Q8_K)->from_float;
-    const bool fast=llmcpu_use_pairs(GGML_TYPE_Q4_K,256,144,16,4);
+    const bool fast=llmcpu_use_pairs(Type,256,bytes,16,4);
     const auto * stock=std::getenv("LLMCPU_STOCK");
-    const auto * setting=std::getenv("LLMCPU_RAW_Q4");
+    const auto * setting=std::getenv(q5 ? "LLMCPU_RAW_Q5" : "LLMCPU_RAW_Q4");
     if (fast!=(!std::getenv("LLMCPU_NO_PAIRS") &&
               (!setting || !std::strcmp(setting,"1")) && (!stock || std::strcmp(stock,"1"))) ||
-        llmcpu_use_pairs(GGML_TYPE_Q4_K,255,144,16,1) ||
-        llmcpu_use_pairs(GGML_TYPE_Q4_K,256,143,16,1) ||
-        llmcpu_use_pairs(GGML_TYPE_Q4_K,256,144,7,4) ||
-        llmcpu_use_pairs(GGML_TYPE_Q4_K,256,144,16,0) ||
-        llmcpu_use_pairs(GGML_TYPE_Q4_K,256,SIZE_MAX,16,1)) std::exit(2);
-    auto fill=[&](block_q4_K & b) {
+        llmcpu_use_pairs(Type,255,bytes,16,1) ||
+        llmcpu_use_pairs(Type,256,bytes-1,16,1) ||
+        llmcpu_use_pairs(Type,256,bytes,7,4) ||
+        llmcpu_use_pairs(Type,256,bytes,16,0) ||
+        llmcpu_use_pairs(Type,256,SIZE_MAX,16,1)) std::exit(2);
+    auto fill=[&](Block & b) {
         const uint16_t scale[]={uint16_t((gen()&0x8000) | (gen()%0x3400)),
                                 uint16_t((gen()&0x8000) | (gen()%0x3400))};
         std::memcpy(&b,scale,sizeof(scale));
         for (auto & x : b.scales) x=uint8_t(gen());
+        if constexpr (q5) for (auto & x : b.qh) x=uint8_t(gen());
         for (auto & x : b.qs) x=uint8_t(gen());
     };
     // Panel capacity, splitting, scalar tails and pitches with padding.
     constexpr int order[]={7,0,3,5,2,1,4,6};
     for (int k : {1,2,4,6,10,16,35,60,61,128,209,210,512,513}) {
         const int pitch=k+1, rows=k>60 ? 11 : 35, ldc=rows+5;
-        std::vector<block_q4_K> w(pitch*rows);
+        std::vector<Block> w(pitch*rows);
         std::vector<block_q8_K> x(pitch*8);
         for (auto & b : w) fill(b);
         for (auto & v : w.at(0).scales) v=255;
+        if constexpr (q5) for (auto & v : w.at(0).qh) v=255;
         for (auto & v : w.at(0).qs) v=255;
         for (auto & b : x) {
-            b.d=float(int(gen()%2049)-1024)/512.0f;
+            b.d=float(int(gen()%2049)-1024)/(q5 ? 483.f : 512.f);
             for (auto & v : b.qs) v=int8_t(gen());
             for (auto & v : b.bsums) v=int16_t(gen());
         }
@@ -43,16 +50,16 @@ static void check_raw_q4() {
                 const int col=1+order[7-j]*ldc;
                 inputs[j]={reinterpret_cast<const char *>(x.data()+order[j]*pitch),got.data()+col};
                 for (int i=0; i<rows; ++i) {
-                    stock_q4raw(k*256,want.data()+col+i,0,w.data()+i*pitch,0,inputs[j].input,0,1);
+                    reference(k*256,want.data()+col+i,0,w.data()+i*pitch,0,inputs[j].input,0,1);
                     dot(k*256,got.data()+col+i,0,w.data()+i*pitch,0,inputs[j].input,0,1);
                 }
             }
-            compare("Q4_K raw dot",k,want,got);
+            compare(q5 ? "Q5_K raw dot" : "Q4_K raw dot",k,want,got);
             if (fast) {
                 std::fill(got.begin(),got.end(),-7.f);
-                llmcpu_pairs(GGML_TYPE_Q4_K,k*256,reinterpret_cast<const char *>(w.data()),
-                             pitch*sizeof(block_q4_K),rows,inputs,n);
-                compare("Q4_K raw panel",k,want,got);
+                llmcpu_pairs(Type,k*256,reinterpret_cast<const char *>(w.data()),
+                             pitch*sizeof(Block),rows,inputs,n);
+                compare(q5 ? "Q5_K raw panel" : "Q4_K raw panel",k,want,got);
             }
         }
     }
@@ -63,11 +70,11 @@ static void check_raw_q4() {
         constexpr int blocks=4, width=blocks*256, rows=76, experts=5;
         const int slots=routed ? 2 : 1;
         auto * ctx=ggml_init({4u<<20,nullptr,false});
-        auto * w=ggml_new_tensor_3d(ctx,GGML_TYPE_Q4_K,width,rows,routed ? experts : 1);
+        auto * w=ggml_new_tensor_3d(ctx,Type,width,rows,routed ? experts : 1);
         auto * x=routed ? ggml_new_tensor_3d(ctx,GGML_TYPE_F32,width,slots,tokens) :
                          ggml_new_tensor_2d(ctx,GGML_TYPE_F32,width,tokens);
         auto * ids=ggml_new_tensor_2d(ctx,GGML_TYPE_I32,slots,tokens);
-        auto * weights=static_cast<block_q4_K *>(w->data);
+        auto * weights=static_cast<Block *>(w->data);
         for (int i=0; i<blocks*rows*(routed ? experts : 1); ++i) fill(weights[i]);
         std::vector<float> want(rows*slots*tokens);
         for (int t=0; t<tokens; ++t) for (int s=0; s<slots; ++s) {
@@ -78,7 +85,7 @@ static void check_raw_q4() {
             block_q8_K in[blocks];
             quantize(f,in,width);
             for (int r=0; r<rows; ++r)
-                stock_q4raw(width,want.data()+id*rows+r,0,weights+(expert*rows+r)*blocks,0,in,0,1);
+                reference(width,want.data()+id*rows+r,0,weights+(expert*rows+r)*blocks,0,in,0,1);
         }
         auto * out=routed ? ggml_mul_mat_id(ctx,w,x,ids) : ggml_mul_mat(ctx,w,x);
         auto * graph=ggml_new_graph_custom(ctx,16,false);
@@ -95,10 +102,77 @@ static void check_raw_q4() {
                     ggml_nbytes(out)!=want.size()*sizeof(float)) std::exit(2);
             llmcpu_set_verify({});
             auto * data=static_cast<float *>(out->data);
-            compare(routed ? "Q4_K raw experts" : "Q4_K raw dense",tokens,want,{data,data+want.size()});
+            compare(q5 ? (routed ? "Q5_K raw experts" : "Q5_K raw dense") :
+                         (routed ? "Q4_K raw experts" : "Q4_K raw dense"),tokens,want,{data,data+want.size()});
             ++graphs;
         }
         ggml_free(ctx);
     }
-    std::printf("Raw Q4_K dots, panels and %d full GGML graphs match stock.\n",graphs);
+    std::printf("Raw Q%d_K dots, panels and %d full GGML graphs match stock.\n",q5 ? 5 : 4,graphs);
+}
+
+static void check_raw_q4() {
+    check_raw_q45<GGML_TYPE_Q4_K,block_q4_K>(stock_q4raw);
+}
+
+// Exercise first selection under a non-default MXCSR and repeated
+// calls with all four rounding modes. The two-block minimum is
+// intentionally sensitive to the linked stock compiler's contraction.
+static void check_raw_q5() {
+    const unsigned saved=_mm_getcsr();
+    const unsigned initial=0x1f80 | _MM_ROUND_DOWN | 0x8040 | 0x21;
+    _mm_setcsr(initial);
+    const bool panels=llmcpu_use_pairs(GGML_TYPE_Q5_K,512,352,8,4);
+    const unsigned after=_mm_getcsr();
+    _mm_setcsr(saved);
+    if (after!=initial) std::exit(2);
+
+    constexpr int blocks=2, rows=8;
+    block_q5_K w[rows*blocks]{};
+    block_q8_K x[blocks]{};
+    const uint16_t unit=0x3c00;
+    for (auto & b : w) {
+        std::memcpy(reinterpret_cast<char *>(&b)+2,&unit,sizeof(unit));
+        b.scales[4]=1;
+    }
+    for (auto & b : x) b.qs[0]=b.bsums[0]=3;
+    x[0].d=1.f;
+    x[1].d=-0x1.000002p0f;
+    // Force wraparound in both signs, the top of every high-bit
+    // plane and a nontrivial dmin scaling in the remaining rows.
+    x[0].bsums[2]=32767;
+    x[0].bsums[3]=32767;
+    x[1].bsums[6]=-32768;
+    x[1].bsums[7]=-32768;
+    x[1].qs[255]=-128;
+    for (int i=blocks; i<rows*blocks; ++i) {
+        auto & b=w[i];
+        const uint16_t scales[]={uint16_t(0x1101+i),uint16_t(0x2d55+i)};
+        std::memcpy(&b,scales,sizeof(scales));
+        std::memset(b.scales,255,sizeof(b.scales));
+        std::memset(b.qs,255,sizeof(b.qs));
+        std::memset(b.qh,255,sizeof(b.qh));
+    }
+    const auto dot=ggml_get_type_traits_cpu(GGML_TYPE_Q5_K)->vec_dot;
+    for (unsigned round : {0u,0x2000u,0x4000u,0x6000u}) {
+        std::vector<float> want(4*rows), got(4*rows);
+        llmcpu_row vectors[4];
+        _mm_setcsr(0x1f80 | round);
+        for (int j=0; j<4; ++j) {
+            vectors[j]={reinterpret_cast<const char *>(x),got.data()+j*rows};
+            for (int i=0; i<rows; ++i) {
+                stock_q5raw(512,want.data()+j*rows+i,0,w+i*blocks,0,x,0,1);
+                dot(512,got.data()+j*rows+i,0,w+i*blocks,0,x,0,1);
+            }
+        }
+        compare("Q5_K scalar minimum",blocks,want,got);
+        if (panels) for (int count : {1,4}) {
+            std::fill_n(got.begin(),rows*count,-7.f);
+            llmcpu_pairs(GGML_TYPE_Q5_K,512,reinterpret_cast<const char *>(w),
+                         blocks*sizeof(block_q5_K),rows,vectors,count);
+            compare("Q5_K prepared minimum",blocks,want,got);
+        }
+        _mm_setcsr(saved);
+    }
+    check_raw_q45<GGML_TYPE_Q5_K,block_q5_K>(stock_q5raw);
 }

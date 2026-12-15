@@ -1,6 +1,6 @@
-// Ordinary 144-byte GGUF Q4_K blocks. The main dot keeps eight FP32
-// chains per token. The minimum correction keeps four more, as in
-// GGML's AVX2 vec_dot. Never combine the two before their final sums.
+// Ordinary GGUF Q4_K and Q5_K blocks keep eight FP32 product
+// chains per token. Q4_K has four minimum chains. Q5_K has one
+// scalar minimum per token, replicated within each 128-bit lane.
 .text
 
 // A panel groups one Q8_K block per token. Store the 256 codes in four
@@ -84,14 +84,25 @@ end_kernel \name,0
     vmovsldup zmm23,zmm24
     vmovshdup zmm24,zmm24
 .endm
-.macro q4r_minimum n,i,acc
+.macro q4r_minimum n,i,acc,q5,fused
     vpmaddwd zmm25,zmm22,[r9+256*\n+64*\i]
     vmulps zmm26,zmm24,[r9+256*\n+64*((\n+3)/4+\i)]
+    .if \q5
+        vpshufd zmm27,zmm25,0x4e
+        vpaddd zmm25,zmm25,zmm27
+        vpshufd zmm27,zmm25,0xb1
+        vpaddd zmm25,zmm25,zmm27
+    .endif
     vcvtdq2ps zmm25,zmm25
-    vfmadd231ps zmm\acc,zmm26,zmm25
+    .if \fused
+        vfmadd231ps zmm\acc,zmm26,zmm25
+    .else
+        vmulps zmm25,zmm26,zmm25
+        vaddps zmm\acc,zmm\acc,zmm25
+    .endif
 .endm
 
-// A dot sums four products in [-7680,7620], so VPACKSSDW is exact
+// A dot sums four products in [-15872,15748], so VPACKSSDW is exact
 // including -128 activations. Each packed 128-bit lane has scale order
 // 0,2,0,2,1,3,1,3 for the first half and 4,6,4,6,5,7,5,7 for the next.
 .macro q4r_dot i,out
@@ -130,7 +141,7 @@ end_kernel \name,0
 
 // hsum_float_8 combines lanes 4 apart, then 2 apart, then neighbors.
 // The four minimum lanes combine 2 apart and then 1 apart.
-.macro q4r_reduce a,b,m,off
+.macro q4r_reduce a,b,m,off,q5
     .irp v,\a,\b
         vextractf64x4 ymm16,zmm\v,1
         vaddps ymm\v,ymm16,ymm\v
@@ -138,16 +149,20 @@ end_kernel \name,0
         vaddps xmm\v,xmm\v,xmm16
     .endr
     vhaddps xmm\a,xmm\a,xmm\b
-    vshufps zmm16,zmm\m,zmm\m,0x4e
-    vaddps zmm\m,zmm\m,zmm16
-    vpermpd zmm\m,zmm17,zmm\m
-    vextractf128 xmm\b,ymm\m,1
-    vhaddps xmm\m,xmm\m,xmm\b
+    .if \q5
+        vpermd zmm\m,zmm17,zmm\m
+    .else
+        vshufps zmm16,zmm\m,zmm\m,0x4e
+        vaddps zmm\m,zmm\m,zmm16
+        vpermpd zmm\m,zmm17,zmm\m
+        vextractf128 xmm\b,ymm\m,1
+        vhaddps xmm\m,xmm\m,xmm\b
+    .endif
     vaddps xmm\a,xmm\a,xmm\m
     vmovups [rdx+\off],xmm\a
 .endm
 
-.macro q4r_row name,n
+.macro q4r_row name,n,q5=0,fused=1
 kernel \name,0,0
     .irp v,0,1,4
         vxorps zmm\v,zmm\v,zmm\v
@@ -163,17 +178,22 @@ kernel \name,0,0
 .p2align 5
 .Lq4r_block\@:
     q4r_header
-    vpermd zmm17,zmm31,[r8+16]
-    vpermd zmm19,zmm31,[r8+80]
-    vpandd zmm16,zmm30,zmm17
-    vpandd zmm18,zmm30,zmm19
-    vpsrlw zmm17,zmm17,4
-    vpsrlw zmm19,zmm19,4
-    vpandd zmm17,zmm17,zmm30
-    vpandd zmm19,zmm19,zmm30
-    q4r_minimum \n,0,4
+    .if \q5
+        vpbroadcastd zmm29,[rip+.Lq5d_high]
+        q5_codes 1,25,26,30,29
+    .else
+        vpermd zmm17,zmm31,[r8+16]
+        vpermd zmm19,zmm31,[r8+80]
+        vpandd zmm16,zmm30,zmm17
+        vpandd zmm18,zmm30,zmm19
+        vpsrlw zmm17,zmm17,4
+        vpsrlw zmm19,zmm19,4
+        vpandd zmm17,zmm17,zmm30
+        vpandd zmm19,zmm19,zmm30
+    .endif
+    q4r_minimum \n,0,4,\q5,\fused
     .if \n>4
-        q4r_minimum \n,1,5
+        q4r_minimum \n,1,5,\q5,\fused
     .endif
     q4r_pair \n,0,0
     .if \n>2
@@ -185,14 +205,18 @@ kernel \name,0,0
     .if \n>6
         q4r_pair \n,6,3
     .endif
-    add r8,144
+    add r8,144+32*\q5
     add r9,256*\n+192*((\n+3)/4)
     dec ecx
     jne .Lq4r_block\@
-    vmovdqa64 zmm17,[rip+.Lq4r_min_order]
-    q4r_reduce 0,1,4,0
+    .if \q5
+        vmovdqa64 zmm17,[rip+.Lq5r_min_order]
+    .else
+        vmovdqa64 zmm17,[rip+.Lq4r_min_order]
+    .endif
+    q4r_reduce 0,1,4,0,\q5
     .if \n>4
-        q4r_reduce 2,3,5,16
+        q4r_reduce 2,3,5,16,\q5
     .endif
 end_kernel \name,0
 .endm
@@ -200,6 +224,8 @@ end_kernel \name,0
 .irp n,2,3,4,5,6,7,8
     q4r_prepare llmcpu_q4rows_pack\n,\n
     q4r_row llmcpu_q4rows_\n,\n
+    q4r_row llmcpu_q5rows_split_\n,\n,1,0
+    q4r_row llmcpu_q5rows_fma_\n,\n,1,1
 .endr
 .purgem q4r_prepare
 .purgem q4r_header
@@ -208,6 +234,7 @@ end_kernel \name,0
 .purgem q4r_pair
 .purgem q4r_reduce
 .purgem q4r_row
+.purgem q5_codes
 
 #ifdef _WIN32
 .section .rdata,"dr"
@@ -242,4 +269,12 @@ end_kernel \name,0
 .Lq4r_min:
     .rept 4
         .byte 8,128,9,128,10,128,11,128,12,128,13,128,14,128,15,128
+    .endr
+.Lq5r_rot:
+    .rept 8
+        .long 4,2
+    .endr
+.Lq5r_min_order:
+    .rept 4
+        .long 0,4,8,12
     .endr

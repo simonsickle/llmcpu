@@ -108,6 +108,9 @@ kernel llmcpu_fold6_w8,0
     vpslld xmm3,xmm3,7
     vpbroadcastw xmm2,[r8+208]
     vcvtph2ps xmm2,xmm2
+    // Match ggml_fp16_to_fp32(+0) under round-down.
+    vxorps xmm4,xmm4,xmm4
+    vsubps xmm2,xmm2,xmm4
     vmovss [r9+512],xmm2
     vmovd [r9+516],xmm3
     add r8,rcx

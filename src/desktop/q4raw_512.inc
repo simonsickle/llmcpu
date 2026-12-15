@@ -1,4 +1,4 @@
-// Row-major GGUF Q4_K x Q8_K. The single-dot and prepared-input
+// Row-major GGUF Q4_K and Q5_K x Q8_K. The single-dot and prepared-input
 // kernels share their integer lanes and both x86 FP32 reductions.
 .text
 
@@ -33,13 +33,49 @@ kernel llmcpu_q4raw_prep_512,0,0
     jne .LQ4R_prep
 end_kernel llmcpu_q4raw_prep_512,0
 
-// (positive block count, scalar output, Q4_K weight row, input)
-.macro q4raw_row name,prepared
+// The extra 32-byte Q5_K plane has one bit per 32-value group.
+// Rotate each dword so bit 4 in each byte selects either group 0
+// or group 2. The other pairs follow by rotating 1, 4 or 5 more.
+// Direct dots keep half-vectors together. Row panels interleave
+// their dwords to match the Q8_K input and the packed scale order.
+.macro q5_codes panel,hi,tmp,nib,mask
+    vbroadcasti64x4 zmm\hi,[r8+16]
+    .if \panel
+        vpermd zmm17,zmm31,[r8+48]
+        vpermd zmm19,zmm31,[r8+112]
+        vpermd zmm\hi,zmm31,zmm\hi
+        vprolvd zmm\hi,zmm\hi,[rip+.Lq5r_rot]
+    .else
+        vmovdqu64 zmm17,[r8+48]
+        vmovdqu64 zmm19,[r8+112]
+        vprolvd zmm\hi,zmm\hi,[rip+.Lleft]
+    .endif
+    vpandd zmm16,zmm\hi,zmm\mask
+    vprord zmm18,zmm\hi,4
+    vpternlogd zmm16,zmm17,zmm\nib,0xf8
+    vpandd zmm18,zmm18,zmm\mask
+    vpternlogd zmm18,zmm19,zmm\nib,0xf8
+    vpsrld zmm17,zmm17,4
+    vpsrld zmm19,zmm19,4
+    vprord zmm\tmp,zmm\hi,1
+    vprord zmm\hi,zmm\hi,5
+    vpandd zmm\tmp,zmm\tmp,zmm\mask
+    vpandd zmm\hi,zmm\hi,zmm\mask
+    vpternlogd zmm17,zmm\nib,zmm\tmp,0xea
+    vpternlogd zmm19,zmm\nib,zmm\hi,0xea
+.endm
+
+// (positive block count, scalar output, raw weight row, input)
+.macro q4raw_row name,prepared,q5=0,fused=1
 kernel \name,0,0
     vxorps ymm0,ymm0,ymm0
     vxorps xmm1,xmm1,xmm1
     mov eax,0x0f0f0f0f
     vpbroadcastd zmm26,eax
+    .if \q5
+        mov eax,0x10101010
+        vpbroadcastd zmm27,eax
+    .endif
     vmovdqa64 zmm28,[rip+.LQ4R_groups]
     vmovdqa64 zmm29,[rip+.LQ4R_groups+64]
     vmovdqa64 zmm30,[rip+.LQ4R_groups+128]
@@ -63,14 +99,18 @@ kernel \name,0,0
     vpternlogd xmm4,xmm3,xmm26,0xf8
     // Two 64-byte loads contain all eight groups in this order
     // after nibble extraction: 0,2 | 1,3 | 4,6 | 5,7.
-    vmovdqu64 zmm17,[r8+16]
-    vmovdqu64 zmm19,[r8+80]
-    vpandd zmm16,zmm17,zmm26
-    vpandd zmm18,zmm19,zmm26
-    vpsrld zmm17,zmm17,4
-    vpsrld zmm19,zmm19,4
-    vpandd zmm17,zmm17,zmm26
-    vpandd zmm19,zmm19,zmm26
+    .if \q5
+        q5_codes 0,20,21,26,27
+    .else
+        vmovdqu64 zmm17,[r8+16]
+        vmovdqu64 zmm19,[r8+80]
+        vpandd zmm16,zmm17,zmm26
+        vpandd zmm18,zmm19,zmm26
+        vpsrld zmm17,zmm17,4
+        vpsrld zmm19,zmm19,4
+        vpandd zmm17,zmm17,zmm26
+        vpandd zmm19,zmm19,zmm26
+    .endif
     .if \prepared
         .irp i,16,17,18,19
             vpmaddubsw zmm\i,zmm\i,[r9+64*(\i-16)]
@@ -87,8 +127,8 @@ kernel \name,0,0
     vpshufb zmm21,zmm4,zmm29
     vpshufb zmm22,zmm4,zmm30
     vpshufb zmm23,zmm4,zmm31
-    // The signed pair sum is bounded by 2*15*128. A scaled lane
-    // across all eight groups is bounded by 8*4*15*128*63.
+    // The signed pair sum is bounded by 2*31*128. A scaled lane
+    // across all eight groups is bounded by 8*4*31*128*63.
     vpmaddwd zmm16,zmm16,zmm20
     vpmaddwd zmm18,zmm18,zmm22
     vpdpwssd zmm16,zmm17,zmm21
@@ -122,27 +162,19 @@ kernel \name,0,0
         vpmaddwd xmm3,xmm3,xmm2
         add r9,292
     .endif
-    vcvtdq2ps xmm3,xmm3
-    vfmadd231ps xmm1,xmm5,xmm3
-    add r8,144
+    q45_minimum \q5,\fused
+    add r8,144+32*\q5
     dec ecx
     jne .LQ4R_block\@
-    vextractf128 xmm2,ymm0,1
-    vmovhlps xmm3,xmm1,xmm1
-    vaddps xmm0,xmm2,xmm0
-    vaddps xmm1,xmm3,xmm1
-    vmovhlps xmm2,xmm0,xmm0
-    vmovshdup xmm3,xmm1
-    vaddps xmm0,xmm0,xmm2
-    vaddss xmm1,xmm1,xmm3
-    vmovshdup xmm2,xmm0
-    vaddss xmm0,xmm0,xmm2
-    vaddss xmm0,xmm1,xmm0
-    vmovss [rdx],xmm0
+    q45_store \q5
 end_kernel \name,0
 .endm
 q4raw_row llmcpu_q4raw_512,0
 q4raw_row llmcpu_q4raw_prepared_512,1
+q4raw_row llmcpu_q5raw_512_split,0,1,0
+q4raw_row llmcpu_q5raw_512_fma,0,1,1
+q4raw_row llmcpu_q5raw_prepared_512_split,1,1,0
+q4raw_row llmcpu_q5raw_prepared_512_fma,1,1,1
 .purgem q4raw_row
 
 #ifdef _WIN32

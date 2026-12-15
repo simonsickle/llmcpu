@@ -512,7 +512,7 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     if (type == GGML_TYPE_BF16 && btype == GGML_TYPE_BF16 && ctype == GGML_TYPE_F32)
         return bf16_product(params, m, n, k, a, lda, b, ldb, c, ldc,
                             static_cast<const llmcpu::DenseData *>(packed));
-    const bool k_quant = type == GGML_TYPE_Q6_K || type == GGML_TYPE_Q4_K;
+    const bool k_quant = type == GGML_TYPE_Q6_K || type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q5_K;
     const int block = k_quant ? 256 : 32;
     const auto input_type = k_quant ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;
     static const bool disabled = std::getenv("LLMCPU_NO_SGEMM") != nullptr;

@@ -1625,6 +1625,8 @@ entry llmcpu_fold6_eight,0
 .Lfold6_row:
     vpbroadcastw xmm4,[r8+208]
     vcvtph2ps xmm4,xmm4
+    // Tiled GGML converts half +0 to -0 under round-down.
+    vsubps xmm4,xmm4,xmm0
     vmovss [r10],xmm4
     vbroadcasti128 ymm2,[r8+192]
     .irp half,0,1
@@ -4915,6 +4917,8 @@ vnni_entry \name,0
     vpaddd ymm0,ymm0,ymm1
     vpbroadcastw xmm1,[r8+208]
     vcvtph2ps ymm1,xmm1
+    vxorps ymm2,ymm2,ymm2
+    vsubps ymm1,ymm1,ymm2
     vcvtdq2ps ymm0,ymm0
     vmulps ymm0,ymm0,ymm1
     .if \fused

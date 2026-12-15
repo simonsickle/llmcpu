@@ -1,4 +1,4 @@
-// Tiled raw Q4_K. Reuse the Q6_K activation transpose (including the
+// Tiled raw Q4_K and Q5_K. Reuse the Q6_K transpose (including the
 // +128 bias), the output transpose and the f6_interleave primitive.
 // Include this file after fold6_512.inc.
 .text
@@ -40,19 +40,24 @@ kernel llmcpu_fold4_sums16,0,0
 end_kernel llmcpu_fold4_sums16,0
 .purgem f4_sum_pair
 
-// (row stride, packed weights, first Q4_K block)
+// (row stride, packed weights, first Q4_K or Q5_K block)
 // Eight int32 scales followed by eight pairs [m,m] per row. The
 // correction is 128 times the scaled sum of all 256 weight codes.
-kernel llmcpu_fold4_w8,0,0
+.macro f4_weights name,five
+kernel \name,0,0
     mov ecx,ecx
     lea r9,[rdx+2048]
     mov eax,0x0f0f0f0f
     vpbroadcastd zmm30,eax
+    .if \five
+        mov eax,0x10101010
+        vpbroadcastd zmm29,eax
+    .endif
     mov eax,0xff00
     kmovw k1,eax
     mov eax,8
 .p2align 5
-.Lf4_weight:
+.Lf4_weight\@:
     vmovdqu xmm0,[r8]
     vpshufd xmm1,xmm0,0xa5
     vpshufd xmm2,xmm0,0xff
@@ -66,18 +71,31 @@ kernel llmcpu_fold4_w8,0,0
     vmovdqa64 [r9],zmm2
     vpshufd xmm0,xmm0,0
     vcvtph2ps xmm0,xmm0
+    // Match ggml_fp16_to_fp32(+0) under round-down.
+    vpxord zmm31,zmm31,zmm31
+    vsubps xmm0,xmm0,xmm31
     vmovss [r9+512],xmm0
     vextractps DWORD PTR [r9+520],xmm0,1
 
     vshufi32x4 zmm1,zmm1,zmm1,0
-    vpxord zmm31,zmm31,zmm31
+    .if \five
+        // One byte of Q5_K.qh carries bit four of the eight codes
+        // at a shared position in the eight 32-value groups.
+        vbroadcasti64x4 zmm22,[r8+16]
+    .endif
     .irp h,0,1
-        vmovdqu64 zmm16,[r8+16+64*\h]
+        vmovdqu64 zmm16,[r8+16+32*\five+64*\h]
         vpandd zmm17,zmm16,zmm30
         vpsrlw zmm16,zmm16,4
         vpandd zmm16,zmm16,zmm30
         vshufi32x4 zmm18,zmm17,zmm16,0x44
         vshufi32x4 zmm19,zmm17,zmm16,0xee
+        .if \five
+            vptestmb k2,zmm22,[rip+.Lf5_bits+128*\h]
+            vptestmb k3,zmm22,[rip+.Lf5_bits+128*\h+64]
+            vpaddb zmm18{k2},zmm18,zmm29
+            vpaddb zmm19{k3},zmm19,zmm29
+        .endif
         vmovdqa64 [rdx+128*\h],zmm18
         vmovdqa64 [rdx+128*\h+64],zmm19
         vpshufb zmm20,zmm1,[rip+.Lf4_scales+128*\h]
@@ -99,12 +117,17 @@ kernel llmcpu_fold4_w8,0,0
     add rdx,256
     add r9,64
     dec eax
-    jne .Lf4_weight
-end_kernel llmcpu_fold4_w8,0
+    jne .Lf4_weight\@
+end_kernel \name,0
+.endm
+f4_weights llmcpu_fold4_w8,0
+f4_weights llmcpu_fold5_w8,1
+.purgem f4_weights
 
 // (groups of 16, partial results, weights, activations, group stride, sums)
 // Eight rows and sixteen tokens. A 32-term partial can exceed int16,
-// while even the biased total 256*255*15*63 fits in int32.
+// while even the biased Q5_K total 256*255*31*63 fits in int32.
+// Unsigned activations multiply positive signed bytes in [0,31].
 .macro f4_kernel name,fused
 kernel \name,2
 .Lf4_group\@:
@@ -182,6 +205,10 @@ f4_kernel llmcpu_fold4_fma_512,1
 .section .rodata
 #endif
 .p2align 6
+.Lf5_bits:
+    .irp i,0,1,2,3,4,5,6,7
+        .fill 32,1,(1<<\i)
+    .endr
 .Lf4_scales:
     .irp i,0,1,2,3,4,5,6,7
         .fill 32,1,\i
