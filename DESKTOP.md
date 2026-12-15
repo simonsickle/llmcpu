@@ -100,7 +100,10 @@ To measure your own prompt, use the raw completion benchmark. It warms the serve
 
 **Start with the defaults.** The model stays at its original quantization. The launcher uses the prepared layout when available. On this Windows i9-13900K it checks the L2 sharing masks before applying the measured settings.
 
-Other processors start with up to eight unpinned workers for both generation and prompt processing. The same fallback applies when Windows cannot report the processor name or cache layout. On Linux the launcher caps automatic pools by the available CPUs, physical cores reported in the affinity set, any selected mask and the visible cgroup v2 CPU quota rounded up. Explicit `--threads` and `--batch-threads` counts take precedence. See the [Linux worker sweep](results/desktop/avx512.md#worker-count) or use your own prompt with `--bench 3` to compare worker counts on your machine.
+Other processors start with up to eight unpinned workers for generation and prompt processing. The same fallback applies when Windows cannot report the processor name or cache layout. Explicit `--threads` and `--batch-threads` counts take precedence. Use your own prompt with `--bench 3` to compare worker counts on your machine.
+
+- On Windows x64 with one processor group, the launcher caps automatic worker counts to the logical processors available in both the process affinity and any selected mask. This includes the i9 preset's draft workers. Automatic i9 pinning requires every processor in the preset mask to be available. If Windows reports multiple groups or cannot provide a process mask, the launcher skips automatic pinning and can still use an explicit mask to limit the count.
+- On Linux the launcher caps automatic pools by the available CPUs, physical cores reported in the affinity set, any selected mask and the visible cgroup v2 CPU quota rounded up. See the [Linux worker sweep](results/desktop/avx512.md#worker-count).
 
 | Model | Generation | Prompt processing | Expert rows reused per worker |
 |---|---|---|---:|

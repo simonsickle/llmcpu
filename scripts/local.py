@@ -111,15 +111,20 @@ def tuned_host():
 
 def cpu_options(model, threads, mask):
     """Keep overrides and the measured desktop preset ahead of generic defaults."""
+    automatic = threads is None
+    windows = sys.platform == "win32"
+    allowed = cpu_cache.windows_affinity() if windows else None
     if tuned_host():
-        if threads is None:
+        if automatic:
             threads = 12 if model.name == MODELS["qwen38"] else 8
-        if mask is None and threads == 8:
+        if mask is None and threads == 8 and (not windows or (allowed or 0) & 0x5555 == 0x5555):
             mask = "0x5555"  # one hardware thread per performance core
     if threads is None:
         threads = min(8, os.cpu_count() or 1)
         if sys.platform == "linux":
             threads = cpu_cache.linux_worker_limit(threads, mask)
+    if automatic and windows:
+        threads = cpu_cache.windows_worker_limit(threads, mask, allowed)
     return threads, mask
 
 
@@ -254,13 +259,17 @@ def batch_options(model, backend, threads, mask, batch_threads=None, batch_mask=
                   batch_min=None, expert_rows=None, matrix_rows=None, expert_strip=None):
     """Keep short requests on the fast pool. Distribute long MoE prompts across physical cores."""
     auto = backend == "cpu" and batch_threads is None and batch_mask is None and tuned_host()
+    if auto and sys.platform == "win32":
+        auto = (cpu_cache.windows_affinity() or 0) & 0xffff5555 == 0xffff5555
     tune = auto and model.name in (MODELS["inkling2"], MODELS["qwen4"]) and threads == 8 and mask == "0x5555"
     dense = auto and model.name == MODELS["qwen38"] and threads == 12 and mask is None
     if tune or dense:
         batch_threads, batch_mask = 24, "0xffff5555"
-    elif (sys.platform == "linux" and backend != "cuda" and batch_threads is None and
-          batch_mask and int(batch_mask, 16) > 0):
-        batch_threads = cpu_cache.linux_worker_limit(threads, batch_mask)
+    elif backend != "cuda" and batch_threads is None and batch_mask and int(batch_mask, 16) > 0:
+        if sys.platform == "linux":
+            batch_threads = cpu_cache.linux_worker_limit(threads, batch_mask)
+        elif sys.platform == "win32":
+            batch_threads = cpu_cache.windows_worker_limit(threads, batch_mask, cpu_cache.windows_affinity())
     threshold = 160 if model.name == MODELS["inkling2"] else 192
     if expert_strip is None:
         expert_strip = (8 if model.name == MODELS["inkling2"] else 32) if tune else 0
@@ -883,7 +892,13 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         # both pools at every handoff costs more than waking the workers.
         cmd += ["--poll", "0", "--poll-batch", "0"]
     if neural and tuned_host():
-        cmd += ["--spec-draft-threads", "8", "--spec-draft-threads-batch", "8"]
+        # The i9 draft counts are automatic even when target counts are explicit.
+        draft_threads = draft_batch = 8
+        if sys.platform == "win32":
+            allowed = cpu_cache.windows_affinity()
+            draft_threads = cpu_cache.windows_worker_limit(8, mask, allowed)
+            draft_batch = cpu_cache.windows_worker_limit(8, batch["mask"], allowed)
+        cmd += ["--spec-draft-threads", str(draft_threads), "--spec-draft-threads-batch", str(draft_batch)]
     cmd += draft_args
     cmd += load_args
     # A real first prompt already warms the model. Keep launch measurements

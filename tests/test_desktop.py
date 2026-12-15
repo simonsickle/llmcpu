@@ -1588,6 +1588,7 @@ class Pools(unittest.TestCase):
 
     def test_generic_cpu_preset_uses_unpinned_workers(self):
         with patch.object(local, "tuned_host", return_value=False), \
+             patch.object(cpu_cache, "windows_affinity", return_value=None), \
              patch.object(cpu_cache, "linux_worker_limit", side_effect=lambda count, mask: count):
             for name in local.MODELS.values():
                 for count, expected in ((1, 1), (6, 6), (32, 8), (96, 8), (None, 1)):
@@ -1655,7 +1656,8 @@ class Pools(unittest.TestCase):
 
     def test_only_use_hybrid_preset_with_measured_configuration(self):
         model = Path(local.MODELS["inkling2"])
-        with patch.object(local, "tuned_host", return_value=True):
+        with (patch.object(local, "tuned_host", return_value=True),
+              patch.object(cpu_cache, "windows_affinity", return_value=0xffffffff)):
             threads, mask = local.cpu_options(model, None, None)
             self.assertEqual((threads, mask), (8, "0x5555"))
             preset = local.batch_options(model, "cpu", threads, mask)

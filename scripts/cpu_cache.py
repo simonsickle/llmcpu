@@ -66,6 +66,37 @@ def linux_worker_limit(limit, mask=None, *, cgroup=Path("/sys/fs/cgroup"),
     return len(cores)
 
 
+def windows_affinity():
+    """Return the current process mask only on a single x64 processor group."""
+    if os.name != "nt" or ctypes.sizeof(ctypes.c_void_p) != 8:
+        return None
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetActiveProcessorGroupCount.restype = ctypes.c_ushort
+        if kernel.GetActiveProcessorGroupCount() != 1:
+            return None
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        handle = ctypes.c_void_p(kernel.GetCurrentProcess())
+        process, system = ctypes.c_size_t(), ctypes.c_size_t()
+        if kernel.GetProcessAffinityMask(handle, ctypes.byref(process), ctypes.byref(system)):
+            # A zero result can mean the process spans multiple groups.
+            return process.value & system.value or None
+    except (AttributeError, OSError):
+        pass
+    return None
+
+
+def windows_worker_limit(limit, mask, affinity):
+    """Cap implicit counts. The user's explicit mask goes to the runtime unchanged."""
+    bits = int(mask, 16) if mask else 0
+    if affinity:
+        usable = affinity & bits if bits > 0 else affinity
+        limit = min(limit, max(1, usable.bit_count()))
+    elif bits > 0:
+        limit = min(limit, bits.bit_count())
+    return limit
+
+
 def windows_caches():
     # GetLogicalProcessorInformationEx(RelationCache). This build is x64.
     if ctypes.sizeof(ctypes.c_void_p) != 8:

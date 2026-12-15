@@ -104,7 +104,8 @@ class LinuxCapacity(unittest.TestCase):
             batch = local.batch_options(model, "stock", 8, None, batch_mask="0x38")
             self.assertEqual((batch["threads"], batch["mask"]), (3, "0x38"))
             limit.assert_called_with(8, "0x38")
-            with patch.object(sys, "platform", "win32"):
+            with (patch.object(sys, "platform", "win32"),
+                  patch.object(cpu_cache, "windows_affinity", return_value=None)):
                 self.assertEqual(local.cpu_options(model, None, None), (8, None))
 
 
