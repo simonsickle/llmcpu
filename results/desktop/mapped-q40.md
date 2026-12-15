@@ -13,6 +13,8 @@ The loader still chooses its usual layout unless you ask for `mapped`. Repacking
 
 A [follow-up on the Q4_0 prompt kernels](q40-prompts/README.md) added AVX2 and 256-bit VNNI support for eight or more input positions. For 128-token prompts the median paired gains over the same build with this change disabled were 1.43× and 1.95× on SmolLM2, and 1.21× and 1.80× on Qwen2.5. The tables below describe the earlier implementation.
 
+A separate [experiment on the 8,960-input projection](q40-split/README.md) kept partial sums in the existing worker buffer across slices. It improved warm Qwen prompt evaluation by about 11% at 128 and 256 tokens on the same AVX-512 CPU. The fresh-process comparison gave 0.975× at 128 tokens. The report includes the candidate patch, both sets of results and a profiler for replay.
+
 ## Throughput on the release build
 
 Rates are medians in tokens per second. **Gain** compares each ISA with the same binary at that width with only the relevant new products disabled. **Wide off** gives the rate for that AVX-512 control. **Native** is an independently optimized llama.cpp b13171 build. The ratios are medians of within-round ratios, so dividing the displayed rates can give a different number. Parentheses count strict wins.

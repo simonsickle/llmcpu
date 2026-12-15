@@ -1,0 +1,98 @@
+{
+  "shards": [
+    {
+      "bytes": 1066227232,
+      "sha256": "dcd819ff094852c38faba6873d8ff0c9d51eadb2844539e52042ae5d647bbfdb"
+    }
+  ],
+  "binaries_sha256": {
+    "probe": "7a3691308037f8f925ffc2b2db7557b0cd9ee51df68832997f8ad0dfc38f9c1d",
+    "upstream_checker": "c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5",
+    "current_checker": "17f3540b8c793cd55517d65a4070a60d4517b250b94782d00af37b2f5c9b365e"
+  },
+  "features": {
+    "AVX2": 1,
+    "AVX_VNNI": 0,
+    "VNNI_VL": 1,
+    "VNNI_512": 1
+  },
+  "threads": 3,
+  "gpu_layers": 0,
+  "repack": false,
+  "parity": {
+    "chunks": [
+      1,
+      3,
+      4,
+      7,
+      8,
+      17,
+      32,
+      128,
+      256
+    ],
+    "matching": [
+      "stock",
+      "avx512",
+      "avx512_no_q40_large",
+      "upstream"
+    ],
+    "evidence": {
+      "stock": [
+        "llmcpu Q4_0_raw stock",
+        "llmcpu Q6_K stock",
+        "llmcpu Q6_K_folded stock",
+        "llmcpu Q6_K_pair stock",
+        "llmcpu Q8_K quantize stock"
+      ],
+      "avx512": [
+        "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0 raw rows AVX-512 VNNI",
+        "llmcpu Q4_0 split prompt x1 AVX-512 VNNI",
+        "llmcpu Q4_0 split prompt x2 AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-512 VNNI",
+        "llmcpu Q6_K tiled AVX-512 VNNI",
+        "llmcpu Q6_K_folded AVX-VNNI",
+        "llmcpu Q6_K_pair AVX-VNNI",
+        "llmcpu Q6_K_quad AVX-VNNI",
+        "llmcpu Q8_K quantize AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu folded Q6_K tiled prompt AVX-512 VNNI",
+        "llmcpu folded Q6_K tiled prompt AVX-512 VNNI 96x256 fma tail 2"
+      ],
+      "avx512_no_q40_large": [
+        "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0 raw rows AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-512 VNNI",
+        "llmcpu Q6_K tiled AVX-512 VNNI",
+        "llmcpu Q6_K_folded AVX-VNNI",
+        "llmcpu Q6_K_pair AVX-VNNI",
+        "llmcpu Q6_K_quad AVX-VNNI",
+        "llmcpu Q8_K quantize AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu folded Q6_K tiled prompt AVX-512 VNNI",
+        "llmcpu folded Q6_K tiled prompt AVX-512 VNNI 96x256 fma tail 2"
+      ],
+      "upstream": [
+        "llmcpu checker upstream b13171"
+      ]
+    },
+    "positions": 456,
+    "width": 151936,
+    "logits": 69282816,
+    "input_sha256": "fa208efb7f9a2cf4d9ac613465adaa80ab10c196bd19b24c61ee7065d1e6cc45",
+    "top_sha256": "82d617132252ec0ed30132f794a32f54840271108722d33ce9a13653e44272ab",
+    "logits_sha256": "73dc4120360cde621586af8786a80fa31acd30cd8a4c619a78ae598533f84b6c"
+  },
+  "checker_affinity": [
+    0,
+    2,
+    4
+  ]
+}
