@@ -755,6 +755,16 @@ scripts/build_desktop.sh --offline --test-avx2
 python3 scripts/check_desktop_avx2.py granite-moe --cases 32 code --weights repack
 ```
 
+To exercise the Windows assembly calling convention on a Linux development machine, use the normal static build with GNU binutils. No model files are needed.
+
+```sh
+python3 scripts/check_win64_abi.py --build-dir build/linux
+```
+
+The [checker](scripts/check_win64_abi.py) compiles the `_WIN32` paths as ELF objects and relinks the existing kernel tests in a temporary directory. An [assembly adapter](tests/win64_abi.S) passes up to six integer or pointer arguments, reserves the Win64 home space and checks preserved general registers, XMM6–XMM15 and MXCSR control bits on return. A deliberate XMM6 overwrite must trigger the detector before the suite runs. Each run reports how many distinct entry points it reached.
+
+On the AVX-512 test VM with the [Q5_K kernels](results/desktop/mapped-q5.md), default dispatch reached 255 of 437 entry points, 256-bit dispatch reached 190, AVX2 reached 81 and stock reached 21. These sets overlap. The test omits PE unwind directives. The Windows loader, exception handling and Windows C++ integration still need native testing.
+
 To find the most expensive operators on your machine, add the optional profiler. This builds both the ordinary server and a separate instrumented executable. The matrix trace includes logical bytes selected by the router and estimates of weight reuse. Profiling adds overhead. Use the ordinary server for latency measurements.
 
 ```sh
