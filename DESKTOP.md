@@ -129,9 +129,10 @@ The [cache measurements](results/desktop/cache.md) illustrate the effect. A Qwen
 
 | `--weights` | Behavior |
 |---|---|
-| `auto` | Use `adaptive` when the CPU pack exists, otherwise repack into RAM. |
+| `auto` | Use `repack` without a prepared pack. With one, use `stream` for the pinned Granite MoE package on Linux and `adaptive` elsewhere. |
 | `adaptive` | Probe a few mapped bytes. On a warm dense Qwen3.8 pack with enough RAM, use one background worker to touch pages during startup. For slow pages, request selected Qwen4 experts together or preload a smaller bank if memory permits. |
 | `stream` | Use the prepared pack and request selected expert projections, including row-major GGUF tensors. |
+| `pipeline` | Use a prepared pack and a background worker for bounded expert hints. Keep ordinary GGUF hints synchronous. Experimental. |
 | `stream-gguf` | Read original GGUFs directly with selective expert hints and no additional pack. As with `mapped`, the compute layout can change. |
 | `packed` | Map the prepared pack and rely on demand paging alone. |
 | `preload` | Ask the OS to prefetch the complete prepared pack. |
@@ -139,7 +140,19 @@ The [cache measurements](results/desktop/cache.md) illustrate the effect. A Qwen
 | `mapped` | Map original GGUFs with runtime repacking disabled. Kernel layout and rounding can change. |
 | `resident` | Disable mmap and lazy tables. This can use substantially more RAM. |
 
-Read-ahead is advisory. The OS manages page eviction and may read surrounding pages. It does not guarantee a fixed RAM ceiling or disk traffic count. The expert hook runs **after** selection and never drops, substitutes or predicts an expert. The packed hook can request multiple projections for a layer together. The row-major hook groups adjacent selected experts into contiguous runs. The design draws on [LLM in a Flash](https://arxiv.org/abs/2312.11514) and [ExactMoE](https://arxiv.org/abs/2608.15383). The code uses [PrefetchVirtualMemory](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-prefetchvirtualmemory) on Windows and the runtime's `madvise` helper on Linux.
+Read-ahead is advisory. The OS manages page eviction and may read surrounding pages. It does not guarantee a fixed RAM ceiling or disk traffic count. The expert hook runs **after** selection. It never changes the expert IDs or skips any computation. The packed hook can request multiple projections for a layer together. The row-major hook groups adjacent selected experts into contiguous runs. The design draws on [LLM in a Flash](https://arxiv.org/abs/2312.11514) and [ExactMoE](https://arxiv.org/abs/2608.15383). The code uses [PrefetchVirtualMemory](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-prefetchvirtualmemory) on Windows and the runtime's `madvise` helper on Linux.
+
+**Try selective read-ahead.** On Linux, `stream` requests up to 128 MiB of dense tensors per mixed pack during setup. The model's actual routing determines which expert projections to request. Set `LLMCPU_PACK_DENSE=0` to reproduce the previous selective reader. In [Granite MoE tests](results/desktop/read-ahead.md), dense-first streaming shortened the wait for the first token across three prompts. Warm responses had mixed results.
+
+```sh
+python3 scripts/fetch_desktop.py granite-moe
+python3 scripts/prepare_weights.py granite-moe
+python3 scripts/local.py granite-moe "Explain what an expert is in an MoE." --weights stream --steps 96
+```
+
+**Test prediction separately.** [STBLarge §4.2](https://github.com/joyzhang14-14/STBLarge/blob/7fc28365981307c0c9ae716ea33bf13e3e97b058/docs/STBLarge-technical-report.pdf) inspired a [CPU scheduler](src/desktop/expert_reads.hpp) for optional expert hints. With `--weights pipeline`, set `LLMCPU_LOOKAHEAD` before launch. The default `0` submits demand hints on a worker. Values `1` through `3` submit selected pieces before the compute barrier and leave predictions to the worker. The choices are repeated routing history (`1`), a low-precision copy of the next gate (`2`), or the highest-ranked previously unseen expert among its likely choices (`3`). The gate predictor requires adjacent layers in the same pack, compatible FP32 gates and an eligible single-token input. It can use up to 128 MiB of extra gate codes. AVX-512 VNNI accelerates prediction when available.
+
+The worker visits pieces of at most 256 KiB and can hint up to 512 KiB for one predicted expert before the next routing replaces pending work. Linux skips resident ranges. Hints already submitted may still complete. Use `python3 scripts/bench_reads.py granite-moe --out local-runs/reads.json` to compare. See the [read-ahead report](results/desktop/read-ahead.md) for the Linux cold-pack test and its limitations.
 
 **Reuse a document.** `--context-file` inserts a local UTF-8 reference once at the beginning of the conversation. Interactive chat reuses the session's prompt state in RAM. To reuse a document across independent launches, add `--cache-document` on each call.
 

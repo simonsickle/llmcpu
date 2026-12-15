@@ -1,0 +1,63 @@
+# Reading expert weights from disk
+
+**Use `--weights stream` for Granite MoE on Linux.** When the [pinned package](../../scripts/fetch_desktop.py) has a prepared pack, the Linux launcher now selects it automatically. Only 37.1 MiB of the 577.1 MiB pack holds dense tensors needed by every token. Requesting those pages at startup gives the OS time to bring them in. The model selects its experts as usual, then the runtime requests their projections. No expert is dropped or substituted.
+
+In eight rotating trials per prompt, this reduced median time from process launch to first token on all three prompts. The [short question](read-ahead/short.json) fell from 399 to 311 ms against the previous selective reader. Across matched rounds it finished the 16-token answer **1.16× faster**. On a tiny prompt, the first token arrived earlier but the improvement in completion time was negligible.
+
+## Results
+
+Each cell gives **first token / 16th token** in milliseconds from process launch. Columns use separate runs with the indicated prompt. Medians across eight rounds can differ from the median of the within-round ratios.
+
+| Weight access | [“The”](read-ahead/tiny.json) | [Short question](read-ahead/short.json) | [Python function](read-ahead/code.json) |
+|---|---:|---:|---:|
+| Packed, ordinary page faults | 547 / 848 | 627 / 834 | 616 / 815 |
+| Adaptive, whole pack in background here | 374 / 577 | 394 / 590 | 444 / 668 |
+| Previous stream, selected experts only | 277 / 538 | 399 / 613 | 484 / 729 |
+| **Stream, dense first** | **187 / 567** | **311 / 534** | **398 / 609** |
+| Background worker, demand only | 263 / 568 | 465 / 711 | 386 / 611 |
+| Demand plus route history | 189 / 492 | 321 / 646 | 375 / 671 |
+| Demand plus next gate | 213 / 576 | 443 / 689 | 373 / 670 |
+| Demand plus highest-ranked unseen expert | 185 / 500 | 335 / 578 | 555 / 838 |
+
+| Stream vs previous stream | “The” | Short question | Python function |
+|---|---:|---:|---:|
+| Median paired first-token speedup | 1.40× | 1.29× | 1.13× |
+| Median paired completion speedup | 1.01× | 1.16× | 1.12× |
+| Server read MiB before | 488.5 | 557.7 | 555.4 |
+| Server read MiB after | 415.7 | 539.4 | 529.6 |
+| Warm repeat ms before / after | 185 / 202 | 249 / 252 | 278 / 277 |
+
+Against the previous automatic choice of adaptive access, median paired first-token speedups were 2.19×, 1.21× and 1.18×. Completion speedups were 1.08×, 1.10× and 1.16×. An already warm model can behave differently. The repeat requests show no consistent advantage from prefetching.
+
+## Testing the STBLarge idea
+
+[STBLarge's technical report, §4.2](https://github.com/joyzhang14-14/STBLarge/blob/7fc28365981307c0c9ae716ea33bf13e3e97b058/docs/STBLarge-technical-report.pdf) describes priority scheduling and a limited budget for predicted reads. It studies GPU inference with an SSD expert cache. Here we tested independent CPU code using ordinary memory mappings, page-residency checks and advisory OS calls. [Section 4.4 inspired a separate verification experiment](row-forecast.md).
+
+The [experimental reader](../../src/desktop/expert_reads.hpp) groups projections of a layer. A new routing replaces pending work. Already submitted OS hints may still finish. Demand requests use pieces of at most 256 KiB. In the prediction modes, the caller submits the selected projections first and lets a worker hint up to 512 KiB for a single next expert. A prediction affects only page availability.
+
+The [next-gate predictor](../../src/desktop/read_router.hpp) uses a separate eight-bit approximation of the following layer's routing matrix and a snapshot of the current feed-forward input. AVX-512 VNNI evaluates sixteen candidate scores together. The model still uses its own full gate and exact selected weights. On the shortest prompt, the top guess matched **2,026 of 2,042** actual selections across all launches and repeats. Many of those weights were already present. The median amount hinted for predictions was just 22.5 MiB. History-only guesses matched 4,832 of 5,688 selections and issued zero speculative bytes on the median run.
+
+Restricting guesses to previously unseen experts in the estimated top eight raised speculative hints to 70.5 MiB and reduced accuracy to 1,007 of 1,175. The paired completion speedup over dense-first stream was 1.11× on the tiny prompt, 0.96× on the short question and 0.78× on code. These mixed results keep prediction **opt-in**. A large model that cannot fit in RAM, a different CPU or a different SSD may change that tradeoff.
+
+## What the checks cover
+
+- The Linux test host was an AMD EPYC 9V74 VM with 16 GiB of RAM, three workers on CPUs 0, 2 and 4, context 2,048 and no GPU. It can hold the whole model. Only the prepared pack was advised away before each launch. All 192 launches reported zero resident pack pages before server start. The GGUF, device caches and storage behind the VM could remain warm.
+- The runner makes two identical uncached requests per launch and requires matching input and output hashes across modes. All 384 requests matched their respective references. They use raw completions of 16 tokens even after an end token, so they test equal work and do not grade text. An independent [full-score check](read-ahead/checks.json) matched **22,414,680 FP32 logits** in all seven weight and prediction configurations.
+- `/proc/<pid>/io` counts reads charged to the server, which includes reads outside the pack. These figures do not measure physical SSD traffic. Hint counters measure submitted ranges and can count repeated bytes. Forecast counts cover the entire process, including the warm repeat.
+- The [scheduler tests](../../tests/expert_reads.inc) cover interrupted queues, delayed callbacks, stale predictions, activation lifetime, demand priority and shutdown. Separate [routing tests](../../tests/read_router.inc) check scalar and AVX-512 scoring. A sanitizer run exercised 50,000 randomized bounded schedules per backend.
+
+## Reproduce on Linux
+
+Close other servers using this pack before `--drop-pack`. The benchmark checks and locks the prepared files and requests eviction of just those files. The lock is advisory. Omit the flag to test the currently cached pages.
+
+```sh
+python3 scripts/fetch_desktop.py granite-moe
+python3 scripts/prepare_weights.py granite-moe
+for prompt in tiny short code; do
+    python3 scripts/bench_reads.py granite-moe --threads 3 --mask 0x15 \
+        --steps 16 --prompt "$prompt" --rounds 8 --drop-pack \
+        --out "local-runs/granite-$prompt.json"
+done
+```
+
+Each report contains workload text, model and pack SHA-256, the rotation order, resident-page counts, durations, page faults, read bytes, reader statistics and output digests. The [runtime guide](../../DESKTOP.md) lists the controls.

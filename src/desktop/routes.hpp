@@ -3,9 +3,9 @@
 #include <cstdint>
 
 struct ggml_tensor;
-using llmcpu_hint_fn = void (*)(const ggml_tensor *, const int64_t *, int);
+using llmcpu_hint_fn = void (*)(const ggml_tensor *, const int64_t *, int, const ggml_tensor *);
 extern "C" void llmcpu_set_hint(llmcpu_hint_fn);
-extern "C" void llmcpu_hint(const ggml_tensor *, const int64_t *, int);
+extern "C" void llmcpu_hint(const ggml_tensor *, const int64_t *, int, const ggml_tensor *);
 
 // The two destination rows can be arbitrarily far apart. Keep the scratch
 // private to the caller, with no heap allocation in the expert loop.

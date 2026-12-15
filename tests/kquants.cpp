@@ -2426,6 +2426,8 @@ static void check_splice() {
 #include "consensus.inc"
 #include "proposals.inc"
 #include "lookup_budget.inc"
+#include "expert_reads.inc"
+#include "read_router.inc"
 
 static void check_suffix() {
     // A brute-force, oldest-to-newest oracle, including matches at index
@@ -3095,6 +3097,8 @@ int main(int argc, char ** argv) {
     check_splice();
     check_proposals();
     check_lookup_budget();
+    check_expert_reads();
+    check_read_router();
     check_series();
     check_matrix_plans();
     check_scale_fields();

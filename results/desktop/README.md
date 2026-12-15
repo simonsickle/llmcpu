@@ -1,6 +1,6 @@
 # CPU inference on a Core i9-13900K
 
-For another CPU, see the [Windows feature check](../../DESKTOP.md#windows-setup) and [AVX2 fallback results](avx2-fallback.md). Both fallback modes matched every direct token across 12 tasks on this machine. Performance on other desktop processors remains unmeasured.
+The [Windows feature check](../../DESKTOP.md#windows-setup) and [AVX2 fallback results](avx2-fallback.md) cover older CPU configurations. Both fallback modes matched every direct token across 12 tasks on this machine. Separate AMD EPYC Linux results cover [AVX-512 throughput](avx512.md), [GPT-OSS 20B](mxfp4.md), [server startup](cpu-startup.md), [expert read-ahead](read-ahead.md) and [verified row forecasts](row-forecast.md).
 
 The objective is elapsed time until the **complete answer** reaches the client. A fast first token helps with interactivity. It is possible to get the first token promptly and then wait for hidden reasoning, a long verification block or a slow tail of individual tokens.
 

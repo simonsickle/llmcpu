@@ -110,6 +110,7 @@ if(WIN32)
     if(ASM_VL)
         assemble(kquants_vl "${ASM_VL}" "${CMAKE_CURRENT_SOURCE_DIR}/fold6_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/rows_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/read_router_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/mxfp4_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/mxrows_512.inc")
     endif()
@@ -288,7 +289,7 @@ replace_once(REPACK_TEXT "for (int64_t i12 = 0; i12 < ne12; ++i12) {" [=[
 replace_once(REPACK_TEXT "// compute each matrix multiplication in sequence"
     "#include \"${CMAKE_CURRENT_SOURCE_DIR}/route_tasks.inc\"")
 replace_once(REPACK_TEXT "matrix_row_counts[i02] += 1;\n                }\n            }\n        }"
-    "matrix_row_counts[i02] += 1;\n                }\n            }\n            llmcpu_hint(src0, matrix_row_counts, n_as);\n        }")
+    "matrix_row_counts[i02] += 1;\n                }\n            }\n            llmcpu_hint(src0, matrix_row_counts, n_as, src1);\n        }")
 replace_once(REPACK_TEXT "for (int ir1 = 0; ir1 < nr1; ir1++) {" [=[
             int ir1 = 0;
             if (NB_COLS == 8 && INTER_SIZE == 8 && src0->type == GGML_TYPE_Q4_K && nr1 >= 2) {
@@ -353,7 +354,7 @@ replace_once(MATMUL_TEXT "void * wdata_cur = params->wdata;\n\n    if (src1->typ
     if (src1->type != vec_dot_type) {
 ]=])
 replace_once(MATMUL_TEXT "matrix_row_counts[i02] += 1;\n            }\n        }\n    }\n\n    // reset current_chunk"
-    "matrix_row_counts[i02] += 1;\n            }\n        }\n        llmcpu_hint(src0, matrix_row_counts, n_as);\n    }\n\n    // reset current_chunk")
+    "matrix_row_counts[i02] += 1;\n            }\n        }\n        llmcpu_hint(src0, matrix_row_counts, n_as, src1);\n    }\n\n    // reset current_chunk")
 set(RAW_MARKER "for (int cur_a = 0; cur_a < n_as; ++cur_a) {\n        const int64_t cne1 = matrix_row_counts[cur_a];")
 replace_once(MATMUL_TEXT "${RAW_MARKER}"
     "#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_tasks.inc\"\n    ${RAW_MARKER}")
@@ -1118,7 +1119,12 @@ file(READ "${MODEL}" MODEL_TEXT)
 replace_once(MODEL_TEXT "struct llama_model::impl {"
     "#include \"${CMAKE_CURRENT_SOURCE_DIR}/upper.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/palette_model.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/dense_model.hpp\"\nstruct llama_model::impl {\n    llmcpu::UpperBank llmcpu_upper;\n    llmcpu::PaletteBank llmcpu_palettes;\n    llmcpu::DenseBank llmcpu_dense;")
 replace_once(MODEL_TEXT "    load_tensors_hadamard();"
-    "    load_tensors_hadamard();\n    pimpl->llmcpu_upper.prepare(tensors_by_name);\n    pimpl->llmcpu_palettes.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());\n    pimpl->llmcpu_dense.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());")
+    [=[    load_tensors_hadamard();
+    extern void llmcpu_prepare_readers(const decltype(tensors_by_name) &);
+    llmcpu_prepare_readers(tensors_by_name);
+    pimpl->llmcpu_upper.prepare(tensors_by_name);
+    pimpl->llmcpu_palettes.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());
+    pimpl->llmcpu_dense.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());]=])
 replace_once(MODEL_TEXT "buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft); // real buffer" [=[
                 extern ggml_backend_buffer_t llmcpu_alloc_ctx(ggml_context *, ggml_backend_buffer_type_t, const char *);
                 buf = llmcpu_alloc_ctx(ctx, buft, ml.files.empty() ? nullptr : ml.files.front()->path());
@@ -1129,6 +1135,10 @@ set_source_files_properties("${MODEL}" TARGET_DIRECTORY llama PROPERTIES HEADER_
 target_sources(llama PRIVATE "${PRIVATE_MODEL}")
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/weights.cpp" TARGET_DIRECTORY llama PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION TRUE INCLUDE_DIRECTORIES "${LLAMA}/ggml/src")
+if(LLMCPU_TEST_AVX2_ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/weights.cpp" TARGET_DIRECTORY llama PROPERTIES
+        COMPILE_DEFINITIONS LLMCPU_TEST_AVX2_ONLY)
+endif()
 target_sources(llama PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/weights.cpp" "${PRIVATE_LOADER}")
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/projection.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/screen.cpp"
     TARGET_DIRECTORY llama PROPERTIES

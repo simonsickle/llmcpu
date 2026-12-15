@@ -361,7 +361,7 @@ class WeightFiles(unittest.TestCase):
             cache.check(self.model)
 
     def test_weights_require_single_cpu_model(self):
-        for mode in ("packed", "mapped", "stream-gguf"):
+        for mode in ("packed", "mapped", "stream-gguf", "pipeline"):
             for backend in ("stock", "cuda"):
                 with self.assertRaises(ValueError):
                     cache.options(self.model, backend, mode, {})
@@ -377,12 +377,26 @@ class WeightFiles(unittest.TestCase):
     def test_io_strategies(self):
         cache.prepare(self.model, self.load)
         env = {}
-        for mode, hint in (("stream", "experts"), ("preload", "all"), ("adaptive", "adaptive"),
+        for mode, hint in (("stream", "experts"), ("pipeline", "pipeline"), ("preload", "all"), ("adaptive", "adaptive"),
                            ("packed", None), ("repack", None)):
             selected, _ = cache.options(self.model, "cpu", mode, env)
             self.assertEqual(selected, mode)
             self.assertEqual(env.get("LLMCPU_PREFETCH"), hint)
             self.assertEqual("LLMCPU_DEMAND" in env, mode != "repack")
+
+    def test_auto_streams_the_prepared_granite_pack_on_linux(self):
+        model = self.folder / local.MODEL_FILES["granite-moe"]
+        model.write_bytes(b"model")
+        with patch.object(sys, "platform", "linux"):
+            self.assertEqual(cache.options(model, "cpu", "auto", {})[0], "repack")
+            cache.prepare(model, self.load)
+            self.assertEqual(cache.options(model, "cpu", "auto", {})[0], "adaptive")
+            with patch.dict(cache.fetch_desktop.SINGLE_FILE_BYTES, {"granite-moe": 5}):
+                self.assertEqual(cache.options(model, "cpu", "auto", {})[0], "stream")
+                self.assertEqual(cache.options(model, "cpu", "adaptive", {})[0], "adaptive")
+                self.assertEqual(cache.options(model, "stock", "auto", {})[0], "repack")
+                with patch.object(sys, "platform", "win32"):
+                    self.assertEqual(cache.options(model, "cpu", "auto", {})[0], "adaptive")
 
     def test_fresh_files_are_private_and_complete(self):
         original = cache.prepare(self.model, self.load)

@@ -119,7 +119,7 @@ void expert_rows(ggml_tensor * dst, int worker, int workers,
             const int id = index_at(row);
             if (id >= 0) ++counts[id];
         }
-        for (const auto * w : {gate,up,down}) llmcpu_hint(w, counts, experts);
+        for (const auto * w : {gate,up,down}) llmcpu_hint(w, counts, experts, dst->src[0]);
     }
     if (tokens == 1) {
         for (int row = worker; row < fan; row += workers) {

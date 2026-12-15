@@ -297,8 +297,8 @@ static std::atomic<llmcpu_hint_fn> hint_fn{nullptr};
 extern "C" void llmcpu_set_hint(llmcpu_hint_fn fn) {
     hint_fn.store(fn, std::memory_order_release);
 }
-extern "C" void llmcpu_hint(const ggml_tensor * t, const int64_t * counts, int experts) {
-    if (auto fn = hint_fn.load(std::memory_order_acquire)) fn(t, counts, experts);
+extern "C" void llmcpu_hint(const ggml_tensor * t, const int64_t * counts, int experts, const ggml_tensor * x) {
+    if (auto fn = hint_fn.load(std::memory_order_acquire)) fn(t, counts, experts, x);
 }
 
 extern "C" int llmcpu_batch_min() {
@@ -1053,7 +1053,7 @@ extern "C" bool llmcpu_direct_experts(ggml_tensor * dst, int worker, int workers
                 const int index = index_at(slot);
                 if (index >= 0) ++counts[index];
             }
-            hint(w,counts,experts);
+            hint(w,counts,experts,x);
         }
     }
     static_assert(32*sizeof(block_q8_K) >= 256*sizeof(block_q8_0));

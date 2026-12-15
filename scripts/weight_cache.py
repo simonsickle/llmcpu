@@ -4,13 +4,16 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
+
+import fetch_desktop
 
 STORE = Path(__file__).resolve().parents[1] / "models" / ".llmcpu"
 # The layout ID records the original packer revision. b13171 uses the same
 # ggml allocation and repacking sources. Bump it if those formats change.
 FORMAT = "x86-ggml-261cd49-q4kx8-v1"
-PREPARED = ("adaptive", "packed", "stream", "preload")
+PREPARED = ("adaptive", "packed", "stream", "pipeline", "preload")
 MODES = ("auto", "repack", *PREPARED, "mapped", "stream-gguf", "resident")
 
 
@@ -92,6 +95,12 @@ def options(model, backend, mode, env, *, create=None, external=False, pack_dir=
         raise ValueError(f"Unsupported weight mode {mode}")
     if mode == "auto":
         mode = "adaptive" if (backend == "cpu" and not external and directory(model).is_dir()) else "repack"
+        # The small mixed Granite pack benefits from reading dense
+        # attention weights first and the expert projections on demand.
+        if (mode == "adaptive" and sys.platform == "linux" and
+                model.name in fetch_desktop.PACKAGES["granite-moe"][2] and
+                model.stat().st_size == fetch_desktop.SINGLE_FILE_BYTES["granite-moe"]):
+            mode = "stream"
     if mode == "repack":
         return mode, []
     if mode == "resident":
@@ -103,7 +112,7 @@ def options(model, backend, mode, env, *, create=None, external=False, pack_dir=
         if mode == "stream-gguf":
             env["LLMCPU_PREFETCH"] = "gguf"
         return mode, ["--load-mode", "mmap", "--no-repack", "--no-warmup"]
-    hints = {"adaptive": "adaptive", "stream": "experts", "preload": "all"}
+    hints = {"adaptive": "adaptive", "stream": "experts", "pipeline": "pipeline", "preload": "all"}
     if mode in hints:
         env["LLMCPU_PREFETCH"] = hints[mode]
     env["LLMCPU_PACK_SOURCE"] = str(model.resolve())

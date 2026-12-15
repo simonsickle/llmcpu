@@ -7,6 +7,7 @@
 #include "ggml-backend-impl.h"
 #include "llama-mmap.h"
 #include "routes.hpp"
+#include "expert_reads.hpp"
 #include "rows.h"
 #include <algorithm>
 #include <array>
@@ -89,6 +90,33 @@ void pack_tiles(ggml_tensor * t, const void * src, size_t bytes) {
 struct expert_group {
     std::vector<const ggml_tensor *> weights;
     std::vector<bool> requested;
+    llmcpu::ReadLayer reads;
+};
+
+struct PackHint {
+    char * base;
+    bool operator()(llmcpu::ReadSpan span) const noexcept {
+        auto * address=base+span.offset;
+#ifdef __linux__
+        // A repeated selection may still be warm, or it may have been
+        // evicted. Check the *current* residency without faulting it in.
+        static const long page=sysconf(_SC_PAGESIZE);
+        if (page>0) {
+            const size_t skip=span.offset%size_t(page);
+            const size_t n=(skip+span.bytes+page-1)/page;
+            unsigned char status[65]; // 256 KiB, plus an unaligned edge
+            if (n<=sizeof(status) && !mincore(address-skip,span.bytes+skip,status) &&
+                std::all_of(status,status+n,[](unsigned char v){return v&1;})) return false;
+            return !madvise(address-skip,span.bytes+skip,MADV_WILLNEED);
+        }
+#endif
+        try {
+            llama_prefetch({{address,span.bytes}});
+            return true;
+        } catch (const std::bad_alloc &) {
+            return false; // all hints are optional
+        }
+    }
 };
 
 // A new file mapping can already be backed by the OS page cache. In that
@@ -146,6 +174,30 @@ struct mapping {
     std::mutex hints;
     std::unordered_map<std::string, expert_group> layers;
     std::unordered_map<const void *, expert_group *> by_tensor;
+    std::unique_ptr<llmcpu::ExpertReader<PackHint>> reader;
+    int lookahead = 0;
+
+    void start_reader() {
+        try {
+            // All lookahead stays within this mapping. Unsupported
+            // layouts retain the ordinary synchronous stream path.
+            for (auto & entry : layers) {
+                auto & layer=entry.second;
+                for (const auto * t : layer.weights) {
+                    if (t->ne[3]!=1 || !ggml_is_contiguous(t) ||
+                        !layer.reads.add(bytes,uintptr_t(t->data)-uintptr_t(base),
+                                         t->nb[2],layer.requested.size())) return;
+                }
+            }
+            const auto * flag=std::getenv("LLMCPU_LOOKAHEAD");
+            lookahead=flag && flag[0]>='1' && flag[0]<='3' && !flag[1] ? flag[0]-'0' : 0;
+            reader=std::make_unique<llmcpu::ExpertReader<PackHint>>(lookahead,PackHint{static_cast<char *>(base)});
+            if (std::getenv("LLMCPU_TRACE"))
+                std::fprintf(stderr,"llmcpu expert reader %zu layers lookahead %d\n",layers.size(),lookahead);
+        } catch (const std::bad_alloc &) {
+        } catch (const std::system_error &) {
+        }
+    }
 
     void track(const ggml_tensor * t) {
         const std::string name = t->name;
@@ -188,6 +240,20 @@ struct mapping {
     }
 
     ~mapping() {
+        if (reader) {
+            const auto stats=reader->stop();
+            if (std::getenv("LLMCPU_TRACE")) {
+                std::fprintf(stderr,"llmcpu expert reads routes %llu replaced %llu forecasts %llu matches %llu"
+                                    " demand_bytes %llu forecast_bytes %llu skipped_bytes %llu\n",
+                             (unsigned long long)stats.routes,(unsigned long long)stats.replaced,
+                             (unsigned long long)stats.predicted,(unsigned long long)stats.matched,
+                             (unsigned long long)stats.selected_bytes,(unsigned long long)stats.predicted_bytes,
+                             (unsigned long long)stats.skipped_bytes);
+                if (lookahead>=2)
+                    std::fprintf(stderr,"llmcpu expert router forecasts %llu matches %llu\n",
+                                 (unsigned long long)stats.router_forecasts,(unsigned long long)stats.router_matches);
+            }
+        }
         if (prefetcher.joinable()) prefetcher.join();
         if (!base) return;
 #ifdef _WIN32
@@ -295,7 +361,7 @@ void hint_raw(const ggml_tensor * t, const int64_t * counts, int experts) {
 // up and down projections in one operation, without changing the order of
 // computation. The bitmap suppresses repeated I/O hints during generation.
 // A dropped page can always be faulted in again by an ordinary CPU load.
-void hint_experts(const ggml_tensor * t, const int64_t * counts, int experts) {
+void hint_experts(const ggml_tensor * t, const int64_t * counts, int experts, const ggml_tensor * input) {
     if (!t->buffer) return;
     if (t->buffer->iface.free_buffer != unmap) {
         hint_raw(t, counts, experts);
@@ -306,6 +372,19 @@ void hint_experts(const ggml_tensor * t, const int64_t * counts, int experts) {
     if (found == mem.by_tensor.end()) return;
     auto & group = *found->second;
     if (group.requested.size() != size_t(experts)) return;
+    if (mem.reader) {
+        const auto it=std::find_if(group.weights.begin(),group.weights.end(),
+                                   [t](const ggml_tensor * w){return w->data==t->data;});
+        if (it!=group.weights.end()) {
+            const bool forecast=mem.lookahead>=2 && input && input->data &&
+                    input->type==GGML_TYPE_F32 && ggml_is_vector(input) && ggml_is_contiguous(input) &&
+                    input->ne[0]>0 && input->ne[0]==t->ne[0] && !std::strstr(t->name,"down_exps.");
+            mem.reader->select(group.reads,size_t(it-group.weights.begin()),counts,group.requested.size(),
+                               forecast ? static_cast<const float *>(input->data) : nullptr,
+                               forecast ? size_t(input->ne[0]) : 0,mem.lookahead!=0);
+        }
+        return;
+    }
     llama_memory_ranges ranges;
     {
         std::lock_guard<std::mutex> lock(mem.hints);
@@ -357,6 +436,60 @@ void mix(uint64_t & h, const void * data, size_t size) {
 }
 } // namespace
 
+// Prepare independent, byte-sized copies of next-layer gates for I/O.
+// Only consecutive layers within one owned pack qualify. Raw GGUF and
+// graph addresses never survive this setup function or a route callback.
+void llmcpu_prepare_readers(const std::vector<std::pair<std::string,ggml_tensor *>> & tensors) {
+    const auto * mode=std::getenv("LLMCPU_PREFETCH");
+    const auto * flag=std::getenv("LLMCPU_LOOKAHEAD");
+    if (!mode || std::strcmp(mode,"pipeline") || !flag ||
+        (std::strcmp(flag,"2") && std::strcmp(flag,"3")) || stock()) return;
+    try {
+        std::unordered_map<std::string,const ggml_tensor *> routers;
+        std::vector<mapping *> packs;
+        for (const auto & entry : tensors) {
+            const auto * t=entry.second;
+            if (!t || !t->buffer || !t->data) continue;
+            if (t->type==GGML_TYPE_F32 && std::strstr(t->name,".ffn_gate_inp.weight") &&
+                    ggml_is_matrix(t) && ggml_is_contiguous(t) && ggml_backend_buffer_is_host(t->buffer))
+                routers.emplace(entry.first,t);
+            if (t->buffer->iface.free_buffer!=unmap) continue;
+            auto * pack=static_cast<mapping *>(t->buffer->context);
+            if (pack->reader && pack->lookahead>=2 && std::find(packs.begin(),packs.end(),pack)==packs.end())
+                packs.push_back(pack);
+        }
+        size_t total=0, limit=size_t(128)<<20;
+        for (auto * mem : packs) for (auto & entry : mem->layers) {
+            const std::string & name=entry.first;
+            if (name.compare(0,4,"blk.")!=0) continue;
+            char * end=nullptr;
+            const long layer=std::strtol(name.c_str()+4,&end,10);
+            if (layer<0 || layer>=65535 || end==name.c_str()+4 || *end!='/') continue;
+            const auto next="blk."+std::to_string(layer+1);
+            auto group=mem->layers.find(next+end);
+            auto gate=routers.find(next+".ffn_gate_inp.weight");
+            if (group==mem->layers.end() || gate==routers.end()) continue;
+            auto & target=group->second.reads;
+            const auto * w=gate->second;
+            const size_t n=target.streak.size();
+            if (size_t(w->ne[1])!=n || w->ne[0]<=0 || w->ne[0]>8192) continue;
+            const size_t bytes=((n+15)/16)*16*size_t(w->ne[0]);
+            if (bytes>limit) continue;
+            // Count the allocation even if a non-finite scale makes
+            // this gate ineligible after the buffer has been allocated.
+            limit-=bytes;
+            if (target.gate.prepare(static_cast<const float *>(w->data),size_t(w->ne[0]),n)) {
+                entry.second.reads.following=&target;
+                ++total;
+            }
+        }
+        if (std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu prepared %zu expert read routers\n",total);
+    } catch (const std::bad_alloc &) {
+        // Any successfully prepared gates are usable. Others read on demand.
+    }
+}
+
 const llmcpu_records * llmcpu_record_view(
         const std::vector<std::pair<std::string,ggml_tensor *>> & tensors) {
     for (const auto & entry : tensors) {
@@ -375,7 +508,8 @@ void llmcpu_direct_weights(const std::vector<ggml_tensor *> & direct) {
     const char * hint = std::getenv("LLMCPU_PREFETCH");
     if (!hint || stock() || std::getenv("LLMCPU_PACK_CREATE")) return;
     const bool adaptive = !std::strcmp(hint, "adaptive");
-    if (!adaptive && std::strcmp(hint, "experts") && std::strcmp(hint, "gguf")) return;
+    if (!adaptive && std::strcmp(hint, "experts") && std::strcmp(hint, "gguf") &&
+        std::strcmp(hint, "pipeline")) return;
     llama_memory_ranges dense, experts;
     size_t dense_bytes = 0, expert_bytes = 0;
     for (const auto * t : direct) {
@@ -464,7 +598,8 @@ ggml_backend_buffer_t llmcpu_alloc_ctx(ggml_context * ctx, ggml_backend_buffer_t
     auto mapped = mem.release();
     const auto hint = std::getenv("LLMCPU_PREFETCH");
     mapped->adaptive = !mapped->creating && hint && !std::strcmp(hint, "adaptive");
-    const bool stream = mapped->adaptive || (!mapped->creating && hint && !std::strcmp(hint, "experts"));
+    const bool pipeline = !mapped->creating && hint && !std::strcmp(hint, "pipeline");
+    const bool stream = mapped->adaptive || pipeline || (!mapped->creating && hint && !std::strcmp(hint, "experts"));
     ggml_tallocr alloc = ggml_tallocr_new(buffer);
     for (int i=0; i<prefix; ++i) {
         auto t = tensors[i];
@@ -480,7 +615,38 @@ ggml_backend_buffer_t llmcpu_alloc_ctx(ggml_context * ctx, ggml_backend_buffer_t
     // selective reads. Keep an explicit override for both strategies.
     const bool small_pool = mapped->adaptive && room_for(mapped->bytes) && (mapped->layers.empty() ||
         (mapped->bytes <= (size_t(10) << 30) && mapped->layers.begin()->second.requested.size() <= 128));
-    if (stream && !mapped->layers.empty() && !small_pool) llmcpu_set_hint(hint_experts);
+    if (stream && !mapped->layers.empty() && !small_pool) {
+        if (pipeline) mapped->start_reader();
+#ifdef __linux__
+        // Gate/up/down projections are sparse, but the surrounding
+        // attention tensors are always needed. Hint those separately
+        // during setup, so a dense fault needn't pull in adjacent experts.
+        const auto dense_hint=std::getenv("LLMCPU_PACK_DENSE");
+        if (!dense_hint || std::strcmp(dense_hint,"0")) {
+            try {
+                constexpr size_t limit=128u << 20;
+                size_t dense_bytes=0;
+                llama_memory_ranges dense;
+                for (int i=0; i<prefix; ++i) {
+                    const auto * t=tensors[i];
+                    const size_t size=ggml_nbytes(t);
+                    if (t->ne[2]!=1 || t->ne[3]!=1 || size>limit-dense_bytes || !ggml_is_contiguous(t) ||
+                        std::strstr(t->name,"token_embd") || mapped->by_tensor.count(t->data)) continue;
+                    dense_bytes+=size;
+                    dense.push_back({t->data,size});
+                }
+                if (dense_bytes) {
+                    llama_prefetch(std::move(dense));
+                    if (std::getenv("LLMCPU_TRACE"))
+                        std::fprintf(stderr,"llmcpu prefetched dense pack %zu bytes\n",dense_bytes);
+                }
+            } catch (const std::bad_alloc &) {
+                // Unhinted pages follow the ordinary mapped path.
+            }
+        }
+#endif
+        llmcpu_set_hint(hint_experts);
+    }
     if (small_pool && slow_file(mapped->base, mapped->bytes)) {
         // Let loading and graph setup overlap disk I/O. The lifetime of
         // the mapping includes the worker, even if a later load fails.

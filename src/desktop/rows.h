@@ -111,7 +111,7 @@ static inline struct llmcpu_kv_tile llmcpu_kv_partition(int64_t heads, int split
     return tile;
 }
 
-void llmcpu_hint(const struct ggml_tensor *, const int64_t *, int);
+void llmcpu_hint(const struct ggml_tensor *, const int64_t *, int, const struct ggml_tensor *);
 bool llmcpu_direct_experts(struct ggml_tensor *, int worker, int workers, bool repacked);
 struct ggml_compute_params;
 bool llmcpu_structured_rows(const struct ggml_compute_params *, struct ggml_tensor *);
