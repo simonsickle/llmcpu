@@ -1,0 +1,81 @@
+20:29:41 mxhot53 python
+
+OK (skipped=4)
+20:29:52 mxhot53 hash
+Verified 327 private export files for mxhot53
+20:29:52 mxhot53 park
+Parked verified prior export src/desktop/q4packed_512.inc
+Parked verified prior export tests/test_prefix_blocks.py
+20:29:52 mxhot53 sync
+tests/q40raw.inc
+tests/test_bench_avx512.py
+20:29:52 mxhot53 compile
+[30/32] Building CXX object CMakeFiles/check-kquants.dir/workspace/llmcpu/local-runs/index-check/raw17/tests/kquants.cpp.o
+[31/32] Linking CXX executable bin/check-kquants
+20:30:45 mxhot53 stock
+F32 and BF16 assembly matches the upstream vector and matrix kernels bit for bit.
+Q4_K, Q5_K, Q6_K, Q5_0 and Q8_0 match upstream bit for bit, including signed extremes and output guards.
+20:30:52 mxhot53 opt
+llmcpu Q4_K routed AVX-512 VNNI
+Q4_K, Q5_K, Q6_K, Q5_0 and Q8_0 match upstream bit for bit, including signed extremes and output guards.
+20:31:06 mxhot53 avx2
+F32 and BF16 assembly matches the upstream vector and matrix kernels bit for bit.
+Skipped VNNI kernels. AVX2 dispatch checks passed.
+20:31:22 mxhot53 version
+version: 1.1.1-dev (build 13171, commit 88405c1af)
+built with GNU 14.2.0 for Linux x86_64
+20:31:22 mxhot53 symbols
+0000000000133b8e t llmcpu_mx_cache_ticket.cold
+0000000000cb97a0 T llmcpu_mx_mapped_dual
+20:31:22 mxhot53 binaries
+build/mxhot53/check-desktop-logits: OK
+build/mxhot53/llama-server: OK
+20:31:22 mxhot53 complete
+build/mxhot53/check-desktop-logits: OK
+build/mxhot53/llama-server: OK
+Graph coverage, controls, score rows, delivery, timings, replay history and clean launch checks passed.
+Live protocol mocks passed for all three checker arms, two server arms and a failed delivery.
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 hot slots=2 min=4 matrices=72 bytes=634521600
+llmcpu MXFP4 rows AVX-512 VNNI
+llmcpu MXFP4 hot convert AVX-512 VNNI rows=64
+llmcpu MXFP4 hot reuse AVX-512 VNNI rows=64
+llmcpu MXFP4 hot observations=37 admitted=9 built=405 reused=990 busy=1
+PASS slots=2 graphs=44 checked=953280 inactive=4
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 hot slots=1 min=4 matrices=72 bytes=317260800
+llmcpu MXFP4 rows AVX-512 VNNI
+llmcpu MXFP4 hot convert AVX-512 VNNI rows=64
+llmcpu MXFP4 hot reuse AVX-512 VNNI rows=64
+llmcpu MXFP4 hot observations=37 admitted=5 built=225 reused=448 busy=3
+PASS slots=1 graphs=44 checked=953280 inactive=4
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 rows AVX-512 VNNI
+PASS slots=0 graphs=4 checked=46080 inactive=0
+llmcpu MXFP4 stock
+PASS slots=0 graphs=4 checked=46080 inactive=0
+PASS slots=0 graphs=4 checked=46080 inactive=0
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+PASS slots=0 graphs=4 checked=46080 inactive=0
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 rows AVX-512 VNNI
+PASS slots=0 graphs=4 checked=46080 inactive=0
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 rows AVX-512 VNNI
+PASS slots=0 graphs=4 checked=46080 inactive=0
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 rows AVX-512 VNNI
+PASS slots=0 graphs=4 checked=46080 inactive=0
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 rows AVX-512 VNNI
+PASS slots=0 graphs=4 checked=46080 inactive=0
+local-runs/oss-runtime48/hot/check: OK
+local-runs/oss-runtime48/hot/flow: OK

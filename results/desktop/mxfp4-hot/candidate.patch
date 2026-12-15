@@ -1,0 +1,580 @@
+--- a/src/desktop/CMakeLists.txt
++++ b/src/desktop/CMakeLists.txt
+@@ -149,6 +149,9 @@
+ else()
+     enable_language(ASM)
+     target_sources(ggml-cpu PRIVATE "${ASM_SOURCE}" ${ASM_VL})
++    if(ASM_VL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
++        target_sources(ggml-cpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/mx_mapped_512.S")
++    endif()
+ endif()
+ target_sources(ggml-cpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/matrix.cpp"
+     "${CMAKE_CURRENT_SOURCE_DIR}/hyper.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/topk.cpp"
+@@ -399,12 +402,30 @@
+         ggml_compute_forward_mul_mat_id_scale(params, dst);
+         return;
+     }
++    // b13171 uses 45 disjoint 64-row tickets for a singleton on up to
++    // eleven workers. Wider pools, NUMA and explicit strips stay raw.
++    struct llmcpu_mx_matrix * hot_matrix = NULL;
++    if (type==GGML_TYPE_MXFP4 && src0->extra && ne12==1 && !params->use_ref &&
++        nth<=11 && !ggml_is_numa() && !llmcpu_mx_strip(1))
++        hot_matrix=llmcpu_mx_cache_lookup(dst);
+     void * wdata_cur = params->wdata;
+
+     if (src1->type != vec_dot_type) {
+ ]=])
+ replace_once(MATMUL_TEXT "matrix_row_counts[i02] += 1;\n            }\n        }\n    }\n\n    // reset current_chunk"
+-    "matrix_row_counts[i02] += 1;\n            }\n        }\n        llmcpu_hint(src0, matrix_row_counts, n_as, src1);\n    }\n\n    // reset current_chunk")
++    "matrix_row_counts[i02] += 1;\n            }\n        }\n        llmcpu_hint(src0, matrix_row_counts, n_as, src1);\n        if (hot_matrix) llmcpu_mx_cache_observe(hot_matrix,matrix_row_counts);\n    }\n\n    // reset current_chunk")
++replace_once(MATMUL_TEXT "        const int64_t nr1 = cne1;" [=[        const int64_t nr1 = cne1;
++        struct llmcpu_mx_slot * hot = NULL;
++        float * hot_output = NULL;
++        if (hot_matrix && nr1==1) {
++            const int slot=MMID_MATRIX_ROW(cur_a,0).i1;
++            const char * input=(const char *)wdata+(slot%ne11)*row_size;
++            hot=llmcpu_mx_cache_begin(hot_matrix,cur_a,input);
++            hot_output=(float *)((char *)dst->data+slot*nb1);
++        }]=])
++set(HOT_CHUNK "ggml_compute_forward_mul_mat_id_one_chunk(\n                dst, src0, src1, ids, cur_a,")
++replace_once(MATMUL_TEXT "${HOT_CHUNK}"
++    "if (hot && !llmcpu_mx_cache_ticket(hot,src0_cur,hot_output,(int)ir0_start,(int)ir0_end)) hot=NULL;\n            if (!hot) ${HOT_CHUNK}")
+ set(RAW_MARKER "for (int cur_a = 0; cur_a < n_as; ++cur_a) {\n        const int64_t cne1 = matrix_row_counts[cur_a];")
+ replace_once(MATMUL_TEXT "${RAW_MARKER}"
+     "#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_tasks.inc\"\n    ${RAW_MARKER}")
+@@ -534,7 +555,7 @@
+ set(MARKER "#if GGML_USE_LLAMAFILE\n    if (!params->use_ref && src1->type != vec_dot_type) {")
+ replace_once(MATMUL_TEXT "${MARKER}" "#include \"${CMAKE_CURRENT_SOURCE_DIR}/matrix.inc\"\n${MARKER}")
+ replace_once(MATMUL_TEXT "#include \"tiled/tiled.h\""
+-       "#include \"tiled/tiled.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"")
++       "#include \"tiled/tiled.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/mx_cache.h\"")
+ # Either pool can run first when small prompts bypass the batch pool. An
+ # initially active, strictly pinned batch pool otherwise leaves the main
+ # worker sharing a core with a polling worker on the first long prompt.
+@@ -1243,7 +1264,7 @@
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MODEL}")
+ file(READ "${MODEL}" MODEL_TEXT)
+ replace_once(MODEL_TEXT "struct llama_model::impl {"
+-    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/upper.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/palette_model.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/dense_model.hpp\"\nstruct llama_model::impl {\n    llmcpu::UpperBank llmcpu_upper;\n    llmcpu::PaletteBank llmcpu_palettes;\n    llmcpu::DenseBank llmcpu_dense;")
++    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/upper.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/palette_model.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/dense_model.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/mx_cache.h\"\nstruct llama_model::impl {\n    llmcpu::UpperBank llmcpu_upper;\n    llmcpu::PaletteBank llmcpu_palettes;\n    llmcpu::DenseBank llmcpu_dense;\n    llmcpu::MxCache llmcpu_hot;")
+ replace_once(MODEL_TEXT "    load_tensors_hadamard();"
+     [=[    load_tensors_hadamard();
+     // A local file name cannot establish the output layout. Validate the
+@@ -1266,7 +1287,22 @@
+     llmcpu_prepare_readers(tensors_by_name);
+     pimpl->llmcpu_upper.prepare(tensors_by_name);
+     pimpl->llmcpu_palettes.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());
+-    pimpl->llmcpu_dense.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());]=])
++    pimpl->llmcpu_dense.prepare(tensors_by_name, ml.files.empty() ? nullptr : ml.files.front()->path());
++    // Only the model's own read-only Linux mapping can provide immutable
++    // backing. No copies of loose GGML, mutable or foreign buffers.
++    if (arch==LLM_ARCH_OPENAI_MOE && ml.use_mmap && pimpl->mappings.size()==1 &&
++        pimpl->mappings.front() && hparams.n_layer()==24 && layers.size()==24 &&
++        hparams.n_embd==2880 && hparams.n_expert==32 && llmcpu_mx_cache_limit()) {
++        llmcpu::MxCache::Weights tensors{};
++        for (int i=0;i<24;++i) {
++            if (hparams.n_ff_exp(i)!=2880 || hparams.n_expert_used(i)!=4) break;
++            tensors[3*i]=layers[i].ffn_gate_exps;
++            tensors[3*i+1]=layers[i].ffn_up_exps;
++            tensors[3*i+2]=layers[i].ffn_down_exps;
++        }
++        auto & map=*pimpl->mappings.front();
++        pimpl->llmcpu_hot.prepare(tensors,map.addr(),map.size());
++    }]=])
+ replace_once(MODEL_TEXT "buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft); // real buffer" [=[
+                 extern ggml_backend_buffer_t llmcpu_alloc_ctx(ggml_context *, ggml_backend_buffer_type_t, const char *);
+                 buf = llmcpu_alloc_ctx(ctx, buft, ml.files.empty() ? nullptr : ml.files.front()->path());
+--- a/src/desktop/dispatch.cpp
++++ b/src/desktop/dispatch.cpp
+@@ -498,6 +498,8 @@
+ // expert and row-major paths are mutually exclusive.
+ alignas(64) static thread_local unsigned char row_panel[256*576];
+
++#include "mx_cache.inc"
++
+ llmcpu_route_fn * llmcpu_mx_route_kernel(int count) {
+ #ifndef LLMCPU_TEST_AVX2_ONLY
+     static const bool use=use_mxfp4() && !std::getenv("LLMCPU_NO_PAIRS");
+--- /dev/null
++++ b/src/desktop/mx_cache.h
+@@ -0,0 +1,127 @@
++#pragma once
++#include "ggml.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
++struct llmcpu_mx_matrix;
++struct llmcpu_mx_slot;
++int llmcpu_mx_cache_limit(void);
++struct llmcpu_mx_matrix * llmcpu_mx_cache_lookup(const struct ggml_tensor * dst);
++void llmcpu_mx_cache_observe(struct llmcpu_mx_matrix *, const int64_t * counts);
++struct llmcpu_mx_slot * llmcpu_mx_cache_begin(struct llmcpu_mx_matrix *, int expert, const char * q8);
++bool llmcpu_mx_cache_ticket(struct llmcpu_mx_slot *, const char * raw, float * out, int first, int end);
++#ifdef __cplusplus
++}
++#include "ggml-backend.h"
++#include <array>
++#include <atomic>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <memory>
++#include <new>
++#include <utility>
++
++// Per model, for exactly the gate, up and down projections of each layer.
++// No descriptor, handle or copied weight is shared between model loads.
++struct llmcpu_mx_counters {
++    std::atomic<uint64_t> observed{0}, built{0}, served{0}, busy{0};
++};
++
++struct llmcpu_mx_slot {
++    static constexpr int rows=2880, strip=64, chunks=rows/strip;
++    static constexpr size_t stride=17*(rows/32), bytes=rows*stride;
++    unsigned char * tiles=nullptr;
++    llmcpu_mx_counters * audit=nullptr;
++    int expert=-1;
++    // 0 absent, 1 being converted, 2 immutable. Never evict a live slot.
++    std::atomic<unsigned char> state[chunks];
++};
++
++struct llmcpu_mx_matrix {
++    const ggml_tensor * owner=nullptr;
++    const void * original=nullptr;
++    ggml_backend_buffer_t buffer=nullptr;
++    int limit=0, threshold=0;
++    llmcpu_mx_slot slot[2];
++    std::atomic<int> published{0};
++    std::atomic_flag writer=ATOMIC_FLAG_INIT;
++    unsigned char score[32]{};
++};
++
++namespace llmcpu {
++class MxCache {
++    std::unique_ptr<llmcpu_mx_matrix[]> tables;
++    std::unique_ptr<unsigned char[]> storage;
++    llmcpu_mx_counters audit;
++    bool detail=false;
++public:
++    static constexpr int matrices=24*3;
++    using Weights=std::array<ggml_tensor *,matrices>;
++
++    bool prepare(const Weights & tensors, const void * base, size_t length) {
++        const int limit=llmcpu_mx_cache_limit();
++        if (!limit || tables || !base || !length || std::getenv("LLMCPU_PACK_CREATE")) return false;
++        const auto * min=std::getenv("LLMCPU_MX_CACHE_MIN");
++        char * end=nullptr;
++        const long threshold=min ? std::strtol(min,&end,10) : 4;
++        if ((min && *end) || threshold<2 || threshold>64) return false;
++        for (int i=0;i<matrices;++i) {
++            const auto * w=tensors[i];
++            if (!w || !w->data || !w->buffer || w->extra || w->view_src ||
++                w->op!=GGML_OP_NONE || w->type!=GGML_TYPE_MXFP4 ||
++                w->ne[0]!=2880 || w->ne[1]!=2880 || w->ne[2]!=32 || w->ne[3]!=1 ||
++                w->nb[1]!=llmcpu_mx_slot::stride || w->nb[2]!=llmcpu_mx_slot::bytes ||
++                !ggml_is_contiguous(w) || !ggml_backend_buffer_is_host(w->buffer) ||
++                ggml_backend_buffer_get_usage(w->buffer)!=GGML_BACKEND_BUFFER_USAGE_WEIGHTS ||
++                std::strcmp(ggml_backend_buffer_name(w->buffer),"CPU_Mapped")) return false;
++            const size_t offset=uintptr_t(w->data)-uintptr_t(base);
++            if (offset>=length || 32*llmcpu_mx_slot::bytes>length-offset) return false;
++            for (int j=0;j<i;++j) if (w==tensors[j]) return false;
++        }
++        const size_t bytes=matrices*limit*llmcpu_mx_slot::bytes;
++        // Intentionally uninitialized. Do not fault in 300–605 MiB,
++        // read GGUF pages or repack any expert at model load time.
++        auto records=std::unique_ptr<llmcpu_mx_matrix[]>(new(std::nothrow) llmcpu_mx_matrix[matrices]);
++        auto backing=std::unique_ptr<unsigned char[]>(new(std::nothrow) unsigned char[bytes+63]);
++        if (!records || !backing) return false;
++        tables=std::move(records);
++        storage=std::move(backing);
++        auto * aligned=storage.get()+((-uintptr_t(storage.get()))%64);
++        detail=std::getenv("LLMCPU_TEST_MX_CACHE")!=nullptr;
++        for (int i=0;i<matrices;++i) {
++            auto * w=tensors[i];
++            auto & m=tables[i];
++            m.owner=w;
++            m.original=w->data;
++            m.buffer=w->buffer;
++            m.limit=limit;
++            m.threshold=int(threshold);
++            for (int j=0;j<limit;++j) {
++                auto & slot=m.slot[j];
++                slot.tiles=aligned+(i*limit+j)*llmcpu_mx_slot::bytes;
++                slot.audit=detail ? &audit : nullptr;
++                for (auto & state:slot.state) state.store(0,std::memory_order_relaxed);
++            }
++            w->extra=&m;
++        }
++        if (std::getenv("LLMCPU_TRACE"))
++            std::fprintf(stderr,"llmcpu MXFP4 hot slots=%d min=%ld matrices=%d bytes=%zu\n",
++                         limit,threshold,matrices,bytes);
++        return true;
++    }
++
++    // The model exclusively owns the tensors and their attachment. Tensor
++    // descriptors may already have been released, so read only our records.
++    ~MxCache() {
++        if (detail && tables) {
++            int admitted=0;
++            for (int i=0;i<matrices;++i) admitted+=tables[i].published.load(std::memory_order_relaxed);
++            std::fprintf(stderr,"llmcpu MXFP4 hot observations=%llu admitted=%d built=%llu reused=%llu busy=%llu\n",
++                (unsigned long long)audit.observed.load(),admitted,(unsigned long long)audit.built.load(),
++                (unsigned long long)audit.served.load(),(unsigned long long)audit.busy.load());
++        }
++    }
++};
++} // namespace llmcpu
++#endif
+--- /dev/null
++++ b/src/desktop/mx_cache.inc
+@@ -0,0 +1,124 @@
++// The raw GGML graph keeps its normal quantization, routing, ticket
++// assignment, scale pass and bias. Only a hot, single-input ticket may
++// consume a packed copy. All rejected tickets take the original raw path.
++#include "mx_cache.h"
++
++extern "C" int llmcpu_mx_cache_limit() {
++#if defined(__linux__) && defined(__x86_64__) && !defined(LLMCPU_TEST_AVX2_ONLY)
++    static const int limit=[] {
++        const char * n=std::getenv("LLMCPU_MX_CACHE");
++        const char * stock=std::getenv("LLMCPU_STOCK");
++        if (!n || (std::strcmp(n,"1") && std::strcmp(n,"2")) || !stock || std::strcmp(stock,"0") ||
++            !llmcpu_use_pairs(GGML_TYPE_MXFP4,2880,llmcpu_mx_slot::stride,64,1)) return 0;
++        return n[0]-'0';
++    }();
++    return limit;
++#else
++    return 0;
++#endif
++}
++
++extern "C" llmcpu_mx_matrix * llmcpu_mx_cache_lookup(const ggml_tensor * dst) {
++    const auto * w=dst->src[0];
++    const auto * x=dst->src[1];
++    const auto * ids=dst->src[2];
++    if (!llmcpu_mx_cache_limit() || dst->op!=GGML_OP_MUL_MAT_ID || dst->src[3] || dst->src[4] ||
++        !w || !x || !ids || !w->extra || !w->buffer || !w->data || w->op!=GGML_OP_NONE ||
++        w->view_src || w->type!=GGML_TYPE_MXFP4 || w->ne[0]!=2880 || w->ne[1]!=2880 ||
++        w->ne[2]!=32 || w->ne[3]!=1 || w->nb[1]!=llmcpu_mx_slot::stride ||
++        w->nb[2]!=llmcpu_mx_slot::bytes || !ggml_is_contiguous(w) ||
++        !ggml_backend_buffer_is_host(w->buffer) ||
++        ggml_backend_buffer_get_usage(w->buffer)!=GGML_BACKEND_BUFFER_USAGE_WEIGHTS ||
++        std::strcmp(ggml_backend_buffer_name(w->buffer),"CPU_Mapped") ||
++        x->type!=GGML_TYPE_F32 || x->ne[0]!=2880 || (x->ne[1]!=1 && x->ne[1]!=4) ||
++        x->ne[2]!=1 || x->ne[3]!=1 || ids->type!=GGML_TYPE_I32 || ids->ne[0]!=4 ||
++        ids->ne[1]!=1 || ids->ne[2]!=1 || ids->ne[3]!=1 || dst->type!=GGML_TYPE_F32 ||
++        dst->ne[0]!=2880 || dst->ne[1]!=4 || dst->ne[2]!=1 || dst->ne[3]!=1) return nullptr;
++    auto * m=static_cast<llmcpu_mx_matrix *>(w->extra);
++    return m->owner==w && m->original==w->data && m->buffer==w->buffer ? m : nullptr;
++}
++
++// Called on worker zero just before the existing quantization barrier.
++// Another request can win the observation race. Never wait for it.
++// Repeated singleton selections add one vote, absences remove one vote.
++extern "C" void llmcpu_mx_cache_observe(llmcpu_mx_matrix * m,const int64_t * counts) {
++    if (auto * audit=m->slot[0].audit) audit->observed.fetch_add(1,std::memory_order_relaxed);
++    if (m->published.load(std::memory_order_relaxed)==m->limit ||
++        m->writer.test_and_set(std::memory_order_acquire)) return;
++    int n=m->published.load(std::memory_order_relaxed);
++    for (int e=0;e<32 && n<m->limit;++e) {
++        auto & score=m->score[e];
++        if (counts[e]!=1) {
++            if (score) --score;
++        } else if ((!n || m->slot[0].expert!=e) && ++score>=m->threshold) {
++            m->slot[n++].expert=e;
++        }
++    }
++    m->published.store(n,std::memory_order_release);
++    m->writer.clear(std::memory_order_release);
++}
++
++#if defined(__linux__) && defined(__x86_64__) && !defined(LLMCPU_TEST_AVX2_ONLY)
++extern "C" void llmcpu_mx_mapped_dual(int, float *, const void *, const void *, int);
++static_assert(llmcpu_mx_slot::stride==90*sizeof(block_mxfp4));
++static_assert(sizeof(row_panel)>=192*45);
++static_assert(sizeof(block_q8_0)==34 && offsetof(block_q8_0,qs)==2);
++static_assert(std::atomic<unsigned char>::is_always_lock_free);
++#endif
++
++extern "C" llmcpu_mx_slot * llmcpu_mx_cache_begin(llmcpu_mx_matrix * m,int expert,const char * q8) {
++#if defined(__linux__) && defined(__x86_64__) && !defined(LLMCPU_TEST_AVX2_ONLY)
++    const int n=m->published.load(std::memory_order_acquire);
++    for (int i=0;i<n;++i) {
++        auto & slot=m->slot[i];
++        if (slot.expert!=expert) continue;
++        const llmcpu_row v{q8,nullptr};
++        for (int b=0;b<90;++b) {
++            uint16_t d;
++            std::memcpy(&d,q8+b*sizeof(block_q8_0),2);
++            if ((d&0x7c00u)==0x7c00u) return nullptr;
++        }
++        // A -128 code needs GGML's signed-byte PSIGNB behavior.
++        if (llmcpu_mxprepare512(45,row_panel,&v,1)) return nullptr;
++        return &slot;
++    }
++#else
++    (void)m; (void)expert; (void)q8;
++#endif
++    return nullptr;
++}
++
++extern "C" bool llmcpu_mx_cache_ticket(llmcpu_mx_slot * slot,const char * raw,float * out,int first,int end) {
++#if defined(__linux__) && defined(__x86_64__) && !defined(LLMCPU_TEST_AVX2_ONLY)
++    using Tile=llmcpu_mx_slot;
++    if (first<0 || end>Tile::rows || first%Tile::strip || end-first!=Tile::strip) return false;
++    auto & state=slot->state[first/Tile::strip];
++    auto * packed=slot->tiles+first*Tile::stride;
++    const bool cached=state.load(std::memory_order_acquire)==2;
++    if (!cached) {
++        unsigned char free=0;
++        if (!state.compare_exchange_strong(free,1,std::memory_order_relaxed)) {
++            if (slot->audit) slot->audit->busy.fetch_add(1,std::memory_order_relaxed);
++            return false;
++        }
++        llmcpu_pack_mxfp4(90,packed,raw+first*Tile::stride,Tile::stride,Tile::strip/8);
++        state.store(2,std::memory_order_release);
++    }
++    // Only this worker owns row_panel. On a declined ticket the caller
++    // discards the handle before doing any raw dot that could overwrite it.
++    llmcpu_mx_mapped_dual(45,out+first,packed,row_panel,Tile::strip/8);
++    if (slot->audit) (cached ? slot->audit->served : slot->audit->built).fetch_add(1,std::memory_order_relaxed);
++    static const bool trace=std::getenv("LLMCPU_TRACE")!=nullptr;
++    if (trace && cached) {
++        static const int once=std::fprintf(stderr,"llmcpu MXFP4 hot reuse AVX-512 VNNI rows=64\n");
++        (void)once;
++    } else if (trace) {
++        static const int once=std::fprintf(stderr,"llmcpu MXFP4 hot convert AVX-512 VNNI rows=64\n");
++        (void)once;
++    }
++    return true;
++#else
++    (void)slot; (void)raw; (void)out; (void)first; (void)end;
++    return false;
++#endif
++}
+--- /dev/null
++++ b/src/desktop/mx_mapped_512.S
+@@ -0,0 +1,223 @@
++// System V x86-64. Input is unmodified GGML MXFP4x8.
++// Each accumulator lane 2*r+t is one raw four-product group for row r.
++// Keep even and odd blocks separate through the last FMA.
++.intel_syntax noprefix
++.section .rodata
++.p2align 6
++.Lsingle_duplicate: .long 0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7
++.Lsingle_values:    .byte 12,13,14,15,16,18,20,24,12,11,10,9,8,6,4,0
++.text
++
++.macro mapped_scale offset,parity
++    vpmovzxbd ymm18,QWORD PTR [rdx+\offset]
++    vpcmpud k1,ymm18,ymm25,1
++    vpsubd ymm19,ymm18,ymm26
++    vpslld ymm19,ymm19,23
++    // e=0 -> 0x00200000, e=1 -> 0x00400000. e=255 remains finite.
++    vpsllvd ymm19{k1},ymm27,ymm18
++    vmulps ymm19,ymm19,DWORD PTR [rcx+128+4*\parity]{1to8}
++    vpermps zmm19,zmm28,zmm19
++.endm
++
++.macro mapped_group wo,ao,lo,hi
++    vmovdqu64 zmm10,[rdx+\wo]
++    vpbroadcastq zmm11,[rcx+\ao]
++    vpbroadcastq zmm12,[rcx+16+\ao]
++    vpbroadcastq zmm13,[rcx+64+\ao]
++    vpbroadcastq zmm14,[rcx+80+\ao]
++    vpandd zmm15,zmm10,zmm29
++    vpsrld zmm10,zmm10,4
++    vpandd zmm10,zmm10,zmm29
++    vpshufb zmm15,zmm30,zmm15
++    vpshufb zmm10,zmm30,zmm10
++    vpdpbusd zmm13,zmm15,zmm11
++    vpdpbusd zmm14,zmm10,zmm12
++    vcvtdq2ps zmm13,zmm13
++    vcvtdq2ps zmm14,zmm14
++    vfmadd231ps zmm\lo,zmm19,zmm13
++    vfmadd231ps zmm\hi,zmm19,zmm14
++.endm
++
++// void llmcpu_mx_mapped_single(int pairs, float *out, const void *w, const void *panel, int tiles)
++.globl llmcpu_mx_mapped_single
++.type llmcpu_mx_mapped_single,@function
++.p2align 5
++llmcpu_mx_mapped_single:
++    mov r9,rcx
++    mov eax,2
++    vpbroadcastd ymm25,eax
++    mov eax,1
++    vpbroadcastd ymm26,eax
++    mov eax,0x00200000
++    vpbroadcastd ymm27,eax
++    vmovdqa64 zmm28,[rip+.Lsingle_duplicate]
++    mov eax,0x0f0f0f0f
++    vpbroadcastd zmm29,eax
++    vbroadcasti32x4 zmm30,[rip+.Lsingle_values]
++.p2align 5
++.Lsingle_tile:
++    mov r10d,edi
++    mov rcx,r9
++    .irp i,0,1,2,3,4,5,6,7
++        vxorps zmm\i,zmm\i,zmm\i
++    .endr
++.p2align 5
++.Lsingle_pair:
++    mapped_scale 0,0
++    mapped_group 8,0,0,2
++    mapped_group 72,8,1,3
++    mapped_scale 136,1
++    mapped_group 144,32,4,6
++    mapped_group 208,40,5,7
++    add rdx,272
++    add rcx,192
++    dec r10d
++    jnz .Lsingle_pair
++
++    vaddps zmm0,zmm0,zmm4
++    vaddps zmm1,zmm1,zmm5
++    vaddps zmm2,zmm2,zmm6
++    vaddps zmm3,zmm3,zmm7
++    // Raw hsum_float_8 adds g+4, then g+2 and finally g+1.
++    vaddps zmm0,zmm0,zmm2
++    vaddps zmm1,zmm1,zmm3
++    vaddps zmm0,zmm0,zmm1
++    vextractf64x4 ymm1,zmm0,1
++    vhaddps ymm0,ymm0,ymm1
++    vpermq ymm0,ymm0,0xd8
++    vmovups [rsi],ymm0
++    add rsi,32
++    dec r8d
++    jnz .Lsingle_tile
++    vzeroupper
++    ret
++.size llmcpu_mx_mapped_single,.-llmcpu_mx_mapped_single
++
++// Same layouts as the singleton kernel. Two forward streams
++// from the first and second halves share each activation broadcast.
++// For an odd number of x8 tiles the original single kernel gets the tail.
++.intel_syntax noprefix
++.section .rodata
++.p2align 6
++.Ldual_dup: .long 0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7
++.Ldual_lut: .byte 12,13,14,15,16,18,20,24,12,11,10,9,8,6,4,0
++.text
++
++.macro scale reg,offset,parity,d
++    vpmovzxbd ymm17,QWORD PTR [\reg+\offset]
++    vpcmpud k1,ymm17,ymm25,1
++    vpsubd ymm\d,ymm17,ymm26
++    vpslld ymm\d,ymm\d,23
++    vpsllvd ymm\d{k1},ymm27,ymm17
++    vmulps ymm\d,ymm\d,DWORD PTR [rcx+128+4*\parity]{1to8}
++    vpermps zmm\d,zmm28,zmm\d
++.endm
++
++.macro consume reg,wo,d,u,v,lo,hi
++    vmovdqu64 zmm18,[\reg+\wo]
++    vpandd zmm31,zmm18,zmm29
++    vpsrld zmm18,zmm18,4
++    vpandd zmm18,zmm18,zmm29
++    vpshufb zmm31,zmm30,zmm31
++    vpshufb zmm18,zmm30,zmm18
++    vpdpbusd zmm\u,zmm31,zmm21
++    vpdpbusd zmm\v,zmm18,zmm22
++    vcvtdq2ps zmm\u,zmm\u
++    vcvtdq2ps zmm\v,zmm\v
++    vfmadd231ps zmm\lo,zmm\d,zmm\u
++    vfmadd231ps zmm\hi,zmm\d,zmm\v
++.endm
++
++.macro group wo,ao,a,b,c,d
++    vpbroadcastq zmm21,[rcx+\ao]
++    vpbroadcastq zmm22,[rcx+16+\ao]
++    vpbroadcastq zmm23,[rcx+64+\ao]
++    vpbroadcastq zmm24,[rcx+80+\ao]
++    vmovdqa64 zmm16,zmm23
++    vmovdqa64 zmm17,zmm24
++    consume rdx,\wo,19,16,17,\a,\b
++    consume r11,\wo,20,23,24,\c,\d
++.endm
++
++.macro store dst,a,b,c,d,e,f,g,h
++    vaddps zmm\a,zmm\a,zmm\e
++    vaddps zmm\b,zmm\b,zmm\f
++    vaddps zmm\c,zmm\c,zmm\g
++    vaddps zmm\d,zmm\d,zmm\h
++    vaddps zmm\a,zmm\a,zmm\c
++    vaddps zmm\b,zmm\b,zmm\d
++    vaddps zmm\a,zmm\a,zmm\b
++    vextractf64x4 ymm\b,zmm\a,1
++    vhaddps ymm\a,ymm\a,ymm\b
++    vpermq ymm\a,ymm\a,0xd8
++    vmovups [\dst],ymm\a
++.endm
++
++.globl llmcpu_mx_mapped_dual
++.type llmcpu_mx_mapped_dual,@function
++.p2align 5
++llmcpu_mx_mapped_dual:
++    cmp r8d,2
++    jb llmcpu_mx_mapped_single
++    mov r9,rcx
++    mov eax,2
++    vpbroadcastd ymm25,eax
++    mov eax,1
++    vpbroadcastd ymm26,eax
++    mov eax,0x00200000
++    vpbroadcastd ymm27,eax
++    vmovdqa64 zmm28,[rip+.Ldual_dup]
++    mov eax,0x0f0f0f0f
++    vpbroadcastd zmm29,eax
++    vbroadcasti32x4 zmm30,[rip+.Ldual_lut]
++
++    // floor(tiles/2) complete tiles per stream. Use wide offset math.
++    mov eax,r8d
++    shr eax,1
++    mov r11d,edi
++    imul r11,rax
++    imul r11,r11,272
++    add r11,rdx
++    shl rax,5
++    add rax,rsi
++.p2align 5
++.Ldual_pairTiles:
++    mov r10d,edi
++    mov rcx,r9
++    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
++        vxorps zmm\i,zmm\i,zmm\i
++    .endr
++.p2align 5
++.Ldual_pair:
++    scale rdx,0,0,19
++    scale r11,0,0,20
++    group 8,0,0,2,8,10
++    group 72,8,1,3,9,11
++    scale rdx,136,1,19
++    scale r11,136,1,20
++    group 144,32,4,6,12,14
++    group 208,40,5,7,13,15
++    add rdx,272
++    add r11,272
++    add rcx,192
++    dec r10d
++    jnz .Ldual_pair
++
++    store rsi,0,1,2,3,4,5,6,7
++    store rax,8,9,10,11,12,13,14,15
++    add rsi,32
++    add rax,32
++    sub r8d,2
++    cmp r8d,2
++    jae .Ldual_pairTiles
++    test r8d,r8d
++    jnz .Ldual_tail
++    vzeroupper
++    ret
++.Ldual_tail:
++    mov rcx,r9
++    mov rsi,rax
++    mov rdx,r11
++    jmp llmcpu_mx_mapped_single
++.size llmcpu_mx_mapped_dual,.-llmcpu_mx_mapped_dual
++.section .note.GNU-stack,"",@progbits

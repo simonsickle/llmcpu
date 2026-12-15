@@ -8,7 +8,11 @@ The [full-model replay](mxfp4-tickets/model/README.md) uses the known input hist
 
 In [six additional controls](mxfp4-tickets/orders/README.md), selecting the ordered FP32 path alone restored every singleton score on this history. The GGUF's only FP32 matrix weights are its 24 routers. The general verification setting still preserves all four operation families.
 
-The ordered replay's largest tested task size, 480 rows, won 5 of 8 paired rounds at 1.049×. Its median absolute deviation was 0.087, larger than the measured advantage. The [live request study](mxfp4-tickets/requests/README.md) checks how these schedules interact with actual proposals and rejections. Neither experiment changes the default.
+Across the eight observed expert pairs, the [projection graph](mxfp4-tickets/findings.md) favored 480 rows over the default in 44 of 48 rounds at a median 1.208×. Against 64 rows on the same global queue, it won 35 of 48 at 1.077×. These figures pool the six round ratios per observed case in the [comparison table](mxfp4-tickets/comparisons.csv). The graphs use synthetic weights and activations.
+
+The ordered full-model replay's largest tested task size, 480 rows, won 5 of 8 paired rounds at 1.049×. Its median absolute deviation was 0.087, larger than the measured advantage. The [live request study](mxfp4-tickets/requests/README.md) checks how these schedules interact with actual proposals and rejections. The default stays unchanged.
+
+The [bounded expert cache experiment](mxfp4-hot/README.md) tests keeping a second, interleaved copy of frequently used weights. It builds on the slot idea in STBLarge. The favorable synthetic workload kept two of four expert IDs fixed. Simulating the same two-slot policy on the 64-token GPT-OSS history gave only 15.44% reuse. The linked study separates measured graph timings from this estimate.
 
 ## Original GGUF layout
 

@@ -8,6 +8,8 @@ The Qwen3 proof covers 64 output steps with 151,936 FP32 scores per step. Blocks
 
 The [three-document experiment](banks/README.md) tests alternating requests without reading ahead. It can keep three separate prefixes in memory. On four requests per model, it reused 256 tokens that a single slot missed. The second and third KV streams together cost 448 MiB on Qwen3 and 192 MiB on Granite.
 
+The [dense model study](dense/README.md) tests the same rule on Qwen2.5 1.5B and Qwen3 4B. On Qwen2.5, the first eight requests matched fresh computation at all 64 output positions, including all 9,723,904 scores. The prototype used 7,168 previously computed prompt tokens. The [verified runs](dense/summary.md) distinguish correctness checks from timing measurements.
+
 ## Offline verification
 
 Use Python 3.11+ in this directory. `test_reuse.py` creates deterministic in-memory examples. Neither tests nor report generation load model files, launch servers, require installed packages or access the network. Set `proof` to the unmodified score JSON. The first two checks pin the exact recorded bytes against the [machine-readable summary](q3-directory.json) and the Markdown table.

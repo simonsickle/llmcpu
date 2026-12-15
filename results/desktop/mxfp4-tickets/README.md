@@ -6,6 +6,8 @@ Start with the **0 versus 64** comparison. It changes the queue and how often sh
 
 **The observed pairs combine two singleton decodes.** The [real-model controls](routes/README.md) replay the same 64 inputs in contiguous pairs. Ordinary grouping changed 62 of 64 score rows, two greedy winners and expert counts in 53 of 768 layer pairs. Stock and optimized grouping agreed with each other. With ordered verification (`LLMCPU_STABLE=15`), all 12,869,632 FP32 values, winners and layer-wise expert counts matched singleton execution. The graph test reuses only membership. Across eight selected pairs and 24 layers, 20 layer pairs shared no experts, 43 shared one, 61 shared two, 49 shared three and 19 shared four.
 
+For model-level results, see the [full-model replay](model/README.md), [router precision checks](orders/README.md) and [live requests](requests/README.md). Each measures a different part of the proposal and verification process.
+
 ## What changes
 
 The [production selector](../../../src/desktop/matrix.cpp) returns zero by default for one and two inputs. Zero keeps GGML’s per-expert queue. The observed preparation counts correspond to 64 rows per call for an expert selected once and 16 for a shared expert. Every positive setting uses the same [global queue](../../../src/desktop/raw_tasks.inc). Each worker gets an initial task and takes further tasks from one counter. The workers traverse active expert IDs in ascending order. A task owns a contiguous strip inside one expert with all of its selected inputs. Three workers and at least four active experts leave the requested widths below the [partition cap](../../../src/desktop/rows.h). All divide 2,880 exactly.
@@ -29,6 +31,8 @@ A separate `probe` executable wraps the panel preparation function. It checks ea
 All six widths run in one sweep process. The first round uses `0, 64, 960, 160, 480, 320`. Each later round advances each entry by one position in the sorted width list, wrapping at 960. Each width occurs once in each position. Every ordered adjacent pair occurs once, and each reference precedes each candidate in three rounds. Use the median of the four samples for a round, then the median of six paired time ratios. The [order split](comparisons.csv) and [raw nanoseconds](samples.csv) expose unstable cases. These are descriptive comparisons. No width was selected on an independent validation set.
 
 ## Check offline
+
+The first attempts at rotating cases `pair1` and `pair2` and observed steps 24 through 56 stopped at the build check before timing. Another build had replaced the static CPU library. We rebuilt the original dispatch object and restored it in a separate copy of the archive. The recovered library matched the recorded SHA-256 (`c29bb2b1f7e7cd9fbb7174f954e18efb777fe593421c7f80ae4bdb60259fca71`). All pinned build inputs passed again. The reruns used the original, unchanged probe and sweep executables.
 
 Use Python 3.11 or newer. The archive includes the [frozen graph oracle](oracle/graph.cpp) from the [earlier VBMI study](../mxfp4-vbmi/graphs/graph.cpp). [build.json](build.json) pins the base revisions, original harness, generated graph, three linked GGML archives and both executables. The [independent check](evidence.py) regenerates the graph, reconstructs every mask and panel count, verifies recorded dispatch and launch order, and recomputes the summaries. It also runs the original launcher’s validator. These checks use saved records. They require no model or native code.
 
