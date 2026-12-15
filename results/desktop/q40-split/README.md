@@ -13,6 +13,8 @@ The measured split path improved warm prefill at both lengths in [this run](p20.
 
 Both orders favored the split path by median elapsed and CPU time. All timed trials reported zero page faults. A separate [fresh-process llama-bench comparison](large42-128.json) at 128 tokens gave 0.975× (4/9). The in-process gain should not be extrapolated to fresh launches.
 
+The [warm-server study](server/README.md) measured uncached 16-token completions after one short warmup. With 128 and 256 input tokens, the median paired first-token speedups were **1.104× (18/24)** and **1.084× (18/24)**. The corresponding whole-request ratios were 1.043× (15/24) and 1.077× (20/24). The 15-token control used neither wide prompt kernel yet gave 1.029× (14/24) for the first token and **1.112× (14/24) for the whole request**. That control exceeds both longer whole-request ratios, so this run cannot establish an end-to-end gain from splitting.
+
 ## Check an existing report offline
 
 Use Python 3.11+ from this directory. The tests and checker require no model or compiled code.
