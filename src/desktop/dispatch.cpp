@@ -73,7 +73,9 @@ void stock_q8(int, float *, size_t, const void *, size_t, const void *, size_t, 
 }
 
 extern "C" bool llmcpu_vnni() {
-#ifdef _MSC_VER
+#ifdef LLMCPU_TEST_AVX2_ONLY
+    return false;
+#elif defined(_MSC_VER)
     int regs[4];
     __cpuidex(regs, 7, 0);
     if (regs[0] < 1) return false;

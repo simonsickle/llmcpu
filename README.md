@@ -4,7 +4,9 @@ Offline x86-64 CPU inference with handwritten assembly. The [desktop runtime](DE
 
 ## Native Windows 11
 
-In PowerShell, with Python 3.11+, Git, and the Visual Studio C++ tools installed, build once and select a local model. The launcher checks `models/` and your LM Studio model directory. For a new machine, the optional fetch command in [DESKTOP.md](DESKTOP.md) installs pinned weights.
+Run `.\scripts\build_desktop.ps1 -CheckCpu` in PowerShell to [check x64 instruction support](DESKTOP.md#windows-setup) before downloading models. The check needs the Visual Studio C++ tools and Windows SDK. AVX-VNNI is optional. The desktop speeds below are specific to the measured machine.
+
+For the full build also install Python 3.11+ and Git, then build once and select a local model. The launcher checks `models/` and your LM Studio model directory. For a new machine, the optional fetch command in [DESKTOP.md](DESKTOP.md) installs pinned weights.
 
 ```powershell
 .\scripts\build_desktop.ps1

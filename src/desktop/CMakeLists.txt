@@ -73,6 +73,21 @@ set_source_files_properties("${CPU}/arch/x86/repack.cpp" TARGET_DIRECTORY ggml-c
 set_source_files_properties("${CPU}/arch/x86/quants.c" TARGET_DIRECTORY ggml-cpu
     PROPERTIES COMPILE_DEFINITIONS "ggml_vec_dot_q6_K_q8_K=stock_q6k;ggml_vec_dot_q5_0_q8_0=stock_q5;ggml_vec_dot_q8_0_q8_0=stock_q8")
 set(ASM_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kquants.S")
+option(LLMCPU_TEST_AVX2_ONLY "Exercise AVX2 fallback even on a VNNI host" OFF)
+if(LLMCPU_TEST_AVX2_ONLY)
+    # Make an accidental call fail even when the test machine does have
+    # VNNI. Only the generated copy changes. A normal build keeps dispatch.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ASM_SOURCE}")
+    file(READ "${ASM_SOURCE}" ASM_TEXT)
+    string(REGEX REPLACE "[{]vex[}][ \t]+vpdp(busd|wssd)[ \t]+[^\n]*" "ud2" AVX2_TEXT "${ASM_TEXT}")
+    if(AVX2_TEXT STREQUAL ASM_TEXT OR AVX2_TEXT MATCHES "[{]vex[}][ \t]+vpdp")
+        message(FATAL_ERROR "Unexpected AVX-VNNI assembly in kquants.S")
+    endif()
+    set(ASM_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/avx2-only.S")
+    file(CONFIGURE OUTPUT "${ASM_SOURCE}" CONTENT "@AVX2_TEXT@" @ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp" TARGET_DIRECTORY ggml-cpu
+        PROPERTIES COMPILE_DEFINITIONS LLMCPU_TEST_AVX2_ONLY)
+endif()
 if(WIN32)
     # Use the Clang integrated assembler for COFF, MSVC for C/C++.
     find_program(ZIG zig HINTS "${ROOT}/.venv-win/Lib/site-packages/ziglang" REQUIRED)

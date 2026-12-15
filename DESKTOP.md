@@ -8,7 +8,15 @@ Use the [measured results](results/desktop/README.md) to choose between starting
 
 ## Windows setup
 
-Use a 64-bit Python 3.11 or newer, Git, and Visual Studio with **Desktop development with C++** and a Windows SDK. Run from the repository root in PowerShell.
+Install Visual Studio with **Desktop development with C++** and a Windows SDK. Run this optional check from the repository root in PowerShell before downloading tools or models.
+
+```powershell
+.\scripts\build_desktop.ps1 -CheckCpu
+```
+
+The probe uses the x64 compiler alone. It checks AVX2, FMA, F16C, BMI1, BMI2 and Windows support for saving AVX registers. It reports AVX-VNNI separately. On a compatible Intel or AMD CPU without AVX-VNNI, quantized products can use upstream AVX2 kernels. The check only establishes instruction support. Model memory, memory bandwidth, core layout and prediction accuracy affect speed. The large-model desktop results here were measured on one i9-13900K with 96 GiB of RAM.
+
+The normal build runs the same check automatically and also needs 64-bit Python 3.11 or newer and Git.
 
 ```powershell
 .\scripts\build_desktop.ps1
@@ -17,7 +25,14 @@ $py = '.\.venv-win\Scripts\python.exe'
 .\llmcpu.ps1 qwen4
 ```
 
-The build uses a private Python environment with pinned CMake, Ninja and Zig. MSVC builds C and C++, and Zig's integrated assembler produces Win64 COFF objects. If Python is missing from the command path, pass `-Python 'C:\path\to\python.exe'` to the build script. `.\scripts\build_desktop.ps1 -Offline` rebuilds and tests with the tools and sources already installed. The CPU binary requires AVX2, FMA and F16C. It detects AVX-VNNI at runtime.
+The build uses a private Python environment with pinned CMake, Ninja and Zig. MSVC builds C and C++, and Zig's integrated assembler produces Win64 COFF objects. If Python is missing from the command path, pass `-Python 'C:\path\to\python.exe'` to the build script. `.\scripts\build_desktop.ps1 -Offline` rebuilds and tests with the tools and sources already installed. The CPU binary detects AVX-VNNI at runtime.
+
+**Check the AVX2 fallback on a newer CPU.** After a normal build, the following commands create a separate test runtime in `build/desktop-avx2` and compare its generated tokens with the normal runtime. The test reports AVX-VNNI as unavailable and replaces the handwritten VNNI instructions with traps. Both runtimes use the generic worker settings. The model must already be installed. The test uses the optional low-latency files it finds locally.
+
+```powershell
+.\scripts\build_desktop.ps1 -Offline -TestAvx2
+.\.venv-win\Scripts\python.exe scripts\check_desktop_avx2.py qwen4
+```
 
 The launcher looks for exactly one matching file under `models\` and `~\.lmstudio\models\`. A local GGUF path also works. For split models, pass the first shard. Existing LM Studio files and its installation are left alone.
 
@@ -84,6 +99,8 @@ To measure your own prompt, use the raw completion benchmark. It warms the serve
 ```
 
 **Start with the defaults.** The model stays at its original quantization. The launcher uses the prepared layout when available. On this Windows i9-13900K it checks the L2 sharing masks before applying the measured settings.
+
+Other processors start with up to eight unpinned workers for both generation and prompt processing. The same fallback applies when Windows cannot report the processor name or cache layout. Use your own prompt and `--bench 3` to compare worker counts on your machine.
 
 | Model | Generation | Prompt processing | Expert rows reused per worker |
 |---|---|---|---:|

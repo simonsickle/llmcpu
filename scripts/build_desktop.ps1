@@ -3,6 +3,8 @@
 param(
     [switch]$Offline,
     [switch]$Profile,
+    [switch]$CheckCpu,
+    [switch]$TestAvx2,
     [ValidateRange(1, 128)][int]$Jobs = 12,
     [string]$Python
 )
@@ -21,6 +23,19 @@ function Confirm-NativeExit([string]$Task) {
 
 Push-Location $root
 try {
+    $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Install Visual Studio with Desktop development with C++.' }
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $vs) { throw 'Install the MSVC x64 toolchain and Windows SDK.' }
+    Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+    Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
+    # Keep the probe independent of the AVX2 runtime and its dependencies.
+    New-Item -ItemType Directory -Path 'build\desktop\bin' -Force | Out-Null
+    & cl.exe /nologo /O2 /EHsc /std:c++17 /Fo:build\desktop\check-cpu.obj /Fe:build\desktop\bin\check-cpu.exe src\desktop\check_cpu.cpp
+    Confirm-NativeExit 'Building CPU compatibility check'
+    & .\build\desktop\bin\check-cpu.exe
+    Confirm-NativeExit 'Checking CPU and operating system support'
+    if ($CheckCpu) { return }
     if (-not (Test-Path -LiteralPath $exe)) {
         if ($Offline) { throw 'Missing .venv-win. Run once without -Offline to install the build tools.' }
         if (-not $Python) {
@@ -54,22 +69,18 @@ try {
     if ($head -ne $revision) {
         throw "Existing $llama must be at $revision. Leaving it untouched."
     }
-    $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
-    if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Install Visual Studio with Desktop development with C++.' }
-    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if (-not $vs) { throw 'Install the MSVC x64 toolchain and Windows SDK.' }
-    Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
-    Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
     $env:PATH = (Join-Path $venv 'Scripts') + ';' + $env:PATH
     $cmake = Join-Path $venv 'Scripts\cmake.exe'
     $profiling = if ($Profile) { 'ON' } else { 'OFF' }
-    & $cmake -S src/desktop -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=Release "-DLLMCPU_PROFILE=$profiling"
+    $build = if ($TestAvx2) { 'build\desktop-avx2' } else { 'build\desktop' }
+    $fallback = if ($TestAvx2) { 'ON' } else { 'OFF' }
+    & $cmake -S src/desktop -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DLLMCPU_PROFILE=$profiling" "-DLLMCPU_TEST_AVX2_ONLY=$fallback"
     Confirm-NativeExit 'Configuring native CPU runtime'
-    & $cmake --build build/desktop --target llama-server llama-bench check-kquants check-desktop-logits pack-palette fit-screen --parallel $Jobs
+    & $cmake --build $build --target llama-server llama-bench check-kquants check-desktop-logits pack-palette fit-screen --parallel $Jobs
     Confirm-NativeExit 'Building native CPU runtime'
     # A YMM operand alone does not guarantee AVX2. Some memory forms
     # silently require an EVEX encoding, which would fault on this CPU.
-    $disassembly = & dumpbin.exe /disasm .\build\desktop\kquants.obj
+    $disassembly = & dumpbin.exe /disasm "$build\kquants.obj"
     Confirm-NativeExit 'Checking assembly instruction encodings'
     if (-not ($disassembly -match '^\s+[A-F0-9]+:\s+C[45]\s+')) {
         throw 'Could not verify the VEX assembly in kquants.obj.'
@@ -78,7 +89,10 @@ try {
     if ($evex) {
         throw "Unexpected EVEX instruction in the AVX2 kernels. $($evex[0])"
     }
-    & .\build\desktop\bin\check-kquants.exe
+    if ($TestAvx2 -and (($disassembly -match '\bvpdp\w+') -or -not ($disassembly -match '\bud2\b'))) {
+        throw 'The AVX2 test object must trap every VNNI instruction.'
+    }
+    & "$build\bin\check-kquants.exe"
     Confirm-NativeExit 'Testing assembly kernels'
 } finally {
     $env:PATH = $oldPath

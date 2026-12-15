@@ -30,6 +30,7 @@ import bench_replay
 import bench_switch
 import bench_shared
 import check_desktop
+import check_desktop_avx2
 import check_draft_state as fresh_state
 import profile_codes
 import check_lossless
@@ -1427,6 +1428,34 @@ class Pools(unittest.TestCase):
         env = {}
         local.verification_options(Path("arbitrary.gguf"),8,24,env)
         self.assertEqual(env,{})
+
+    def test_generic_cpu_preset_uses_unpinned_workers(self):
+        with patch.object(local, "tuned_host", return_value=False):
+            for name in local.MODELS.values():
+                for count, expected in ((1, 1), (6, 6), (32, 8), (96, 8), (None, 1)):
+                    model = Path(name)
+                    with patch.object(os, "cpu_count", return_value=count):
+                        threads, mask = local.cpu_options(model, None, None)
+                    self.assertEqual((threads, mask), (expected, None))
+                    batch = local.batch_options(model, "cpu", threads, mask)
+                    self.assertEqual((batch["threads"], batch["mask"], batch["strict"]), (expected, None, False))
+                    env = {}
+                    local.verification_options(model, threads, batch["threads"], env)
+                    self.assertNotIn("LLMCPU_VERIFY_BATCH", env)
+
+    @unittest.skipUnless(os.name == "nt", "Windows processor registry")
+    def test_missing_cpu_metadata_uses_generic_schedule(self):
+        import winreg
+        with patch.object(os, "cpu_count", return_value=32), patch.object(winreg, "OpenKey", side_effect=OSError):
+            self.assertFalse(local.tuned_host.__wrapped__())
+
+    def test_avx2_check_requires_fallback_dispatch(self):
+        fallback = ["llmcpu Q4_K stock", "llmcpu Q8_0 stock"]
+        self.assertEqual(check_desktop_avx2.dispatch(fallback * 2), fallback)
+        for trace in ([], ["llmcpu F32 AVX2-FMA"], ["llmcpu F32 stock"],
+                      fallback + ["llmcpu Q6_K AVX-VNNI"]):
+            with self.assertRaises(ValueError):
+                check_desktop_avx2.dispatch(trace)
 
     def test_dense_scale_folding_is_a_host_specific_cpu_preset(self):
         for tuned in (True, False):

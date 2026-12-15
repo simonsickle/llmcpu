@@ -66,9 +66,9 @@ def unique_model(filename, name, *, optional=False):
 def tuned_host():
     if os.name == "nt" and os.cpu_count() == 32:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
-            cpu = winreg.QueryValueEx(key, "ProcessorNameString")[0]
         try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                cpu = winreg.QueryValueEx(key, "ProcessorNameString")[0]
             return "i9-13900K" in cpu and cpu_cache.desktop_layout(cpu_cache.topology())
         except OSError:
             return False

@@ -2864,6 +2864,8 @@ static void check_matrix_plans() {
 #include "screen_rows.inc"
 
 int main(int argc, char ** argv) {
+    // Keep the last completed check visible when a kernel faults in CI.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc == 2 && !std::strcmp(argv[1], "--expert-pipe")) {
         if (!llmcpu_vnni()) return 2;
         ggml_cpu_init();
@@ -3032,7 +3034,7 @@ int main(int argc, char ** argv) {
     if (llmcpu_vnni()) check_structured_rows();
     check_conv(false);
     check_rms(argc == 2);
-    check_mantissa();
+    if (llmcpu_vnni()) check_mantissa();
     check_bound_split();
     check_upper(argc == 2);
     check_dense_layout(argc == 2, true);
