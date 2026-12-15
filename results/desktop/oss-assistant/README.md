@@ -4,7 +4,22 @@ This experiment uses a small model to suggest text for a much larger model with 
 
 The primary policy matched **47 of 63 offered IDs**. Replay reduced the number of post-prompt target calls from 410 to 363. Some calls now scored two columns. The extra column and assistant both cost CPU time.
 
-This is an offline acceptance screen. The assistant's predicted IDs never entered a live target request in this measurement. No integrated speed claim is made.
+This record contains a correctness test only. Integrated timings remain unmeasured.
+
+## Live verification
+
+Policy one-gap3 preserved all **416 delivered IDs**. The singleton and grouped branches agreed on 432 FP32 score vectors (86,870,016 values per branch), including rejected histories. The direct control matched every committed score vector. The runtime confirmed 63 grouped calls in execution order.
+
+| Prompt | Delivered | Scored | Offered | Accepted | Discarded | Rollbacks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| database | 64 | 64 | 3 | 3 | 0 | 0 |
+| merge | 96 | 105 | 15 | 6 | 9 | 9 |
+| bread | 64 | 64 | 11 | 11 | 0 | 0 |
+| weather | 64 | 64 | 13 | 13 | 0 | 0 |
+| parity | 64 | 64 | 0 | 0 | 0 | 0 |
+| words | 64 | 71 | 21 | 14 | 7 | 7 |
+
+The child generated from prompt IDs and output length alone. Only a token selected from the target's own scores could enter the answer. A rejected guess and every later guess in the same group were removed from the target cache.
 
 ## Assistant screening
 
@@ -63,6 +78,7 @@ The call ratio divides baseline singleton calls by simulated target calls. Diffe
 | --- | ---: |
 | [control.json](raw/control.json) | 0229828c82a2dcee1cc1b0423f98a2542a726f9c0b8d93180121f569a4fb473f |
 | [screen.json](raw/screen.json) | 8b1a6a03afed3b4dd2ac4f145d675718811c4caa4b75a27f84cad43c0b510a45 |
+| [proof.json](raw/proof.json) | cebab919bc9530065c29ef7b098e794af99c32fc01dd59f8167244d2414875e3 |
 
 From the repository root, the saved results can be checked with Python 3.11 or newer without loading either model.
 
