@@ -30,6 +30,12 @@ The five-bit rows refer to the mixed `smollm2-135m` Q4_K_M file. It has 166 Q5_0
 
 On Q4_0, all three widths accelerate generation. The new prompt path runs only on full-width AVX-512. On Q5_0, the new generation kernels run only at the two narrower widths. Full-width Q5_0 keeps its previous generation kernel and changes prompt processing. Its generation control still came out ahead in five of eight rounds. Narrow prompt differences and wide Q5_0 generation differences should be treated as controls. The processor, host load, model size and layout all matter.
 
+### Does the prompt switch affect generation?
+
+The mixed SmolLM2 file gave a wide generation ratio of 0.90× in the pilot and 0.95× on the release build. The [generation-only repeat](mapped-q40/five-decode.json) reversed direction. It measured **1.04×** with the prompt path enabled, winning 8 of 12 pairs. Individual ratios ranged from 0.90× to 1.39×. Both settings logged the same AVX-512 Q5_0 row kernel in every process, with no compact or 16-token prompt calls. These controls give no consistent evidence of a change in wide generation speed.
+
+The repeat used the same release executable and GGUF, alternating which setting ran first. It ran 96 generated tokens twice after warmup, with zero prompt tokens. To reproduce, set `LLMCPU_STOCK=0 LLMCPU_AVX512=1 LLMCPU_TRACE=1` and use `llama-bench -m FILE -t 3 -ngl 0 -o jsonl -r 2 -p 0 -n 96 --repack 0 -C 0x15 --cpu-strict 1` on the three selected CPUs. Leave both Q5_0 switches unset for one process and set `LLMCPU_RAW_Q50=0 LLMCPU_Q50_PROMPT=0` for its control.
+
 ## Initial trials
 
 These measurements used development binaries with the new products explicitly enabled. They have separate hashes and are kept apart from the release measurements. The initial Q4_0 runner verified the absence of the new products in its controls. The release runner also requires a positive stock marker.

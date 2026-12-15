@@ -1,0 +1,223 @@
+{
+  "sha256": {
+    "model": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+    "current_bench": "7ce57317fac5339a18bb2645288e64f6f6dbe40b6f21b11f780e25cf3b429fe2"
+  },
+  "isa": "AVX-512 VNNI",
+  "threads": 3,
+  "mask": "0x15",
+  "repack": false,
+  "gpu_layers": 0,
+  "warmup": true,
+  "prompt_tokens": 0,
+  "decode_tokens": 96,
+  "repeats": 2,
+  "evidence": {
+    "avx512": [
+      "llmcpu 32_value_groups AVX-VNNI",
+      "llmcpu 32_value_rows AVX-VNNI",
+      "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+      "llmcpu Q4_K_raw AVX-VNNI",
+      "llmcpu Q5_0 rows AVX-512 VNNI",
+      "llmcpu Q6_K AVX-VNNI",
+      "llmcpu Q6_K dot AVX-512 VNNI",
+      "llmcpu Q8_0 rows AVX-512 VNNI",
+      "llmcpu Q8_K quantize AVX-512 VNNI",
+      "llmcpu VNNI encoding AVX-512VL",
+      "llmcpu activation_offsets AVX-VNNI"
+    ],
+    "avx512_no_q50": [
+      "llmcpu 32_value_groups AVX-VNNI",
+      "llmcpu 32_value_rows AVX-VNNI",
+      "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+      "llmcpu Q4_K_raw AVX-VNNI",
+      "llmcpu Q5_0 rows AVX-512 VNNI",
+      "llmcpu Q6_K AVX-VNNI",
+      "llmcpu Q6_K dot AVX-512 VNNI",
+      "llmcpu Q8_0 rows AVX-512 VNNI",
+      "llmcpu Q8_K quantize AVX-512 VNNI",
+      "llmcpu VNNI encoding AVX-512VL",
+      "llmcpu activation_offsets AVX-VNNI"
+    ]
+  },
+  "rounds_ns": [
+    {
+      "avx512": {
+        "decode": [
+          671493555,
+          606356803
+        ]
+      },
+      "avx512_no_q50": {
+        "decode": [
+          1022070520,
+          715692154
+        ]
+      }
+    },
+    {
+      "avx512_no_q50": {
+        "decode": [
+          598790569,
+          959448240
+        ]
+      },
+      "avx512": {
+        "decode": [
+          523395434,
+          538131409
+        ]
+      }
+    },
+    {
+      "avx512": {
+        "decode": [
+          876429080,
+          569742846
+        ]
+      },
+      "avx512_no_q50": {
+        "decode": [
+          648558160,
+          1005474731
+        ]
+      }
+    },
+    {
+      "avx512_no_q50": {
+        "decode": [
+          586929935,
+          935987527
+        ]
+      },
+      "avx512": {
+        "decode": [
+          823425844,
+          775471228
+        ]
+      }
+    },
+    {
+      "avx512": {
+        "decode": [
+          795291148,
+          727423242
+        ]
+      },
+      "avx512_no_q50": {
+        "decode": [
+          1089726892,
+          616481316
+        ]
+      }
+    },
+    {
+      "avx512_no_q50": {
+        "decode": [
+          1086218656,
+          678660943
+        ]
+      },
+      "avx512": {
+        "decode": [
+          651255964,
+          1526603569
+        ]
+      }
+    },
+    {
+      "avx512": {
+        "decode": [
+          812180185,
+          628672911
+        ]
+      },
+      "avx512_no_q50": {
+        "decode": [
+          733112265,
+          628520678
+        ]
+      }
+    },
+    {
+      "avx512_no_q50": {
+        "decode": [
+          629447644,
+          672744311
+        ]
+      },
+      "avx512": {
+        "decode": [
+          577648216,
+          681285375
+        ]
+      }
+    },
+    {
+      "avx512": {
+        "decode": [
+          649111831,
+          553701568
+        ]
+      },
+      "avx512_no_q50": {
+        "decode": [
+          579471612,
+          570893977
+        ]
+      }
+    },
+    {
+      "avx512_no_q50": {
+        "decode": [
+          626427097,
+          918000291
+        ]
+      },
+      "avx512": {
+        "decode": [
+          540293422,
+          550975637
+        ]
+      }
+    },
+    {
+      "avx512": {
+        "decode": [
+          530638151,
+          680581072
+        ]
+      },
+      "avx512_no_q50": {
+        "decode": [
+          618717995,
+          577431733
+        ]
+      }
+    },
+    {
+      "avx512_no_q50": {
+        "decode": [
+          558185163,
+          534406101
+        ]
+      },
+      "avx512": {
+        "decode": [
+          534835260,
+          520764809
+        ]
+      }
+    }
+  ],
+  "decode": {
+    "median_tokens_s": {
+      "avx512": 152.097,
+      "avx512_no_q50": 131.627
+    },
+    "median_paired_avx512_over": {
+      "avx512_no_q50": 1.0355
+    },
+    "avx512_wins": 8
+  }
+}
