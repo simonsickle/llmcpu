@@ -18,6 +18,8 @@ On [five questions with different prompt lengths](gpt-oss/integrated/raw/ossbloc
 
 The [rewind checks](gpt-oss/guard/README.md) exercise how the server assigns cache positions. Across 85 synthetic requests they verified 45 hits and 40 full resets. A deliberately inconsistent write position breaks the expected ordering. The study explains why the one-slot queue starts at zero and clears the cache on a miss.
 
+The [GPT-OSS command checks](gpt-oss/commands/README.md) use the experimental server and command from the same build. The first check covered three chat prompts of 339 tokens each with a four-token output limit. Recomputing and reusing returned byte-identical JSON Lines. This check was untimed.
+
 ## Offline verification
 
 Use Python 3.11+ in this directory. `test_reuse.py` creates deterministic in-memory examples. Neither tests nor report generation load model files, launch servers, require installed packages or access the network. Set `proof` to the unmodified score JSON. The first two checks pin the exact recorded bytes against the [machine-readable summary](q3-directory.json) and the Markdown table.
