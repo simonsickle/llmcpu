@@ -6,6 +6,8 @@ The [follow-up build](release/README.md) drops the pilot's four-row cap control 
 
 The [fragmented-slot study](gaps/README.md) tests what happens when requests finish and leave gaps. With slots 0, 2 and 5 active, the original policy needs three model calls. The indexed version can process them together while reading each sequence's keys and values in their original order. In the [627-position checks](gaps/study/summary.md), the revised indexed version used 273 calls instead of 506 on Granite and 279 instead of 503 on Qwen3. All 126,084,057 scores per policy matched one-slot inference across both models. These counts include prompts and reset checks. They do not measure wall time.
 
+Two [chat queues](release/summary.md#whole-command-checks) and two [plain-text queues](raw-commands/summary.md) checked the actual client from process start to exit. Within each model, one, four and eight slots emitted identical JSON Lines. The 24 plain-text requests included 11 repeated inputs and mixed-language text. The 11 chat requests per model included early stops.
+
 ## Controls
 
 | Name | Slots | Maximum rows | Purpose |

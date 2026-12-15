@@ -38,3 +38,10 @@ The [historical control](../README.md) comes from an earlier binary. Automatic a
 | granite-moe | Queue AVX2 | Automatic solo | 16/16 | 184/184 |
 | granite-moe | Widths AVX2 | Historical solo | 26/26 | 300/300 |
 | granite-moe | Widths AVX2 | Automatic solo | 26/26 | 300/300 |
+
+## Whole-command checks
+
+| Model | Requests per command | Generated IDs | Natural EOS | Commands yielding identical output bytes |
+| --- | ---: | ---: | ---: | ---: |
+| [qwen3-0.6b](raw/eight60-cli-q3.json.gz) | 11 | 100 | 4 | 3 |
+| [granite-moe](raw/eight60-cli-granite.json.gz) | 11 | 99 | 5 | 3 |

@@ -1,0 +1,270 @@
+{
+  "settings": {
+    "model": "gpt-oss-20b",
+    "model_sha256": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+    "width": 201088,
+    "trace": true,
+    "steps": 2,
+    "rounds": 0,
+    "env": {
+      "LLMCPU_STOCK": "0",
+      "LLMCPU_AVX512": "512",
+      "LLMCPU_TRACE": "1"
+    },
+    "cpus": [
+      0,
+      2,
+      4
+    ],
+    "threads": 3,
+    "poll": 0,
+    "context": 512,
+    "batch": 64,
+    "mapped": true,
+    "repack": false,
+    "gpu_layers": 0,
+    "arms": [
+      "current",
+      "reuse",
+      "head512",
+      "both"
+    ]
+  },
+  "build": {
+    "sources": {
+      "source.sha256": "24c0f92d336aabefa14b3251cc18ac0aa72e83553ed999a528c89f5b70c321a0",
+      "q8single.hpp": "25edd207747ff045f83562704cc38afa5f8729c59b3fbcadc3714ea05d96fba9",
+      "model.cpp": "a69b2802b3ee32f59ad94d8c70e2bab24aed65698893a9c31cda4d2f5917cabd",
+      "guard.cpp": "a331acb08ee65309ee63719252d8c099a22d2bea3b5367b0a0253cd3e12da028",
+      "build.sh": "a0d66341c61bf91c5ccebf91130847ec593b4491c64e9e16f078a9987997a615",
+      "guard.sh": "3aa14ef69ec15e76f0b9a932d99618ee4c7ee5b538cbb2095464a06b08b3afd3",
+      "run.py": "241cfef41e32a8580727e699aa66a4d19b875c6060d46b8476862812e6b41e0d"
+    },
+    "archives": {
+      "libllama.a": "794d29442ee9942dd10ea4c83e1fed53b7cb02765db757647221445e7fc3c668",
+      "libggml-cpu.a": "49c4ad022f0aca275a58f97cafe03fa8727cbb6931241b3ee9664240ef977e4d",
+      "libggml.a": "7ce5e7405aa92e271dd40cfa9c4740d6fb0bcc6ff6f5d5f8c352a3b4ca5fab99",
+      "libggml-base.a": "474a47358ba42c7325db68da02212840479bc283110ff8a120acdfe0723ca7c3"
+    },
+    "binaries": {
+      "guard": "16af22861721b8839c189025cc741351dd6b02753058a3929eccd53f999f35e1",
+      "trace": "995afedfacea2e3df093b8ac2701a8d39220a8990478ff567954eeed6e926e2c",
+      "time": "741d7db73743ac1b6ab5ab2ee58f4073ccb4c09aba80dfbd2672a79805251a97"
+    },
+    "guards": {
+      "AVX512=0.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "AVX512=256.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "NO_GROUPS=1.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "NO_OFFSETS=1.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "NO_PAIRS=1.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "NO_SGEMM=1.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "Q8_ONE_GRAIN=0.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "Q8_ONE_GRAIN=bad.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "STOCK=1.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "STREAM_ROWS=0.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "VNNI=0.log": "e3138d0ec5c2e99c0925e61e5f7f9b85555d08be64d8d8207eb3b9b7c6d093db",
+      "normal.log": "ead573800eb7502dfa9ea61a58ca2eb026877e2c0dd9d50a245c9b42f873e92f"
+    }
+  },
+  "input": {
+    "trace": true,
+    "width": 201088,
+    "prefix": [
+      261,
+      28391,
+      11956,
+      5882,
+      13,
+      355,
+      28391,
+      11956
+    ]
+  },
+  "records": [
+    {
+      "round": -2,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "top": [
+        382,
+        261,
+        3291
+      ],
+      "scores": [
+        "663a15e5a5578459c77fbc5043e784357e854d9496d02f0cda50eba4319a5faf",
+        "e31313b811d4d0e2db37a76385cbbcb176bb6f36359f9278ccd60593fefdb11e",
+        "5bb65ea766d94227b1025ae9d3b5bf058780c82d1cbe04b6c44834252f35d50f"
+      ],
+      "wall_ns": [],
+      "cpu_ns": [],
+      "trace": [
+        [
+          3084,
+          3084,
+          49088
+        ],
+        [
+          3084,
+          3084,
+          49088
+        ]
+      ]
+    },
+    {
+      "round": -1,
+      "arm": 0,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "top": [
+        382,
+        261,
+        3291
+      ],
+      "scores": [
+        "663a15e5a5578459c77fbc5043e784357e854d9496d02f0cda50eba4319a5faf",
+        "e31313b811d4d0e2db37a76385cbbcb176bb6f36359f9278ccd60593fefdb11e",
+        "5bb65ea766d94227b1025ae9d3b5bf058780c82d1cbe04b6c44834252f35d50f"
+      ],
+      "wall_ns": [],
+      "cpu_ns": [],
+      "trace": [
+        [
+          3084,
+          3084,
+          49088
+        ],
+        [
+          3084,
+          3084,
+          49088
+        ]
+      ]
+    },
+    {
+      "round": -1,
+      "arm": 1,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "top": [
+        382,
+        261,
+        3291
+      ],
+      "scores": [
+        "663a15e5a5578459c77fbc5043e784357e854d9496d02f0cda50eba4319a5faf",
+        "e31313b811d4d0e2db37a76385cbbcb176bb6f36359f9278ccd60593fefdb11e",
+        "5bb65ea766d94227b1025ae9d3b5bf058780c82d1cbe04b6c44834252f35d50f"
+      ],
+      "wall_ns": [],
+      "cpu_ns": [],
+      "trace": [
+        [
+          3084,
+          291,
+          49088
+        ],
+        [
+          3084,
+          291,
+          49088
+        ]
+      ]
+    },
+    {
+      "round": -1,
+      "arm": 2,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "top": [
+        382,
+        261,
+        3291
+      ],
+      "scores": [
+        "663a15e5a5578459c77fbc5043e784357e854d9496d02f0cda50eba4319a5faf",
+        "e31313b811d4d0e2db37a76385cbbcb176bb6f36359f9278ccd60593fefdb11e",
+        "5bb65ea766d94227b1025ae9d3b5bf058780c82d1cbe04b6c44834252f35d50f"
+      ],
+      "wall_ns": [],
+      "cpu_ns": [],
+      "trace": [
+        [
+          1905,
+          1905,
+          49088
+        ],
+        [
+          1905,
+          1905,
+          49088
+        ]
+      ]
+    },
+    {
+      "round": -1,
+      "arm": 3,
+      "workers": [
+        4,
+        0,
+        2
+      ],
+      "top": [
+        382,
+        261,
+        3291
+      ],
+      "scores": [
+        "663a15e5a5578459c77fbc5043e784357e854d9496d02f0cda50eba4319a5faf",
+        "e31313b811d4d0e2db37a76385cbbcb176bb6f36359f9278ccd60593fefdb11e",
+        "5bb65ea766d94227b1025ae9d3b5bf058780c82d1cbe04b6c44834252f35d50f"
+      ],
+      "wall_ns": [],
+      "cpu_ns": [],
+      "trace": [
+        [
+          1905,
+          291,
+          49088
+        ],
+        [
+          1905,
+          291,
+          49088
+        ]
+      ]
+    }
+  ],
+  "proof_sha256": null,
+  "events": [
+    "llmcpu parallel BPE vocabulary",
+    "llmcpu VNNI encoding AVX-512VL",
+    "llmcpu 32_value_rows AVX-VNNI",
+    "llmcpu activation_offsets AVX-VNNI",
+    "llmcpu 32_value_groups AVX-VNNI",
+    "llmcpu Q8_0 rows AVX-512 VNNI",
+    "llmcpu MXFP4 AVX-VNNI",
+    "llmcpu MXFP4 rows AVX-512 VNNI",
+    "llmcpu F32 AVX2-FMA",
+    "llmcpu Q8_0 GEMV queue grain 128",
+    "llmcpu Q8_0 GEMV AVX-512 VNNI",
+    "llmcpu Q8_0 singleton audited AVX-512 VNNI arm=0 steps=2 packs=3084 tickets=3084 kernels=49088",
+    "llmcpu Q8_0 singleton audited AVX-512 VNNI arm=0 steps=2 packs=3084 tickets=3084 kernels=49088",
+    "llmcpu Q8_0 singleton audited AVX-512 VNNI arm=1 steps=2 packs=291 tickets=3084 kernels=49088",
+    "llmcpu Q8_0 singleton audited AVX-512 VNNI arm=2 steps=2 packs=1905 tickets=1905 kernels=49088",
+    "llmcpu Q8_0 singleton audited AVX-512 VNNI arm=3 steps=2 packs=291 tickets=1905 kernels=49088"
+  ],
+  "summary": {}
+}

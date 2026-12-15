@@ -26,6 +26,12 @@ The stock control reached 117.75 tokens/s. The main prompt kernels stay fixed wi
 
 The 32-token result was weaker than generation. The AVX2 queue-to-static ratios varied from 0.76× for first repetitions to 1.03× for second repetitions when analyzed separately. The [16-token AVX-512 prompt kernel](q8-prompts.md) was already enabled in both wide settings. The 2.01× gain over stock includes that earlier work.
 
+## Reusing the prepared activation
+
+In a [four-way experiment on single-token generation](q8-rows/activation-reuse/summary.md), each worker prepared its input once per matrix and reused it across successive groups of output rows. That cut preparations from 4,044 to 591 per step on Qwen3 0.6B and from 3,084 to 291 on GPT-OSS 20B. The count of eight-row products stayed the same.
+
+In four rounds with eight steps per trial, reuse alone gave a median paired speed ratio of 1.000× on Qwen3 and 0.991× on GPT-OSS. Assigning vocabulary rows in groups of about 512 instead of 128 won three of four comparisons on each model, with ratios of 1.012× and 1.019×. The effect varied with launch order. Changing both settings together gave 0.880× on GPT-OSS. The default scheduler remains unchanged.
+
 ## Earlier AVX2 prompt experiment
 
 Before adding the queue, we varied two switches independently. These earlier binaries used fixed row assignments. The table measures the AVX2 prompt kernel against the same binary with that kernel disabled, holding the generation switch fixed. Each pair of columns comes from ten rotations with two repetitions per invocation.
