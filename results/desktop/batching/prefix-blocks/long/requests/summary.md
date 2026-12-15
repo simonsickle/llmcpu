@@ -9,6 +9,7 @@ The first three requests ask for different fields of the same directory. These c
 | Score run | Context | Input tokens | Reused | Evaluated with reuse | FP32 values per arm, all nine |
 |---|---:|---:|---:|---:|---:|
 | [granite-moe AVX-512 VNNI](raw/long64-scores-4096-granite-moe.json.gz) | 4,096 | 9,559 | 6,144 | 3,415 | 3,539,160 |
+| [qwen3-0.6b AVX-512 VNNI](raw/long64-scores-4096-qwen3-0.6b.json.gz) | 4,096 | 8,561 | 5,632 | 2,929 | 10,939,392 |
 
 ## Boundaries
 
@@ -17,6 +18,7 @@ The first continuation appends one actual generated ID to the boundary prompt. T
 | Normal build log | Context | Boundary | Short miss | Below | At boundary | Continuation | Repeat | At limit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | [granite-moe](raw/long64-scores-4096-granite-moe.log) | 4,096 | 2,048 | 0 | 0 | 1,792 | 1,792 | 2,048 | 2,048 |
+| [qwen3-0.6b](raw/long64-scores-4096-qwen3-0.6b.log) | 4,096 | 2,048 | 0 | 0 | 1,792 | 1,792 | 2,048 | 2,048 |
 
 The stored runs cover correctness only. No timing comparison is included.
 

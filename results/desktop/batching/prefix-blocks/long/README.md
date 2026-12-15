@@ -6,6 +6,8 @@ This experiment extends the [one-slot CPU policy](../release/README.md) to longe
 
 The first 4,096-token Granite trial used three questions with 3,186, 3,187 and 3,186 prompt IDs. The two follow-ups each reused 3,072. This cut evaluated prompt tokens from **9,559 to 3,415** across the three questions. With six additional boundary checks, the fresh, recompute and reuse launches agreed on all 72 generated IDs and 3,539,160 FP32 vocabulary scores per launch. The last control used 4,086 input tokens, eight generated tokens and two spare positions.
 
+On Qwen3 0.6B the same three questions had 2,854, 2,854 and 2,853 prompt IDs. The two follow-ups each reused 2,816. This reduced the total evaluated prompt tokens from **8,561 to 2,929**. All three modes agreed on 72 generated IDs, nine answer texts and 10,939,392 FP32 vocabulary scores per launch.
+
 ## Limits of the patch
 
 | Mapped CPU model | Default context | Additional settings in this experiment |
