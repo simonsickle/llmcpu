@@ -19,6 +19,22 @@ Before timing, stock, 256-bit and 512-bit modes processed the same nine input ch
 
 The timing workload uses synthetic token IDs, excludes startup, and runs entirely on CPU. Native llama.cpp was compiled separately with `GGML_NATIVE=ON`. Its numerical output is outside the parity comparison. This run provides no GPU measurement.
 
+## Repacked layout
+
+With repacking enabled, a [separate five-way rotation](avx512/gpt-oss-20b-repacked.json) used the same host, affinity, model, token counts and two repetitions per workload. The loader reported 9,682 MiB for CPU_REPACK. Each invocation started a fresh process. Timed rates exclude model loading and repacking.
+
+| CPU implementation | Prompt tokens/s | Generated tokens/s |
+|---|---:|---:|
+| [Original llmcpu](https://github.com/simonsickle/llmcpu/commit/a035e452d2e49f0b1f3264e8d0f93f7ba8eeac19f2e5dff47adc2d03046ffc48) | 18.41 | 7.65 |
+| Stock AVX2 in the same build | 19.99 | 8.20 |
+| 256-bit VNNI, original MXFP4 kernels | 20.54 | 8.41 |
+| **512-bit VNNI, MXFP4 and Q8_0** | **37.17** | **10.14** |
+| Upstream native build, timing only | 19.91 | 8.57 |
+
+The median paired speedups over the original llmcpu build were **1.99× for prompt processing and 1.23× for generation**. Against native llama.cpp they were **1.87× and 1.12×**. AVX-512 won all five rounds against both controls on both workloads. The CPU traces confirm that both the packed single-vector kernel and the shared routed kernel ran.
+
+All four llmcpu configurations matched on the same 456 input IDs, top choices and **91,696,128 FP32 scores**. The score SHA-256 is `00b627c3f56a9e1c47d388898d0024b8fad8f1a4f7979426a0149fa08b9e60ea`. **The two stock layouts themselves produce different score and top-choice hashes.** Keep the layout fixed for reproducibility. The two timing experiments ran at different times on a shared machine.
+
 ## How the kernels work
 
 The [row-major kernel](../../src/desktop/mxrows_512.inc) reads pairs of 17-byte blocks. It decodes E2M1 codes with a lookup table and applies E8M0 exponents. It shares the weight decode across as many as eight routed inputs and preserves the x86 accumulation order for each output. The panel uses the worker's existing 144 KiB scratch space. Odd block counts, short strips and exceptional signed inputs can fall back to ggml.
@@ -48,3 +64,5 @@ taskset -c 0,2,4 python3 scripts/bench_avx512.py gpt-oss-20b --no-repack \
   --bin-dir build/linux/bin --native-dir build/native/bin --threads 3 --mask 0x15 \
   --prompt 128 --generate 32 --repeats 2 --out local-runs/oss-mapped.json
 ```
+
+To measure the repacked layout, omit `--no-repack` and choose a new output file. For the original llmcpu baseline, build the linked commit in a separate checkout with the same dependency revision. Pass its binary directory as `--base-dir` on the repacked run.
