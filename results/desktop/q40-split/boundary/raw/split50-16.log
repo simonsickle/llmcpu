@@ -1,0 +1,31 @@
+stock checked 69,282,816 logits
+avx512 checked 69,282,816 logits
+avx512_no_q40_large checked 69,282,816 logits
+upstream checked 69,282,816 logits
+Round 1  stock avx512 avx512_no_q40_large
+Round 2  avx512 avx512_no_q40_large stock
+Round 3  avx512_no_q40_large stock avx512
+{
+  "prompt": {
+    "median_tokens_s": {
+      "stock": 43.161,
+      "avx512": 86.726,
+      "avx512_no_q40_large": 95.547
+    },
+    "median_paired_avx512_over": {
+      "stock": 1.9428,
+      "avx512_no_q40_large": 0.9077
+    }
+  },
+  "decode": {
+    "median_tokens_s": {
+      "stock": 18.267,
+      "avx512": 28.886,
+      "avx512_no_q40_large": 25.405
+    },
+    "median_paired_avx512_over": {
+      "stock": 1.6634,
+      "avx512_no_q40_large": 1.1225
+    }
+  }
+}

@@ -15,6 +15,12 @@ Both orders favored the split path by median elapsed and CPU time. All timed tri
 
 The [warm-server study](server/README.md) measured uncached 16-token completions after one short warmup. With 128 and 256 input tokens, the median paired first-token speedups were **1.104× (18/24)** and **1.084× (18/24)**. The corresponding whole-request ratios were 1.043× (15/24) and 1.077× (20/24). The 15-token control used neither wide prompt kernel yet gave 1.029× (14/24) for the first token and **1.112× (14/24) for the whole request**. That control exceeds both longer whole-request ratios, so this run cannot establish an end-to-end gain from splitting.
 
+### Short prompts and partial panels
+
+The [threshold study](boundary/summary.md) checks 20 warm pairs at each of nine lengths. At 16 and 64 tokens, splitting won 14 of 20 pairs with median speedups of 1.072× and 1.074×. At 31 tokens, 15 columns still ran through the ordinary kernel and splitting won only 8 pairs (0.966×). Every call reproduced the 151,936 final scores for its input. The 15-token control used the same path in both arms and gave 0.987×.
+
+The three separate fresh-process rotations at 31 tokens gave 1.223×. At 509 tokens the prompt ratio was 1.030× and the unchanged generation path gave 0.622×. The variation and disagreement between workloads leave the 16-token gate unchanged. See the [measurement protocol and checks](boundary/README.md).
+
 ## Check an existing report offline
 
 Use Python 3.11+ from this directory. The tests and checker require no model or compiled code.
