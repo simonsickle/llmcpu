@@ -420,7 +420,7 @@ replace_once(MATMUL_TEXT "if (!params->use_ref && src1_cont) {" [=[
 # MSVC's fallback for relaxed loads in this ggml revision uses a locked
 # compare/exchange even when polling. Select the read-only path per pool.
 replace_once(MATMUL_TEXT "struct ggml_threadpool {"
-    "struct ggml_threadpool {\n    struct llmcpu_verify_range llmcpu_verify;\n    int llmcpu_sync;")
+    "struct ggml_threadpool {\n    struct llmcpu_verify_range llmcpu_verify;\n    int llmcpu_sync;\n#ifdef __linux__\n    unsigned llmcpu_spins;\n#endif")
 replace_once(MATMUL_TEXT "bool disposable_threadpool = false;" [=[
     const struct llmcpu_verify_range verification = llmcpu_get_verify();
     bool disposable_threadpool = false;
@@ -437,11 +437,23 @@ replace_once(MATMUL_TEXT "const struct ggml_cgraph * cgraph = tp->cgraph;" [=[
 ]=])
 replace_once(MATMUL_TEXT "threadpool->n_barrier        = 0;" [=[
         threadpool->n_barrier        = 0;
+#ifdef LLMCPU_LINUX_FUTEX
+        threadpool->llmcpu_sync = llmcpu_pool_sync(tpp->cpumask, GGML_MAX_N_THREADS, tpp->n_threads,
+                                                    &threadpool->llmcpu_spins);
+#else
         threadpool->llmcpu_sync = llmcpu_sync_mode();
+#endif
 ]=])
 replace_once(MATMUL_TEXT "void ggml_barrier(struct ggml_threadpool * tp) {" [=[
 #include "@LLMCPU_SYNC_SOURCE@"
 void ggml_barrier(struct ggml_threadpool * tp) {
+#ifdef LLMCPU_LINUX_FUTEX
+    if (tp->llmcpu_sync == 4) {
+        llmcpu_linux_barrier(&tp->n_graph, &tp->n_barrier, &tp->n_barrier_passed,
+                             GGML_THREADPOOL_N_THREADS_MASK, tp->llmcpu_spins);
+        return;
+    }
+#endif
     if (tp->llmcpu_sync & 1) {
         llmcpu_barrier(&tp->n_graph, &tp->n_barrier, &tp->n_barrier_passed, GGML_THREADPOOL_N_THREADS_MASK);
         return;

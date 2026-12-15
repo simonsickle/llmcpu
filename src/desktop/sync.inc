@@ -3,6 +3,14 @@
 // so the assembly reads it from the same word as the original barrier.
 extern void llmcpu_barrier(volatile void *, volatile void *, volatile void *, unsigned);
 
+#if defined(__linux__) && !defined(GGML_USE_OPENMP) && !defined(GGML_TSAN_ENABLED) && ATOMIC_INT_LOCK_FREE == 2
+#if defined(__has_include)
+#if __has_include(<linux/futex.h>) && __has_include(<sys/syscall.h>)
+#include "sync_linux.h"
+#endif
+#endif
+#endif
+
 static int llmcpu_sync_mode(void) {
 #if defined(GGML_USE_OPENMP) || defined(GGML_TSAN_ENABLED)
     return 0;
@@ -11,11 +19,37 @@ static int llmcpu_sync_mode(void) {
     const char * value = getenv("LLMCPU_SYNC");
     if (sizeof(atomic_int) != 4 || !stock || strcmp(stock, "0") || !value) return 0;
     const int mode = atoi(value);
+#ifdef LLMCPU_LINUX_FUTEX
+    if (mode == 4 && !strcmp(value,"4") && _Alignof(atomic_int) >= 4) {
+        if (getenv("LLMCPU_TRACE")) fprintf(stderr, "llmcpu thread sync mode 4\n");
+        return 4;
+    }
+#endif
     if (mode < 1 || mode > 3) return 0;
     if (getenv("LLMCPU_TRACE")) fprintf(stderr, "llmcpu thread sync mode %d\n", mode);
     return mode;
 #endif
 }
+
+#ifdef LLMCPU_LINUX_FUTEX
+static int llmcpu_pool_sync(const bool * mask, size_t length, int workers, unsigned * spins) {
+    const int selected = llmcpu_sync_mode();
+    if (selected == 4) *spins = llmcpu_spin_limit(1024);
+    // An explicit mode (including 0) always takes precedence. Keep the
+    // stock control and pools that fit on their CPUs unchanged.
+    const char * stock = getenv("LLMCPU_STOCK");
+    if (getenv("LLMCPU_SYNC") || !stock || strcmp(stock, "0") || workers < 2 ||
+        sizeof(atomic_int) != 4 || _Alignof(atomic_int) < 4) return selected;
+    const int capacity = llmcpu_pool_capacity(mask, length);
+    if (capacity <= 0 || workers <= capacity) return selected;
+    *spins = llmcpu_spin_limit(0);
+    if (getenv("LLMCPU_TRACE")) {
+        fprintf(stderr, "llmcpu thread sync automatic %d workers %d CPUs\n", workers, capacity);
+        fprintf(stderr, "llmcpu thread sync mode 4\n");
+    }
+    return 4;
+}
+#endif
 
 static inline int llmcpu_read_word(struct ggml_threadpool * tp, atomic_int * p) {
 #if defined(_MSC_VER) && !defined(__clang__) && defined(_M_X64)
