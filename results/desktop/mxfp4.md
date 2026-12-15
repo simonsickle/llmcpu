@@ -4,6 +4,8 @@ The [ggml-org GPT-OSS 20B GGUF](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF
 
 The [two-token replay](mxfp4-tickets/routes/README.md) checks whether grouping preserves the same greedy answers. Ordinary grouping changed two next-token choices over a fixed 64-token history in both b13171 and the optimized build. Ordered verification reproduced every singleton score and expert count. The [row scheduling study](mxfp4-tickets/README.md) uses those expert choices to test how three CPU workers divide an MXFP4 projection.
 
+The [full-model replay](mxfp4-tickets/model/README.md) uses the known input history and checks the prompt and all 64 continuation vectors independently. Each worker selected the new schedule only for ordered verification pairs, leaving prompt dispatch intact. All four schedules reproduced the single-token scores. The inputs in this replay are supplied in advance, so it measures no proposal acceptance rate.
+
 ## Original GGUF layout
 
 With `--weights mapped` the runtime reads the tensors directly from the file. The [raw timing samples and score hashes](avx512/gpt-oss-20b-strips.json) cover four rotations on Linux with three workers pinned to logical CPUs 0, 2 and 4 on an AMD EPYC 9V74 VM. The VM exposes five logical CPUs, a four-CPU quota and 16 GiB of memory. The host supports AVX-512 VNNI and lacks AVX-VNNI. All builds use [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa).
