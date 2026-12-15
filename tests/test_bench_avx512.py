@@ -61,7 +61,10 @@ elif folder == "cpu":
     mode = "stock" if env["LLMCPU_STOCK"] == "1" else env["LLMCPU_AVX512"]
 else:
     mode = folder
-if mode not in ("native","avx2","cuda"):
+if mode == "upstream":
+    assert "LLMCPU_STOCK" not in env and tool == "check-desktop-logits"
+    print("llmcpu checker upstream b13171", file=sys.stderr)
+elif mode not in ("native","avx2","cuda"):
     print("llmcpu mapped /private/model.gguf", file=sys.stderr)
     print("llmcpu Q4_K " + ("stock" if mode in ("stock","base") else "AVX-VNNI"), file=sys.stderr)
 if mode == "1":
@@ -72,7 +75,7 @@ if tool == "check-desktop-logits":
         print("llmcpu checker repack disabled", file=sys.stderr)
     sys.stdout.buffer.write(struct.pack("<3i", 0x4c435055, 2, 456))
     # Only the losing logit changes.
-    changed = mode == "1" and "BAD_SCORE" in env
+    changed = (mode == "1" and "BAD_SCORE" in env) or (mode == "upstream" and "BAD_REF" in env)
     sys.stdout.buffer.write(struct.pack("<2i2f", 0, 1, 0.5 if changed else 0., 1.) * 456)
 else:
     assert tool == "llama-bench" and "--no-warmup" not in args
@@ -113,7 +116,7 @@ class Benchmark(unittest.TestCase):
         self.model.write_bytes(b"first")
         (self.root / "secret-00002-of-00002.gguf").write_bytes(b"last")
         self.out = self.root / "results" / "trial.json"
-        for directory in ("cpu", "base", "native", "cuda"):
+        for directory in ("cpu", "base", "native", "cuda", "upstream"):
             folder = self.root / directory
             folder.mkdir()
             for tool in ("check-kquants", "check-desktop-logits", "llama-bench"):
@@ -216,9 +219,21 @@ class Benchmark(unittest.TestCase):
                             ("avx2", b"llmcpu Q4_K stock"), ("avx2", b"llmcpu F32 AVX2-FMA"),
                             ("avx2", fallback + wide), ("avx2", fallback + b"llmcpu Q4_K_batch stock"),
                             ("avx2", fallback + narrow), ("stock", fallback),
-                            ("native", wide), ("base", b"")]:
+                            ("native", wide), ("base", b""), ("upstream", b""),
+                            ("upstream", bench.UPSTREAM.encode() + b"\n" + wide)]:
             with self.assertRaises(ValueError):
                 bench.evidence(mode, trace)
+
+    def test_independent_upstream_is_check_only(self):
+        args = ["--reference-dir", str(self.root/"upstream"), "--no-repack", "--rounds", "1"]
+        with patch.dict(os.environ, BAD_REF="1"), self.assertRaisesRegex(ValueError, "differ from stock"):
+            self.invoke(*args)
+        self.assertFalse(self.out.exists())
+        self.invoke(*args)
+        data = json.loads(self.out.read_text())
+        self.assertIn("upstream_checker", data["binaries_sha256"])
+        self.assertIn("upstream", data["parity"]["matching"])
+        self.assertNotIn("upstream", data["rounds_ns"][0])
 
     def test_invalid_sample(self):
         with patch.dict(os.environ, BAD_SAMPLE="1"), self.assertRaisesRegex(ValueError, "samples"):

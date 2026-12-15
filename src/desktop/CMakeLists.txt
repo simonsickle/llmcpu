@@ -29,6 +29,19 @@ set(GGML_CPU_REPACK ON CACHE BOOL "")
 set(GGML_LLAMAFILE ON CACHE BOOL "")
 add_subdirectory("${LLAMA}" llama EXCLUDE_FROM_ALL)
 
+add_executable(check-desktop-logits "${ROOT}/tests/desktop_logits.cpp")
+target_include_directories(check-desktop-logits PRIVATE "${LLAMA}/src")
+target_link_libraries(check-desktop-logits PRIVATE llama ggml)
+target_compile_features(check-desktop-logits PRIVATE cxx_std_17)
+
+# Use an independent build tree to run the same inputs against b13171
+# without registering any llmcpu sources, assembly or generated hooks.
+option(LLMCPU_REFERENCE_ONLY "Link the logit checker against unmodified llama.cpp" OFF)
+if(LLMCPU_REFERENCE_ONLY)
+    target_compile_definitions(check-desktop-logits PRIVATE LLMCPU_REFERENCE_ONLY)
+    return()
+endif()
+
 # Fail closed if a future change would silently disable a hook or apply
 # it to two loops. All replacements target private build-tree copies.
 function(replace_once var marker replacement)
@@ -1222,10 +1235,6 @@ if(GGML_LLAMAFILE)
     target_compile_definitions(check-kquants PRIVATE LLMCPU_SGEMM)
 endif()
 
-add_executable(check-desktop-logits "${ROOT}/tests/desktop_logits.cpp")
-target_include_directories(check-desktop-logits PRIVATE "${LLAMA}/src")
-target_link_libraries(check-desktop-logits PRIVATE llama ggml)
-target_compile_features(check-desktop-logits PRIVATE cxx_std_17)
 add_executable(pack-palette pack_palette.cpp)
 target_compile_features(pack-palette PRIVATE cxx_std_17)
 add_executable(fit-screen fit_screen.cpp)

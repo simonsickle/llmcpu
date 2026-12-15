@@ -4,8 +4,10 @@
 #include "llama-vocab.h"
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
+#ifndef LLMCPU_REFERENCE_ONLY
 #include "../src/desktop/structured.hpp"
 #include "../src/desktop/rows.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <chrono>
@@ -58,7 +60,9 @@ int check_vocab(const char * path) {
     return std::fflush(stdout) ? 7 : 0;
 }
 
+#ifndef LLMCPU_REFERENCE_ONLY
 #include "grammar.inc"
+#endif
 
 // Preparation can request the head inputs for a fixed offline passage.
 // This mode takes no user text. Only the checker contains this callback.
@@ -274,7 +278,13 @@ int main(int argc, char ** argv) {
     if (threads < 1 || threads > 256 || batch < 1 || batch > 256) return 2;
     llama_backend_init();
     ggml_backend_load_all();
-    const int code = grammar ? check_grammar(argv[1]) : vocab ? check_vocab(argv[1]) : check(argv[1], threads, batch, verify, prefix, continuation, calibrate, replay);
+#ifdef LLMCPU_REFERENCE_ONLY
+    std::fprintf(stderr,"llmcpu checker upstream b13171\n");
+    const int code = grammar ? 2 :
+#else
+    const int code = grammar ? check_grammar(argv[1]) :
+#endif
+        vocab ? check_vocab(argv[1]) : check(argv[1], threads, batch, verify, prefix, continuation, calibrate, replay);
     llama_backend_free();
     return code;
 }

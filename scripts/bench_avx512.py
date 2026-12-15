@@ -2,7 +2,7 @@
 
 llama-bench feeds synthetic IDs. Each invocation warms up both workloads before
 timing. Median rates within a round are paired across builds in the same round.
-Only llmcpu CPU builds participate in the full-vocabulary equality check.
+An optional independent AVX2 build checks the unmodified llama.cpp backend.
 Optional CUDA timing requires b13171 with CUDA graphs and full layer offload.
 """
 import argparse
@@ -25,6 +25,7 @@ EXE = ".exe" if os.name == "nt" else ""
 # encoding here. Its trace alone does not establish a full-width kernel ran.
 KERNEL = re.compile(r"llmcpu [a-zA-Z0-9_ -]+ (stock|AVX2-FMA|AVX-VNNI|AVX-512 VNNI)\b")
 VL = "llmcpu VNNI encoding AVX-512VL"
+UPSTREAM = "llmcpu checker upstream b13171"
 TIMING_ONLY = ("native", "cuda")
 # Validate b13171's context defaults on both sides of a CPU/CUDA comparison.
 CONTEXT = dict(n_batch=2048, n_ubatch=512, type_k="f16", type_v="f16", flash_attn=-1,
@@ -46,7 +47,7 @@ def parse_mask(text):
 def environment(mode):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LLMCPU_", "GGML_CPU_TILED_MM"))}
     env["LLMCPU_TRACE"] = "1"
-    if mode not in TIMING_ONLY:
+    if mode not in (*TIMING_ONLY, "upstream"):
         env["LLMCPU_STOCK"] = "1" if mode == "stock" else "0"
     if mode == "avx2":
         env["LLMCPU_VNNI"] = "0"
@@ -59,6 +60,12 @@ def evidence(mode, stderr):
     lines = stderr.decode(errors="replace").splitlines()
     matches = [m for line in lines if (m := KERNEL.match(line))]
     tags = {m[1] for m in matches}
+    if mode == "upstream":
+        if lines.count(UPSTREAM) != 1 or any(
+                line.startswith("llmcpu ") and line not in (UPSTREAM, "llmcpu checker repack disabled")
+                for line in lines):
+            raise ValueError("Expected an independent b13171 checker without llmcpu hooks")
+        return [UPSTREAM]
     if mode == "native":
         if any(line.startswith("llmcpu ") for line in lines):
             raise ValueError("Expected an upstream build for the timing-only control")
@@ -91,7 +98,7 @@ def check_logits(binary, mode, model, threads, no_repack=False):
             raise
         log.seek(0)
         stderr = log.read()
-        if no_repack and b"llmcpu checker repack disabled" not in stderr.splitlines():
+        if no_repack != (b"llmcpu checker repack disabled" in stderr.splitlines()):
             raise ValueError(f"{mode} checker did not confirm the row-major layout")
         return values, evidence(mode, stderr)
 
@@ -210,6 +217,8 @@ def benchmark(args):
     probe = args.bin_dir / ("check-kquants" + EXE)
     # A concurrent rebuild must not silently mix two versions in one report.
     tools = {"probe": probe}
+    if args.reference_dir:
+        tools["upstream_checker"] = args.reference_dir / ("check-desktop-logits" + EXE)
     for label, folder in (("current", args.bin_dir), ("base", args.base_dir), ("native", args.native_dir),
                           ("cuda", args.cuda_dir)):
         if folder:
@@ -230,9 +239,10 @@ def benchmark(args):
               for p in weight_cache.shards(args.model)]
 
     traces = {}
-    for mode, folder in modes.items():
-        if mode in TIMING_ONLY:
-            continue
+    checks = {mode: folder for mode, folder in modes.items() if mode not in TIMING_ONLY}
+    if args.reference_dir:
+        checks["upstream"] = args.reference_dir
+    for mode, folder in checks.items():
         values, traces[mode] = check_logits(folder / ("check-desktop-logits" + EXE), mode,
                                              args.model, args.threads, args.no_repack)
         if mode == "stock":
@@ -270,6 +280,7 @@ def main():
     p.add_argument("model", type=resolve_model)
     p.add_argument("--bin-dir", type=Path, default=ROOT / "build" / ("desktop" if EXE else "linux") / "bin")
     p.add_argument("--base-dir", type=Path, help="Pre-change llmcpu binaries for parity and timing")
+    p.add_argument("--reference-dir", type=Path, help="Unmodified b13171 checker for parity only (LLMCPU_REFERENCE_ONLY)")
     p.add_argument("--native-dir", type=Path, help="Upstream native llama-bench, timing only")
     p.add_argument("--cuda-dir", type=Path, help="b13171 CUDA llama-bench directory, timing only on CUDA0")
     p.add_argument("--no-repack", action="store_true", help="Check and time the original row-major GGUF layout")

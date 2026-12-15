@@ -33,7 +33,13 @@ With repacking enabled, a [separate five-way rotation](avx512/gpt-oss-20b-repack
 
 The median paired speedups over the original llmcpu build were **1.99× for prompt processing and 1.23× for generation**. Against native llama.cpp they were **1.87× and 1.12×**. AVX-512 won all five rounds against both controls on both workloads. The CPU traces confirm that both the packed single-vector kernel and the shared routed kernel ran.
 
-All four llmcpu configurations matched on the same 456 input IDs, top choices and **91,696,128 FP32 scores**. The score SHA-256 is `00b627c3f56a9e1c47d388898d0024b8fad8f1a4f7979426a0149fa08b9e60ea`. **The two stock layouts themselves produce different score and top-choice hashes.** Keep the layout fixed for reproducibility. The two timing experiments ran at different times on a shared machine.
+All four llmcpu configurations matched on the same 456 input IDs, top choices and **91,696,128 FP32 scores**. The score SHA-256 is `00b627c3f56a9e1c47d388898d0024b8fad8f1a4f7979426a0149fa08b9e60ea`. The two timing experiments ran at different times on a shared machine.
+
+## Independent layout check
+
+**Keep the weight layout fixed for reproducible results.** A separate build linked the checker to unmodified llama.cpp b13171 with the same AVX2 build options. This avoids all llmcpu backend hooks. The [two-layout check](avx512/gpt-oss-20b-layouts.json) matched the stock control on every score within each layout, 183,392,256 FP32 values in total. The identical score hashes above connect those checks to the timed implementations. The independent reference build differs from the native timing build, which enables host-specific compiler optimizations.
+
+Comparing the two upstream layouts on the same 456 input tokens, all 456 score rows differed and **61 top tokens changed**. At zero-based position 58, for example, the mapped layout selects token 558 and the packed layout selects token 11. Each step uses a fixed input token so later inputs are unaffected by earlier predictions. This measures a numerical difference between two upstream computation paths. It does not assess which output is better.
 
 ## How the kernels work
 
@@ -66,3 +72,11 @@ taskset -c 0,2,4 python3 scripts/bench_avx512.py gpt-oss-20b --no-repack \
 ```
 
 To measure the repacked layout, omit `--no-repack` and choose a new output file. For the original llmcpu baseline, build the linked commit in a separate checkout with the same dependency revision. Pass its binary directory as `--base-dir` on the repacked run.
+
+To check against the unmodified backend too, build the independent checker and add `--reference-dir build/upstream/bin` to either benchmark command. The benchmark stops before timing if any input ID, top token or score differs.
+
+```sh
+cmake -S src/desktop -B build/upstream -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DLLMCPU_REFERENCE_ONLY=ON
+cmake --build build/upstream --target check-desktop-logits --parallel 3
+```
