@@ -127,3 +127,46 @@ int llmcpu_routed(const Row * rows, int64_t count, int64_t width, int64_t first,
     }
     return handled;
 }
+
+// Row-major Q8_0 queries arrive already quantized in expert-slot order.
+// MXFP4 packs eight rows and 32 weights per block. Every token still
+// receives its own GEMV accumulation in exactly that order.
+llmcpu_route_fn * llmcpu_mx_route_kernel(int count);
+
+// Independent controls for activation conversion and output row tickets.
+// A zero grain retains the ordinary static split across workers.
+struct llmcpu_mx_schedule {
+    bool quantize_tokens;
+    int grain;
+};
+llmcpu_mx_schedule llmcpu_mx_prefill(int64_t tokens, int64_t slots, int64_t rows,
+                                      int experts, int workers);
+
+template<class Row>
+int llmcpu_mx_routed(const Row * rows, int64_t count, int64_t width, int64_t first, int64_t end,
+                     const char * weights, size_t weight_stride, const char * input, int64_t inputs,
+                     size_t input_slot, size_t input_token, void * dst, size_t out_slot, size_t out_token) {
+    if (count<2 || count>INT32_MAX || width<32 || width>INT32_MAX || width%32 || first<0 ||
+        first%8 || end%8 || end<=first || end>INT32_MAX || inputs<=0 ||
+        weight_stride!=size_t(width/32)*17) return 0;
+    int done=0;
+    while (count-done>=2) {
+        const int left=int(count)-done;
+        // Five queries split 3 + 2 to avoid a separate GEMV pass.
+        const int n=left==5 || left==3 ? 3 : left==2 ? 2 : 4;
+        const auto kernel=llmcpu_mx_route_kernel(n);
+        if (!kernel) break;
+        llmcpu_four batch;
+        for (int j=0; j<n; ++j) {
+            const auto & r=rows[done+j];
+            batch.input[j]=input+(r.i1%inputs)*input_slot+r.i2*input_token;
+            batch.out[j]=reinterpret_cast<float *>(static_cast<char *>(dst)+r.i1*out_slot+r.i2*out_token)+first;
+        }
+        for (auto i=first; i<end; i+=8) {
+            kernel(int(width/32),&batch,weights+i*weight_stride);
+            for (int j=0; j<n; ++j) batch.out[j]+=8;
+        }
+        done+=n;
+    }
+    return done;
+}

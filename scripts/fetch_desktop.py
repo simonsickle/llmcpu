@@ -32,6 +32,11 @@ PACKAGES = {
         "Qwen3-4B-Instruct-2507-Q4_K_M.gguf":
             "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
     }),
+    "gpt-oss-20b": ("ggml-org/gpt-oss-20b-GGUF",
+                    "41e8a94d15d62070b36cf4553a0250717ecf46b8", {
+        "gpt-oss-20b-MXFP4.gguf":
+            "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+    }),
     "inkling2": ("lmstudio-community/Inkling-2-Mini-GGUF",
                  "23c938b028945d4b0fa9f71fb603b5cd1a683e71", {
         "Inkling-2-Mini-Q4_K_M.gguf":
@@ -74,6 +79,7 @@ SINGLE_FILE_BYTES = {
     "qwen3-0.6b": 639_446_688,
     "granite-moe": 821_845_024,
     "qwen3-4b": 2_497_281_120,
+    "gpt-oss-20b": 12_109_566_624,
 }
 
 
@@ -133,7 +139,7 @@ def fetch(package, offline=False):
 
 def main(argv=None):
     sizes = ", ".join(f"{name} ({size / 2**20:.0f} MiB)" for name, size in SINGLE_FILE_BYTES.items())
-    parser = argparse.ArgumentParser(description=__doc__, epilog=f"Smaller downloads include {sizes}.")
+    parser = argparse.ArgumentParser(description=__doc__, epilog=f"Single-file downloads include {sizes}.")
     parser.add_argument("packages", nargs="+", choices=[*PACKAGES, "cuda"])
     parser.add_argument("--offline", action="store_true", help="Only verify existing files")
     args = parser.parse_args(argv)

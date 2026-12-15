@@ -2,7 +2,8 @@
 // divide or reuse the threadpool counter across broadcasted matrices.
 if (!params->use_ref && ne12 == 1 && ne13 == 1 && src1->type != vec_dot_type &&
     ((vec_dot_type == GGML_TYPE_BF16 && src0->type == GGML_TYPE_BF16) ||
-     (vec_dot_type == GGML_TYPE_Q8_0 && (src0->type == GGML_TYPE_Q8_0 || src0->type == GGML_TYPE_Q5_0)) ||
+     (vec_dot_type == GGML_TYPE_Q8_0 && (src0->type == GGML_TYPE_Q8_0 || src0->type == GGML_TYPE_Q5_0 ||
+                                        src0->type == GGML_TYPE_MXFP4)) ||
      (vec_dot_type == GGML_TYPE_Q8_K && src0->type == GGML_TYPE_Q6_K && ne11 > 1)) &&
     nb01 % ggml_type_size(src0->type) == 0 && nb1 % sizeof(float) == 0 &&
     ((ne11 == 1 && src0->extra && dst->type == GGML_TYPE_F32 &&

@@ -143,6 +143,21 @@ bool llmcpu_ordered_enabled(enum ggml_type, bool routed);
 bool llmcpu_ordered_panel(enum ggml_type type, int64_t width, int64_t rows, int count,
                           const char * w, size_t stride, const struct llmcpu_row * vectors);
 int llmcpu_raw_strip(void);
+int llmcpu_mx_strip(void);
+// Width in output rows. A final group of fewer than sixteen rows joins
+// its predecessor so every worker can use the four-row MXFP4 kernel.
+struct llmcpu_mx_strips { int width, count; };
+static inline struct llmcpu_mx_strips llmcpu_mx_partition(int64_t rows, int requested, int active, int workers) {
+    struct llmcpu_mx_strips plan = {0, 0};
+    if (rows < 16 || rows > INT32_MAX || rows%4 || requested < 16 || requested%4 ||
+        active < 1 || workers < 1) return plan;
+    // Try to give each worker an initial ticket, even on a small batch.
+    const int per_expert = 1 + (workers-1)/active;
+    const int cap = (int)(rows/per_expert/16)*16;
+    plan.width = cap < 16 ? 16 : cap < requested ? cap : requested;
+    plan.count = (int)(rows/plan.width) + (rows%plan.width >= 16);
+    return plan;
+}
 bool llmcpu_use_fold6(void);
 bool llmcpu_tiled6(const struct ggml_compute_params *, struct ggml_tensor *, void *, size_t);
 bool llmcpu_fold6_product(const struct ggml_compute_params *, const struct ggml_tensor *, void *, size_t,

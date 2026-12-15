@@ -5,6 +5,7 @@
 #include "ggml-cpu.h"
 #include "rows.h"
 #include "rows_512.hpp"
+#include "mxrows_512.hpp"
 #include "routes.hpp"
 #include "tiles.hpp"
 #include "palette.hpp"
@@ -24,8 +25,12 @@ static_assert(sizeof(block_q8_Kx4) == 1168 && offsetof(block_q8_Kx4, bsums) == 1
 static_assert(QK5_0 == 32 && sizeof(block_q5_0) == 22 && offsetof(block_q5_0, qs) == 6);
 static_assert(QK8_0 == 32 && sizeof(block_q8_0) == 34 && offsetof(block_q8_0, qs) == 2);
 static_assert(sizeof(llmcpu_row) == 16 && offsetof(llmcpu_row, input) == 0);
+static_assert(sizeof(block_mxfp4)==17 && sizeof(block_mxfp4x8)==136 && offsetof(block_mxfp4x8,qs)==8);
 
 extern "C" {
+void stock_mxfp4(int, float *, size_t, const void *, const void *, int, int);
+void llmcpu_mxfp4_512(int, float *, const void *, const void *, int);
+llmcpu_route_fn llmcpu_mxfp4_route2_512, llmcpu_mxfp4_route3_512, llmcpu_mxfp4_route4_512;
 void llmcpu_q4k(int, float *, const void *, const void *, int);
 void llmcpu_q4k_avx2(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad_avx2(int, float *, const void *, const void *, int, void *);
@@ -396,7 +401,69 @@ llmcpu_route_fn * llmcpu_route_kernel(int count, bool prepared, bool fold) {
     return prepared ? llmcpu_q4k_route4_prepared : llmcpu_q4k_route4;
 }
 
+static bool use_mxfp4() {
+    static const bool use = llmcpu_avx512() && !std::getenv("LLMCPU_NO_MXFP4") && enabled("MXFP4");
+    return use;
+}
+
+llmcpu_mx_schedule llmcpu_mx_prefill(int64_t tokens, int64_t slots, int64_t rows,
+                                      int experts, int workers) {
+    static const int minimum = tile_parameter("LLMCPU_MX_PREFILL_MIN",32,2,65536,1);
+    if (tokens<minimum || tokens>INT32_MAX || slots<1 || rows<8 || rows>INT32_MAX ||
+        rows%8 || experts<1 || workers<2) return {};
+    static const bool split = [] {
+        const char * value = std::getenv("LLMCPU_MX_QUANT");
+        return value && !std::strcmp(value,"1");
+    }();
+    static const int requested = [] {
+        const char * value = std::getenv("LLMCPU_MX_ROUTE_ROWS");
+        if (!value || std::getenv("LLMCPU_NO_PAIRS")) return 0;
+        char * end;
+        const long n = std::strtol(value,&end,10);
+        return !*end && n>=8 && n<=1024 && n%8==0 ? int(n) : 0;
+    }();
+    const bool quantize = split && slots==1;
+    // Reserve room for every worker to fetch one ticket past the last job.
+    const int grain = requested && (rows+requested-1)/requested*experts <= INT32_MAX-workers
+                      ? requested : 0;
+    if ((!quantize && !grain) || !use_mxfp4()) return {};
+    if (quantize) {
+        static const bool trace = std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu MXFP4 packed quantization workers=%d tokens=%lld\n",
+                         workers,(long long)tokens);
+        (void)trace;
+    }
+    if (grain) {
+        static const bool trace = std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu MXFP4 packed queue rows=%d workers=%d tokens=%lld\n",
+                         grain,workers,(long long)tokens);
+        (void)trace;
+    }
+    return {quantize,grain};
+}
+
+llmcpu_route_fn * llmcpu_mx_route_kernel(int count) {
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    static const bool use=use_mxfp4() && !std::getenv("LLMCPU_NO_PAIRS");
+    if (use && count>=2 && count<=4) {
+        static const bool trace=std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu MXFP4 routed AVX-512 VNNI\n");
+        (void)trace;
+        return count==2 ? llmcpu_mxfp4_route2_512 :
+               count==3 ? llmcpu_mxfp4_route3_512 : llmcpu_mxfp4_route4_512;
+    }
+#else
+    (void)count;
+#endif
+    return nullptr;
+}
+
 extern "C" bool llmcpu_use_pairs(ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count) {
+    if (type==GGML_TYPE_MXFP4) {
+        static const bool use=use_mxfp4() && !std::getenv("LLMCPU_NO_PAIRS");
+        return use && width>=64 && width<=8192 && !(width%64) && count>0 &&
+               rows>=16 && !(rows%4) && stride>=size_t(width/32)*sizeof(block_mxfp4);
+    }
     if (type == GGML_TYPE_Q6_K && count > 1 && width > 0 && width <= INT32_MAX &&
         width % QK_K == 0 && rows > 0) {
         static const bool use = !std::getenv("LLMCPU_NO_PAIRS") && !std::getenv("LLMCPU_NO_Q6_PAIR")
@@ -647,6 +714,16 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     constexpr int max_blocks = 256;
     // Two four-token panels occupy 2 * (4 * 64 + 32) bytes per block.
     alignas(32) static thread_local unsigned char packed[max_blocks*576];
+    if (type==GGML_TYPE_MXFP4) {
+#ifndef LLMCPU_TEST_AVX2_ONLY
+        if (use_mxfp4() && llmcpu_mxrows512(blocks,weights,stride,rows,vectors,count,packed)) return;
+#endif
+        // A signed -128 activation requires the stock PSIGNB behavior.
+        const auto dot=ggml_get_type_traits_cpu(type)->vec_dot;
+        for (int j=0;j<count;++j) for (int64_t i=0;i<rows;++i)
+            dot(int(width),vectors[j].output+i,0,weights+i*stride,0,vectors[j].input,0,1);
+        return;
+    }
     static const bool use_offsets = !std::getenv("LLMCPU_NO_OFFSETS") && enabled("activation_offsets");
     static const bool grouped = !std::getenv("LLMCPU_NO_GROUPS") && enabled("32_value_groups");
     // Only full, successive GGUF rows qualify. Check both panels for
@@ -811,6 +888,20 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
                 single(blocks, v.output+i, weights + i*stride, v.input);
         }
     }
+}
+
+extern "C" void ggml_gemv_mxfp4_8x8_q8_0(int n, float * s, size_t bs, const void * w,
+                                           const void * a, int nr, int nc) {
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    if (use_mxfp4() && n>0 && !(n%32) && nc>0 && !(nc%8) && nr==1) {
+        static const bool trace=std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu MXFP4 GEMV AVX-512 VNNI\n");
+        (void)trace;
+        llmcpu_mxfp4_512(n/32,s,w,a,nc/8);
+        return;
+    }
+#endif
+    stock_mxfp4(n,s,bs,w,a,nr,nc);
 }
 
 extern "C" bool llmcpu_use_q40() {

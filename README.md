@@ -18,6 +18,8 @@ python3 scripts/local.py granite-moe "What is a CPU cache?" --ctx 2048 --steps 9
 
 For repeated edits and table conversions, try `--draft splice`. In [end-to-end Qwen3 4B tests](results/desktop/row-forecast.md#qwen3-4b-instruct-2507), CSV conversion finished 1.80× faster and generating 24 Python print statements finished 2.04× faster than direct decoding. Both passed strict output checks. All guesses are verified by the model. Spontaneous writing can be slower.
 
+For a larger mixture-of-experts model, [run GPT-OSS 20B](DESKTOP.md#gpt-oss-20b) directly from an 11.28 GiB GGUF. On a 16 GiB Linux VM with three CPU workers, [AVX-512 MXFP4 and Q8_0](results/desktop/mxfp4.md) reached **38.55 prompt tokens/s and 10.48 generated tokens/s**. Across four rotations that was 2.31× and 1.39× the throughput of native llama.cpp on the same CPU.
+
 ## Results at a glance
 
 On a three-worker AMD EPYC 9V74 VM, [AVX-512 VNNI tests on four GGUFs](results/desktop/avx512.md#cpu-throughput-on-real-ggufs) showed **1.45–2.62× faster prompt processing and 1.06–1.24× faster generation** than the previous llmcpu build. All 230,263,128 checked logits matched. Qwen3 4B Instruct ran at 88 prompt tokens/s and 14.9 generated tokens/s. The report includes native llama.cpp on the same CPU, measured separately.

@@ -69,7 +69,7 @@ target_sources(ggml-base PRIVATE "${PRIVATE_ALLOC}")
 # callers and upstream files untouched. These kernels have C linkage.
 set(CPU "${LLAMA}/ggml/src/ggml-cpu")
 set_source_files_properties("${CPU}/arch/x86/repack.cpp" TARGET_DIRECTORY ggml-cpu
-    PROPERTIES COMPILE_DEFINITIONS "ggml_gemv_q4_0_8x8_q8_0=stock_q40;ggml_gemv_q4_K_8x8_q8_K=stock_q4k;ggml_gemm_q4_K_8x8_q8_K=stock_q4k_batch")
+    PROPERTIES COMPILE_DEFINITIONS "ggml_gemv_q4_0_8x8_q8_0=stock_q40;ggml_gemv_q4_K_8x8_q8_K=stock_q4k;ggml_gemm_q4_K_8x8_q8_K=stock_q4k_batch;ggml_gemv_mxfp4_8x8_q8_0=stock_mxfp4")
 set_source_files_properties("${CPU}/arch/x86/quants.c" TARGET_DIRECTORY ggml-cpu
     PROPERTIES COMPILE_DEFINITIONS "ggml_vec_dot_q6_K_q8_K=stock_q6k;ggml_vec_dot_q5_0_q8_0=stock_q5;ggml_vec_dot_q8_0_q8_0=stock_q8")
 set(ASM_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kquants.S")
@@ -109,7 +109,9 @@ if(WIN32)
     assemble(kquants "${ASM_SOURCE}" "${CMAKE_CURRENT_SOURCE_DIR}/q4_avx2.inc")
     if(ASM_VL)
         assemble(kquants_vl "${ASM_VL}" "${CMAKE_CURRENT_SOURCE_DIR}/fold6_512.inc"
-            "${CMAKE_CURRENT_SOURCE_DIR}/rows_512.inc")
+            "${CMAKE_CURRENT_SOURCE_DIR}/rows_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/mxfp4_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/mxrows_512.inc")
     endif()
     add_custom_target(kquants DEPENDS ${asm_objects})
     add_dependencies(ggml-cpu kquants)
@@ -265,11 +267,21 @@ replace_once(REPACK_TEXT "for (int iter = nrows - (nrows % 4); iter < nrows; ite
 replace_once(REPACK_TEXT "for (int64_t i12 = 0; i12 < ne12; ++i12) {" [=[
         if (ne12 == 1 && NB_COLS == 8 && INTER_SIZE == 8 && !params->use_ref &&
                 llmcpu_direct_experts(dst, ith, nth, true)) return;
-        const int llmcpu_grain = NB_COLS == 8 && INTER_SIZE == 8 && src0->type == GGML_TYPE_Q4_K &&
-                                 ne01 <= INT32_MAX && ne01*n_as <= INT32_MAX ? llmcpu_route_size(ne12) : 0;
+        const int q4_grain = NB_COLS == 8 && INTER_SIZE == 8 && src0->type == GGML_TYPE_Q4_K &&
+                             ne01 <= INT32_MAX && ne01*n_as <= INT32_MAX ? llmcpu_route_size(ne12) : 0;
+        const auto mx = NB_COLS == 8 && INTER_SIZE == 8 && src0->type == GGML_TYPE_MXFP4 &&
+                        !params->use_ref && params->threadpool && ne00 > 0 && ne00 <= INT32_MAX && ne00%32 == 0 &&
+                        nb01 == size_t(ne00/32)*sizeof(block_mxfp4) ?
+                        llmcpu_mx_prefill(ne12,ne11,ne01,n_as,nth) : llmcpu_mx_schedule{};
+        const int llmcpu_grain = q4_grain ? q4_grain : mx.grain;
         if (llmcpu_grain && ith == 0) ggml_threadpool_chunk_set(params->threadpool, nth);
-        if (llmcpu_grain && ne11 == 1) {
-            for (int64_t token = ith; token < ne12; token += nth)
+        // A gate/up projection has just one activation slot. Give each
+        // worker a contiguous run of tokens before the existing barrier.
+        if (ne11 == 1 && (q4_grain || mx.quantize_tokens)) {
+            const int64_t first = mx.quantize_tokens ? ne12*ith/nth : ith;
+            const int64_t end = mx.quantize_tokens ? ne12*(ith+1)/nth : ne12;
+            const int step = mx.quantize_tokens ? 1 : nth;
+            for (int64_t token = first; token < end; token += step)
                 from_float((float *)((char *)src1->data + token*nb12), wdata + token*nbw2, ne10);
         } else for (int64_t i12 = 0; i12 < ne12; ++i12) {
 ]=])
@@ -282,6 +294,9 @@ replace_once(REPACK_TEXT "for (int ir1 = 0; ir1 < nr1; ir1++) {" [=[
             if (NB_COLS == 8 && INTER_SIZE == 8 && src0->type == GGML_TYPE_Q4_K && nr1 >= 2) {
                 ir1 = llmcpu_routed(&MMID_MATRIX_ROW(cur_a, 0), nr1, ne00, src0_cur_start, src0_cur_end,
                                     src0_cur, nb01, wdata, ne11, nbw1, nbw2, dst->data, nb1, nb2);
+            } else if (NB_COLS==8 && INTER_SIZE==8 && src0->type==GGML_TYPE_MXFP4 && nr1>=2) {
+                ir1 = llmcpu_mx_routed(&MMID_MATRIX_ROW(cur_a, 0), nr1, ne00, src0_cur_start, src0_cur_end,
+                                       src0_cur, nb01, wdata, ne11, nbw1, nbw2, dst->data, nb1, nb2);
             }
             for (; ir1 < nr1; ++ir1) {
 ]=])

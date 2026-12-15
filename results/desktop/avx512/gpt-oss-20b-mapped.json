@@ -1,0 +1,276 @@
+{
+  "shards": [
+    {
+      "bytes": 12109566624,
+      "sha256": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901"
+    }
+  ],
+  "binaries_sha256": {
+    "probe": "cab8308ec689c31ecee0371c7b90932238bc8e35e5d6ff910c17a1d6cfffbf93",
+    "current_bench": "66f4c18f8fd2742d82eb202b5efbebc567b2dfc59e022b1a3521694738a2d840",
+    "current_checker": "8c0a2d7caffb800ebc18f4f72ac3983cac905a778f93b0b81c0f38b00ec7b86f",
+    "native_bench": "9ae9e5656a241e31b21b5162838088fd04c7dd03ef744d8b0028a6d223a0bd53"
+  },
+  "features": {
+    "AVX2": 1,
+    "AVX_VNNI": 0,
+    "VNNI_VL": 1,
+    "VNNI_512": 1
+  },
+  "threads": 3,
+  "benchmark_mask": "0x15",
+  "gpu_layers": 0,
+  "repack": false,
+  "warmup": true,
+  "prompt_tokens": 128,
+  "decode_tokens": 32,
+  "repeats": 2,
+  "parity": {
+    "chunks": [
+      1,
+      3,
+      4,
+      7,
+      8,
+      17,
+      32,
+      128,
+      256
+    ],
+    "matching": [
+      "stock",
+      "vnni256",
+      "avx512"
+    ],
+    "evidence": {
+      "stock": [
+        "llmcpu 32_value_rows stock",
+        "llmcpu F32 stock",
+        "llmcpu MXFP4 stock",
+        "llmcpu Q8_0 stock"
+      ],
+      "vnni256": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu F32 AVX2-FMA",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu F32 AVX2-FMA",
+        "llmcpu MXFP4 AVX-VNNI",
+        "llmcpu MXFP4 rows AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ]
+    },
+    "positions": 456,
+    "width": 201088,
+    "logits": 91696128,
+    "input_sha256": "828c7cbac0741b618a32c43b0803fd55a6748cd73b84d4bf95d7e13995ec8578",
+    "top_sha256": "4d5608ff820ad1d26f0db007e93a5470de1c6b482c5309a6b09a8164dbce49c0",
+    "logits_sha256": "64d064938733a3c8452177aaab26fbe30e44c47bd6330bb1d6ccef204fcc56c9"
+  },
+  "timing_only": [
+    "native"
+  ],
+  "prompt": {
+    "median_tokens_s": {
+      "stock": 16.518,
+      "vnni256": 18.152,
+      "avx512": 38.548,
+      "native": 16.011
+    },
+    "median_paired_avx512_over": {
+      "stock": 2.3309,
+      "vnni256": 2.2827,
+      "native": 2.3113
+    }
+  },
+  "decode": {
+    "median_tokens_s": {
+      "stock": 7.897,
+      "vnni256": 8.029,
+      "avx512": 10.481,
+      "native": 7.274
+    },
+    "median_paired_avx512_over": {
+      "stock": 1.3436,
+      "vnni256": 1.2987,
+      "native": 1.385
+    }
+  },
+  "rounds_ns": [
+    {
+      "stock": {
+        "prompt": [
+          7484749900,
+          7039993443
+        ],
+        "decode": [
+          4362091860,
+          4468283897
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          7047587087,
+          6798395399
+        ],
+        "decode": [
+          3764896813,
+          3591449320
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          3333909967,
+          3179061933
+        ],
+        "decode": [
+          3401639832,
+          3005257511
+        ]
+      },
+      "native": {
+        "prompt": [
+          6466766923,
+          6253384089
+        ],
+        "decode": [
+          3071640699,
+          3262855468
+        ]
+      }
+    },
+    {
+      "vnni256": {
+        "prompt": [
+          6688682994,
+          6842976200
+        ],
+        "decode": [
+          3669560111,
+          3411749964
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          3041804505,
+          2526492058
+        ],
+        "decode": [
+          2602007430,
+          2592855725
+        ]
+      },
+      "native": {
+        "prompt": [
+          8079996102,
+          8571001285
+        ],
+        "decode": [
+          4435518562,
+          4281110605
+        ]
+      },
+      "stock": {
+        "prompt": [
+          7743858685,
+          7790498762
+        ],
+        "decode": [
+          3996317720,
+          3390265958
+        ]
+      }
+    },
+    {
+      "avx512": {
+        "prompt": [
+          3478173167,
+          3304535819
+        ],
+        "decode": [
+          2905104176,
+          2948734019
+        ]
+      },
+      "native": {
+        "prompt": [
+          7942324595,
+          9040037177
+        ],
+        "decode": [
+          4714480547,
+          4200972156
+        ]
+      },
+      "stock": {
+        "prompt": [
+          8317897236,
+          7222261051
+        ],
+        "decode": [
+          3804183746,
+          3827506691
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          7479681472,
+          6917838172
+        ],
+        "decode": [
+          4273014058,
+          4433568385
+        ]
+      }
+    },
+    {
+      "native": {
+        "prompt": [
+          7363166447,
+          8057326130
+        ],
+        "decode": [
+          4768471212,
+          4246903169
+        ]
+      },
+      "stock": {
+        "prompt": [
+          8542206927,
+          8676551395
+        ],
+        "decode": [
+          4539268605,
+          4119766607
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          8531118346,
+          9130579389
+        ],
+        "decode": [
+          4496952428,
+          4375397865
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          3752801042,
+          3489634778
+        ],
+        "decode": [
+          3816407676,
+          3386249205
+        ]
+      }
+    }
+  ]
+}

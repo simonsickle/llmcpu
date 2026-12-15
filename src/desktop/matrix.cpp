@@ -72,6 +72,20 @@ extern "C" int llmcpu_raw_strip() {
     return strip;
 }
 
+extern "C" int llmcpu_mx_strip() {
+    static const int strip = [] {
+        const char * value = std::getenv("LLMCPU_MX_STRIP");
+        if (!value) return 0;
+        char * end;
+        const long rows = std::strtol(value, &end, 10);
+        if (*end || rows < 16 || rows > INT32_MAX || rows%4) return 0;
+        if (std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu requested MXFP4 strip %ld rows\n",rows);
+        return int(rows);
+    }();
+    return strip;
+}
+
 extern "C" bool llmcpu_ordered_enabled(ggml_type type, bool routed) {
     static const int mask = [] {
         const auto * value = std::getenv("LLMCPU_ORDERED");
@@ -499,7 +513,8 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     const int block = q6 ? 256 : 32;
     const auto input_type = q6 ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;
     static const bool disabled = std::getenv("LLMCPU_NO_SGEMM") != nullptr;
-    if (disabled || (!q6 && type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0) || btype != input_type ||
+    if (disabled || (!q6 && type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0 && type != GGML_TYPE_MXFP4) ||
+        btype != input_type ||
         ctype != GGML_TYPE_F32 || k < 1 || k > INT32_MAX/block || m < params->nth*4 || m%4 ||
         !llmcpu_use_pairs(type, k*block, lda*ggml_type_size(type), m, n)) {
         return false;

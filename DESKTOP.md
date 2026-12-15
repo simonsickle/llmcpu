@@ -432,6 +432,7 @@ Set these environment variables **before starting a new process**. The CPU check
 | `LLMCPU_AVX512=0` | Disable all AVX-512, including VL. AVX-VNNI remains available if supported |
 | `LLMCPU_VNNI=0` | Disable both instruction sets. Use AVX2 for dense and routed Q4_K and the original quantized kernels elsewhere |
 | `LLMCPU_FOLD6=0` | Disable the Q6_K prompt tile while keeping the other wide kernels |
+| `LLMCPU_NO_MXFP4=1` | Keep the original MXFP4 matrix products while allowing other CPU kernels |
 | `LLMCPU_STOCK=1` | Select the original CPU control in direct binary invocations. Use `--backend stock` with the launcher |
 
 Run `check-kquants --features` to inspect the selection. `VNNI_512` means full-width kernels are available. `VNNI_VL` means the 256-bit kernels need EVEX. In `LLMCPU_TRACE=1` logs the historical `AVX-VNNI` operator labels are retained for report compatibility. Look for `VNNI encoding AVX-512VL` and the separate `AVX-512 VNNI` events to identify the encodings used. See the [Zen 4 checks](results/desktop/avx512.md).
@@ -610,6 +611,19 @@ python3 scripts/local.py qwen3-4b "Explain CPU caches in two sentences." --steps
 ```
 
 Running a model also requires memory for the runtime, working buffers and KV cache. Reduce `--ctx` for short requests on machines with limited RAM.
+
+### GPT-OSS 20B
+
+The [GPT-OSS 20B GGUF](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF) is a single **11.28 GiB** download. Use the original MXFP4 file directly for lower startup memory use. This example ran on a 16 GiB Linux VM using three CPU workers.
+
+```sh
+python3 scripts/fetch_desktop.py gpt-oss-20b
+python3 scripts/local.py gpt-oss-20b "What is the capital of France? Respond with the city name only." --weights mapped --ctx 2048 --steps 128 --threads 3
+```
+
+The [AVX-512 results](results/desktop/mxfp4.md) include all 456 vocabulary vectors and a comparison with native llama.cpp. The mapped mode reads [row-major MXFP4](src/desktop/mxrows_512.inc) from the GGUF. The default `repack` mode uses an [eight-row layout](src/desktop/mxfp4_512.inc) and allocates about 9.5 GiB for repacked tensors at startup. The GGUF can stay on disk in both modes. Compare scores within the same layout. Models with private reasoning may consume several tokens before the first visible text.
+
+Run `check-kquants --mxgraph` to test real expert graphs including skipped slots, different numbers of input slots, per-channel scales and worker splits. For scheduling experiments, `LLMCPU_MX_STRIP=64` assigns row-major expert weights in strips of 64 output rows. For packed prompts of at least 32 tokens, `LLMCPU_MX_QUANT=1` divides single-slot activation conversion across workers and `LLMCPU_MX_ROUTE_ROWS=128` distributes strips of packed rows across them. The default uses ggml scheduling.
 
 ### Linux x86-64
 

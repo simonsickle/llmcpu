@@ -20,7 +20,10 @@ if (llmcpu_grain > 0) {
             const int64_t start = int64_t(job-base)*llmcpu_grain;
             const int64_t end = start + llmcpu_grain < ne01 ? start + llmcpu_grain : ne01;
             int row = 0;
-            if (count >= 2) {
+            if (count >= 2 && src0->type == GGML_TYPE_MXFP4) {
+                row = llmcpu_mx_routed(rows, count, ne00, start, end, expert, nb01, wdata, ne11,
+                                       nbw1, nbw2, dst->data, nb1, nb2);
+            } else if (count >= 2) {
                 row = llmcpu_routed(rows, count, ne00, start, end, expert, nb01, wdata, ne11,
                                     nbw1, nbw2, dst->data, nb1, nb2);
             }

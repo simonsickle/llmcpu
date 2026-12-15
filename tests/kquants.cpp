@@ -2898,6 +2898,9 @@ static void check_matrix_plans() {
 #include "q40.inc"
 #include "avx2q4.inc"
 #include "rows_512.inc"
+#include "mxfp4.inc"
+#include "mxgraph.inc"
+#include "mxrows.inc"
 #include "topk.inc"
 #include "qsa.inc"
 #include "expert_pipe.inc"
@@ -2906,6 +2909,11 @@ static void check_matrix_plans() {
 extern "C" bool llmcpu_use_bf16();
 
 int main(int argc, char ** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--mxgraph")) {
+        ggml_cpu_init();
+        check_mxgraph();
+        return 0;
+    }
     // The main suite exercises opt-in kernels directly and expects
     // optimized layout and model dispatch to be available.
     const char * stock = std::getenv("LLMCPU_STOCK");
@@ -2919,8 +2927,11 @@ int main(int argc, char ** argv) {
             llmcpu_use_route3() || llmcpu_use_route4() || llmcpu_use_fold6() ||
             llmcpu_use_pairs(GGML_TYPE_Q6_K,256,210,16,4) ||
             llmcpu_use_pairs(GGML_TYPE_Q8_0,64,68,16,4) ||
-            llmcpu_use_pairs(GGML_TYPE_Q5_0,64,44,16,4)) return 2;
+            llmcpu_use_pairs(GGML_TYPE_Q5_0,64,44,16,4) ||
+            llmcpu_use_pairs(GGML_TYPE_MXFP4,64,34,16,4) || llmcpu_mx_route_kernel(2)) return 2;
         check_avx2_q4();
+        check_mxfp4();
+        check_mxgraph();
         check_controller(false);
         std::puts("Stock dispatch and single-column replay references passed.");
         return 0;
@@ -3086,6 +3097,11 @@ int main(int argc, char ** argv) {
     check_scale_fields();
     ggml_cpu_init(); // populate the stock kernel's half-to-float lookup table
     check_avx2_q4();
+    check_mxfp4();
+    check_mxgraph();
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    if (llmcpu_avx512()) check_mxrows();
+#endif
     check_depth(false);
     check_controller(false);
     check_gate(false);
