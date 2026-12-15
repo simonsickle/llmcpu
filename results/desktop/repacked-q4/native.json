@@ -1,0 +1,107 @@
+{
+  "base": "800ef181599e6076f84b055275e0b6ebe4d3acce5fd5228023848c9ae5fc96da",
+  "source_tree": "22944f429e5ad62a249ebe64770a37cd022161ba73b256e41caf69994c0a4672",
+  "compiler": [
+    "version: 1.1.1-dev (build 13171, commit 88405c1af)",
+    "built with GNU 14.2.0 for Linux x86_64"
+  ],
+  "cpu": {
+    "AVX2": 1,
+    "AVX_VNNI": 0,
+    "AVX512F": 1,
+    "AVX512_VNNI": 1,
+    "VNNI_VL": 1,
+    "VNNI_512": 1,
+    "AMX_TILE": 0,
+    "AMX_INT8": 0,
+    "AMX_BF16": 0
+  },
+  "binary_sha256": {
+    "check-desktop-logits": "8b71fe983561e3fb92f4516ea5152b74c2eb130570402a61cac4f865f4e88be3",
+    "check-kquants": "7455700eba3bb4b37ca73c38f0659e1de3a9ebb3c7ba128cc69b64b183096ab8",
+    "llama-bench": "1c8afe0785cf66f6190152791038e282dfc346bdb7440edf7d9524462b12ebd6"
+  },
+  "logs": {
+    "stock.log": {
+      "sha256": "db2384f1311506e3785c23e7953b297bc010c1df06f2c46684fd259a669aec96",
+      "total_lines": 76,
+      "recorded": [
+        "Q4_K, Q5_K, Q6_K, Q5_0 and Q8_0 match upstream bit for bit, including signed extremes and output guards."
+      ]
+    },
+    "opt.log": {
+      "sha256": "afb38fffa08aa048d45674ed19437cfada7b7384869fda90ad023792bc0502c7",
+      "total_lines": 19307,
+      "recorded": [
+        "llmcpu Q4_K packed x16 AVX-512 VNNI",
+        "Q4_K, Q5_K, Q6_K, Q5_0 and Q8_0 match upstream bit for bit, including signed extremes and output guards."
+      ]
+    },
+    "avx2.log": {
+      "sha256": "085c98a53e2ba80b8e9debcf97900fc416423fdbc3716e2af69511c504dac1db",
+      "total_lines": 18525,
+      "recorded": [
+        "Skipped VNNI kernels. AVX2 dispatch checks passed."
+      ]
+    },
+    "relink.log": {
+      "sha256": "3c135d5003c1706961c60454961e232129abf96dde34c7a2336e9e924b9c3f18",
+      "total_lines": 2,
+      "recorded": [
+        "PASS guarded comparisons=4563 FP32=424008",
+        "Enabled packed x16 dispatcher and transformed x8 kernel match stock"
+      ]
+    },
+    "abi.log": {
+      "sha256": "74db90a617ab1e4358cf6a61063d9ce85d29f8ca664397dda1ac72c4e4cb971c",
+      "total_lines": 57172,
+      "recorded": [
+        "Detected the deliberate XMM6 clobber",
+        "Checking Win64 calls with default dispatch",
+        "llmcpu Q4_K packed x16 AVX-512 VNNI",
+        "Q4_K, Q5_K, Q6_K, Q5_0 and Q8_0 match upstream bit for bit, including signed extremes and output guards.",
+        "Entered 271 of 476 Win64 assembly wrappers",
+        "Checking Win64 calls with 256-bit dispatch",
+        "Q4_K, Q5_K, Q6_K, Q5_0 and Q8_0 match upstream bit for bit, including signed extremes and output guards.",
+        "Entered 198 of 476 Win64 assembly wrappers",
+        "Checking Win64 calls with AVX2 dispatch",
+        "Skipped VNNI kernels. AVX2 dispatch checks passed.",
+        "Entered 88 of 476 Win64 assembly wrappers",
+        "Checking Win64 calls with stock dispatch",
+        "Entered 21 of 476 Win64 assembly wrappers",
+        "Stock dispatch and single-column replay references passed."
+      ]
+    },
+    "cross.log": {
+      "sha256": "cb9616f04553c1a712245eedb555ed894282c9c9653b301e8ca67464f9a7f170",
+      "total_lines": 4,
+      "recorded": [
+        "dispatch.cpp 0",
+        "matrix.cpp 0",
+        "weights.cpp 0",
+        "kquants.cpp 0"
+      ]
+    },
+    "dispatch.log": {
+      "sha256": "d7834b847a76f55a062df807d9c81d290e4b6c07597eb045942b0110acc3c45f",
+      "total_lines": 4,
+      "recorded": [
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu Q4_K AVX-VNNI",
+        "llmcpu Q4_K GEMV AVX-512 VNNI",
+        "llmcpu Q4_K packed x16 AVX-512 VNNI"
+      ]
+    },
+    "guard.log": {
+      "sha256": "e6b8d990e5391ccd9b64e44b3785c15dd6f9058f0819cd56b518c95e010505db",
+      "total_lines": 1,
+      "recorded": [
+        "PASS guarded comparisons=4563 FP32=424008"
+      ]
+    }
+  },
+  "coff": [
+    "kquants.obj",
+    "kquants_vl.obj"
+  ]
+}
