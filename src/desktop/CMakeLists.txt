@@ -41,6 +41,30 @@ function(replace_once var marker replacement)
     set(${var} "${value}" PARENT_SCOPE)
 endfunction()
 
+# An input can be populated even without a consuming operation. During
+# Qwen4 MTP KV catch-up the unused half-precision pool mask grows with
+# history while the token count can shrink. b13171 checks graph nodes and
+# sources only. Check the other allocations before reusing their offsets.
+set(ALLOC "${LLAMA}/ggml/src/ggml-alloc.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ALLOC}")
+file(READ "${ALLOC}" ALLOC_TEXT)
+replace_once(ALLOC_TEXT [=[    return false;
+}
+
+bool ggml_gallocr_alloc_graph(]=] [=[    for (int i = 0; i < graph->n_leafs; ++i) {
+        if (!ggml_gallocr_node_needs_realloc(galloc, graph->leafs[i], &galloc->leaf_allocs[i].leaf)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ggml_gallocr_alloc_graph(]=])
+set(PRIVATE_ALLOC "${CMAKE_CURRENT_BINARY_DIR}/desktop-alloc.c")
+file(CONFIGURE OUTPUT "${PRIVATE_ALLOC}" CONTENT "@ALLOC_TEXT@" @ONLY)
+set_source_files_properties("${ALLOC}" TARGET_DIRECTORY ggml-base PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(ggml-base PRIVATE "${PRIVATE_ALLOC}")
+
 # Rename definitions only in their original translation units, leaving all
 # callers and upstream files untouched. These kernels have C linkage.
 set(CPU "${LLAMA}/ggml/src/ggml-cpu")

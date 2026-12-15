@@ -165,6 +165,38 @@ static void check_mantissa() {
     std::puts("Mantissa offset dots match 65,280 signed byte pairs and reject the exceptional activation.");
 }
 
+// A Qwen4 MTP catch-up graph still fills the pool mask even when no
+// attention kernel reads it. Fewer new tokens can need a larger mask
+// because the number of earlier pools has increased. Keep the leaf and
+// live token IDs disjoint across allocation reuse, before writing either.
+static void check_growing_input() {
+    auto * alloc=ggml_gallocr_new(ggml_backend_cpu_buffer_type());
+    for (const auto [pools,tokens] : {std::pair{128,512},std::pair{256,331},
+                                      std::pair{256,32},std::pair{512,320}}) {
+        auto * ctx=ggml_init({2u<<20,nullptr,true});
+        auto * graph=ggml_new_graph_custom(ctx,32,false);
+        auto * mask=ggml_new_tensor_2d(ctx,GGML_TYPE_F16,pools,tokens);
+        auto * ids=ggml_new_tensor_1d(ctx,GGML_TYPE_I32,tokens);
+        ggml_set_input(mask);
+        ggml_set_input(ids);
+        ggml_build_forward_expand(graph,mask);
+        ggml_build_forward_expand(graph,ids);
+        auto * table=ggml_new_tensor_2d(ctx,GGML_TYPE_F32,256,512);
+        ggml_build_forward_expand(graph,ggml_get_rows(ctx,table,ids));
+        if (!ggml_gallocr_alloc_graph(alloc,graph)) std::exit(2);
+        const auto start=reinterpret_cast<uintptr_t>(mask->data);
+        const auto other=reinterpret_cast<uintptr_t>(ids->data);
+        if (!start || !other || ggml_gallocr_get_buffer_size(alloc,0)<ggml_nbytes(mask)+ggml_nbytes(ids) ||
+            (start<other+ggml_nbytes(ids) && other<start+ggml_nbytes(mask))) {
+            std::fprintf(stderr,"MTP pool mask overlaps token IDs at %d pools and %d tokens.\n",pools,tokens);
+            std::exit(2);
+        }
+        ggml_free(ctx);
+    }
+    ggml_gallocr_free(alloc);
+    std::puts("Growing MTP input leaves stay separate from live token IDs.");
+}
+
 static void check_draft_odds() {
     llmcpu::DraftOdds a,b;
     // Neither the rejected tail nor an abstention has an accuracy label.
@@ -216,6 +248,7 @@ static void check_draft_odds() {
 }
 
 static void check_draft_window() {
+    check_growing_input();
     check_draft_odds();
     llmcpu::DraftWindow w;
     llama_token_data scores[] = {{9, 4000.f, 0}, {8, 4000.f, 0}, {1, -INFINITY, 0}};
