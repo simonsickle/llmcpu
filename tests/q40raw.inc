@@ -194,9 +194,13 @@ static void check_q8_inputs() {
 #ifdef LLMCPU_SGEMM
 // The oracle is the linked SGEMM, including wrapping PSIGNB at -128
 // even on native builds whose singleton dot instead multiplies directly.
-static void check_q40_prompt256() {
+template<class Block>
+static void check_prompt256() {
+    constexpr bool five=sizeof(Block)==sizeof(block_q5_0);
+    constexpr auto type=five ? GGML_TYPE_Q5_0 : GGML_TYPE_Q4_0;
+    const auto prompt=five ? llmcpu_q50_prompt256 : llmcpu_q40_prompt256;
     constexpr int k=9,m=20,n=8,lda=k+1,ldb=k+3,ldc=m+7;
-    std::vector<block_q4_0> w(m*lda);
+    std::vector<Block> w(m*lda);
     std::vector<block_q8_0> x(n*ldb);
     const std::vector<float> empty(ldc*n+2,-911.25f);
     auto result=empty,ref=empty;
@@ -204,36 +208,39 @@ static void check_q40_prompt256() {
     for (int j=0; j<n; ++j)
         v[j]={reinterpret_cast<const char *>(x.data()+ldb*j),result.data()+1+ldc*j};
     auto panel=[&](int blocks,size_t stride,int rows,int count) {
-        return llmcpu_q40_prompt256(blocks,reinterpret_cast<const char *>(w.data()),stride,rows,v,count);
+        return prompt(blocks,reinterpret_cast<const char *>(w.data()),stride,rows,v,count);
     };
     const size_t stride=lda*sizeof(w[0]);
     if (panel(0,stride,m,n) || panel(513,stride,m,n) || panel(k,stride,m,2) ||
         panel(k,stride,m,65) || panel(k,k*sizeof(w[0])-1,m,n) || panel(k,SIZE_MAX,m,n) ||
         panel(k,stride,3,n) || panel(k,stride,257,n) || panel(257,stride,m,n)) std::exit(2);
-    compare("Q4_0 prompt256 panel guard",k,empty,result);
+    compare("Q4_0/Q5_0 prompt256 panel guard",k,empty,result);
     ggml_compute_params p{};
     p.nth=1;
     auto matrix=[&](int rows,int count,int width,int sw,int sx,int sy,const void * extra=nullptr) {
         return llmcpu_dense_packed(&p,rows,count,width,w.data(),sw,x.data(),sx,result.data()+1,sy,
-                                   GGML_TYPE_Q4_0,GGML_TYPE_Q8_0,GGML_TYPE_F32,extra);
+                                   type,GGML_TYPE_Q8_0,GGML_TYPE_F32,extra);
     };
-    const bool active=llmcpu_use_q40_prompt256();
+    const bool active=five ? llmcpu_use_q50_prompt256() : llmcpu_use_q40_prompt256();
+    // The pre-existing VNNI row kernels can still handle small or disabled Q5_0.
+    const bool prior=five && llmcpu_vnni();
     if (!active) {
-        if (panel(k,stride,m,n) || (!llmcpu_avx512() && matrix(m,n,k,lda,ldb,ldc))) std::exit(2);
-        compare("Q4_0 prompt256 disabled",k,empty,result);
+        if (panel(k,stride,m,n) || (!llmcpu_avx512() && !prior && matrix(m,n,k,lda,ldb,ldc))) std::exit(2);
+        compare("Q4_0/Q5_0 prompt256 disabled",k,empty,result);
         return;
     }
-    if (llmcpu_avx512() || !llmcpu_use_q40raw() || std::getenv("LLMCPU_NO_OFFSETS") ||
+    if (llmcpu_avx512() || !(five ? llmcpu_use_q50raw() : llmcpu_use_q40raw()) || std::getenv("LLMCPU_NO_OFFSETS") ||
         std::getenv("LLMCPU_NO_GROUPS")) std::exit(2);
-    if (matrix(m,n,k,lda,ldb,ldc,w.data()) || matrix(m,1,k,lda,ldb,ldc) ||
-        matrix(m,4,k,lda,ldb,ldc) || matrix(m,7,k,lda,ldb,ldc) ||
-        matrix(m-1,n,k,lda,ldb,ldc) || matrix(12,n,k,lda,ldb,ldc) ||
+    if (matrix(m,n,k,lda,ldb,ldc,w.data()) ||
+        (!prior && (matrix(m,1,k,lda,ldb,ldc) || matrix(m,4,k,lda,ldb,ldc) || matrix(m,7,k,lda,ldb,ldc))) ||
+        matrix(m-1,n,k,lda,ldb,ldc) || (!prior && matrix(12,n,k,lda,ldb,ldc)) ||
+        matrix(12,n,k,k-1,ldb,ldc) || matrix(12,n,k,lda,ldb,ldc,w.data()) ||
         matrix(m,n,k,k-1,ldb,ldc) || matrix(m,n,k,lda,k-1,ldc) || matrix(m,n,k,lda,ldb,m-1) ||
         matrix(m,n,7,lda,ldb,ldc) || matrix(m,n,513,513,513,ldc)) std::exit(2);
     p.use_ref=true;
     if (matrix(m,n,k,lda,ldb,ldc)) std::exit(2);
     p.use_ref=false;
-    compare("Q4_0 prompt256 shape guard",k,empty,result);
+    compare("Q4_0/Q5_0 prompt256 shape guard",k,empty,result);
 
     // Signed zeros and exact cancellation also exercise the direction
     // of the FP32 rounding. An unsigned-zero-point shortcut must decline
@@ -242,7 +249,12 @@ static void check_q40_prompt256() {
         auto & a=w[r*lda+i];
         a.d=r<2 ? uint16_t(r ? 0x8000 : 0) : uint16_t(i%2 ? 0xbc00 : 0x3c00);
         for (int j=0; j<16; ++j)
-            a.qs[j]=uint8_t(r==2 ? 0 : r==3 ? 255 : r==4 ? 0x88 : (i+r*19+j*17));
+            a.qs[j]=uint8_t(r==2 ? 0 : r==3 ? 255 : r==4 ? (five ? 0 : 0x88) : (i+r*19+j*17));
+        if constexpr (five) {
+            const int bit=(r*k+i)%32;
+            std::memset(a.qh,r==3 || r==4 ? 255 : 0,4);
+            if (r>=5) a.qh[bit/8]=uint8_t(1u<<(bit%8));
+        }
     }
     for (int t=0; t<n; ++t) for (int i=0; i<k; ++i) {
         auto & a=x[t*ldb+i];
@@ -255,14 +267,14 @@ static void check_q40_prompt256() {
         for (bool bad : {false,true}) {
             x[(n-1)*ldb+k-1].qs[31]=bad ? -128 : 127;
             if (!llamafile_sgemm(&p,m,n,k,w.data(),lda,x.data(),ldb,ref.data()+1,ldc,
-                                 GGML_TYPE_Q4_0,GGML_TYPE_Q8_0,GGML_TYPE_F32)) std::exit(2);
+                                 type,GGML_TYPE_Q8_0,GGML_TYPE_F32)) std::exit(2);
             std::fill(result.begin(),result.end(),empty[0]);
             const int used=panel(k,stride,m,n);
             if (used!=(bad ? 0 : n)) std::exit(2);
-            compare("Q4_0 prompt256 panel",k,used ? ref : empty,result);
+            compare("Q4_0/Q5_0 prompt256 panel",k,used ? ref : empty,result);
             std::fill(result.begin(),result.end(),empty[0]);
             if (!matrix(m,n,k,lda,ldb,ldc)) std::exit(2);
-            compare("Q4_0 prompt256 signed",k,ref,result);
+            compare("Q4_0/Q5_0 prompt256 signed",k,ref,result);
         }
     }
     // Exercise the complete 3x8 transpose and a late -128 in its last
@@ -285,23 +297,26 @@ static void check_q40_prompt256() {
             _mm_setcsr(0x1f80|(mode<<13));
             std::fill(out.begin(),out.end(),guard[0]);
             if (!llamafile_sgemm(&p,m,tokens,k,w.data(),lda,panel_x.data(),ldb,expected.data()+1,
-                                 ldc,GGML_TYPE_Q4_0,GGML_TYPE_Q8_0,GGML_TYPE_F32)) std::exit(2);
-            if (llmcpu_q40_prompt256(k,reinterpret_cast<const char *>(w.data()),stride,m,inputs,tokens)!=tokens)
+                                 ldc,type,GGML_TYPE_Q8_0,GGML_TYPE_F32)) std::exit(2);
+            if (prompt(k,reinterpret_cast<const char *>(w.data()),stride,m,inputs,tokens)!=tokens)
                 std::exit(2);
-            compare("Q4_0 prompt256 EVEX transpose",k,expected,out);
+            compare("Q4_0/Q5_0 prompt256 EVEX transpose",k,expected,out);
         }
         panel_x[(tokens-1)*ldb+k-1].qs[31]=-128;
         std::fill(out.begin(),out.end(),guard[0]);
-        if (llmcpu_q40_prompt256(k,reinterpret_cast<const char *>(w.data()),stride,m,inputs,tokens)) std::exit(2);
-        compare("Q4_0 prompt256 EVEX decline",k,guard,out);
+        if (prompt(k,reinterpret_cast<const char *>(w.data()),stride,m,inputs,tokens)) std::exit(2);
+        compare("Q4_0/Q5_0 prompt256 EVEX decline",k,guard,out);
     }
     _mm_setcsr(saved);
     for (int cols : {8,9,10,11,12,13,14,15,16,17,23,24,31,32,33,63,64,65})
-        check_matrix<block_q4_0>(68,cols,19,3,false);
+        check_matrix<Block>(68,cols,19,3,false);
     for (int blocks : {8,9,18,28,48,127,128,129,255,256,257,280,447,448,449,511,512}) {
-        check_matrix<block_q4_0>(20,13,blocks,1,false);
-        check_matrix<block_q4_0>(20,13,blocks,1,false,true);
+        check_matrix<Block>(20,13,blocks,1,false);
+        check_matrix<Block>(20,13,blocks,1,false,true);
     }
-    std::puts("Q4_0 256-bit prompt, padded SGEMM tails, -128 and directed rounding match.");
+    std::printf("Q%d_0 256-bit prompt, padded SGEMM tails, -128 and directed rounding match.\n",five ? 5 : 4);
 }
+
+static void check_q40_prompt256() { check_prompt256<block_q4_0>(); }
+static void check_q50_prompt256() { check_prompt256<block_q5_0>(); }
 #endif

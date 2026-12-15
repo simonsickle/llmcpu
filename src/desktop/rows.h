@@ -69,6 +69,9 @@ bool llmcpu_q40raw_strip(int64_t width, const char * weights, size_t stride,
 
 // Ordinary Q5_0 uses a 32-bit high plane in each 22-byte block.
 bool llmcpu_use_q50raw(void);
+bool llmcpu_use_q50_prompt256(void);
+int llmcpu_q50_prompt256(int blocks, const char * weights, size_t stride, int rows,
+                         const struct llmcpu_row * vectors, int count);
 bool llmcpu_q50raw_strip(int64_t width, const char * weights, size_t stride,
                          const void * input, float * out, int64_t rows);
 

@@ -1637,7 +1637,7 @@ class Pools(unittest.TestCase):
         fallback = ["llmcpu Q4_K stock", "llmcpu Q8_0 stock"]
         self.assertEqual(check_desktop_avx2.dispatch(fallback * 2), fallback)
         for marker in ("llmcpu Q4_0 raw GEMV AVX2", "llmcpu Q5_0 raw GEMV AVX2",
-                       "llmcpu Q4_0 raw prompt AVX2-FMA"):
+                       "llmcpu Q4_0 raw prompt AVX2-FMA", "llmcpu Q5_0 raw prompt AVX2-FMA"):
             self.assertEqual(check_desktop_avx2.dispatch([marker]), [marker])
         for marker in ("llmcpu Q4_K AVX2-FMA", "llmcpu Q4_K routed AVX2-FMA", "llmcpu Q4_K raw stock",
                        "llmcpu Q5_K raw GEMV AVX2", "llmcpu Q5_K raw dot AVX2", "llmcpu Q5_K raw stock",
@@ -1654,6 +1654,7 @@ class Pools(unittest.TestCase):
                       fallback + ["llmcpu Q5_K raw GEMV AVX-512 VNNI"],
                       fallback + ["llmcpu Q4_0 3x8 mapped prompt AVX-512VL"],
                       ["llmcpu Q4_0 raw prompt AVX2-FMA extra"],
+                      ["llmcpu Q5_0 raw prompt AVX2-FMA extra"],
                       ["llmcpu Q5_K_tiled AVX2-FMA"], ["llmcpu Q5_K raw minimum fused"],
                       fallback + ["llmcpu Q6_K AVX-VNNI"]):
             with self.assertRaises(ValueError):

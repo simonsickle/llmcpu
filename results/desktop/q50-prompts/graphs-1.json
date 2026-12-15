@@ -1,0 +1,5218 @@
+{
+  "inputs": "synthetic GGUF-order Q5_0 \u00d7 FP32",
+  "affinity": [
+    0
+  ],
+  "rounds": 6,
+  "sweeps": 2,
+  "level": 2,
+  "clock": "thread_cpu",
+  "hashes": {
+    "compare": "835d37d05043af10eff121ac44427ffa5f60a254a56ce7bcf90536aeb709bd04",
+    "fixture.cpp": "594ccfcbd448c290d44b3d08decf5599dc7759792dd5d8bd519758952f88efce",
+    "candidate.patch": "5a97f78c0600511d1a91a65fbc6719d3956140a49bb9b7d8618344cbcd1145c8",
+    "matrix.cpp": "7668227a622fd2f112c5f3a68474c6466724ca3ed6180637cd07e3f8eca4a6fd"
+  },
+  "arms": {
+    "0": "b13171 SGEMM",
+    "1": "candidate",
+    "2": "prior grouped VNNI (where applicable)"
+  },
+  "time": "integer nanoseconds per measured batch",
+  "ratio": "median of within-round control/candidate",
+  "summary": {
+    "avx2": {
+      "entries": [
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 8,
+          "stock_ratio": 1.3727684040367114,
+          "stock_wins": 11
+        },
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 16,
+          "stock_ratio": 1.4879900461199553,
+          "stock_wins": 11
+        },
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 32,
+          "stock_ratio": 1.5695871029208837,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 128,
+          "stock_ratio": 1.535693843811383,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 256,
+          "stock_ratio": 1.4742940863069058,
+          "stock_wins": 12
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 8,
+          "stock_ratio": 1.5256247914812415,
+          "stock_wins": 12
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 16,
+          "stock_ratio": 1.6148171718944222,
+          "stock_wins": 12
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 32,
+          "stock_ratio": 1.4567626381045482,
+          "stock_wins": 9
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 128,
+          "stock_ratio": 1.501446041374277,
+          "stock_wins": 10
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 256,
+          "stock_ratio": 1.4747579244317732,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 8,
+          "stock_ratio": 1.4233433717342856,
+          "stock_wins": 10
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 16,
+          "stock_ratio": 1.6569416549093958,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 32,
+          "stock_ratio": 1.5379935086899188,
+          "stock_wins": 11
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 128,
+          "stock_ratio": 1.5667928848708272,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 256,
+          "stock_ratio": 1.500876664333674,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 8,
+          "stock_ratio": 1.5222782050804717,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 16,
+          "stock_ratio": 1.5176619628225434,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 32,
+          "stock_ratio": 1.458697161706575,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 128,
+          "stock_ratio": 1.510801984271126,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 256,
+          "stock_ratio": 1.4752421388989614,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 8,
+          "stock_ratio": 1.4515626416398757,
+          "stock_wins": 11
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 16,
+          "stock_ratio": 1.4358282191950493,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 32,
+          "stock_ratio": 1.4210591159298347,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 128,
+          "stock_ratio": 1.4475361676135496,
+          "stock_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 256,
+          "stock_ratio": 1.4252614281754596,
+          "stock_wins": 12
+        }
+      ],
+      "stock": {
+        "median_of_shape_medians": 1.4879900461199553,
+        "shape_wins": 25,
+        "shapes": 25,
+        "min": 1.3727684040367114,
+        "max": 1.6569416549093958
+      }
+    },
+    "vl": {
+      "entries": [
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 8,
+          "stock_ratio": 1.8578829296100823,
+          "stock_wins": 12,
+          "prior_ratio": 1.0335930384888328,
+          "prior_wins": 7
+        },
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 16,
+          "stock_ratio": 2.2867532623994826,
+          "stock_wins": 12,
+          "prior_ratio": 1.3439175950433595,
+          "prior_wins": 10
+        },
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 32,
+          "stock_ratio": 2.638696372503938,
+          "stock_wins": 12,
+          "prior_ratio": 1.4794512789335164,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 128,
+          "stock_ratio": 2.5827851187932613,
+          "stock_wins": 11,
+          "prior_ratio": 1.5231778581093844,
+          "prior_wins": 10
+        },
+        {
+          "k": 576,
+          "m": 1536,
+          "n": 256,
+          "stock_ratio": 2.6984245000000495,
+          "stock_wins": 12,
+          "prior_ratio": 1.5031085437790812,
+          "prior_wins": 11
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 8,
+          "stock_ratio": 1.8103633088802922,
+          "stock_wins": 12,
+          "prior_ratio": 1.5097262855814093,
+          "prior_wins": 12
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 16,
+          "stock_ratio": 2.3353947216504487,
+          "stock_wins": 12,
+          "prior_ratio": 1.9411520000921236,
+          "prior_wins": 12
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 32,
+          "stock_ratio": 2.593458634871757,
+          "stock_wins": 12,
+          "prior_ratio": 2.1484914402252393,
+          "prior_wins": 12
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 128,
+          "stock_ratio": 2.4761581514359428,
+          "stock_wins": 12,
+          "prior_ratio": 2.0811790542778423,
+          "prior_wins": 12
+        },
+        {
+          "k": 1536,
+          "m": 576,
+          "n": 256,
+          "stock_ratio": 2.51144174105176,
+          "stock_wins": 12,
+          "prior_ratio": 2.0873148235993364,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 8,
+          "stock_ratio": 1.806986101146761,
+          "stock_wins": 12,
+          "prior_ratio": 1.0117104537180808,
+          "prior_wins": 7
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 16,
+          "stock_ratio": 2.473966132439217,
+          "stock_wins": 12,
+          "prior_ratio": 1.3683730229023632,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 32,
+          "stock_ratio": 2.635464465117737,
+          "stock_wins": 12,
+          "prior_ratio": 1.427461542782051,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 128,
+          "stock_ratio": 2.7599950513011304,
+          "stock_wins": 12,
+          "prior_ratio": 1.5188891146717856,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 576,
+          "n": 256,
+          "stock_ratio": 2.6832011380603813,
+          "stock_wins": 12,
+          "prior_ratio": 1.5282576635228213,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 8,
+          "stock_ratio": 1.841005648641581,
+          "stock_wins": 12,
+          "prior_ratio": 1.0691679945813113,
+          "prior_wins": 10
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 16,
+          "stock_ratio": 2.550815405341864,
+          "stock_wins": 12,
+          "prior_ratio": 1.4572450933925196,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 32,
+          "stock_ratio": 2.511724915499382,
+          "stock_wins": 12,
+          "prior_ratio": 1.4257116653176736,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 128,
+          "stock_ratio": 2.694069463745436,
+          "stock_wins": 12,
+          "prior_ratio": 1.5184878808465156,
+          "prior_wins": 11
+        },
+        {
+          "k": 576,
+          "m": 192,
+          "n": 256,
+          "stock_ratio": 2.6522569772634,
+          "stock_wins": 12,
+          "prior_ratio": 1.5188414476484748,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 8,
+          "stock_ratio": 1.7781348272331305,
+          "stock_wins": 12,
+          "prior_ratio": 1.0507164961297453,
+          "prior_wins": 10
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 16,
+          "stock_ratio": 2.087585909544565,
+          "stock_wins": 12,
+          "prior_ratio": 1.1894272574479108,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 32,
+          "stock_ratio": 2.2436169908574852,
+          "stock_wins": 11,
+          "prior_ratio": 1.307477129799366,
+          "prior_wins": 11
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 128,
+          "stock_ratio": 2.4620964988670497,
+          "stock_wins": 12,
+          "prior_ratio": 1.3867800297836883,
+          "prior_wins": 12
+        },
+        {
+          "k": 576,
+          "m": 64,
+          "n": 256,
+          "stock_ratio": 2.411250077973401,
+          "stock_wins": 12,
+          "prior_ratio": 1.385878110732726,
+          "prior_wins": 11
+        }
+      ],
+      "stock": {
+        "median_of_shape_medians": 2.4761581514359428,
+        "shape_wins": 25,
+        "shapes": 25,
+        "min": 1.7781348272331305,
+        "max": 2.7599950513011304
+      },
+      "prior": {
+        "median_of_shape_medians": 1.4572450933925196,
+        "shape_wins": 25,
+        "shapes": 25,
+        "min": 1.0117104537180808,
+        "max": 2.1484914402252393
+      }
+    }
+  },
+  "runs": {
+    "avx2": [
+      {
+        "checked_bytes": true,
+        "checked_workers": true,
+        "diagnostic": "narrow=1 vnni=0 vl=0 wide=0 evex=1 vex=0",
+        "trace": [
+          "llmcpu Q5_0_raw AVX2-FMA",
+          "benchmark taskset=0 nth=1",
+          "llmcpu Q5_0 raw prompt AVX2-FMA"
+        ],
+        "entries": [
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 8,
+            "batch": 3,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 747077,
+                "candidate_ns": 719376
+              },
+              {
+                "order": "10",
+                "stock_ns": 1159038,
+                "candidate_ns": 515915
+              },
+              {
+                "order": "01",
+                "stock_ns": 816731,
+                "candidate_ns": 542594
+              },
+              {
+                "order": "10",
+                "stock_ns": 834146,
+                "candidate_ns": 702270
+              },
+              {
+                "order": "01",
+                "stock_ns": 773036,
+                "candidate_ns": 484408
+              },
+              {
+                "order": "10",
+                "stock_ns": 850281,
+                "candidate_ns": 624836
+              }
+            ],
+            "stock_ratio": 1.433020395893991,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 16,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 594591,
+                "candidate_ns": 323620
+              },
+              {
+                "order": "10",
+                "stock_ns": 488684,
+                "candidate_ns": 445330
+              },
+              {
+                "order": "01",
+                "stock_ns": 527351,
+                "candidate_ns": 442426
+              },
+              {
+                "order": "10",
+                "stock_ns": 535473,
+                "candidate_ns": 324071
+              },
+              {
+                "order": "01",
+                "stock_ns": 506942,
+                "candidate_ns": 323590
+              },
+              {
+                "order": "10",
+                "stock_ns": 546510,
+                "candidate_ns": 396537
+              }
+            ],
+            "stock_ratio": 1.472412538541826,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 32,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1466854,
+                "candidate_ns": 962036
+              },
+              {
+                "order": "10",
+                "stock_ns": 1176274,
+                "candidate_ns": 804132
+              },
+              {
+                "order": "01",
+                "stock_ns": 1132068,
+                "candidate_ns": 662202
+              },
+              {
+                "order": "10",
+                "stock_ns": 1299236,
+                "candidate_ns": 730282
+              },
+              {
+                "order": "01",
+                "stock_ns": 1146690,
+                "candidate_ns": 769992
+              },
+              {
+                "order": "10",
+                "stock_ns": 1089114,
+                "candidate_ns": 674610
+              }
+            ],
+            "stock_ratio": 1.5695871029208837,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 4035752,
+                "candidate_ns": 2632913
+              },
+              {
+                "order": "10",
+                "stock_ns": 4332632,
+                "candidate_ns": 3026306
+              },
+              {
+                "order": "01",
+                "stock_ns": 4497436,
+                "candidate_ns": 3744060
+              },
+              {
+                "order": "10",
+                "stock_ns": 4948445,
+                "candidate_ns": 2825248
+              },
+              {
+                "order": "01",
+                "stock_ns": 4828958,
+                "candidate_ns": 2904285
+              },
+              {
+                "order": "10",
+                "stock_ns": 4480612,
+                "candidate_ns": 2848813
+              }
+            ],
+            "stock_ratio": 1.5528041682983555,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 8758673,
+                "candidate_ns": 8365380
+              },
+              {
+                "order": "10",
+                "stock_ns": 9964000,
+                "candidate_ns": 7338718
+              },
+              {
+                "order": "01",
+                "stock_ns": 9233247,
+                "candidate_ns": 7117941
+              },
+              {
+                "order": "10",
+                "stock_ns": 10679060,
+                "candidate_ns": 6172619
+              },
+              {
+                "order": "01",
+                "stock_ns": 8855497,
+                "candidate_ns": 5965072
+              },
+              {
+                "order": "10",
+                "stock_ns": 9372573,
+                "candidate_ns": 6401900
+              }
+            ],
+            "stock_ratio": 1.410880112875186,
+            "stock_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 8,
+            "batch": 3,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 724594,
+                "candidate_ns": 476837
+              },
+              {
+                "order": "10",
+                "stock_ns": 851953,
+                "candidate_ns": 490307
+              },
+              {
+                "order": "01",
+                "stock_ns": 717513,
+                "candidate_ns": 569334
+              },
+              {
+                "order": "10",
+                "stock_ns": 736772,
+                "candidate_ns": 530736
+              },
+              {
+                "order": "01",
+                "stock_ns": 807106,
+                "candidate_ns": 487863
+              },
+              {
+                "order": "10",
+                "stock_ns": 882217,
+                "candidate_ns": 503106
+              }
+            ],
+            "stock_ratio": 1.5869772211212134,
+            "stock_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 16,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 635692,
+                "candidate_ns": 377500
+              },
+              {
+                "order": "10",
+                "stock_ns": 563666,
+                "candidate_ns": 347445
+              },
+              {
+                "order": "01",
+                "stock_ns": 641190,
+                "candidate_ns": 316729
+              },
+              {
+                "order": "10",
+                "stock_ns": 469797,
+                "candidate_ns": 340555
+              },
+              {
+                "order": "01",
+                "stock_ns": 545959,
+                "candidate_ns": 315708
+              },
+              {
+                "order": "10",
+                "stock_ns": 577497,
+                "candidate_ns": 314947
+              }
+            ],
+            "stock_ratio": 1.7066343240803368,
+            "stock_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 32,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1338734,
+                "candidate_ns": 687690
+              },
+              {
+                "order": "10",
+                "stock_ns": 1593972,
+                "candidate_ns": 711204
+              },
+              {
+                "order": "01",
+                "stock_ns": 1237113,
+                "candidate_ns": 704254
+              },
+              {
+                "order": "10",
+                "stock_ns": 1151527,
+                "candidate_ns": 663234
+              },
+              {
+                "order": "01",
+                "stock_ns": 955166,
+                "candidate_ns": 806395
+              },
+              {
+                "order": "10",
+                "stock_ns": 953974,
+                "candidate_ns": 657184
+              }
+            ],
+            "stock_ratio": 1.746429675202395,
+            "stock_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 4075791,
+                "candidate_ns": 2652322
+              },
+              {
+                "order": "10",
+                "stock_ns": 4261086,
+                "candidate_ns": 2936593
+              },
+              {
+                "order": "01",
+                "stock_ns": 4534121,
+                "candidate_ns": 2805419
+              },
+              {
+                "order": "10",
+                "stock_ns": 5147520,
+                "candidate_ns": 2798759
+              },
+              {
+                "order": "01",
+                "stock_ns": 4559599,
+                "candidate_ns": 2710818
+              },
+              {
+                "order": "10",
+                "stock_ns": 4431329,
+                "candidate_ns": 2616599
+              }
+            ],
+            "stock_ratio": 1.6491010774183916,
+            "stock_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 8012917,
+                "candidate_ns": 5584308
+              },
+              {
+                "order": "10",
+                "stock_ns": 8783099,
+                "candidate_ns": 6358415
+              },
+              {
+                "order": "01",
+                "stock_ns": 8851100,
+                "candidate_ns": 5514535
+              },
+              {
+                "order": "10",
+                "stock_ns": 8037424,
+                "candidate_ns": 5734180
+              },
+              {
+                "order": "01",
+                "stock_ns": 8164583,
+                "candidate_ns": 5637457
+              },
+              {
+                "order": "10",
+                "stock_ns": 8685885,
+                "candidate_ns": 5848249
+              }
+            ],
+            "stock_ratio": 1.4415864668916836,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 8,
+            "batch": 9,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 899644,
+                "candidate_ns": 640579
+              },
+              {
+                "order": "10",
+                "stock_ns": 838333,
+                "candidate_ns": 581262
+              },
+              {
+                "order": "01",
+                "stock_ns": 1041504,
+                "candidate_ns": 673809
+              },
+              {
+                "order": "10",
+                "stock_ns": 895067,
+                "candidate_ns": 697514
+              },
+              {
+                "order": "01",
+                "stock_ns": 853675,
+                "candidate_ns": 643874
+              },
+              {
+                "order": "10",
+                "stock_ns": 853585,
+                "candidate_ns": 687709
+              }
+            ],
+            "stock_ratio": 1.3651324439234518,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 16,
+            "batch": 4,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 733868,
+                "candidate_ns": 536205
+              },
+              {
+                "order": "10",
+                "stock_ns": 962381,
+                "candidate_ns": 551427
+              },
+              {
+                "order": "01",
+                "stock_ns": 804874,
+                "candidate_ns": 540772
+              },
+              {
+                "order": "10",
+                "stock_ns": 782490,
+                "candidate_ns": 487603
+              },
+              {
+                "order": "01",
+                "stock_ns": 856008,
+                "candidate_ns": 487262
+              },
+              {
+                "order": "10",
+                "stock_ns": 771083,
+                "candidate_ns": 563926
+              }
+            ],
+            "stock_ratio": 1.546574104682294,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 32,
+            "batch": 2,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 759616,
+                "candidate_ns": 486932
+              },
+              {
+                "order": "10",
+                "stock_ns": 896689,
+                "candidate_ns": 582674
+              },
+              {
+                "order": "01",
+                "stock_ns": 788598,
+                "candidate_ns": 517417
+              },
+              {
+                "order": "10",
+                "stock_ns": 773106,
+                "candidate_ns": 502975
+              },
+              {
+                "order": "01",
+                "stock_ns": 803942,
+                "candidate_ns": 502204
+              },
+              {
+                "order": "10",
+                "stock_ns": 758785,
+                "candidate_ns": 490938
+              }
+            ],
+            "stock_ratio": 1.5422513466592367,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1749343,
+                "candidate_ns": 1064107
+              },
+              {
+                "order": "10",
+                "stock_ns": 1731987,
+                "candidate_ns": 1150765
+              },
+              {
+                "order": "01",
+                "stock_ns": 1823122,
+                "candidate_ns": 1048944
+              },
+              {
+                "order": "10",
+                "stock_ns": 2022068,
+                "candidate_ns": 1213709
+              },
+              {
+                "order": "01",
+                "stock_ns": 1892986,
+                "candidate_ns": 1015405
+              },
+              {
+                "order": "10",
+                "stock_ns": 1590548,
+                "candidate_ns": 1065810
+              }
+            ],
+            "stock_ratio": 1.654988886158541,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 3586356,
+                "candidate_ns": 2013635
+              },
+              {
+                "order": "10",
+                "stock_ns": 3085724,
+                "candidate_ns": 2003680
+              },
+              {
+                "order": "01",
+                "stock_ns": 3086665,
+                "candidate_ns": 2067585
+              },
+              {
+                "order": "10",
+                "stock_ns": 3357487,
+                "candidate_ns": 2047515
+              },
+              {
+                "order": "01",
+                "stock_ns": 3115618,
+                "candidate_ns": 2045282
+              },
+              {
+                "order": "10",
+                "stock_ns": 3031223,
+                "candidate_ns": 2008937
+              }
+            ],
+            "stock_ratio": 1.5316739352634108,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 8,
+            "batch": 28,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 914806,
+                "candidate_ns": 730683
+              },
+              {
+                "order": "10",
+                "stock_ns": 991520,
+                "candidate_ns": 590124
+              },
+              {
+                "order": "01",
+                "stock_ns": 919903,
+                "candidate_ns": 684945
+              },
+              {
+                "order": "10",
+                "stock_ns": 978730,
+                "candidate_ns": 588673
+              },
+              {
+                "order": "01",
+                "stock_ns": 937159,
+                "candidate_ns": 650484
+              },
+              {
+                "order": "10",
+                "stock_ns": 1017679,
+                "candidate_ns": 613750
+              }
+            ],
+            "stock_ratio": 1.5494215460457825,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 16,
+            "batch": 14,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 903790,
+                "candidate_ns": 682051
+              },
+              {
+                "order": "10",
+                "stock_ns": 964130,
+                "candidate_ns": 586289
+              },
+              {
+                "order": "01",
+                "stock_ns": 896779,
+                "candidate_ns": 598938
+              },
+              {
+                "order": "10",
+                "stock_ns": 892633,
+                "candidate_ns": 667780
+              },
+              {
+                "order": "01",
+                "stock_ns": 960994,
+                "candidate_ns": 611917
+              },
+              {
+                "order": "10",
+                "stock_ns": 902277,
+                "candidate_ns": 586640
+              }
+            ],
+            "stock_ratio": 1.5176619628225434,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 32,
+            "batch": 7,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 888417,
+                "candidate_ns": 585498
+              },
+              {
+                "order": "10",
+                "stock_ns": 882398,
+                "candidate_ns": 608121
+              },
+              {
+                "order": "01",
+                "stock_ns": 915297,
+                "candidate_ns": 587191
+              },
+              {
+                "order": "10",
+                "stock_ns": 880565,
+                "candidate_ns": 605498
+              },
+              {
+                "order": "01",
+                "stock_ns": 882438,
+                "candidate_ns": 603124
+              },
+              {
+                "order": "10",
+                "stock_ns": 881867,
+                "candidate_ns": 599178
+              }
+            ],
+            "stock_ratio": 1.4674533776262215,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 511739,
+                "candidate_ns": 352713
+              },
+              {
+                "order": "10",
+                "stock_ns": 512179,
+                "candidate_ns": 334576
+              },
+              {
+                "order": "01",
+                "stock_ns": 498639,
+                "candidate_ns": 347615
+              },
+              {
+                "order": "10",
+                "stock_ns": 512540,
+                "candidate_ns": 334166
+              },
+              {
+                "order": "01",
+                "stock_ns": 498239,
+                "candidate_ns": 334215
+              },
+              {
+                "order": "10",
+                "stock_ns": 577486,
+                "candidate_ns": 373874
+              }
+            ],
+            "stock_ratio": 1.510801984271126,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1028605,
+                "candidate_ns": 687529
+              },
+              {
+                "order": "10",
+                "stock_ns": 1076436,
+                "candidate_ns": 673268
+              },
+              {
+                "order": "01",
+                "stock_ns": 1030377,
+                "candidate_ns": 708410
+              },
+              {
+                "order": "10",
+                "stock_ns": 1010798,
+                "candidate_ns": 687469
+              },
+              {
+                "order": "01",
+                "stock_ns": 1011369,
+                "candidate_ns": 684304
+              },
+              {
+                "order": "10",
+                "stock_ns": 1013352,
+                "candidate_ns": 688170
+              }
+            ],
+            "stock_ratio": 1.4752421388989614,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 8,
+            "batch": 86,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1103165,
+                "candidate_ns": 666778
+              },
+              {
+                "order": "10",
+                "stock_ns": 1015375,
+                "candidate_ns": 747548
+              },
+              {
+                "order": "01",
+                "stock_ns": 974775,
+                "candidate_ns": 831653
+              },
+              {
+                "order": "10",
+                "stock_ns": 1200249,
+                "candidate_ns": 772294
+              },
+              {
+                "order": "01",
+                "stock_ns": 1264034,
+                "candidate_ns": 689472
+              },
+              {
+                "order": "10",
+                "stock_ns": 979182,
+                "candidate_ns": 678186
+              }
+            ],
+            "stock_ratio": 1.4989799848083898,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 16,
+            "batch": 43,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 970398,
+                "candidate_ns": 668641
+              },
+              {
+                "order": "10",
+                "stock_ns": 984459,
+                "candidate_ns": 655962
+              },
+              {
+                "order": "01",
+                "stock_ns": 955706,
+                "candidate_ns": 925392
+              },
+              {
+                "order": "10",
+                "stock_ns": 974194,
+                "candidate_ns": 682371
+              },
+              {
+                "order": "01",
+                "stock_ns": 954726,
+                "candidate_ns": 656323
+              },
+              {
+                "order": "10",
+                "stock_ns": 1027663,
+                "candidate_ns": 746296
+              }
+            ],
+            "stock_ratio": 1.4394796488779487,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 32,
+            "batch": 21,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1018870,
+                "candidate_ns": 666438
+              },
+              {
+                "order": "10",
+                "stock_ns": 932573,
+                "candidate_ns": 651246
+              },
+              {
+                "order": "01",
+                "stock_ns": 931290,
+                "candidate_ns": 657825
+              },
+              {
+                "order": "10",
+                "stock_ns": 940554,
+                "candidate_ns": 661631
+              },
+              {
+                "order": "01",
+                "stock_ns": 932452,
+                "candidate_ns": 649864
+              },
+              {
+                "order": "10",
+                "stock_ns": 938101,
+                "candidate_ns": 660379
+              }
+            ],
+            "stock_ratio": 1.4267757558614127,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 128,
+            "batch": 5,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 886704,
+                "candidate_ns": 604056
+              },
+              {
+                "order": "10",
+                "stock_ns": 889559,
+                "candidate_ns": 646358
+              },
+              {
+                "order": "01",
+                "stock_ns": 895818,
+                "candidate_ns": 604476
+              },
+              {
+                "order": "10",
+                "stock_ns": 902688,
+                "candidate_ns": 620520
+              },
+              {
+                "order": "01",
+                "stock_ns": 886845,
+                "candidate_ns": 604426
+              },
+              {
+                "order": "10",
+                "stock_ns": 889218,
+                "candidate_ns": 617365
+              }
+            ],
+            "stock_ratio": 1.4609899333103769,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 256,
+            "batch": 2,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 736071,
+                "candidate_ns": 484438
+              },
+              {
+                "order": "10",
+                "stock_ns": 714329,
+                "candidate_ns": 504598
+              },
+              {
+                "order": "01",
+                "stock_ns": 701670,
+                "candidate_ns": 611256
+              },
+              {
+                "order": "10",
+                "stock_ns": 1692458,
+                "candidate_ns": 535153
+              },
+              {
+                "order": "01",
+                "stock_ns": 735371,
+                "candidate_ns": 499400
+              },
+              {
+                "order": "10",
+                "stock_ns": 717163,
+                "candidate_ns": 506892
+              }
+            ],
+            "stock_ratio": 1.4440743937136153,
+            "stock_wins": 6
+          }
+        ]
+      },
+      {
+        "checked_bytes": true,
+        "checked_workers": true,
+        "diagnostic": "narrow=1 vnni=0 vl=0 wide=0 evex=1 vex=0",
+        "trace": [
+          "llmcpu Q5_0_raw AVX2-FMA",
+          "benchmark taskset=0 nth=1",
+          "llmcpu Q5_0 raw prompt AVX2-FMA"
+        ],
+        "entries": [
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 8,
+            "batch": 3,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 758855,
+                "candidate_ns": 528132
+              },
+              {
+                "order": "10",
+                "stock_ns": 754689,
+                "candidate_ns": 545008
+              },
+              {
+                "order": "01",
+                "stock_ns": 813445,
+                "candidate_ns": 611757
+              },
+              {
+                "order": "10",
+                "stock_ns": 790802,
+                "candidate_ns": 514402
+              },
+              {
+                "order": "01",
+                "stock_ns": 772846,
+                "candidate_ns": 590575
+              },
+              {
+                "order": "10",
+                "stock_ns": 800507,
+                "candidate_ns": 1850272
+              }
+            ],
+            "stock_ratio": 1.3572082964377055,
+            "stock_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 16,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 610315,
+                "candidate_ns": 1828460
+              },
+              {
+                "order": "10",
+                "stock_ns": 536986,
+                "candidate_ns": 324271
+              },
+              {
+                "order": "01",
+                "stock_ns": 492379,
+                "candidate_ns": 361536
+              },
+              {
+                "order": "10",
+                "stock_ns": 492210,
+                "candidate_ns": 322578
+              },
+              {
+                "order": "01",
+                "stock_ns": 526370,
+                "candidate_ns": 323089
+              },
+              {
+                "order": "10",
+                "stock_ns": 495064,
+                "candidate_ns": 341396
+              }
+            ],
+            "stock_ratio": 1.4879900461199553,
+            "stock_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 32,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1065639,
+                "candidate_ns": 1017007
+              },
+              {
+                "order": "10",
+                "stock_ns": 1017228,
+                "candidate_ns": 676683
+              },
+              {
+                "order": "01",
+                "stock_ns": 1254620,
+                "candidate_ns": 740237
+              },
+              {
+                "order": "10",
+                "stock_ns": 1053662,
+                "candidate_ns": 704865
+              },
+              {
+                "order": "01",
+                "stock_ns": 1419735,
+                "candidate_ns": 752626
+              },
+              {
+                "order": "10",
+                "stock_ns": 1472453,
+                "candidate_ns": 644545
+              }
+            ],
+            "stock_ratio": 1.5990729675094961,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 4172505,
+                "candidate_ns": 2757878
+              },
+              {
+                "order": "10",
+                "stock_ns": 4160376,
+                "candidate_ns": 2704038
+              },
+              {
+                "order": "01",
+                "stock_ns": 4145175,
+                "candidate_ns": 2720443
+              },
+              {
+                "order": "10",
+                "stock_ns": 4101620,
+                "candidate_ns": 2658831
+              },
+              {
+                "order": "01",
+                "stock_ns": 4065116,
+                "candidate_ns": 2682787
+              },
+              {
+                "order": "10",
+                "stock_ns": 4453051,
+                "candidate_ns": 2712581
+              }
+            ],
+            "stock_ratio": 1.5311461015719692,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 8579338,
+                "candidate_ns": 5521745
+              },
+              {
+                "order": "10",
+                "stock_ns": 9242350,
+                "candidate_ns": 5876461
+              },
+              {
+                "order": "01",
+                "stock_ns": 8382666,
+                "candidate_ns": 5798816
+              },
+              {
+                "order": "10",
+                "stock_ns": 8379130,
+                "candidate_ns": 5734310
+              },
+              {
+                "order": "01",
+                "stock_ns": 8790350,
+                "candidate_ns": 5590106
+              },
+              {
+                "order": "10",
+                "stock_ns": 9268518,
+                "candidate_ns": 5790373
+              }
+            ],
+            "stock_ratio": 1.5631101625219204,
+            "stock_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 8,
+            "batch": 3,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 908787,
+                "candidate_ns": 476727
+              },
+              {
+                "order": "10",
+                "stock_ns": 730042,
+                "candidate_ns": 543566
+              },
+              {
+                "order": "01",
+                "stock_ns": 711044,
+                "candidate_ns": 595273
+              },
+              {
+                "order": "10",
+                "stock_ns": 776641,
+                "candidate_ns": 576394
+              },
+              {
+                "order": "01",
+                "stock_ns": 766366,
+                "candidate_ns": 492530
+              },
+              {
+                "order": "10",
+                "stock_ns": 729281,
+                "candidate_ns": 476136
+              }
+            ],
+            "stock_ratio": 1.4395393618813674,
+            "stock_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 16,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 508875,
+                "candidate_ns": 316599
+              },
+              {
+                "order": "10",
+                "stock_ns": 475254,
+                "candidate_ns": 330440
+              },
+              {
+                "order": "01",
+                "stock_ns": 489606,
+                "candidate_ns": 316249
+              },
+              {
+                "order": "10",
+                "stock_ns": 490187,
+                "candidate_ns": 314096
+              },
+              {
+                "order": "01",
+                "stock_ns": 478218,
+                "candidate_ns": 337050
+              },
+              {
+                "order": "10",
+                "stock_ns": 636163,
+                "candidate_ns": 337000
+              }
+            ],
+            "stock_ratio": 1.5543970605437025,
+            "stock_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 32,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1002046,
+                "candidate_ns": 2037280
+              },
+              {
+                "order": "10",
+                "stock_ns": 1687622,
+                "candidate_ns": 668030
+              },
+              {
+                "order": "01",
+                "stock_ns": 1012892,
+                "candidate_ns": 771334
+              },
+              {
+                "order": "10",
+                "stock_ns": 985711,
+                "candidate_ns": 2870515
+              },
+              {
+                "order": "01",
+                "stock_ns": 968245,
+                "candidate_ns": 2962512
+              },
+              {
+                "order": "10",
+                "stock_ns": 976648,
+                "candidate_ns": 668060
+              }
+            ],
+            "stock_ratio": 0.9025119794996183,
+            "stock_wins": 3
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 4051416,
+                "candidate_ns": 4717663
+              },
+              {
+                "order": "10",
+                "stock_ns": 3925228,
+                "candidate_ns": 2851737
+              },
+              {
+                "order": "01",
+                "stock_ns": 3921633,
+                "candidate_ns": 2616378
+              },
+              {
+                "order": "10",
+                "stock_ns": 3976925,
+                "candidate_ns": 4494252
+              },
+              {
+                "order": "01",
+                "stock_ns": 3919430,
+                "candidate_ns": 2666272
+              },
+              {
+                "order": "10",
+                "stock_ns": 3889806,
+                "candidate_ns": 2586284
+              }
+            ],
+            "stock_ratio": 1.4232189463345053,
+            "stock_wins": 4
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 7935753,
+                "candidate_ns": 7518204
+              },
+              {
+                "order": "10",
+                "stock_ns": 9830662,
+                "candidate_ns": 6597269
+              },
+              {
+                "order": "01",
+                "stock_ns": 9350881,
+                "candidate_ns": 6385885
+              },
+              {
+                "order": "10",
+                "stock_ns": 8644143,
+                "candidate_ns": 5803262
+              },
+              {
+                "order": "01",
+                "stock_ns": 9173277,
+                "candidate_ns": 5790614
+              },
+              {
+                "order": "10",
+                "stock_ns": 10622857,
+                "candidate_ns": 6732078
+              }
+            ],
+            "stock_ratio": 1.4898212908910358,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 8,
+            "batch": 9,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1063777,
+                "candidate_ns": 647751
+              },
+              {
+                "order": "10",
+                "stock_ns": 1028355,
+                "candidate_ns": 1052741
+              },
+              {
+                "order": "01",
+                "stock_ns": 1314829,
+                "candidate_ns": 1718837
+              },
+              {
+                "order": "10",
+                "stock_ns": 857310,
+                "candidate_ns": 574802
+              },
+              {
+                "order": "01",
+                "stock_ns": 910069,
+                "candidate_ns": 579519
+              },
+              {
+                "order": "10",
+                "stock_ns": 849929,
+                "candidate_ns": 549064
+              }
+            ],
+            "stock_ratio": 1.519723652100963,
+            "stock_wins": 4
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 16,
+            "batch": 4,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 767668,
+                "candidate_ns": 487423
+              },
+              {
+                "order": "10",
+                "stock_ns": 1082775,
+                "candidate_ns": 571026
+              },
+              {
+                "order": "01",
+                "stock_ns": 1021915,
+                "candidate_ns": 511768
+              },
+              {
+                "order": "10",
+                "stock_ns": 832855,
+                "candidate_ns": 487302
+              },
+              {
+                "order": "01",
+                "stock_ns": 1040643,
+                "candidate_ns": 564457
+              },
+              {
+                "order": "10",
+                "stock_ns": 765655,
+                "candidate_ns": 518448
+              }
+            ],
+            "stock_ratio": 1.7763662624889545,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 32,
+            "batch": 2,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 927835,
+                "candidate_ns": 506791
+              },
+              {
+                "order": "10",
+                "stock_ns": 757233,
+                "candidate_ns": 512639
+              },
+              {
+                "order": "01",
+                "stock_ns": 852704,
+                "candidate_ns": 722400
+              },
+              {
+                "order": "10",
+                "stock_ns": 1089985,
+                "candidate_ns": 756881
+              },
+              {
+                "order": "01",
+                "stock_ns": 841608,
+                "candidate_ns": 503957
+              },
+              {
+                "order": "10",
+                "stock_ns": 920915,
+                "candidate_ns": 979252
+              }
+            ],
+            "stock_ratio": 1.4586140334435889,
+            "stock_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 2329072,
+                "candidate_ns": 2116737
+              },
+              {
+                "order": "10",
+                "stock_ns": 1534855,
+                "candidate_ns": 1087993
+              },
+              {
+                "order": "01",
+                "stock_ns": 1853127,
+                "candidate_ns": 1137927
+              },
+              {
+                "order": "10",
+                "stock_ns": 1886827,
+                "candidate_ns": 1067212
+              },
+              {
+                "order": "01",
+                "stock_ns": 2138320,
+                "candidate_ns": 1499833
+              },
+              {
+                "order": "10",
+                "stock_ns": 1768502,
+                "candidate_ns": 1630286
+              }
+            ],
+            "stock_ratio": 1.4182133938548125,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 3623391,
+                "candidate_ns": 2434188
+              },
+              {
+                "order": "10",
+                "stock_ns": 3155217,
+                "candidate_ns": 2142897
+              },
+              {
+                "order": "01",
+                "stock_ns": 3045555,
+                "candidate_ns": 2044741
+              },
+              {
+                "order": "10",
+                "stock_ns": 3018925,
+                "candidate_ns": 2025773
+              },
+              {
+                "order": "01",
+                "stock_ns": 3184951,
+                "candidate_ns": 2073844
+              },
+              {
+                "order": "10",
+                "stock_ns": 3056350,
+                "candidate_ns": 2067735
+              }
+            ],
+            "stock_ratio": 1.4889997793238017,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 8,
+            "batch": 28,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 921386,
+                "candidate_ns": 602002
+              },
+              {
+                "order": "10",
+                "stock_ns": 924881,
+                "candidate_ns": 618187
+              },
+              {
+                "order": "01",
+                "stock_ns": 920995,
+                "candidate_ns": 608311
+              },
+              {
+                "order": "10",
+                "stock_ns": 950759,
+                "candidate_ns": 588532
+              },
+              {
+                "order": "01",
+                "stock_ns": 983989,
+                "candidate_ns": 608381
+              },
+              {
+                "order": "10",
+                "stock_ns": 882358,
+                "candidate_ns": 820907
+              }
+            ],
+            "stock_ratio": 1.5222782050804717,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 16,
+            "batch": 14,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 893995,
+                "candidate_ns": 601651
+              },
+              {
+                "order": "10",
+                "stock_ns": 912453,
+                "candidate_ns": 695050
+              },
+              {
+                "order": "01",
+                "stock_ns": 1039130,
+                "candidate_ns": 630424
+              },
+              {
+                "order": "10",
+                "stock_ns": 960243,
+                "candidate_ns": 586810
+              },
+              {
+                "order": "01",
+                "stock_ns": 905963,
+                "candidate_ns": 629323
+              },
+              {
+                "order": "10",
+                "stock_ns": 1077427,
+                "candidate_ns": 631946
+              }
+            ],
+            "stock_ratio": 1.5611405005152599,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 32,
+            "batch": 7,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1023578,
+                "candidate_ns": 661170
+              },
+              {
+                "order": "10",
+                "stock_ns": 965561,
+                "candidate_ns": 587180
+              },
+              {
+                "order": "01",
+                "stock_ns": 1186228,
+                "candidate_ns": 877000
+              },
+              {
+                "order": "10",
+                "stock_ns": 1248261,
+                "candidate_ns": 889158
+              },
+              {
+                "order": "01",
+                "stock_ns": 1296962,
+                "candidate_ns": 962777
+              },
+              {
+                "order": "10",
+                "stock_ns": 1102504,
+                "candidate_ns": 866444
+              }
+            ],
+            "stock_ratio": 1.3782330476141622,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1073432,
+                "candidate_ns": 450267
+              },
+              {
+                "order": "10",
+                "stock_ns": 799515,
+                "candidate_ns": 497748
+              },
+              {
+                "order": "01",
+                "stock_ns": 776150,
+                "candidate_ns": 540691
+              },
+              {
+                "order": "10",
+                "stock_ns": 695220,
+                "candidate_ns": 439842
+              },
+              {
+                "order": "01",
+                "stock_ns": 713177,
+                "candidate_ns": 532539
+              },
+              {
+                "order": "10",
+                "stock_ns": 502985,
+                "candidate_ns": 375978
+              }
+            ],
+            "stock_ratio": 1.5080454865175885,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1079520,
+                "candidate_ns": 671886
+              },
+              {
+                "order": "10",
+                "stock_ns": 1108713,
+                "candidate_ns": 691094
+              },
+              {
+                "order": "01",
+                "stock_ns": 1159449,
+                "candidate_ns": 696552
+              },
+              {
+                "order": "10",
+                "stock_ns": 1023567,
+                "candidate_ns": 703733
+              },
+              {
+                "order": "01",
+                "stock_ns": 1099991,
+                "candidate_ns": 995726
+              },
+              {
+                "order": "10",
+                "stock_ns": 1024409,
+                "candidate_ns": 704654
+              }
+            ],
+            "stock_ratio": 1.5293844264790728,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 8,
+            "batch": 86,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1104497,
+                "candidate_ns": 1140280
+              },
+              {
+                "order": "10",
+                "stock_ns": 1049226,
+                "candidate_ns": 695210
+              },
+              {
+                "order": "01",
+                "stock_ns": 988975,
+                "candidate_ns": 677705
+              },
+              {
+                "order": "10",
+                "stock_ns": 969257,
+                "candidate_ns": 662262
+              },
+              {
+                "order": "01",
+                "stock_ns": 973543,
+                "candidate_ns": 751454
+              },
+              {
+                "order": "10",
+                "stock_ns": 971971,
+                "candidate_ns": 693147
+              }
+            ],
+            "stock_ratio": 1.4307791224159272,
+            "stock_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 16,
+            "batch": 43,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 967164,
+                "candidate_ns": 671756
+              },
+              {
+                "order": "10",
+                "stock_ns": 985791,
+                "candidate_ns": 763631
+              },
+              {
+                "order": "01",
+                "stock_ns": 1011830,
+                "candidate_ns": 699337
+              },
+              {
+                "order": "10",
+                "stock_ns": 970348,
+                "candidate_ns": 682842
+              },
+              {
+                "order": "01",
+                "stock_ns": 962447,
+                "candidate_ns": 656223
+              },
+              {
+                "order": "10",
+                "stock_ns": 998800,
+                "candidate_ns": 697534
+              }
+            ],
+            "stock_ratio": 1.4358282191950493,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 32,
+            "batch": 21,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 1283543,
+                "candidate_ns": 638827
+              },
+              {
+                "order": "10",
+                "stock_ns": 957049,
+                "candidate_ns": 676092
+              },
+              {
+                "order": "01",
+                "stock_ns": 940203,
+                "candidate_ns": 851913
+              },
+              {
+                "order": "10",
+                "stock_ns": 941857,
+                "candidate_ns": 634731
+              },
+              {
+                "order": "01",
+                "stock_ns": 963318,
+                "candidate_ns": 950189
+              },
+              {
+                "order": "10",
+                "stock_ns": 1196654,
+                "candidate_ns": 888106
+              }
+            ],
+            "stock_ratio": 1.3814914003602734,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 128,
+            "batch": 5,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 980093,
+                "candidate_ns": 754469
+              },
+              {
+                "order": "10",
+                "stock_ns": 976818,
+                "candidate_ns": 686187
+              },
+              {
+                "order": "01",
+                "stock_ns": 1074854,
+                "candidate_ns": 622382
+              },
+              {
+                "order": "10",
+                "stock_ns": 893013,
+                "candidate_ns": 633570
+              },
+              {
+                "order": "01",
+                "stock_ns": 924861,
+                "candidate_ns": 741369
+              },
+              {
+                "order": "10",
+                "stock_ns": 959402,
+                "candidate_ns": 605878
+              }
+            ],
+            "stock_ratio": 1.4165193572345136,
+            "stock_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 256,
+            "batch": 2,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "01",
+                "stock_ns": 879664,
+                "candidate_ns": 500973
+              },
+              {
+                "order": "10",
+                "stock_ns": 787727,
+                "candidate_ns": 564256
+              },
+              {
+                "order": "01",
+                "stock_ns": 703272,
+                "candidate_ns": 617034
+              },
+              {
+                "order": "10",
+                "stock_ns": 702352,
+                "candidate_ns": 517967
+              },
+              {
+                "order": "01",
+                "stock_ns": 723392,
+                "candidate_ns": 504147
+              },
+              {
+                "order": "10",
+                "stock_ns": 767478,
+                "candidate_ns": 484739
+              }
+            ],
+            "stock_ratio": 1.4154642458741167,
+            "stock_wins": 6
+          }
+        ]
+      }
+    ],
+    "vl": [
+      {
+        "checked_bytes": true,
+        "checked_workers": true,
+        "diagnostic": "narrow=1 vnni=1 vl=1 wide=0 evex=1 vex=0",
+        "trace": [
+          "llmcpu VNNI encoding AVX-512VL",
+          "llmcpu Q5_0_raw AVX-VNNI",
+          "benchmark taskset=0 nth=1",
+          "llmcpu 32_value_rows AVX-VNNI",
+          "llmcpu activation_offsets AVX-VNNI",
+          "llmcpu 32_value_groups AVX-VNNI",
+          "llmcpu Q5_0 raw prompt AVX-VNNI",
+          "llmcpu Q5_0 3x8 mapped prompt AVX-512VL"
+        ],
+        "entries": [
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 8,
+            "batch": 3,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 762310,
+                "candidate_ns": 458790,
+                "prior_ns": 447453
+              },
+              {
+                "order": "021",
+                "stock_ns": 848878,
+                "candidate_ns": 396738,
+                "prior_ns": 413253
+              },
+              {
+                "order": "201",
+                "stock_ns": 843740,
+                "candidate_ns": 397639,
+                "prior_ns": 467363
+              },
+              {
+                "order": "102",
+                "stock_ns": 732376,
+                "candidate_ns": 507823,
+                "prior_ns": 467503
+              },
+              {
+                "order": "012",
+                "stock_ns": 777623,
+                "candidate_ns": 435896,
+                "prior_ns": 408826
+              },
+              {
+                "order": "210",
+                "stock_ns": 783992,
+                "candidate_ns": 395987,
+                "prior_ns": 467052
+              }
+            ],
+            "stock_ratio": 1.8819036481320577,
+            "stock_wins": 6,
+            "prior_ratio": 1.0084581579955794,
+            "prior_wins": 3
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 16,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 527812,
+                "candidate_ns": 204353,
+                "prior_ns": 270310
+              },
+              {
+                "order": "210",
+                "stock_ns": 488604,
+                "candidate_ns": 236851,
+                "prior_ns": 270411
+              },
+              {
+                "order": "120",
+                "stock_ns": 488635,
+                "candidate_ns": 199225,
+                "prior_ns": 285803
+              },
+              {
+                "order": "021",
+                "stock_ns": 503797,
+                "candidate_ns": 284041,
+                "prior_ns": 294747
+              },
+              {
+                "order": "201",
+                "stock_ns": 489586,
+                "candidate_ns": 199436,
+                "prior_ns": 409487
+              },
+              {
+                "order": "102",
+                "stock_ns": 488995,
+                "candidate_ns": 290190,
+                "prior_ns": 272393
+              }
+            ],
+            "stock_ratio": 2.2577981621502583,
+            "stock_wins": 6,
+            "prior_ratio": 1.2322262911497508,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 32,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 1001305,
+                "candidate_ns": 389117,
+                "prior_ns": 538037
+              },
+              {
+                "order": "021",
+                "stock_ns": 1026031,
+                "candidate_ns": 374666,
+                "prior_ns": 558348
+              },
+              {
+                "order": "201",
+                "stock_ns": 993623,
+                "candidate_ns": 375597,
+                "prior_ns": 558017
+              },
+              {
+                "order": "102",
+                "stock_ns": 1010868,
+                "candidate_ns": 375236,
+                "prior_ns": 552519
+              },
+              {
+                "order": "012",
+                "stock_ns": 994794,
+                "candidate_ns": 373985,
+                "prior_ns": 657955
+              },
+              {
+                "order": "210",
+                "stock_ns": 1077918,
+                "candidate_ns": 402537,
+                "prior_ns": 570215
+              }
+            ],
+            "stock_ratio": 2.6688973365102107,
+            "stock_wins": 6,
+            "prior_ratio": 1.4790687320417895,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 5297754,
+                "candidate_ns": 1803893,
+                "prior_ns": 4338391
+              },
+              {
+                "order": "021",
+                "stock_ns": 4809261,
+                "candidate_ns": 1682053,
+                "prior_ns": 3328743
+              },
+              {
+                "order": "201",
+                "stock_ns": 4694298,
+                "candidate_ns": 5350121,
+                "prior_ns": 2668906
+              },
+              {
+                "order": "102",
+                "stock_ns": 6526294,
+                "candidate_ns": 5954154,
+                "prior_ns": 3549050
+              },
+              {
+                "order": "012",
+                "stock_ns": 4084173,
+                "candidate_ns": 1651318,
+                "prior_ns": 2233040
+              },
+              {
+                "order": "210",
+                "stock_ns": 3981852,
+                "candidate_ns": 1450951,
+                "prior_ns": 2242385
+              }
+            ],
+            "stock_ratio": 2.6087928395159334,
+            "stock_wins": 5,
+            "prior_ratio": 1.4488680994752126,
+            "prior_wins": 4
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 11132401,
+                "candidate_ns": 4973072,
+                "prior_ns": 4675921
+              },
+              {
+                "order": "210",
+                "stock_ns": 8569012,
+                "candidate_ns": 3511425,
+                "prior_ns": 4997218
+              },
+              {
+                "order": "120",
+                "stock_ns": 17186556,
+                "candidate_ns": 3303397,
+                "prior_ns": 9119848
+              },
+              {
+                "order": "021",
+                "stock_ns": 8323967,
+                "candidate_ns": 3317187,
+                "prior_ns": 4437528
+              },
+              {
+                "order": "201",
+                "stock_ns": 26333064,
+                "candidate_ns": 4211392,
+                "prior_ns": 4529063
+              },
+              {
+                "order": "102",
+                "stock_ns": 8038896,
+                "candidate_ns": 3037032,
+                "prior_ns": 4483176
+              }
+            ],
+            "stock_ratio": 2.5781515339317673,
+            "stock_wins": 6,
+            "prior_ratio": 1.3804346677157442,
+            "prior_wins": 5
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 8,
+            "batch": 3,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 865532,
+                "candidate_ns": 490988,
+                "prior_ns": 778073
+              },
+              {
+                "order": "102",
+                "stock_ns": 736642,
+                "candidate_ns": 438580,
+                "prior_ns": 664826
+              },
+              {
+                "order": "012",
+                "stock_ns": 740588,
+                "candidate_ns": 406843,
+                "prior_ns": 611726
+              },
+              {
+                "order": "210",
+                "stock_ns": 808579,
+                "candidate_ns": 378721,
+                "prior_ns": 611967
+              },
+              {
+                "order": "120",
+                "stock_ns": 798183,
+                "candidate_ns": 443337,
+                "prior_ns": 587882
+              },
+              {
+                "order": "021",
+                "stock_ns": 751554,
+                "candidate_ns": 427444,
+                "prior_ns": 587871
+              }
+            ],
+            "stock_ratio": 1.7816176362001657,
+            "stock_wins": 6,
+            "prior_ratio": 1.5097262855814093,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 16,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 487102,
+                "candidate_ns": 203161,
+                "prior_ns": 391350
+              },
+              {
+                "order": "021",
+                "stock_ns": 473683,
+                "candidate_ns": 203882,
+                "prior_ns": 409097
+              },
+              {
+                "order": "201",
+                "stock_ns": 485761,
+                "candidate_ns": 202730,
+                "prior_ns": 390549
+              },
+              {
+                "order": "102",
+                "stock_ns": 502305,
+                "candidate_ns": 201649,
+                "prior_ns": 394354
+              },
+              {
+                "order": "012",
+                "stock_ns": 487573,
+                "candidate_ns": 202280,
+                "prior_ns": 390329
+              },
+              {
+                "order": "210",
+                "stock_ns": 474663,
+                "candidate_ns": 202621,
+                "prior_ns": 405030
+              }
+            ],
+            "stock_ratio": 2.3968569714402097,
+            "stock_wins": 6,
+            "prior_ratio": 1.942646362560444,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 32,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 974304,
+                "candidate_ns": 496286,
+                "prior_ns": 794538
+              },
+              {
+                "order": "102",
+                "stock_ns": 977930,
+                "candidate_ns": 388916,
+                "prior_ns": 801999
+              },
+              {
+                "order": "012",
+                "stock_ns": 984819,
+                "candidate_ns": 370889,
+                "prior_ns": 832815
+              },
+              {
+                "order": "210",
+                "stock_ns": 974104,
+                "candidate_ns": 367604,
+                "prior_ns": 813025
+              },
+              {
+                "order": "120",
+                "stock_ns": 1193379,
+                "candidate_ns": 399942,
+                "prior_ns": 827978
+              },
+              {
+                "order": "021",
+                "stock_ns": 957859,
+                "candidate_ns": 369478,
+                "prior_ns": 793566
+              }
+            ],
+            "stock_ratio": 2.621169409868692,
+            "stock_wins": 6,
+            "prior_ratio": 2.1090241511907974,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 3856436,
+                "candidate_ns": 1519322,
+                "prior_ns": 3219132
+              },
+              {
+                "order": "102",
+                "stock_ns": 3931488,
+                "candidate_ns": 2077790,
+                "prior_ns": 3181696
+              },
+              {
+                "order": "012",
+                "stock_ns": 3864929,
+                "candidate_ns": 1554554,
+                "prior_ns": 3248455
+              },
+              {
+                "order": "210",
+                "stock_ns": 3834714,
+                "candidate_ns": 1534885,
+                "prior_ns": 3190660
+              },
+              {
+                "order": "120",
+                "stock_ns": 3878619,
+                "candidate_ns": 1737265,
+                "prior_ns": 3202016
+              },
+              {
+                "order": "021",
+                "stock_ns": 3851830,
+                "candidate_ns": 1635595,
+                "prior_ns": 3294955
+              }
+            ],
+            "stock_ratio": 2.420600139318112,
+            "stock_wins": 6,
+            "prior_ratio": 2.046645740797671,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 8331230,
+                "candidate_ns": 3049851,
+                "prior_ns": 6359507
+              },
+              {
+                "order": "021",
+                "stock_ns": 7794494,
+                "candidate_ns": 3129079,
+                "prior_ns": 6457472
+              },
+              {
+                "order": "201",
+                "stock_ns": 7726103,
+                "candidate_ns": 3189899,
+                "prior_ns": 6883945
+              },
+              {
+                "order": "102",
+                "stock_ns": 7802015,
+                "candidate_ns": 3133585,
+                "prior_ns": 6446085
+              },
+              {
+                "order": "012",
+                "stock_ns": 7799311,
+                "candidate_ns": 3181475,
+                "prior_ns": 6438604
+              },
+              {
+                "order": "210",
+                "stock_ns": 7693824,
+                "candidate_ns": 3070661,
+                "prior_ns": 6393627
+              }
+            ],
+            "stock_ratio": 2.4903957265914527,
+            "stock_wins": 6,
+            "prior_ratio": 2.0729318425184298,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 8,
+            "batch": 9,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 842739,
+                "candidate_ns": 451629,
+                "prior_ns": 479400
+              },
+              {
+                "order": "021",
+                "stock_ns": 841257,
+                "candidate_ns": 464508,
+                "prior_ns": 494302
+              },
+              {
+                "order": "201",
+                "stock_ns": 839985,
+                "candidate_ns": 450859,
+                "prior_ns": 461094
+              },
+              {
+                "order": "102",
+                "stock_ns": 841688,
+                "candidate_ns": 466852,
+                "prior_ns": 498078
+              },
+              {
+                "order": "012",
+                "stock_ns": 1059881,
+                "candidate_ns": 489145,
+                "prior_ns": 461313
+              },
+              {
+                "order": "210",
+                "stock_ns": 869809,
+                "candidate_ns": 516947,
+                "prior_ns": 625507
+              }
+            ],
+            "stock_ratio": 1.837073997616458,
+            "stock_wins": 6,
+            "prior_ratio": 1.0628158602221012,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 16,
+            "batch": 4,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 752386,
+                "candidate_ns": 303100,
+                "prior_ns": 425130
+              },
+              {
+                "order": "210",
+                "stock_ns": 786195,
+                "candidate_ns": 302929,
+                "prior_ns": 409467
+              },
+              {
+                "order": "120",
+                "stock_ns": 747708,
+                "candidate_ns": 310000,
+                "prior_ns": 427764
+              },
+              {
+                "order": "021",
+                "stock_ns": 735370,
+                "candidate_ns": 302178,
+                "prior_ns": 425801
+              },
+              {
+                "order": "201",
+                "stock_ns": 750432,
+                "candidate_ns": 318472,
+                "prior_ns": 424809
+              },
+              {
+                "order": "102",
+                "stock_ns": 747028,
+                "candidate_ns": 302579,
+                "prior_ns": 410558
+              }
+            ],
+            "stock_ratio": 2.4512174668835938,
+            "stock_wins": 6,
+            "prior_ratio": 1.3683730229023632,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 32,
+            "batch": 2,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 777803,
+                "candidate_ns": 285583,
+                "prior_ns": 513742
+              },
+              {
+                "order": "021",
+                "stock_ns": 751674,
+                "candidate_ns": 286545,
+                "prior_ns": 408836
+              },
+              {
+                "order": "201",
+                "stock_ns": 734429,
+                "candidate_ns": 301537,
+                "prior_ns": 427414
+              },
+              {
+                "order": "102",
+                "stock_ns": 746937,
+                "candidate_ns": 306654,
+                "prior_ns": 408145
+              },
+              {
+                "order": "012",
+                "stock_ns": 751865,
+                "candidate_ns": 285954,
+                "prior_ns": 424890
+              },
+              {
+                "order": "210",
+                "stock_ns": 906814,
+                "candidate_ns": 304241,
+                "prior_ns": 407313
+              }
+            ],
+            "stock_ratio": 2.6262767261792455,
+            "stock_wins": 6,
+            "prior_ratio": 1.4221144510273185,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 1587433,
+                "candidate_ns": 560210,
+                "prior_ns": 832023
+              },
+              {
+                "order": "021",
+                "stock_ns": 1552942,
+                "candidate_ns": 543876,
+                "prior_ns": 833296
+              },
+              {
+                "order": "201",
+                "stock_ns": 1517970,
+                "candidate_ns": 543816,
+                "prior_ns": 828829
+              },
+              {
+                "order": "102",
+                "stock_ns": 1491661,
+                "candidate_ns": 561743,
+                "prior_ns": 849209
+              },
+              {
+                "order": "012",
+                "stock_ns": 1514665,
+                "candidate_ns": 542795,
+                "prior_ns": 829850
+              },
+              {
+                "order": "210",
+                "stock_ns": 1504460,
+                "candidate_ns": 541052,
+                "prior_ns": 844702
+              }
+            ],
+            "stock_ratio": 2.7909109810434334,
+            "stock_wins": 6,
+            "prior_ratio": 1.5264721448363454,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 3004714,
+                "candidate_ns": 1197635,
+                "prior_ns": 3857748
+              },
+              {
+                "order": "210",
+                "stock_ns": 3025154,
+                "candidate_ns": 1148362,
+                "prior_ns": 1735222
+              },
+              {
+                "order": "120",
+                "stock_ns": 3491245,
+                "candidate_ns": 1320297,
+                "prior_ns": 1804615
+              },
+              {
+                "order": "021",
+                "stock_ns": 3283397,
+                "candidate_ns": 1196123,
+                "prior_ns": 1769393
+              },
+              {
+                "order": "201",
+                "stock_ns": 3087887,
+                "candidate_ns": 1124487,
+                "prior_ns": 1670386
+              },
+              {
+                "order": "102",
+                "stock_ns": 3103150,
+                "candidate_ns": 1192016,
+                "prior_ns": 1842681
+              }
+            ],
+            "stock_ratio": 2.639304247961428,
+            "stock_wins": 6,
+            "prior_ratio": 1.4982529355488754,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 8,
+            "batch": 28,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 960554,
+                "candidate_ns": 810952,
+                "prior_ns": 496826
+              },
+              {
+                "order": "021",
+                "stock_ns": 938762,
+                "candidate_ns": 486411,
+                "prior_ns": 513851
+              },
+              {
+                "order": "201",
+                "stock_ns": 895698,
+                "candidate_ns": 485760,
+                "prior_ns": 510406
+              },
+              {
+                "order": "102",
+                "stock_ns": 990468,
+                "candidate_ns": 500361,
+                "prior_ns": 668080
+              },
+              {
+                "order": "012",
+                "stock_ns": 913675,
+                "candidate_ns": 502625,
+                "prior_ns": 580110
+              },
+              {
+                "order": "210",
+                "stock_ns": 893464,
+                "candidate_ns": 486080,
+                "prior_ns": 595623
+              }
+            ],
+            "stock_ratio": 1.841005648641581,
+            "stock_wins": 6,
+            "prior_ratio": 1.1052869272227068,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 16,
+            "batch": 14,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 885162,
+                "candidate_ns": 373724,
+                "prior_ns": 557806
+              },
+              {
+                "order": "210",
+                "stock_ns": 964750,
+                "candidate_ns": 377981,
+                "prior_ns": 522605
+              },
+              {
+                "order": "120",
+                "stock_ns": 1088633,
+                "candidate_ns": 406072,
+                "prior_ns": 556665
+              },
+              {
+                "order": "021",
+                "stock_ns": 894035,
+                "candidate_ns": 372572,
+                "prior_ns": 573380
+              },
+              {
+                "order": "201",
+                "stock_ns": 888186,
+                "candidate_ns": 371821,
+                "prior_ns": 528703
+              },
+              {
+                "order": "102",
+                "stock_ns": 1057808,
+                "candidate_ns": 387334,
+                "prior_ns": 495364
+              }
+            ],
+            "stock_ratio": 2.476003554966664,
+            "stock_wins": 6,
+            "prior_ratio": 1.4022756191463235,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 32,
+            "batch": 7,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 948065,
+                "candidate_ns": 352392,
+                "prior_ns": 497527
+              },
+              {
+                "order": "021",
+                "stock_ns": 1024859,
+                "candidate_ns": 357610,
+                "prior_ns": 520672
+              },
+              {
+                "order": "201",
+                "stock_ns": 891932,
+                "candidate_ns": 353985,
+                "prior_ns": 509585
+              },
+              {
+                "order": "102",
+                "stock_ns": 1077918,
+                "candidate_ns": 444319,
+                "prior_ns": 493932
+              },
+              {
+                "order": "012",
+                "stock_ns": 894445,
+                "candidate_ns": 441695,
+                "prior_ns": 494393
+              },
+              {
+                "order": "210",
+                "stock_ns": 893625,
+                "candidate_ns": 371591,
+                "prior_ns": 509796
+              }
+            ],
+            "stock_ratio": 2.4728444629705475,
+            "stock_wins": 6,
+            "prior_ratio": 1.3918922100428612,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 498209,
+                "candidate_ns": 209380,
+                "prior_ns": 281737
+              },
+              {
+                "order": "021",
+                "stock_ns": 536585,
+                "candidate_ns": 192205,
+                "prior_ns": 282760
+              },
+              {
+                "order": "201",
+                "stock_ns": 498358,
+                "candidate_ns": 191333,
+                "prior_ns": 300225
+              },
+              {
+                "order": "102",
+                "stock_ns": 498169,
+                "candidate_ns": 207658,
+                "prior_ns": 280816
+              },
+              {
+                "order": "012",
+                "stock_ns": 588983,
+                "candidate_ns": 192045,
+                "prior_ns": 356228
+              },
+              {
+                "order": "210",
+                "stock_ns": 533120,
+                "candidate_ns": 191864,
+                "prior_ns": 326453
+              }
+            ],
+            "stock_ratio": 2.6916489703447937,
+            "stock_wins": 6,
+            "prior_ratio": 1.5201302650973032,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 1066080,
+                "candidate_ns": 423788,
+                "prior_ns": 570996
+              },
+              {
+                "order": "210",
+                "stock_ns": 1010918,
+                "candidate_ns": 383949,
+                "prior_ns": 580941
+              },
+              {
+                "order": "120",
+                "stock_ns": 1010148,
+                "candidate_ns": 422386,
+                "prior_ns": 564326
+              },
+              {
+                "order": "021",
+                "stock_ns": 1197636,
+                "candidate_ns": 402687,
+                "prior_ns": 565038
+              },
+              {
+                "order": "201",
+                "stock_ns": 1013211,
+                "candidate_ns": 404290,
+                "prior_ns": 585137
+              },
+              {
+                "order": "102",
+                "stock_ns": 1015135,
+                "candidate_ns": 382677,
+                "prior_ns": 583435
+              }
+            ],
+            "stock_ratio": 2.574273034088838,
+            "stock_wins": 6,
+            "prior_ratio": 1.4252446019502765,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 8,
+            "batch": 86,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 992411,
+                "candidate_ns": 557837,
+                "prior_ns": 589093
+              },
+              {
+                "order": "102",
+                "stock_ns": 958360,
+                "candidate_ns": 570175,
+                "prior_ns": 598537
+              },
+              {
+                "order": "012",
+                "stock_ns": 999522,
+                "candidate_ns": 570436,
+                "prior_ns": 570225
+              },
+              {
+                "order": "210",
+                "stock_ns": 1259727,
+                "candidate_ns": 570555,
+                "prior_ns": 588732
+              },
+              {
+                "order": "120",
+                "stock_ns": 1073942,
+                "candidate_ns": 558758,
+                "prior_ns": 586659
+              },
+              {
+                "order": "021",
+                "stock_ns": 1037909,
+                "candidate_ns": 558127,
+                "prior_ns": 586870
+              }
+            ],
+            "stock_ratio": 1.8193313706965264,
+            "stock_wins": 6,
+            "prior_ratio": 1.049838291778007,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 16,
+            "batch": 43,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 1047603,
+                "candidate_ns": 559359,
+                "prior_ns": 593139
+              },
+              {
+                "order": "021",
+                "stock_ns": 997779,
+                "candidate_ns": 472761,
+                "prior_ns": 630024
+              },
+              {
+                "order": "201",
+                "stock_ns": 1065710,
+                "candidate_ns": 487653,
+                "prior_ns": 562123
+              },
+              {
+                "order": "102",
+                "stock_ns": 996877,
+                "candidate_ns": 499411,
+                "prior_ns": 585227
+              },
+              {
+                "order": "012",
+                "stock_ns": 963478,
+                "candidate_ns": 498399,
+                "prior_ns": 754618
+              },
+              {
+                "order": "210",
+                "stock_ns": 1012511,
+                "candidate_ns": 441485,
+                "prior_ns": 660268
+              }
+            ],
+            "stock_ratio": 2.05332058985991,
+            "stock_wins": 6,
+            "prior_ratio": 1.2522412092809465,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 32,
+            "batch": 21,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 958821,
+                "candidate_ns": 422737,
+                "prior_ns": 546370
+              },
+              {
+                "order": "102",
+                "stock_ns": 934305,
+                "candidate_ns": 406863,
+                "prior_ns": 558487
+              },
+              {
+                "order": "012",
+                "stock_ns": 919393,
+                "candidate_ns": 464578,
+                "prior_ns": 545378
+              },
+              {
+                "order": "210",
+                "stock_ns": 930109,
+                "candidate_ns": 440463,
+                "prior_ns": 637986
+              },
+              {
+                "order": "120",
+                "stock_ns": 954735,
+                "candidate_ns": 461815,
+                "prior_ns": 572378
+              },
+              {
+                "order": "021",
+                "stock_ns": 1049836,
+                "candidate_ns": 425160,
+                "prior_ns": 545628
+              }
+            ],
+            "stock_ratio": 2.189894282453676,
+            "stock_wins": 6,
+            "prior_ratio": 1.2879029386345975,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 128,
+            "batch": 5,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 1035075,
+                "candidate_ns": 370009,
+                "prior_ns": 573079
+              },
+              {
+                "order": "102",
+                "stock_ns": 896609,
+                "candidate_ns": 385922,
+                "prior_ns": 516786
+              },
+              {
+                "order": "012",
+                "stock_ns": 990518,
+                "candidate_ns": 387764,
+                "prior_ns": 517997
+              },
+              {
+                "order": "210",
+                "stock_ns": 898772,
+                "candidate_ns": 369467,
+                "prior_ns": 531027
+              },
+              {
+                "order": "120",
+                "stock_ns": 983538,
+                "candidate_ns": 369688,
+                "prior_ns": 557417
+              },
+              {
+                "order": "021",
+                "stock_ns": 1101863,
+                "candidate_ns": 412952,
+                "prior_ns": 516356
+              }
+            ],
+            "stock_ratio": 2.607444696382596,
+            "stock_wins": 6,
+            "prior_ratio": 1.3881864972792557,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 256,
+            "batch": 2,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 718104,
+                "candidate_ns": 316860,
+                "prior_ns": 414995
+              },
+              {
+                "order": "021",
+                "stock_ns": 718826,
+                "candidate_ns": 296760,
+                "prior_ns": 412942
+              },
+              {
+                "order": "201",
+                "stock_ns": 722962,
+                "candidate_ns": 296269,
+                "prior_ns": 453362
+              },
+              {
+                "order": "102",
+                "stock_ns": 720528,
+                "candidate_ns": 296580,
+                "prior_ns": 499330
+              },
+              {
+                "order": "012",
+                "stock_ns": 731204,
+                "candidate_ns": 545419,
+                "prior_ns": 435636
+              },
+              {
+                "order": "210",
+                "stock_ns": 735400,
+                "candidate_ns": 364090,
+                "prior_ns": 428635
+              }
+            ],
+            "stock_ratio": 2.344280065903451,
+            "stock_wins": 6,
+            "prior_ratio": 1.350606231705627,
+            "prior_wins": 5
+          }
+        ]
+      },
+      {
+        "checked_bytes": true,
+        "checked_workers": true,
+        "diagnostic": "narrow=1 vnni=1 vl=1 wide=0 evex=1 vex=0",
+        "trace": [
+          "llmcpu VNNI encoding AVX-512VL",
+          "llmcpu Q5_0_raw AVX-VNNI",
+          "benchmark taskset=0 nth=1",
+          "llmcpu 32_value_rows AVX-VNNI",
+          "llmcpu activation_offsets AVX-VNNI",
+          "llmcpu 32_value_groups AVX-VNNI",
+          "llmcpu Q5_0 raw prompt AVX-VNNI",
+          "llmcpu Q5_0 3x8 mapped prompt AVX-512VL"
+        ],
+        "entries": [
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 8,
+            "batch": 3,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 750322,
+                "candidate_ns": 396368,
+                "prior_ns": 428395
+              },
+              {
+                "order": "021",
+                "stock_ns": 731945,
+                "candidate_ns": 396678,
+                "prior_ns": 444649
+              },
+              {
+                "order": "201",
+                "stock_ns": 737263,
+                "candidate_ns": 413723,
+                "prior_ns": 428926
+              },
+              {
+                "order": "102",
+                "stock_ns": 747468,
+                "candidate_ns": 395476,
+                "prior_ns": 407514
+              },
+              {
+                "order": "012",
+                "stock_ns": 774257,
+                "candidate_ns": 413913,
+                "prior_ns": 407865
+              },
+              {
+                "order": "210",
+                "stock_ns": 750022,
+                "candidate_ns": 416047,
+                "prior_ns": 407154
+              }
+            ],
+            "stock_ratio": 1.8578829296100823,
+            "stock_wins": 6,
+            "prior_ratio": 1.0335930384888328,
+            "prior_wins": 4
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 16,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 526280,
+                "candidate_ns": 199296,
+                "prior_ns": 272054
+              },
+              {
+                "order": "210",
+                "stock_ns": 495584,
+                "candidate_ns": 199716,
+                "prior_ns": 291161
+              },
+              {
+                "order": "120",
+                "stock_ns": 486781,
+                "candidate_ns": 245394,
+                "prior_ns": 276330
+              },
+              {
+                "order": "021",
+                "stock_ns": 531888,
+                "candidate_ns": 306193,
+                "prior_ns": 272434
+              },
+              {
+                "order": "201",
+                "stock_ns": 487943,
+                "candidate_ns": 230072,
+                "prior_ns": 350700
+              },
+              {
+                "order": "102",
+                "stock_ns": 610145,
+                "candidate_ns": 199305,
+                "prior_ns": 302118
+              }
+            ],
+            "stock_ratio": 2.3011355215734275,
+            "stock_wins": 6,
+            "prior_ratio": 1.4114751234927971,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 32,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 990158,
+                "candidate_ns": 376208,
+                "prior_ns": 558358
+              },
+              {
+                "order": "021",
+                "stock_ns": 1015355,
+                "candidate_ns": 417849,
+                "prior_ns": 616214
+              },
+              {
+                "order": "201",
+                "stock_ns": 988124,
+                "candidate_ns": 471068,
+                "prior_ns": 540150
+              },
+              {
+                "order": "102",
+                "stock_ns": 1133150,
+                "candidate_ns": 396287,
+                "prior_ns": 619969
+              },
+              {
+                "order": "012",
+                "stock_ns": 1020683,
+                "candidate_ns": 437318,
+                "prior_ns": 591937
+              },
+              {
+                "order": "210",
+                "stock_ns": 993363,
+                "candidate_ns": 377430,
+                "prior_ns": 560201
+              }
+            ],
+            "stock_ratio": 2.5309349785804813,
+            "stock_wins": 6,
+            "prior_ratio": 1.4794512789335164,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 3978427,
+                "candidate_ns": 1458442,
+                "prior_ns": 2204759
+              },
+              {
+                "order": "021",
+                "stock_ns": 4243440,
+                "candidate_ns": 1708062,
+                "prior_ns": 2420508
+              },
+              {
+                "order": "201",
+                "stock_ns": 4087559,
+                "candidate_ns": 1435989,
+                "prior_ns": 2581998
+              },
+              {
+                "order": "102",
+                "stock_ns": 4022923,
+                "candidate_ns": 1866547,
+                "prior_ns": 2532795
+              },
+              {
+                "order": "012",
+                "stock_ns": 4317710,
+                "candidate_ns": 1765017,
+                "prior_ns": 2778248
+              },
+              {
+                "order": "210",
+                "stock_ns": 4056814,
+                "candidate_ns": 1513053,
+                "prior_ns": 2321982
+              }
+            ],
+            "stock_ratio": 2.5827851187932613,
+            "stock_wins": 6,
+            "prior_ratio": 1.5231778581093844,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 1536,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 8642291,
+                "candidate_ns": 3015260,
+                "prior_ns": 5041043
+              },
+              {
+                "order": "210",
+                "stock_ns": 8436185,
+                "candidate_ns": 3568650,
+                "prior_ns": 5594773
+              },
+              {
+                "order": "120",
+                "stock_ns": 8031495,
+                "candidate_ns": 2989812,
+                "prior_ns": 4474903
+              },
+              {
+                "order": "021",
+                "stock_ns": 8343598,
+                "candidate_ns": 2927720,
+                "prior_ns": 4667729
+              },
+              {
+                "order": "201",
+                "stock_ns": 10536408,
+                "candidate_ns": 3012586,
+                "prior_ns": 4918721
+              },
+              {
+                "order": "102",
+                "stock_ns": 7936605,
+                "candidate_ns": 2928030,
+                "prior_ns": 4419861
+              }
+            ],
+            "stock_ratio": 2.7802116879305685,
+            "stock_wins": 6,
+            "prior_ratio": 1.58103917861547,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 8,
+            "batch": 3,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 723833,
+                "candidate_ns": 393103,
+                "prior_ns": 590195
+              },
+              {
+                "order": "102",
+                "stock_ns": 738194,
+                "candidate_ns": 430608,
+                "prior_ns": 590405
+              },
+              {
+                "order": "012",
+                "stock_ns": 730332,
+                "candidate_ns": 378171,
+                "prior_ns": 609734
+              },
+              {
+                "order": "210",
+                "stock_ns": 736622,
+                "candidate_ns": 419862,
+                "prior_ns": 605317
+              },
+              {
+                "order": "120",
+                "stock_ns": 722992,
+                "candidate_ns": 379062,
+                "prior_ns": 610966
+              },
+              {
+                "order": "021",
+                "stock_ns": 706107,
+                "candidate_ns": 379523,
+                "prior_ns": 649252
+              }
+            ],
+            "stock_ratio": 1.8509217044044008,
+            "stock_wins": 6,
+            "prior_ratio": 1.5565793909951644,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 16,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 471970,
+                "candidate_ns": 231814,
+                "prior_ns": 393643
+              },
+              {
+                "order": "021",
+                "stock_ns": 541223,
+                "candidate_ns": 251422,
+                "prior_ns": 395567
+              },
+              {
+                "order": "201",
+                "stock_ns": 488634,
+                "candidate_ns": 202881,
+                "prior_ns": 396157
+              },
+              {
+                "order": "102",
+                "stock_ns": 471900,
+                "candidate_ns": 202691,
+                "prior_ns": 409156
+              },
+              {
+                "order": "012",
+                "stock_ns": 472881,
+                "candidate_ns": 220226,
+                "prior_ns": 432681
+              },
+              {
+                "order": "210",
+                "stock_ns": 473291,
+                "candidate_ns": 234708,
+                "prior_ns": 394464
+              }
+            ],
+            "stock_ratio": 2.149950507918378,
+            "stock_wins": 6,
+            "prior_ratio": 1.8253777258794643,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 32,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 957760,
+                "candidate_ns": 369157,
+                "prior_ns": 818503
+              },
+              {
+                "order": "102",
+                "stock_ns": 960975,
+                "candidate_ns": 386413,
+                "prior_ns": 830471
+              },
+              {
+                "order": "012",
+                "stock_ns": 978330,
+                "candidate_ns": 391140,
+                "prior_ns": 804953
+              },
+              {
+                "order": "210",
+                "stock_ns": 986872,
+                "candidate_ns": 429907,
+                "prior_ns": 787678
+              },
+              {
+                "order": "120",
+                "stock_ns": 981766,
+                "candidate_ns": 369548,
+                "prior_ns": 811253
+              },
+              {
+                "order": "021",
+                "stock_ns": 1129544,
+                "candidate_ns": 367925,
+                "prior_ns": 812224
+              }
+            ],
+            "stock_ratio": 2.5478394326211697,
+            "stock_wins": 6,
+            "prior_ratio": 2.1722186066309863,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 4071365,
+                "candidate_ns": 1804465,
+                "prior_ns": 3281033
+              },
+              {
+                "order": "102",
+                "stock_ns": 3830618,
+                "candidate_ns": 1525792,
+                "prior_ns": 3226273
+              },
+              {
+                "order": "012",
+                "stock_ns": 3837608,
+                "candidate_ns": 1527584,
+                "prior_ns": 3217880
+              },
+              {
+                "order": "210",
+                "stock_ns": 3859561,
+                "candidate_ns": 1669865,
+                "prior_ns": 3213614
+              },
+              {
+                "order": "120",
+                "stock_ns": 3809958,
+                "candidate_ns": 1544921,
+                "prior_ns": 3218992
+              },
+              {
+                "order": "021",
+                "stock_ns": 3933841,
+                "candidate_ns": 1534595,
+                "prior_ns": 3311819
+              }
+            ],
+            "stock_ratio": 2.488347567172366,
+            "stock_wins": 6,
+            "prior_ratio": 2.0950562088071956,
+            "prior_wins": 6
+          },
+          {
+            "k": 1536,
+            "m": 576,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 8335176,
+                "candidate_ns": 3250308,
+                "prior_ns": 6652701
+              },
+              {
+                "order": "021",
+                "stock_ns": 8700597,
+                "candidate_ns": 3252791,
+                "prior_ns": 8859463
+              },
+              {
+                "order": "201",
+                "stock_ns": 8167136,
+                "candidate_ns": 3252902,
+                "prior_ns": 6796755
+              },
+              {
+                "order": "102",
+                "stock_ns": 8196039,
+                "candidate_ns": 3262546,
+                "prior_ns": 8440702
+              },
+              {
+                "order": "012",
+                "stock_ns": 9005429,
+                "candidate_ns": 3157130,
+                "prior_ns": 7862295
+              },
+              {
+                "order": "210",
+                "stock_ns": 8021721,
+                "candidate_ns": 3190590,
+                "prior_ns": 6899247
+              }
+            ],
+            "stock_ratio": 2.5393037929805637,
+            "stock_wins": 6,
+            "prior_ratio": 2.326351620850726,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 8,
+            "batch": 9,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 840465,
+                "candidate_ns": 484859,
+                "prior_ns": 485208
+              },
+              {
+                "order": "021",
+                "stock_ns": 840416,
+                "candidate_ns": 527342,
+                "prior_ns": 459731
+              },
+              {
+                "order": "201",
+                "stock_ns": 892673,
+                "candidate_ns": 485370,
+                "prior_ns": 460242
+              },
+              {
+                "order": "102",
+                "stock_ns": 838273,
+                "candidate_ns": 449807,
+                "prior_ns": 616073
+              },
+              {
+                "order": "012",
+                "stock_ns": 825413,
+                "candidate_ns": 522074,
+                "prior_ns": 460483
+              },
+              {
+                "order": "210",
+                "stock_ns": 826936,
+                "candidate_ns": 585187,
+                "prior_ns": 506811
+              }
+            ],
+            "stock_ratio": 1.6635522528683557,
+            "stock_wins": 6,
+            "prior_ratio": 0.9151277443832455,
+            "prior_wins": 2
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 16,
+            "batch": 4,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 863620,
+                "candidate_ns": 303029,
+                "prior_ns": 442997
+              },
+              {
+                "order": "210",
+                "stock_ns": 732816,
+                "candidate_ns": 320815,
+                "prior_ns": 411881
+              },
+              {
+                "order": "120",
+                "stock_ns": 781308,
+                "candidate_ns": 320746,
+                "prior_ns": 491108
+              },
+              {
+                "order": "021",
+                "stock_ns": 750633,
+                "candidate_ns": 302789,
+                "prior_ns": 409778
+              },
+              {
+                "order": "201",
+                "stock_ns": 809450,
+                "candidate_ns": 304902,
+                "prior_ns": 424770
+              },
+              {
+                "order": "102",
+                "stock_ns": 783972,
+                "candidate_ns": 302218,
+                "prior_ns": 409116
+              }
+            ],
+            "stock_ratio": 2.536562109205355,
+            "stock_wins": 6,
+            "prior_ratio": 1.3734238572146262,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 32,
+            "batch": 2,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 754768,
+                "candidate_ns": 285723,
+                "prior_ns": 408054
+              },
+              {
+                "order": "021",
+                "stock_ns": 806796,
+                "candidate_ns": 432542,
+                "prior_ns": 468835
+              },
+              {
+                "order": "201",
+                "stock_ns": 762851,
+                "candidate_ns": 364070,
+                "prior_ns": 969287
+              },
+              {
+                "order": "102",
+                "stock_ns": 846995,
+                "candidate_ns": 286625,
+                "prior_ns": 437779
+              },
+              {
+                "order": "012",
+                "stock_ns": 832484,
+                "candidate_ns": 286325,
+                "prior_ns": 408496
+              },
+              {
+                "order": "210",
+                "stock_ns": 798113,
+                "candidate_ns": 286775,
+                "prior_ns": 422006
+              }
+            ],
+            "stock_ratio": 2.7123354040927277,
+            "stock_wins": 6,
+            "prior_ratio": 1.4498516415387068,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 1486633,
+                "candidate_ns": 614861,
+                "prior_ns": 843631
+              },
+              {
+                "order": "021",
+                "stock_ns": 1534725,
+                "candidate_ns": 562163,
+                "prior_ns": 980924
+              },
+              {
+                "order": "201",
+                "stock_ns": 1667272,
+                "candidate_ns": 582003,
+                "prior_ns": 814658
+              },
+              {
+                "order": "102",
+                "stock_ns": 1500845,
+                "candidate_ns": 550146,
+                "prior_ns": 832745
+              },
+              {
+                "order": "012",
+                "stock_ns": 1533443,
+                "candidate_ns": 561402,
+                "prior_ns": 959743
+              },
+              {
+                "order": "210",
+                "stock_ns": 1577669,
+                "candidate_ns": 575924,
+                "prior_ns": 842920
+              }
+            ],
+            "stock_ratio": 2.7307441395937895,
+            "stock_wins": 6,
+            "prior_ratio": 1.4886379480343328,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 576,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 2987388,
+                "candidate_ns": 1125218,
+                "prior_ns": 2620635
+              },
+              {
+                "order": "210",
+                "stock_ns": 3504745,
+                "candidate_ns": 1104297,
+                "prior_ns": 1711868
+              },
+              {
+                "order": "120",
+                "stock_ns": 3206343,
+                "candidate_ns": 1190274,
+                "prior_ns": 1781651
+              },
+              {
+                "order": "021",
+                "stock_ns": 3143980,
+                "candidate_ns": 1105318,
+                "prior_ns": 1837664
+              },
+              {
+                "order": "201",
+                "stock_ns": 3037362,
+                "candidate_ns": 1136475,
+                "prior_ns": 1756393
+              },
+              {
+                "order": "102",
+                "stock_ns": 3009612,
+                "candidate_ns": 1116405,
+                "prior_ns": 1644337
+              }
+            ],
+            "stock_ratio": 2.6947961309332316,
+            "stock_wins": 6,
+            "prior_ratio": 1.5478312108460865,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 8,
+            "batch": 28,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 1738046,
+                "candidate_ns": 487883,
+                "prior_ns": 523736
+              },
+              {
+                "order": "021",
+                "stock_ns": 872724,
+                "candidate_ns": 488164,
+                "prior_ns": 519821
+              },
+              {
+                "order": "201",
+                "stock_ns": 904581,
+                "candidate_ns": 498589,
+                "prior_ns": 651426
+              },
+              {
+                "order": "102",
+                "stock_ns": 885513,
+                "candidate_ns": 485370,
+                "prior_ns": 496566
+              },
+              {
+                "order": "012",
+                "stock_ns": 972161,
+                "candidate_ns": 521924,
+                "prior_ns": 496867
+              },
+              {
+                "order": "210",
+                "stock_ns": 1037348,
+                "candidate_ns": 530987,
+                "prior_ns": 637926
+              }
+            ],
+            "stock_ratio": 1.8435283841495567,
+            "stock_wins": 6,
+            "prior_ratio": 1.0691679945813113,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 16,
+            "batch": 14,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 899533,
+                "candidate_ns": 373023,
+                "prior_ns": 509736
+              },
+              {
+                "order": "210",
+                "stock_ns": 986342,
+                "candidate_ns": 386914,
+                "prior_ns": 493802
+              },
+              {
+                "order": "120",
+                "stock_ns": 1126260,
+                "candidate_ns": 373744,
+                "prior_ns": 614091
+              },
+              {
+                "order": "021",
+                "stock_ns": 961756,
+                "candidate_ns": 440283,
+                "prior_ns": 680328
+              },
+              {
+                "order": "201",
+                "stock_ns": 1008154,
+                "candidate_ns": 372672,
+                "prior_ns": 617806
+              },
+              {
+                "order": "102",
+                "stock_ns": 1008695,
+                "candidate_ns": 371871,
+                "prior_ns": 684465
+              }
+            ],
+            "stock_ratio": 2.627229208016585,
+            "stock_wins": 6,
+            "prior_ratio": 1.594142685749435,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 32,
+            "batch": 7,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 882258,
+                "candidate_ns": 370339,
+                "prior_ns": 556004
+              },
+              {
+                "order": "021",
+                "stock_ns": 1040753,
+                "candidate_ns": 379382,
+                "prior_ns": 589915
+              },
+              {
+                "order": "201",
+                "stock_ns": 883740,
+                "candidate_ns": 351050,
+                "prior_ns": 494283
+              },
+              {
+                "order": "102",
+                "stock_ns": 887545,
+                "candidate_ns": 364440,
+                "prior_ns": 533711
+              },
+              {
+                "order": "012",
+                "stock_ns": 903890,
+                "candidate_ns": 350059,
+                "prior_ns": 513571
+              },
+              {
+                "order": "210",
+                "stock_ns": 920024,
+                "candidate_ns": 367124,
+                "prior_ns": 494533
+              }
+            ],
+            "stock_ratio": 2.511724915499382,
+            "stock_wins": 6,
+            "prior_ratio": 1.4657835887107176,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 128,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 499821,
+                "candidate_ns": 191373,
+                "prior_ns": 297100
+              },
+              {
+                "order": "021",
+                "stock_ns": 616964,
+                "candidate_ns": 192204,
+                "prior_ns": 282048
+              },
+              {
+                "order": "201",
+                "stock_ns": 537317,
+                "candidate_ns": 192135,
+                "prior_ns": 317701
+              },
+              {
+                "order": "102",
+                "stock_ns": 501935,
+                "candidate_ns": 366673,
+                "prior_ns": 328877
+              },
+              {
+                "order": "012",
+                "stock_ns": 499811,
+                "candidate_ns": 192085,
+                "prior_ns": 359543
+              },
+              {
+                "order": "210",
+                "stock_ns": 532159,
+                "candidate_ns": 191674,
+                "prior_ns": 284542
+              }
+            ],
+            "stock_ratio": 2.694069463745436,
+            "stock_wins": 6,
+            "prior_ratio": 1.5184878808465156,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 192,
+            "n": 256,
+            "batch": 1,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "012",
+                "stock_ns": 1178387,
+                "candidate_ns": 383859,
+                "prior_ns": 592088
+              },
+              {
+                "order": "210",
+                "stock_ns": 1013322,
+                "candidate_ns": 382127,
+                "prior_ns": 585378
+              },
+              {
+                "order": "120",
+                "stock_ns": 1040773,
+                "candidate_ns": 381936,
+                "prior_ns": 633339
+              },
+              {
+                "order": "021",
+                "stock_ns": 1011699,
+                "candidate_ns": 384891,
+                "prior_ns": 644515
+              },
+              {
+                "order": "201",
+                "stock_ns": 1152979,
+                "candidate_ns": 383498,
+                "prior_ns": 636964
+              },
+              {
+                "order": "102",
+                "stock_ns": 1121613,
+                "candidate_ns": 415466,
+                "prior_ns": 602743
+              }
+            ],
+            "stock_ratio": 2.7123218527473956,
+            "stock_wins": 6,
+            "prior_ratio": 1.6003477613756312,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 8,
+            "batch": 86,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 992922,
+                "candidate_ns": 558689,
+                "prior_ns": 913545
+              },
+              {
+                "order": "102",
+                "stock_ns": 1003688,
+                "candidate_ns": 666928,
+                "prior_ns": 582323
+              },
+              {
+                "order": "012",
+                "stock_ns": 1068063,
+                "candidate_ns": 612809,
+                "prior_ns": 923218
+              },
+              {
+                "order": "210",
+                "stock_ns": 974835,
+                "candidate_ns": 556535,
+                "prior_ns": 614871
+              },
+              {
+                "order": "120",
+                "stock_ns": 1241750,
+                "candidate_ns": 568883,
+                "prior_ns": 583004
+              },
+              {
+                "order": "021",
+                "stock_ns": 1106651,
+                "candidate_ns": 555633,
+                "prior_ns": 732526
+              }
+            ],
+            "stock_ratio": 1.7644252692472047,
+            "stock_wins": 6,
+            "prior_ratio": 1.2115915112654334,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 16,
+            "batch": 43,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 1037428,
+                "candidate_ns": 502475,
+                "prior_ns": 641050
+              },
+              {
+                "order": "021",
+                "stock_ns": 963949,
+                "candidate_ns": 526210,
+                "prior_ns": 567772
+              },
+              {
+                "order": "201",
+                "stock_ns": 1015745,
+                "candidate_ns": 469196,
+                "prior_ns": 566329
+              },
+              {
+                "order": "102",
+                "stock_ns": 961775,
+                "candidate_ns": 439962,
+                "prior_ns": 726787
+              },
+              {
+                "order": "012",
+                "stock_ns": 1195482,
+                "candidate_ns": 534322,
+                "prior_ns": 566079
+              },
+              {
+                "order": "210",
+                "stock_ns": 1160130,
+                "candidate_ns": 585267,
+                "prior_ns": 608071
+              }
+            ],
+            "stock_ratio": 2.1147494616755456,
+            "stock_wins": 6,
+            "prior_ratio": 1.1430018848333823,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 32,
+            "batch": 21,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 975356,
+                "candidate_ns": 423247,
+                "prior_ns": 573590
+              },
+              {
+                "order": "102",
+                "stock_ns": 1061965,
+                "candidate_ns": 515734,
+                "prior_ns": 715670
+              },
+              {
+                "order": "012",
+                "stock_ns": 979301,
+                "candidate_ns": 441304,
+                "prior_ns": 559800
+              },
+              {
+                "order": "210",
+                "stock_ns": 1025180,
+                "candidate_ns": 407314,
+                "prior_ns": 559139
+              },
+              {
+                "order": "120",
+                "stock_ns": 939402,
+                "candidate_ns": 412272,
+                "prior_ns": 545228
+              },
+              {
+                "order": "021",
+                "stock_ns": 940554,
+                "candidate_ns": 1074973,
+                "prior_ns": 1002806
+              }
+            ],
+            "stock_ratio": 2.2488525441024754,
+            "stock_wins": 5,
+            "prior_ratio": 1.3388546070170229,
+            "prior_wins": 5
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 128,
+            "batch": 5,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "201",
+                "stock_ns": 1007283,
+                "candidate_ns": 405741,
+                "prior_ns": 516325
+              },
+              {
+                "order": "102",
+                "stock_ns": 893915,
+                "candidate_ns": 369267,
+                "prior_ns": 530657
+              },
+              {
+                "order": "012",
+                "stock_ns": 891412,
+                "candidate_ns": 388926,
+                "prior_ns": 515314
+              },
+              {
+                "order": "210",
+                "stock_ns": 990087,
+                "candidate_ns": 368837,
+                "prior_ns": 529084
+              },
+              {
+                "order": "120",
+                "stock_ns": 992671,
+                "candidate_ns": 406563,
+                "prior_ns": 536395
+              },
+              {
+                "order": "021",
+                "stock_ns": 1132168,
+                "candidate_ns": 514693,
+                "prior_ns": 891962
+              }
+            ],
+            "stock_ratio": 2.431199463411346,
+            "stock_wins": 6,
+            "prior_ratio": 1.3797161671685159,
+            "prior_wins": 6
+          },
+          {
+            "k": 576,
+            "m": 64,
+            "n": 256,
+            "batch": 2,
+            "worker_cpus": [
+              0
+            ],
+            "pairs": [
+              {
+                "order": "120",
+                "stock_ns": 777743,
+                "candidate_ns": 300155,
+                "prior_ns": 414565
+              },
+              {
+                "order": "021",
+                "stock_ns": 756411,
+                "candidate_ns": 315138,
+                "prior_ns": 414364
+              },
+              {
+                "order": "201",
+                "stock_ns": 725165,
+                "candidate_ns": 297020,
+                "prior_ns": 413032
+              },
+              {
+                "order": "102",
+                "stock_ns": 749992,
+                "candidate_ns": 314937,
+                "prior_ns": 450327
+              },
+              {
+                "order": "012",
+                "stock_ns": 702392,
+                "candidate_ns": 316729,
+                "prior_ns": 413944
+              },
+              {
+                "order": "210",
+                "stock_ns": 739766,
+                "candidate_ns": 297511,
+                "prior_ns": 493662
+              }
+            ],
+            "stock_ratio": 2.4208609051858403,
+            "stock_wins": 6,
+            "prior_ratio": 1.385878110732726,
+            "prior_wins": 6
+          }
+        ]
+      }
+    ]
+  }
+}

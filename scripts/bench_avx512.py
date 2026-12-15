@@ -62,6 +62,8 @@ def parse_mask(text):
 # already has wide generation, so only change its prompt path at 512.
 BLOCK32 = {"Q4_0": "_no_q40", "Q5_0": "_no_q50"}
 Q40_NO_PROMPT = "_no_q40_prompt"
+Q50_NO_PROMPT = "_no_q50_prompt"
+Q50_VL = "llmcpu Q5_0 3x8 mapped prompt AVX-512VL"
 Q40_VL = "llmcpu Q4_0 3x8 mapped prompt AVX-512VL"
 
 
@@ -71,6 +73,9 @@ def environment(mode):
     if mode.endswith("_no_fold6"):
         env["LLMCPU_FOLD6"] = "0"
         mode = mode.removesuffix("_no_fold6")
+    if mode.endswith(Q50_NO_PROMPT):
+        env["LLMCPU_Q50_PROMPT_256"] = "0"
+        mode = mode.removesuffix(Q50_NO_PROMPT)
     if mode.endswith(Q40_NO_PROMPT):
         env["LLMCPU_Q40_PROMPT_256"] = "0"
         mode = mode.removesuffix(Q40_NO_PROMPT)
@@ -158,12 +163,12 @@ def block_products(block, mode, lines, disabled, prompt, checking, prompt_off, q
     if not wide:
         required = {f"llmcpu {block} raw GEMV {Q4_ISA[mode]}"}
         optional = set()
-        if block == "Q4_0" and not prompt_off and (checking or prompt >= 8):
-            regular = "llmcpu Q4_0 raw prompt " + ("AVX2-FMA" if mode == "avx2" else "AVX-VNNI")
+        if (block == "Q4_0" or mode == "avx2" or q40_vl) and not prompt_off and (checking or prompt >= 8):
+            regular = f"llmcpu {block} raw prompt " + ("AVX2-FMA" if mode == "avx2" else "AVX-VNNI")
             if mode == "vnni256" and q40_vl and (checking or prompt >= 16):
                 # The checker also runs eight columns. Long timed prompts may
                 # use only the VL tile, or fall back to regular strips for tails.
-                required.add(Q40_VL)
+                required.add(Q40_VL if block == "Q4_0" else Q50_VL)
                 (required if checking else optional).add(regular)
             else:
                 required.add(regular)
@@ -185,7 +190,8 @@ def block_products(block, mode, lines, disabled, prompt, checking, prompt_off, q
 
 
 def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=False, compare_q5=False,
-             compare_q8_avx2=False, compare_block=None, checking=False, prompt=256, q8_one_grain=None, q40_vl=False):
+             compare_q8_avx2=False, compare_block=None, checking=False, prompt=256, q8_one_grain=None, q40_vl=False,
+             q50_prompt=False):
     arm = mode
     if q8_one_grain is not None:
         mode = q8_one_isa(mode)
@@ -194,8 +200,9 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
         mode = "avx2"
     disabled = mode.endswith("_no_fold6")
     mode = mode.removesuffix("_no_fold6")
-    prompt_off = mode.endswith(Q40_NO_PROMPT)
-    mode = mode.removesuffix(Q40_NO_PROMPT)
+    prompt_suffix = Q50_NO_PROMPT if q50_prompt else Q40_NO_PROMPT
+    prompt_off = mode.endswith(prompt_suffix)
+    mode = mode.removesuffix(prompt_suffix)
     stock_block = compare_block and mode.endswith(BLOCK32[compare_block])
     if stock_block:
         mode = mode.removesuffix(BLOCK32[compare_block])
@@ -233,6 +240,10 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
     if mode == "stock" and avx2:
         raise ValueError("Unexpected AVX2 dispatch in stock mode")
     seen = {m[0] for m in matches} | tiled | avx2 | ({VL} if VL in lines else set())
+    if Q50_VL in lines:
+        if mode != "vnni256" or (q50_prompt and prompt_off):
+            raise ValueError(f"Unexpected Q5_0 AVX-512VL prompt in {mode}")
+        seen.add(Q50_VL)
     if Q40_VL in lines:
         if mode != "vnni256":
             raise ValueError(f"Unexpected Q4_0 AVX-512VL prompt in {mode}")
@@ -271,7 +282,8 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
 
 
 def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False, compare_fold6=False,
-                 compare_q5=False, compare_block=None, compare_q8_avx2=False, q8_one_grain=None, q40_vl=False):
+                 compare_q5=False, compare_block=None, compare_q8_avx2=False, q8_one_grain=None, q40_vl=False,
+                 q50_prompt=False):
     cmd = [binary, model, str(threads), str(threads)]
     env = run_environment(mode, q8_one_grain)
     if no_repack:
@@ -292,6 +304,7 @@ def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False
             raise ValueError(f"{mode} checker did not confirm the {layout} layout")
         return values, evidence(mode, stderr, no_repack=no_repack, require_q4=require_q4,
                                 compare_block=compare_block, checking=True, q8_one_grain=q8_one_grain, q40_vl=q40_vl,
+                                q50_prompt=q50_prompt,
                                 compare_fold6=compare_fold6, compare_q5=compare_q5, compare_q8_avx2=compare_q8_avx2)
 
 
@@ -338,6 +351,7 @@ def measure(binary, mode, args, verified_cuda=None, *, traces=None, q40_vl=False
     repeats = 2 if audit else args.repeats + int(compare_cuda)
     grain = getattr(args, "q8_one_grain", None)
     block = getattr(args, "compare_block", None)
+    q50_prompt = getattr(args, "compare_q50_prompt", False)
     env = run_environment(mode, grain)
     cmd = [binary, "-m", args.model, "-t", str(args.threads), "-ngl", "999" if cuda else "0", "-o", "jsonl",
            "-r", str(repeats), "-p", str(args.prompt), "-n", str(args.generate)]
@@ -364,7 +378,7 @@ def measure(binary, mode, args, verified_cuda=None, *, traces=None, q40_vl=False
         observed = evidence(mode, run.stderr, no_repack=not repack, prompt=args.prompt, q8_one_grain=grain,
                             require_q4=getattr(args, "include_avx2", False),
                             compare_fold6=getattr(args, "compare_fold6", False),
-                            compare_block=block, q40_vl=q40_vl,
+                            compare_block=block, q40_vl=q40_vl, q50_prompt=q50_prompt,
                             compare_q5=getattr(args, "compare_q5", False),
                             compare_q8_avx2=getattr(args, "compare_q8_avx2", False))
         if traces is not None:
@@ -410,23 +424,26 @@ def summarize(rounds, workload, tokens):
 
 def benchmark(args):
     modes = {"stock": args.bin_dir}
+    narrow = args.compare_q40_prompt or args.compare_q50_prompt
     if args.compare_q8_one:
         for isa in Q8_ONE if args.compare_q8_one == "all" else [args.compare_q8_one]:
             if isa != "avx512":
                 modes[isa + "_prior"] = args.bin_dir
             modes[isa + "_static"] = modes[isa] = args.bin_dir
     else:
-        if args.only_avx2 or args.include_avx2 or args.compare_q40_prompt:
+        if args.only_avx2 or args.include_avx2 or narrow:
             modes["avx2"] = args.bin_dir
         if not args.only_avx2:
             modes["vnni256"] = args.bin_dir
-            if not args.compare_q40_prompt:
+            if not narrow:
                 modes["avx512"] = args.bin_dir
     if args.compare_fold6:
         # Keep every other optimization unchanged for each ISA pair.
         modes.update({name + "_no_fold6": args.bin_dir for name in modes if name in Q4_ISA})
     if args.compare_block:
-        suffix = Q40_NO_PROMPT if args.compare_q40_prompt else BLOCK32[args.compare_block]
+        suffix = BLOCK32[args.compare_block]
+        if narrow:
+            suffix = Q50_NO_PROMPT if args.compare_q50_prompt else Q40_NO_PROMPT
         modes.update({name + suffix: args.bin_dir for name in modes if name in Q4_ISA})
     if args.compare_q5:
         modes.update({name + "_no_q5": args.bin_dir for name in modes if name in Q4_ISA})
@@ -459,8 +476,8 @@ def benchmark(args):
     if "avx2" in modes and flags.get("AVX2") != 1:
         raise ValueError("This CPU must support AVX2")
     if "vnni256" in modes and not (flags.get("AVX_VNNI") or flags.get("VNNI_VL")):
-        if args.compare_q40_prompt:
-            raise ValueError("256-bit VNNI is unavailable. Use --only-avx2 with --compare-q40-prompt.")
+        if narrow:
+            raise ValueError("256-bit VNNI is unavailable. Use --only-avx2 for the narrow prompt comparison.")
         if args.compare_q8_one:
             raise ValueError("256-bit VNNI is unavailable. Use --compare-q8-one avx2.")
     if "avx512" in modes and flags.get("VNNI_512") != 1:
@@ -469,6 +486,8 @@ def benchmark(args):
     # Probe with full dispatch. On dual-encoding CPUs VNNI_VL reports
     # zero for ordinary VEX products, but 3x8 can still use EVEX registers.
     q40_vl = bool(features["VNNI_512"])
+    if args.compare_q50_prompt and "vnni256" in modes and not q40_vl:
+        raise ValueError("Q5_0 defaults require AVX-512VL VNNI for this arm. Use --only-avx2.")
     binaries = {name: weight_cache.sha256(p) for name, p in tools.items()}
     sources = weight_cache.sources(args.model)
     shards = [dict(bytes=p.stat().st_size, sha256=weight_cache.sha256(p))
@@ -483,7 +502,8 @@ def benchmark(args):
                                              args.model, args.threads, args.no_repack, args.include_avx2,
                                              args.compare_fold6, args.compare_q5,
                                              compare_block=args.compare_block, compare_q8_avx2=args.compare_q8_avx2,
-                                             q8_one_grain=args.q8_one_grain, q40_vl=q40_vl)
+                                             q8_one_grain=args.q8_one_grain, q40_vl=q40_vl,
+                                             q50_prompt=args.compare_q50_prompt)
         if mode == "stock":
             reference = values
         elif values != reference:
@@ -502,7 +522,7 @@ def benchmark(args):
     timed_rounds = 0 if args.check_only else (args.rounds or len(order))
     for i in range(timed_rounds):
         print(f"Round {i+1}  {' '.join(order)}", file=sys.stderr, flush=True)
-        dispatch = {} if args.compare_q8_one or args.compare_block == "Q4_0" else None
+        dispatch = {} if args.compare_q8_one or args.compare_block == "Q4_0" or narrow else None
         rounds.append({k: measure(modes[k] / ("llama-bench" + EXE), k, args, cuda,
                                   traces=dispatch, q40_vl=q40_vl) for k in order})
         if dispatch is not None:
@@ -551,6 +571,8 @@ def main():
                                 help=f"Check mapped {block} products and repeat with only those kernels disabled")
     comparison.add_argument("--compare-q40-prompt", action="store_true",
                             help="Toggle only mapped Q4_0 prompts on AVX2 and 256-bit VNNI, or use --only-avx2")
+    comparison.add_argument("--compare-q50-prompt", action="store_true",
+                            help="Toggle only mapped Q5_0 prompts on AVX2 and AVX-512VL VNNI, or use --only-avx2")
     comparison.add_argument("--compare-q5", action="store_true",
                             help="Check Q5_K prompt and decode kernels and repeat with only those kernels disabled")
     comparison.add_argument("--compare-q8-avx2", action="store_true",
@@ -579,15 +601,15 @@ def main():
         p.error("CUDA comparisons require the default repacking")
     if args.compare_fold6 and not args.check_only and args.prompt < 8:
         p.error("Q6_K tiles need at least eight prompt tokens")
-    if args.compare_q40_prompt:
+    if args.compare_q40_prompt or args.compare_q50_prompt:
         if args.previous_avx512_dir:
-            p.error("--compare-q40-prompt excludes full-width AVX-512")
+            p.error("Narrow prompt comparisons exclude full-width AVX-512")
         if not args.check_only and args.prompt < 8:
-            p.error("Narrow Q4_0 products need at least eight prompt tokens")
-        args.compare_block = "Q4_0"
+            p.error("Narrow products need at least eight prompt tokens")
+        args.compare_block = "Q5_0" if args.compare_q50_prompt else "Q4_0"
     if args.compare_block and not args.no_repack:
         p.error("Q4_0 and Q5_0 product comparisons require --no-repack")
-    if args.compare_block == "Q5_0" and not args.only_avx2 and not args.check_only and args.prompt < 16:
+    if args.compare_block == "Q5_0" and not args.compare_q50_prompt and not args.only_avx2 and not args.check_only and args.prompt < 16:
         p.error("Use at least 16 prompt tokens to compare Q5_0 tiles")
     if args.compare_q5 and not args.check_only and args.prompt < 8:
         p.error("Q5_K tiles need at least eight prompt tokens")

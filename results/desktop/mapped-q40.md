@@ -68,7 +68,7 @@ These measurements used development binaries with the new products explicitly en
 - **Several tokens.** The [AVX-512 row kernels](../../src/desktop/rows_512.hpp) reuse weights for small groups. For longer prompts the [three-row by sixteen-token kernel](../../src/desktop/q8tile_512.hpp) decodes weights into a bounded 144 KiB worker panel. A final Q5_0 group of 12 to 15 inputs can repeat an existing input in spare lanes. Only real results are written. No extra model-sized allocation is required.
 - **Fallback.** The fast paths check row size, stride, layout and CPU support. The usual quantizer produces signed values between −127 and 127. A prequantized input can also contain −128. On x86, the pinned matrix kernel wraps signed-byte negation, while a native AVX-VNNI-INT8 build can use signed products for individual vector dots. The dispatcher probes the linked vector implementation once and preserves the appropriate reference for each call.
 
-`LLMCPU_RAW_Q40=0` disables both mapped Q4_0 products. `LLMCPU_RAW_Q50=0` disables the narrow Q5_0 generation kernels. `LLMCPU_Q50_PROMPT=0` disables the new wide Q5_0 prompt kernels. The separate repacked Q4_0x8 experiment is unchanged.
+`LLMCPU_RAW_Q40=0` disables both mapped Q4_0 products. `LLMCPU_RAW_Q50=0` disables the narrow Q5_0 generation and prompt kernels. [Later Q5_0 prompt tests](q50-prompts/README.md) use `LLMCPU_Q50_PROMPT_256=0` to isolate just the prompt change. `LLMCPU_Q50_PROMPT=0` disables the new wide Q5_0 prompt kernels. The separate repacked Q4_0x8 experiment is unchanged.
 
 ## Verification
 

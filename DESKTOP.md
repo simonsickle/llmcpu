@@ -515,6 +515,8 @@ Run `check-kquants` with default settings for the full suite. Some tests require
 
 For Q4_0 with at least eight input positions, the [AVX2 and 256-bit VNNI prompt kernels](results/desktop/q40-prompts/README.md) are on by default for eligible mapped matrices. Set `LLMCPU_Q40_PROMPT_256=0` to keep single-token acceleration and disable these prompt kernels. Use `--no-repack --compare-q40-prompt` with `scripts/bench_avx512.py` to compare on and off at each width. On an AVX2-only CPU, add `--only-avx2`. The [warm request test](results/desktop/q40-prompts/requests.md) measures first-token and completion latency with the same weights and single-token kernel in each pair.
 
+For the 101 MiB `smollm2-135m` download, use `--weights mapped` to run its 166 Q5_0 matrices directly. The [Q5_0 prompt benchmark](results/desktop/q50-prompts/README.md) measured 1.28× and 1.21× faster warm completions on AVX2 and 256-bit AVX-512VL respectively for a 128-token prompt and 16 outputs. Set `LLMCPU_Q50_PROMPT_256=0` to disable only the narrow prompt kernels. Use `--no-repack --compare-q50-prompt` with `scripts/bench_avx512.py` for paired measurements.
+
 **Run Q5_K_M models.** The [Q5_K comparison](results/desktop/mapped-q5.md) covers Danube3 500M and Qwen2.5 1.5B. Run `check-kquants --raw-q5` for single positions and short batches and `check-kquants --fold5` for prompt tiles. These products work with the files as downloaded. No separate cache or conversion step is needed.
 
 ```sh

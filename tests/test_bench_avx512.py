@@ -119,6 +119,15 @@ if mapped and mode in ("avx2", "256", "1"):
                 print("llmcpu Q5_0 16-token prompt AVX-512 VNNI", file=sys.stderr)
         elif active:
             print(f"llmcpu Q5_0 raw GEMV {isa}", file=sys.stderr)
+            assert env.get("LLMCPU_Q50_PROMPT_256") in (None, "0")
+            if "LLMCPU_Q50_PROMPT_256" not in env and env.get("Q50_MISSING") != tool:
+                checking = tool == "check-desktop-logits"
+                n = int(opt("-p", "0"))
+                vl = mode == "256" and env.get("Q40_CPU") != "vex"
+                if checking or (n >= 8 and (not vl or n < 16)):
+                    print("llmcpu Q5_0 raw prompt " + ("AVX2-FMA" if avx2 else isa), file=sys.stderr)
+                if vl and (checking or n >= 16):
+                    print("llmcpu Q5_0 3x8 mapped prompt AVX-512VL", file=sys.stderr)
         else:
             print("llmcpu Q5_0 stock" if avx2 else "llmcpu 32_value_rows AVX-VNNI", file=sys.stderr)
     if env.get("Q8_MODEL") and mode == "avx2":
@@ -387,6 +396,42 @@ class Benchmark(unittest.TestCase):
                     self.assertEqual(bench.Q40_VL in traces[m], vl)
                     self.assertNotIn(prompt, traces[off])
                     self.assertNotIn(bench.Q40_VL, traces[off])
+
+    def test_q50_prompt_isolated_from_decode(self):
+        for cpu in ("dual", "evex"):
+            self.out = self.root / (cpu + ".json")
+            with patch.dict(os.environ, BLOCK32="Q5_0", Q40_CPU=cpu, LLMCPU_Q50_PROMPT_256="0", LLMCPU_RAW_Q50="0"):
+                self.invoke("--no-repack", "--compare-q50-prompt", "--rounds", "1")
+            data = json.loads(self.out.read_text())
+            checked = data["parity"]["evidence"]
+            timed, = data["timing_evidence"]
+            self.assertEqual(list(checked), ["stock", "avx2", "vnni256", "avx2_no_q50_prompt", "vnni256_no_q50_prompt"])
+            self.assertEqual(list(timed), list(data["rounds_ns"][0]))
+            for mode in ("avx2", "vnni256"):
+                control = mode + "_no_q50_prompt"
+                gemv = "llmcpu Q5_0 raw GEMV " + bench.Q4_ISA[mode]
+                strip = "llmcpu Q5_0 raw prompt " + ("AVX2-FMA" if mode == "avx2" else "AVX-VNNI")
+                vl = mode == "vnni256"
+                self.assertIn(strip, checked[mode])
+                self.assertEqual(strip in timed[mode], not vl)
+                self.assertEqual(data["prompt"][f"median_paired_{mode}_over"][control], 1)
+                for traces in (checked, timed):
+                    self.assertIn(gemv, traces[mode])
+                    self.assertIn(gemv, traces[control])
+                    self.assertEqual(bench.Q50_VL in traces[mode], vl)
+                    self.assertNotIn(strip, traces[control])
+                    self.assertNotIn(bench.Q50_VL, traces[control])
+
+    def test_q50_prompt_negative_controls(self):
+        with patch.dict(os.environ, BLOCK32="Q5_0", Q40_CPU="vex"), self.assertRaisesRegex(ValueError, "only-avx2"):
+            self.invoke("--no-repack", "--compare-q50-prompt", "--check-only")
+        for tool in ("check-desktop-logits", "llama-bench"):
+            with patch.dict(os.environ, BLOCK32="Q5_0", Q50_MISSING=tool), self.assertRaisesRegex(ValueError, "Q5_0"):
+                self.invoke("--no-repack", "--compare-q50-prompt", "--only-avx2", "--rounds", "1")
+            self.assertFalse(self.out.exists())
+        for extra in ((), ("--no-repack", "--prompt", "7"), ("--no-repack", "--compare-q50")):
+            with self.assertRaises(SystemExit):
+                self.invoke("--compare-q50-prompt", *extra)
 
     def test_q40_prompt_requires_both_processes(self):
         for tool in ("check-desktop-logits", "llama-bench"):

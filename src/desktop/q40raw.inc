@@ -101,12 +101,19 @@ extern "C" bool llmcpu_q50raw_strip(int64_t width, const char * weights, size_t 
     return raw_strip<true>(width,weights,stride,input,out,rows);
 }
 
-// Mapped Q4_0 prompt, AVX2 and 256-bit VNNI. The SGEMM build must have
+// Mapped Q4_0 and Q5_0 prompt, AVX2 and 256-bit VNNI. The SGEMM build must have
 // the same fused multiplier and half conversion as the kernels below.
-extern "C" bool llmcpu_use_q40_prompt256() {
+template<bool Five>
+static bool raw_prompt256_enabled() {
 #if defined(__AVX2__) && defined(__FMA__) && defined(__F16C__) && defined(GGML_USE_LLAMAFILE) && GGML_USE_LLAMAFILE
     static const bool use=[] {
-        const char * flag=std::getenv("LLMCPU_Q40_PROMPT_256");
+        const char * flag=std::getenv(Five ? "LLMCPU_Q50_PROMPT_256" : "LLMCPU_Q40_PROMPT_256");
+        if constexpr (Five) {
+            // Use AVX2 and checked EVEX-256 by default. A VEX-only
+            // processor may explicitly opt in to the portable strip.
+            const bool selected=flag ? !std::strcmp(flag,"1") : !llmcpu_vnni() || vector_width==256;
+            return selected && llmcpu_use_q50raw() && !llmcpu_ordered_enabled(GGML_TYPE_Q5_0,false);
+        }
         return (!flag || !std::strcmp(flag,"1")) && !llmcpu_avx512() && llmcpu_use_q40raw() &&
                !std::getenv("LLMCPU_NO_GROUPS") && !std::getenv("LLMCPU_NO_OFFSETS");
     }();
@@ -116,18 +123,23 @@ extern "C" bool llmcpu_use_q40_prompt256() {
 #endif
 }
 
+extern "C" bool llmcpu_use_q40_prompt256() { return raw_prompt256_enabled<false>(); }
+extern "C" bool llmcpu_use_q50_prompt256() { return raw_prompt256_enabled<true>(); }
+
 extern "C" {
 using q40n_fn = void(int, float *, const void *, const void *, int, size_t);
 q40n_fn llmcpu_q40n4_avx2, llmcpu_q40n8_avx2;
+q40n_fn llmcpu_q50n4_avx2, llmcpu_q50n8_avx2;
 #ifndef LLMCPU_TEST_AVX2_ONLY
 q40n_fn llmcpu_q40n4_vnni, llmcpu_q40n8_vnni;
+q40n_fn llmcpu_q50n4_vnni, llmcpu_q50n8_vnni;
 #endif
 }
 
 // Four 32-byte Q8_0 inputs, optional 4x32-byte integer corrections,
 // and four FP32 scales repeated in both 128-bit halves. Duplicate only
 // the final valid input for a short group. No padding is read or written.
-template<bool Compact, int Groups>
+template<bool Compact, int Groups, int Zero=8>
 static bool q40n_prepare(int blocks, const llmcpu_row * v, int count) {
     constexpr int size=Compact ? 160 : 288;
     static_assert(sizeof(row_panel)>=2*(Compact ? 448 : 256)*size);
@@ -145,7 +157,7 @@ static bool q40n_prepare(int blocks, const llmcpu_row * v, int count) {
             const auto codes=Compact ? _mm256_xor_si256(x,_mm256_set1_epi8(-128)) : x;
             _mm256_store_si256(reinterpret_cast<__m256i *>(dst+32*t),codes);
             if constexpr (!Compact) {
-                const auto pair=_mm256_maddubs_epi16(_mm256_set1_epi8(8),x);
+                const auto pair=_mm256_maddubs_epi16(_mm256_set1_epi8(Zero),x);
                 const auto correction=_mm256_madd_epi16(pair,_mm256_set1_epi16(-1));
                 _mm256_store_si256(reinterpret_cast<__m256i *>(dst+128+32*t),correction);
             }
@@ -157,16 +169,18 @@ static bool q40n_prepare(int blocks, const llmcpu_row * v, int count) {
     return !_mm256_movemask_epi8(_mm256_cmpeq_epi8(bad,_mm256_set1_epi8(-128)));
 }
 
-template<int Groups>
+template<bool Five, int Groups>
 static bool q40n_strip(int blocks, const char * w, size_t stride, int rows, const llmcpu_row * v, int count) {
-    auto kernel=Groups==2 ? llmcpu_q40n8_avx2 : llmcpu_q40n4_avx2;
+    auto kernel=Five ? (Groups==2 ? llmcpu_q50n8_avx2 : llmcpu_q50n4_avx2) :
+                     Groups==2 ? llmcpu_q40n8_avx2 : llmcpu_q40n4_avx2;
 #ifndef LLMCPU_TEST_AVX2_ONLY
     if (llmcpu_vnni()) {
         if (!q40n_prepare<true,Groups>(blocks,v,count)) return false;
-        kernel=Groups==2 ? llmcpu_q40n8_vnni : llmcpu_q40n4_vnni;
+        kernel=Five ? (Groups==2 ? llmcpu_q50n8_vnni : llmcpu_q50n4_vnni) :
+                    Groups==2 ? llmcpu_q40n8_vnni : llmcpu_q40n4_vnni;
     } else
 #endif
-    if (!q40n_prepare<false,Groups>(blocks,v,count)) return false;
+    if (!q40n_prepare<false,Groups,Five ? 16 : 8>(blocks,v,count)) return false;
     constexpr int width=4*Groups;
     alignas(32) float scores[32*width];
     for (int r=0; r<rows; r+=32) {
@@ -219,15 +233,29 @@ static bool q40n_transpose8(int blocks, unsigned char * dst, const llmcpu_row * 
 
 // Keep three complete decoded rows in the remaining worker-local storage.
 // Each quartet starts with -128*sum(W). VCVTDQ2PS is exact including +0.
+template<bool Five>
 static void q40n_pack3(int blocks, unsigned char * dst, const char * w, size_t stride) {
     for (int i=0; i<blocks; ++i,dst+=208) {
         uint16_t d[4]={};
         for (int r=0; r<3; ++r) {
-            const auto * p=w+stride*r+18*i;
+            constexpr int size=Five ? sizeof(block_q5_0) : sizeof(block_q4_0);
+            const auto * p=w+stride*r+size*i;
             std::memcpy(d+r,p,2);
-            auto u=_mm_loadu_si128(reinterpret_cast<const __m128i *>(p+2));
+            auto u=_mm_loadu_si128(reinterpret_cast<const __m128i *>(p+size-16));
             auto codes=_mm256_set_m128i(_mm_srli_epi16(u,4),u);
-            codes=_mm256_sub_epi8(_mm256_and_si256(codes,_mm256_set1_epi8(15)),_mm256_set1_epi8(8));
+            codes=_mm256_and_si256(codes,_mm256_set1_epi8(15));
+            if constexpr (Five) {
+                // A clear fifth bit sign-extends the corresponding nibble.
+                int32_t high;
+                std::memcpy(&high,p+2,4);
+                const auto index=_mm256_setr_epi64x(0,0x0101010101010101,0x0202020202020202,0x0303030303030303);
+                const auto bits=_mm256_set1_epi64x(int64_t(0x8040201008040201ull));
+                const auto qh=_mm256_shuffle_epi8(_mm256_set1_epi32(high),index);
+                const auto neg=_mm256_cmpeq_epi8(_mm256_and_si256(qh,bits),_mm256_setzero_si256());
+                codes=_mm256_or_si256(codes,_mm256_and_si256(neg,_mm256_set1_epi8(-16)));
+            } else {
+                codes=_mm256_sub_epi8(codes,_mm256_set1_epi8(8));
+            }
             auto pairs=_mm256_maddubs_epi16(_mm256_set1_epi8(-128),codes);
             auto correction=_mm256_madd_epi16(pairs,_mm256_set1_epi16(-1));
             _mm256_storeu_si256(reinterpret_cast<__m256i *>(dst+32*r),codes);
@@ -238,6 +266,7 @@ static void q40n_pack3(int blocks, unsigned char * dst, const char * w, size_t s
     }
 }
 
+template<bool Five>
 static int q40n_bulk(int blocks, const char * w, size_t stride, int rows, const llmcpu_row * v, int groups) {
     auto * scores=reinterpret_cast<float *>(row_panel+groups*blocks*288);
     auto * packed=row_panel+groups*(288*blocks+32*rows);
@@ -246,7 +275,7 @@ static int q40n_bulk(int blocks, const char * w, size_t stride, int rows, const 
     for (int r=0; r<rows; r+=3) {
         // At most two repeated rows, without reading beyond the tensor.
         const int first=std::min(r,rows-3);
-        q40n_pack3(blocks,packed,w+first*stride,stride);
+        q40n_pack3<Five>(blocks,packed,w+first*stride,stride);
         llmcpu_q40n_3x8_vl(blocks,scores+first*8,packed,row_panel,groups,32*rows);
     }
     for (int g=0; g<groups; ++g) {
@@ -255,7 +284,7 @@ static int q40n_bulk(int blocks, const char * w, size_t stride, int rows, const 
             for (int r=0; r<rows; ++r) v[g*8+j].output[r]=from[r*8+j];
     }
     static const bool trace=std::getenv("LLMCPU_TRACE") &&
-        std::fprintf(stderr,"llmcpu Q4_0 3x8 mapped prompt AVX-512VL\n");
+        std::fprintf(stderr,"llmcpu Q%d_0 3x8 mapped prompt AVX-512VL\n",Five ? 5 : 4);
     (void)trace;
     return 8*groups;
 }
@@ -263,11 +292,12 @@ static int q40n_bulk(int blocks, const char * w, size_t stride, int rows, const 
 
 // Consume a prefix of up to 64 columns, or decline before any output.
 // Width is in 32-code blocks, with the original GGUF weight byte pitch.
-extern "C" int llmcpu_q40_prompt256(int blocks, const char * w, size_t stride, int rows,
-                                    const llmcpu_row * v, int count) {
+template<bool Five>
+static int raw_prompt256(int blocks, const char * w, size_t stride, int rows, const llmcpu_row * v, int count) {
+    constexpr size_t size=Five ? sizeof(block_q5_0) : sizeof(block_q4_0);
     if (blocks<8 || blocks>512 || rows<4 || rows>256 || count<3 || count>64 ||
-        !w || !v || stride<size_t(blocks)*sizeof(block_q4_0) || size_t(rows)>SIZE_MAX/stride ||
-        !llmcpu_use_q40_prompt256()) return 0;
+        !w || !v || stride<size_t(blocks)*size || size_t(rows)>SIZE_MAX/stride ||
+        !raw_prompt256_enabled<Five>()) return 0;
     for (int j=0; j<count; ++j) if (!v[j].input || !v[j].output) return 0;
 #ifndef LLMCPU_TEST_AVX2_ONLY
     // The 3x8 tile needs 24 EVEX accumulators even on dual-ISA CPUs
@@ -275,14 +305,24 @@ extern "C" int llmcpu_q40_prompt256(int blocks, const char * w, size_t stride, i
     // dispatch.cpp, respecting CPU, OS and process settings.
     if (vector_width==256 && count>=16 && blocks<=256 && rows>=16 && rows<=128) {
         const int groups=std::min(count/8,int((sizeof(row_panel)-208*blocks)/(288*blocks+32*rows)));
-        if (groups>=2) return q40n_bulk(blocks,w,stride,rows,v,groups);
+        if (groups>=2) return q40n_bulk<Five>(blocks,w,stride,rows,v,groups);
     }
 #endif
     const int n=std::min(count,blocks>(llmcpu_vnni() ? 448 : 256) ? 4 : 8);
-    const auto strip=n>4 ? q40n_strip<2> : q40n_strip<1>;
+    const auto strip=n>4 ? q40n_strip<Five,2> : q40n_strip<Five,1>;
     if (!strip(blocks,w,stride,rows,v,n)) return 0;
     static const bool trace=std::getenv("LLMCPU_TRACE") &&
-        std::fprintf(stderr,"llmcpu Q4_0 raw prompt %s\n",llmcpu_vnni() ? "AVX-VNNI" : "AVX2-FMA");
+        std::fprintf(stderr,"llmcpu Q%d_0 raw prompt %s\n",Five ? 5 : 4,llmcpu_vnni() ? "AVX-VNNI" : "AVX2-FMA");
     (void)trace;
     return n;
+}
+
+extern "C" int llmcpu_q40_prompt256(int blocks, const char * w, size_t stride, int rows,
+                                    const llmcpu_row * v, int count) {
+    return raw_prompt256<false>(blocks,w,stride,rows,v,count);
+}
+
+extern "C" int llmcpu_q50_prompt256(int blocks, const char * w, size_t stride, int rows,
+                                    const llmcpu_row * v, int count) {
+    return raw_prompt256<true>(blocks,w,stride,rows,v,count);
 }

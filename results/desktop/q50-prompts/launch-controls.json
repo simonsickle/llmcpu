@@ -1,0 +1,356 @@
+{
+  "purpose": "configuration proof only",
+  "affinity": [
+    0,
+    2,
+    4
+  ],
+  "shards": [
+    {
+      "bytes": 105454432,
+      "sha256": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d"
+    }
+  ],
+  "scripts": {
+    "bench_avx512.py": "f11b61475088e749cc15b8621cbaca78a64b3ebe59223a047a3897f23988681e",
+    "bench_kernel_requests.py": "be0b129dd598a653d5b85008961f78f1614dcb20cf2e6524bbca07f70c8a7eac"
+  },
+  "keys": [
+    "STOCK",
+    "AVX512",
+    "VNNI",
+    "RAW_Q50",
+    "Q50_PROMPT",
+    "Q50_PROMPT_256",
+    "CHECK_ROW_MAJOR",
+    "TEST_IDS"
+  ],
+  "staged_bins": {
+    "check-desktop-logits": "acf60148850f5515cafbc9e8939000ee57152c6dbddb800d75e391f65a9b36df",
+    "check-kquants": "5d1cc3aabc841e2e87f9002fffdd5484126ab7e4c97f5fc15f8dd3d87381a7cb",
+    "llama-bench": "6994475072b65a60593e183ed468eaead2a147e4df47ae1ea6849a42b659cf6b",
+    "llama-server": "8014c1788fc587b777c21b2902438f55c3d319bf95f357df2271c0522900317d"
+  },
+  "launches": {
+    "cli": [
+      {
+        "tool": "probe",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "AVX512": "1"
+        }
+      },
+      {
+        "tool": "checker",
+        "build": "current",
+        "environment": {
+          "STOCK": "1",
+          "CHECK_ROW_MAJOR": "1"
+        }
+      },
+      {
+        "tool": "checker",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "VNNI": "0",
+          "CHECK_ROW_MAJOR": "1"
+        }
+      },
+      {
+        "tool": "checker",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "AVX512": "256",
+          "CHECK_ROW_MAJOR": "1"
+        }
+      },
+      {
+        "tool": "checker",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "VNNI": "0",
+          "Q50_PROMPT_256": "0",
+          "CHECK_ROW_MAJOR": "1"
+        }
+      },
+      {
+        "tool": "checker",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "AVX512": "256",
+          "Q50_PROMPT_256": "0",
+          "CHECK_ROW_MAJOR": "1"
+        }
+      },
+      {
+        "tool": "checker",
+        "build": "upstream",
+        "environment": {
+          "CHECK_ROW_MAJOR": "1"
+        }
+      }
+    ],
+    "avx2": [
+      {
+        "tool": "server",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "VNNI": "0",
+          "Q50_PROMPT_256": "0",
+          "TEST_IDS": "1"
+        }
+      },
+      {
+        "tool": "server",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "VNNI": "0",
+          "TEST_IDS": "1"
+        }
+      }
+    ],
+    "vnni256": [
+      {
+        "tool": "probe",
+        "build": "current",
+        "environment": {
+          "AVX512": "1"
+        }
+      },
+      {
+        "tool": "server",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "AVX512": "256",
+          "Q50_PROMPT_256": "0",
+          "TEST_IDS": "1"
+        }
+      },
+      {
+        "tool": "server",
+        "build": "current",
+        "environment": {
+          "STOCK": "0",
+          "AVX512": "256",
+          "TEST_IDS": "1"
+        }
+      }
+    ]
+  },
+  "parity": {
+    "chunks": [
+      1,
+      3,
+      4,
+      7,
+      8,
+      17,
+      32,
+      128,
+      256
+    ],
+    "matching": [
+      "stock",
+      "avx2",
+      "vnni256",
+      "avx2_no_q50_prompt",
+      "vnni256_no_q50_prompt",
+      "upstream"
+    ],
+    "evidence": {
+      "stock": [
+        "llmcpu 32_value_rows stock",
+        "llmcpu Q4_K raw stock",
+        "llmcpu Q4_K_raw stock",
+        "llmcpu Q5_0 stock",
+        "llmcpu Q6_K stock",
+        "llmcpu Q6_K_folded stock",
+        "llmcpu Q6_K_pair stock",
+        "llmcpu Q8_0 stock",
+        "llmcpu Q8_K quantize stock"
+      ],
+      "avx2": [
+        "llmcpu 32_value_rows stock",
+        "llmcpu Q4_K raw GEMV AVX2",
+        "llmcpu Q4_K tiled AVX2",
+        "llmcpu Q4_K tiled AVX2 128x256 fma tail 2",
+        "llmcpu Q4_K_raw AVX2-FMA",
+        "llmcpu Q5_0 raw GEMV AVX2",
+        "llmcpu Q5_0 raw prompt AVX2-FMA",
+        "llmcpu Q5_0 stock",
+        "llmcpu Q5_0_raw AVX2-FMA",
+        "llmcpu Q6_K stock",
+        "llmcpu Q6_K_folded AVX2-FMA",
+        "llmcpu Q6_K_pair stock",
+        "llmcpu Q8_0 GEMV AVX2-FMA",
+        "llmcpu Q8_0 prompt AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu folded Q6_K tiled prompt AVX2",
+        "llmcpu folded Q6_K tiled prompt AVX2 96x256 fma tail 2"
+      ],
+      "vnni256": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_K raw GEMV AVX-VNNI",
+        "llmcpu Q4_K tiled AVX-VNNI",
+        "llmcpu Q4_K tiled AVX-VNNI 128x256 fma tail 2",
+        "llmcpu Q4_K_raw AVX-VNNI",
+        "llmcpu Q5_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q5_0 AVX-VNNI",
+        "llmcpu Q5_0 raw GEMV AVX-VNNI",
+        "llmcpu Q5_0 raw prompt AVX-VNNI",
+        "llmcpu Q5_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K_folded AVX-VNNI",
+        "llmcpu Q6_K_pair AVX-VNNI",
+        "llmcpu Q6_K_quad AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI",
+        "llmcpu folded Q6_K tiled prompt AVX-VNNI",
+        "llmcpu folded Q6_K tiled prompt AVX-VNNI 96x256 fma tail 2"
+      ],
+      "avx2_no_q50_prompt": [
+        "llmcpu 32_value_rows stock",
+        "llmcpu Q4_K raw GEMV AVX2",
+        "llmcpu Q4_K tiled AVX2",
+        "llmcpu Q4_K tiled AVX2 128x256 fma tail 2",
+        "llmcpu Q4_K_raw AVX2-FMA",
+        "llmcpu Q5_0 raw GEMV AVX2",
+        "llmcpu Q5_0_raw AVX2-FMA",
+        "llmcpu Q6_K stock",
+        "llmcpu Q6_K_folded AVX2-FMA",
+        "llmcpu Q6_K_pair stock",
+        "llmcpu Q8_0 GEMV AVX2-FMA",
+        "llmcpu Q8_0 prompt AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu folded Q6_K tiled prompt AVX2",
+        "llmcpu folded Q6_K tiled prompt AVX2 96x256 fma tail 2"
+      ],
+      "vnni256_no_q50_prompt": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_K raw GEMV AVX-VNNI",
+        "llmcpu Q4_K tiled AVX-VNNI",
+        "llmcpu Q4_K tiled AVX-VNNI 128x256 fma tail 2",
+        "llmcpu Q4_K_raw AVX-VNNI",
+        "llmcpu Q5_0 raw GEMV AVX-VNNI",
+        "llmcpu Q5_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K_folded AVX-VNNI",
+        "llmcpu Q6_K_pair AVX-VNNI",
+        "llmcpu Q6_K_quad AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI",
+        "llmcpu folded Q6_K tiled prompt AVX-VNNI",
+        "llmcpu folded Q6_K tiled prompt AVX-VNNI 96x256 fma tail 2"
+      ],
+      "upstream": [
+        "llmcpu checker upstream b13171"
+      ]
+    },
+    "positions": 456,
+    "width": 49152,
+    "logits": 22413312,
+    "input_sha256": "77ba57f3f501eaf732887a2ff0a145b128dd6a0bc6168a13d6bb85769ad6371a",
+    "top_sha256": "acf06242d2702068af33ecb9453aa5d8d121b9b7982502da426beffa69cdde05",
+    "logits_sha256": "3c5d7d9ab343bb4d00be55ca32904be0bc912f029c6e19bfdc469104eb498cf0"
+  },
+  "server": {
+    "avx2": {
+      "delivery_checked": true,
+      "answers": {
+        "4": {
+          "inputs": 4,
+          "outputs": 4,
+          "input_sha256": "2e378e4fbf86a66f3e29cab28a34dfd977006ab614f93f648171fc6cd6882c5b",
+          "output_sha256": "b1a57826cbdec7bdd0b60a7576864bc95a00ea86f3b274bb7bd7dfadaaac85a1",
+          "text_sha256": "530bccbb297c2e89e1b839d3cf48bf6fb24e01f6c3ceb68d30ddf29a8ba7112d"
+        },
+        "8": {
+          "inputs": 8,
+          "outputs": 16,
+          "input_sha256": "e01bf10653f97916ca6438168f838e4d91a1d8d1fa2a683befb3fd3960a21ee4",
+          "output_sha256": "ed8e7d8378b94bab157a833bb1e52019cdcbce91755f1408b0e3679a0760d553",
+          "text_sha256": "c15cbbb05c37cdcc51fe5296b8f9d586b8f331aee1d452cdfcf8e98d767a64fc"
+        },
+        "29": {
+          "inputs": 29,
+          "outputs": 16,
+          "input_sha256": "f57db532cc64d1d74afee515e6420c54fae7b45963b9b5f6dbc8293832fab564",
+          "output_sha256": "e587aaaaedaea9083f789db75a6b449fa83925d15c4ffa25d0434d67ec78a81a",
+          "text_sha256": "37af1e0f9cab165685da1a8bd0c45890e76436e7cdbb9dc0c75329adb48087ef"
+        }
+      },
+      "evidence": {
+        "off": [
+          "llmcpu Q5_0 raw GEMV AVX2"
+        ],
+        "new": [
+          "llmcpu Q5_0 raw GEMV AVX2",
+          "llmcpu Q5_0 raw prompt AVX2-FMA"
+        ]
+      },
+      "sha256": {
+        "off": "8014c1788fc587b777c21b2902438f55c3d319bf95f357df2271c0522900317d",
+        "new": "8014c1788fc587b777c21b2902438f55c3d319bf95f357df2271c0522900317d",
+        "model": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d"
+      }
+    },
+    "vnni256": {
+      "delivery_checked": true,
+      "answers": {
+        "4": {
+          "inputs": 4,
+          "outputs": 4,
+          "input_sha256": "2e378e4fbf86a66f3e29cab28a34dfd977006ab614f93f648171fc6cd6882c5b",
+          "output_sha256": "b1a57826cbdec7bdd0b60a7576864bc95a00ea86f3b274bb7bd7dfadaaac85a1",
+          "text_sha256": "530bccbb297c2e89e1b839d3cf48bf6fb24e01f6c3ceb68d30ddf29a8ba7112d"
+        },
+        "8": {
+          "inputs": 8,
+          "outputs": 16,
+          "input_sha256": "e01bf10653f97916ca6438168f838e4d91a1d8d1fa2a683befb3fd3960a21ee4",
+          "output_sha256": "ed8e7d8378b94bab157a833bb1e52019cdcbce91755f1408b0e3679a0760d553",
+          "text_sha256": "c15cbbb05c37cdcc51fe5296b8f9d586b8f331aee1d452cdfcf8e98d767a64fc"
+        },
+        "29": {
+          "inputs": 29,
+          "outputs": 16,
+          "input_sha256": "f57db532cc64d1d74afee515e6420c54fae7b45963b9b5f6dbc8293832fab564",
+          "output_sha256": "e587aaaaedaea9083f789db75a6b449fa83925d15c4ffa25d0434d67ec78a81a",
+          "text_sha256": "37af1e0f9cab165685da1a8bd0c45890e76436e7cdbb9dc0c75329adb48087ef"
+        }
+      },
+      "evidence": {
+        "off": [
+          "llmcpu Q5_0 raw GEMV AVX-VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "new": [
+          "llmcpu Q5_0 3x8 mapped prompt AVX-512VL",
+          "llmcpu Q5_0 raw GEMV AVX-VNNI",
+          "llmcpu Q5_0 raw prompt AVX-VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ]
+      },
+      "sha256": {
+        "off": "8014c1788fc587b777c21b2902438f55c3d319bf95f357df2271c0522900317d",
+        "new": "8014c1788fc587b777c21b2902438f55c3d319bf95f357df2271c0522900317d",
+        "model": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+        "probe": "5d1cc3aabc841e2e87f9002fffdd5484126ab7e4c97f5fc15f8dd3d87381a7cb"
+      }
+    }
+  }
+}

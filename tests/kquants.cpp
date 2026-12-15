@@ -3059,6 +3059,11 @@ int main(int argc, char ** argv) {
         return 0;
     }
 #ifdef LLMCPU_SGEMM
+    if (argc == 2 && !std::strcmp(argv[1], "--q50-prompt256")) {
+        ggml_cpu_init();
+        check_q50_prompt256();
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--q40-prompt256")) {
         ggml_cpu_init();
         check_q40_prompt256();
@@ -3221,6 +3226,7 @@ int main(int argc, char ** argv) {
     check_q40raw();
 #ifdef LLMCPU_SGEMM
     check_q40_prompt256();
+    check_q50_prompt256();
 #endif
     check_q50raw();
     check_q8_inputs();

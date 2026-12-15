@@ -1,4 +1,5 @@
 #include "ggml-cpu-impl.h"
+#include "ggml-cpu.h"
 #include "rows.h"
 #include "cpu.hpp"
 #include "tiles.hpp"
@@ -536,25 +537,32 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
         llmcpu::q8_avx2::product(params,m,n,k,a,lda,b,ldb,c,ldc)) return true;
 #endif
     const bool q40 = type == GGML_TYPE_Q4_0;
-    if (q40 && (!params || params->use_ref || params->nth<1 || params->ith<0 || params->ith>=params->nth ||
-                !a || !b || !c || m<16LL*params->nth || m>INT32_MAX)) return false;
-    const bool narrow_q40=q40 && !llmcpu_avx512();
+    const bool prompt_q50=type==GGML_TYPE_Q5_0 && n>=8 && llmcpu_use_q50_prompt256();
+    if ((q40 || prompt_q50) && (!params || params->use_ref || params->nth<1 || params->ith<0 || params->ith>=params->nth ||
+                !a || !b || !c || m<(q40 ? 16LL : 4LL)*params->nth || m>INT32_MAX)) return false;
+    // Preserve the existing Q5_0 VNNI rows when the strip is too short.
+    const bool narrow_q50=prompt_q50 && m>=16LL*params->nth;
+    const bool narrow=narrow_q50 || (q40 && !llmcpu_avx512());
     if (disabled || (!k_quant && !q40 && type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0 && type != GGML_TYPE_MXFP4) ||
         btype != input_type || ctype != GGML_TYPE_F32 || k < 1 || k > INT32_MAX/block ||
         m < params->nth*4 || m%4) return false;
-    if (q40) {
+    if (q40 || prompt_q50) {
         // Only dense, unmodified GGUF weights after the stock Q8_0 conversion.
         // Do not enable expert panels, Q4_0x8 repacking or singleton decoding.
 #ifndef __FMA__
         return false;
 #else
-        static const bool use = llmcpu_use_q40raw() && (llmcpu_avx512() || llmcpu_use_q40_prompt256()) &&
-                                !std::getenv("LLMCPU_NO_OFFSETS") && !std::getenv("LLMCPU_NO_GROUPS");
-        if (!use || packed || n<2 || n>65536 || k>512 || (narrow_q40 && (k<8 || n<8)) ||
-            lda<k || lda>INT32_MAX/18 || ldb<k || ldb>INT32_MAX/34 || ldc<m || ldc>INT32_MAX/4)
+        if (q40) {
+            static const bool use = llmcpu_use_q40raw() && (llmcpu_avx512() || llmcpu_use_q40_prompt256()) &&
+                                    !std::getenv("LLMCPU_NO_OFFSETS") && !std::getenv("LLMCPU_NO_GROUPS");
+            if (!use) return false;
+        }
+        if (packed || n<2 || n>65536 || k>512 || (narrow && (k<8 || n<8)) ||
+            lda<k || lda>INT32_MAX/(q40 ? 18 : 22) || ldb<k || ldb>INT32_MAX/34 || ldc<m || ldc>INT32_MAX/4)
             return false;
 #endif
-    } else if (!llmcpu_use_pairs(type, k*block, lda*ggml_type_size(type), m, n)) {
+    }
+    if (!q40 && !narrow_q50 && !llmcpu_use_pairs(type, k*block, lda*ggml_type_size(type), m, n)) {
         return false;
     }
 
@@ -583,7 +591,8 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     int reuse_mode=0;
     int64_t previous=-1;
     auto tile = [&](int64_t row, int64_t rows, int64_t start, int64_t end) {
-        if (narrow_q40) {
+        if (narrow) {
+            const auto prompt=q40 ? llmcpu_q40_prompt256 : llmcpu_q50_prompt256;
             const char * w=static_cast<const char *>(a)+row*stride;
             for (int64_t first=start; first<end; first+=64) {
                 llmcpu_row vectors[64];
@@ -593,12 +602,16 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
                     vectors[j].output=static_cast<float *>(c)+(first+j)*ldc+row;
                 }
                 for (int j=0; j<count;) {
-                    int done=llmcpu_q40_prompt256(int(k),w,stride,int(rows),vectors+j,count-j);
+                    int done=prompt(int(k),w,stride,int(rows),vectors+j,count-j);
                     if (!done) {
                         // Short tail or a -128 activation. The signed-dot
                         // preflight above already handled native exceptions.
                         done=std::min(8,count-j);
-                        llmcpu_matrix_rows(type,k*block,w,stride,rows,vectors+j,done,false);
+                        // The general Q5_0 row path requires VNNI. Use the
+                        // original dot convention even on AVX2-only CPUs.
+                        const auto dot=ggml_get_type_traits_cpu(type)->vec_dot;
+                        for (int t=j; t<j+done; ++t) for (int64_t r=0; r<rows; ++r)
+                            dot(int(k*block),vectors[t].output+r,0,w+r*stride,0,vectors[t].input,0,1);
                     }
                     j+=done;
                 }

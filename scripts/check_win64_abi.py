@@ -113,8 +113,8 @@ def verify(binary, env):
     print("Detected the deliberate XMM6 clobber", flush=True)
     for title, options, args in (
         ("default", {}, []),
-        ("256-bit", {"LLMCPU_AVX512": "256"}, []),
-        ("AVX2", {"LLMCPU_VNNI": "0"}, []),
+        ("256-bit", {"LLMCPU_AVX512": "256", "LLMCPU_Q50_PROMPT_256": "1"}, []),
+        ("AVX2", {"LLMCPU_VNNI": "0", "LLMCPU_Q50_PROMPT_256": "1"}, []),
         ("stock", {"LLMCPU_STOCK": "1"}, ["--stock"]),
     ):
         print(f"Checking Win64 calls with {title} dispatch", flush=True)

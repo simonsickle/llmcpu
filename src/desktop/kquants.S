@@ -2171,7 +2171,7 @@ finish llmcpu_pick8
     vmovups [rdx+\off],xmm12
 .endm
 
-// Four or eight prompt columns share a single decoded Q4_0 row.
+// Four or eight prompt columns share a single decoded Q4_0 or Q5_0 row.
 // The eight FP32 lanes are the original SGEMM groups of four products.
 .macro q40n_pair a,b,offset,lane,vnni
     .if \vnni
@@ -2183,8 +2183,8 @@ finish llmcpu_pick8
         vmovdqa ymm13,ymm9
         {vex} vpdpbusd ymm13,ymm14,ymm8
     .else
-        // Unsigned nibble and signed X. A pair has magnitude <=3840,
-        // so VPMADDUBSW cannot saturate. Add -8*sum(X) per quartet.
+        // Unsigned codes and signed X. A pair has magnitude <=7936,
+        // so VPMADDUBSW cannot saturate. Add -zero_point*sum(X) per quartet.
         vpmaddubsw ymm12,ymm8,[r9+\offset]
         vpmaddubsw ymm13,ymm8,[r9+\offset+32]
         vpmaddwd ymm12,ymm12,ymm15
@@ -2202,7 +2202,7 @@ finish llmcpu_pick8
 
 // Positive block count, scores [rows][4 or 8], W, X panel, rows,
 // byte pitch of W. Each activation record ends with duplicated scales.
-.macro q40n_kernel name,groups,vnni,record
+.macro q40n_kernel name,groups,vnni,record,five=0
     .if \vnni
         vnni_entry \name,2
     .else
@@ -2212,7 +2212,7 @@ finish llmcpu_pick8
     mov eax,ecx
     shl rax,32
     or r10,rax
-    imul eax,ecx,18
+    imul eax,ecx,18+4*\five
     sub r11,rax
 .Lq40n_row\@:
     .irp i,0,1,2,3,4,5,6,7
@@ -2229,13 +2229,43 @@ finish llmcpu_pick8
 .p2align 5
 .Lq40n_dot\@:
     // One exact 16-byte payload read, including the final block.
-    vbroadcasti128 ymm8,[r8+2]
+    vbroadcasti128 ymm8,[r8+2+4*\five]
     vpbroadcastw xmm10,[r8]
+    .if \five
+#ifdef LLMCPU_VL
+        kmovd k1,[r8+2]
+        vpmovm2b ymm9,k1
+#else
+        vpbroadcastd ymm9,[r8+2]
+        vpshufb ymm9,ymm9,[rip+.Lbit_index]
+        vmovdqa ymm11,[rip+.Lbit_mask]
+        vpand ymm9,ymm9,ymm11
+        vpcmpeqb ymm9,ymm9,ymm11
+#endif
+    .endif
     vpsrlvd ymm8,ymm8,[rip+.Lq40n_shift]
     vcvtph2ps ymm10,xmm10
-    vpand ymm8,ymm8,[rip+.Lnibbles]
+    .if \five
+        // AVX2 wants unsigned 0..31. VNNI needs signed -16..15,
+        // i.e. (low & 15) | (~expanded_bit & 0xf0).
+#ifdef LLMCPU_VL
+        vpternlogd ymm8,ymm9,[rip+.Lnibbles],0xb1
+#else
+        .if \vnni
+            vpandn ymm9,ymm9,[rip+.Lhigh4]
+        .else
+            vpand ymm9,ymm9,[rip+.Lfive]
+        .endif
+        vpand ymm8,ymm8,[rip+.Lnibbles]
+        vpor ymm8,ymm8,ymm9
+#endif
+    .else
+        vpand ymm8,ymm8,[rip+.Lnibbles]
+        .if \vnni
+            vpsubb ymm8,ymm8,[rip+.Lq40n_eight]
+        .endif
+    .endif
     .if \vnni
-        vpsubb ymm8,ymm8,[rip+.Lq40n_eight]
         vpmaddubsw ymm9,ymm15,ymm8
         vpmaddwd ymm9,ymm9,[rip+.Lq40n_minus]
     .endif
@@ -2247,7 +2277,7 @@ finish llmcpu_pick8
         q40n_pair 4,5,\record,0,\vnni
         q40n_pair 6,7,\record+64,2,\vnni
     .endif
-    add r8,18
+    add r8,18+4*\five
     add r9,\record*\groups
     dec ecx
     jne .Lq40n_dot\@
@@ -2275,10 +2305,14 @@ finish llmcpu_pick8
 #ifndef LLMCPU_VL
 q40n_kernel llmcpu_q40n4_avx2,1,0,288
 q40n_kernel llmcpu_q40n8_avx2,2,0,288
+q40n_kernel llmcpu_q50n4_avx2,1,0,288,1
+q40n_kernel llmcpu_q50n8_avx2,2,0,288,1
 #endif
 #ifndef LLMCPU_TEST_AVX2_ONLY
 q40n_kernel llmcpu_q40n4_vnni,1,1,160
 q40n_kernel llmcpu_q40n8_vnni,2,1,160
+q40n_kernel llmcpu_q50n4_vnni,1,1,160,1
+q40n_kernel llmcpu_q50n8_vnni,2,1,160,1
 #endif
 .purgem q40n_pair
 .purgem q40n_kernel
