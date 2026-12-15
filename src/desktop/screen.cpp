@@ -32,7 +32,6 @@ void llmcpu_screen3_quad(int, float *, const void *, const void *, int, size_t);
 uint32_t llmcpu_prepare32_mantissa(int, void *, const void *, int);
 void llmcpu_pick8(int, float *, const void *, const void *, int, const int32_t *);
 int llmcpu_sign_dot(int, const uint8_t *, const int8_t *);
-int llmcpu_unique_max(int, const float *);
 void llmcpu_bound_split(int, double *, const float *, double *);
 }
 
@@ -515,16 +514,8 @@ void estimate(ggml_tensor * dst, int ith, int nth, void * opaque) {
 float cutoff(const Screen & s, const float * meta) {
     if (!(meta[1] > 0) || (s.dual && !(meta[2] > 0))) return -INFINITY;
     if (s.basis && (!(meta[3] > 0) || !(meta[4] >= 0))) return -INFINITY;
-    float lower = *std::max_element(meta+seeds, meta+seeds+int(meta[0]));
-    if (!std::isfinite(lower)) return -INFINITY;
-    if (s.cap > 0) {
-        // Inkling applies cap*tanh(z/cap). Stay inside the nonsaturated
-        // interval and separate the bound by > 6e-5 in tanh units even
-        // at its edge. Retain all possible ties through FP32 rounding.
-        if (lower < -2*s.cap) return -INFINITY;
-        lower = std::min(lower, 2*s.cap) - 0.001f*s.cap;
-    }
-    return lower;
+    const float lower = *std::max_element(meta+seeds, meta+seeds+int(meta[0]));
+    return ScreenRows::cutoff(lower,s.cap);
 }
 
 void trace_bounded() {
@@ -665,6 +656,25 @@ void refine(ggml_tensor * dst, int ith, int nth, void * opaque) {
     }
 }
 
+// The graph boundary publishes every producer's results. Give each
+// column one owner for the final scan and any exceptional full repair.
+void restore(ggml_tensor * dst, int ith, int nth, void * opaque) {
+    const auto & s=*static_cast<const Screen *>(opaque);
+    for (int col=ith; col<dst->ne[1]; col+=nth) {
+        auto * scores=static_cast<float *>(dst->data)+col*s.h.rows;
+        Input x;
+        bool ready=false;
+        if (ScreenRows::restore(s.vocab,scores,s.eligible.data(),s.cap,[&](int i) {
+            if (!ready) {
+                x.quantize(s,static_cast<const float *>(dst->src[1]->data)+col*s.h.width);
+                ready=true;
+            }
+            return x.dot(i);
+        }) && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu restored ambiguous vocabulary scores\n");
+    }
+}
+
 // Check every bound and both ordinary and end-token-suppressed winners.
 // The candidate-history test also reproduces the mask after comparison. One
 // writer is essential even when the backend chooses more than one task.
@@ -764,6 +774,7 @@ ggml_tensor * llmcpu_screen(ggml_context * ctx, ggml_tensor * original, const ll
                                  args, 1, shortlist, GGML_N_TASKS_MAX, &s);
     auto * scores = ggml_custom_4d(ctx, GGML_TYPE_F32, s.h.rows, columns, 1, 1,
                                   args, s.sorted ? 4 : 3, refine, GGML_N_TASKS_MAX, &s);
+    scores = ggml_custom_inplace(ctx,scores,inputs,2,restore,GGML_N_TASKS_MAX,&s);
     if (!s.check) return scores;
     ggml_tensor * refs[] = {scores, original, y};
     return ggml_custom_4d(ctx, GGML_TYPE_F32, s.h.rows, columns, 1, 1, refs, 3, compare, 1, &s);

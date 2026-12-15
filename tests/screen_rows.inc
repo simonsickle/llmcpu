@@ -2,6 +2,59 @@
 
 static void check_screen_lists(bool bench) {
     using llmcpu::ScreenRows;
+    // With libstdc++ partial_sort(top_k=40), masking these 39 losing
+    // scores used to change the selected token from 0 to 3. Other
+    // standard libraries may choose either token, so compare locally.
+    {
+        constexpr int n=41;
+        std::vector<float> original(n), masked(n,-INFINITY);
+        std::vector<uint8_t> eligible(n,1);
+        for (int i=0; i<n; ++i) original[i]=float((i*17)%n-n);
+        original[0]=original[3]=masked[0]=masked[3]=8;
+        auto top=[](const std::vector<float> & scores) {
+            std::array<int,41> ids;
+            for (int i=0; i<41; ++i) ids[i]=i;
+            std::partial_sort(ids.begin(),ids.begin()+40,ids.end(),[&](int i,int j) {
+                return scores[i]>scores[j];
+            });
+            return ids[0];
+        };
+        ScreenRows::restore(n,masked.data(),eligible.data(),0,[&](int i) { return original[i]; });
+        if (masked!=original || top(masked)!=top(original)) std::exit(2);
+    }
+    // A suppressed raw maximum or rounded soft-cap tie can expose a
+    // second tie. All missing entries must then reach the stock sorter.
+    for (int n : {7,32,41,91,256}) {
+        std::vector<float> original(n+2,-2.f), masked(n+2,-INFINITY);
+        std::vector<uint8_t> eligible(n,1);
+        original.front()=original.back()=masked.front()=masked.back()=-71.f;
+        for (int i=1; i<=n; ++i) original[i]=-float(i);
+        auto test=[&](float first, float last, bool allowed, float cap, bool expect) {
+            std::fill(masked.begin()+1,masked.end()-1,-INFINITY);
+            original[1]=masked[1]=first;
+            original[n]=masked[n]=last;
+            eligible[0]=uint8_t(allowed);
+            int evaluated=0;
+            const bool changed=ScreenRows::restore(n,masked.data()+1,eligible.data(),cap,[&](int i) {
+                if (i<=0 || i>=n-1) std::exit(2);
+                ++evaluated;
+                return original[1+i];
+            });
+            if (changed!=expect || evaluated!=(expect ? n-2 : 0) ||
+                (expect && std::memcmp(masked.data(),original.data(),original.size()*sizeof(float))) ||
+                masked.front()!=-71.f || masked.back()!=-71.f) std::exit(2);
+        };
+        test(3,3,true,0,true);
+        test(-0.f,+0.f,true,0,true);
+        test(3,2,false,0,true);
+        test(3,2,true,0,false);
+        test(2,3,false,0,false);
+        test(100,99,true,10,true);
+        test(2,1.9999f,true,10,true);
+        test(2,1,true,10,false);
+        test(INFINITY,1,true,0,true);
+        test(NAN,1,true,0,true);
+    }
     std::mt19937 rng(61037);
     int runs = 0;
     for (int n : {8,24,136,1024,248320}) {

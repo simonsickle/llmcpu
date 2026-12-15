@@ -5,6 +5,7 @@
 #include <cstdint>
 
 extern "C" int llmcpu_screen_list(int, int32_t *, const float *, const float *, const float *, const uint8_t *);
+extern "C" int llmcpu_unique_max(int, const float *);
 
 namespace llmcpu {
 
@@ -27,6 +28,35 @@ inline void lattice_corrections(const int8_t * x, int16_t * table) {
 struct ScreenRows {
     static constexpr int capacity = 512;
     static constexpr int offset = 1 + capacity;
+
+    // Inkling applies cap*tanh(z/cap). Stay inside the nonsaturated
+    // interval and separate by > 6e-5 in tanh units even at its edge.
+    static float cutoff(float lower, float cap) {
+        if (!std::isfinite(lower) || (cap > 0 && lower < -2*cap)) return -INFINITY;
+        return cap > 0 ? std::min(lower, 2*cap) - 0.001f*cap : lower;
+    }
+
+    // The upstream top-k uses an unstable partial sort. Even a masked
+    // loser can affect the order of two tied maxima. A nonsuppressed,
+    // non-EOG winner also survives every permitted negative EOG bias.
+    template<class Dot>
+    static bool restore(int vocab, float * scores, const uint8_t * eligible, float cap, Dot dot) {
+        const int best = llmcpu_unique_max(vocab,scores);
+        if (best >= 0 && eligible[best]) {
+            if (cap == 0) return false;
+            const float edge = cutoff(scores[best],cap);
+            int i=0;
+            while (i<vocab && (i==best || scores[i]<edge)) ++i;
+            if (i==vocab) return false;
+        }
+        bool changed=false;
+        for (int i=0; i<vocab; ++i) {
+            if (scores[i]!=-INFINITY) continue;
+            scores[i]=dot(i);
+            changed=true;
+        }
+        return changed;
+    }
 
     // Four independent groups of four columns can reuse the same
     // private slice of the three-bit matrix. Lengths include the anchor.
