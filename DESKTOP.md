@@ -92,7 +92,7 @@ To measure your own prompt, use the raw completion benchmark. It warms the serve
 
 ## Independent prompts
 
-For a finite queue of short prompts, use `scripts/batch_prompts.py` with the bundled CPU server. Build the current version and download either `granite-moe` or `qwen3-0.6b` using `scripts/fetch_desktop.py`. Put one JSON object per line in a UTF-8 file such as `tasks.jsonl`.
+For a finite queue of short prompts, use `scripts/batch_prompts.py` with the bundled CPU server. Build the current version and download `granite-moe`, `qwen3-0.6b` or `qwen2.5-1.5b` using `scripts/fetch_desktop.py`. Put one JSON object per line in a UTF-8 file such as `tasks.jsonl`.
 
 ```jsonl
 {"id":1,"prompt":"Name a type of tree.","steps":12}
@@ -106,11 +106,11 @@ python3 scripts/batch_prompts.py granite-moe tasks.jsonl --slots 4 --ctx 512 --s
 
 Each output line contains `id`, `response`, `stop`, `prompt_tokens` and `generated_tokens` in input order. If you omit `id`, the physical line number starting at one becomes the ID. Blank lines are skipped. Each prompt starts a fresh greedy completion using the model's chat template. Use `--raw` to complete text directly. Omitting the file reads standard input. Feed a complete queue or pass `--slots 1` if the producer waits for each response before writing the next prompt.
 
-- Choose one, two or four slots. They share one CPU model and one pool of workers. Use `--threads` and `--mask` to select the pool. Parallel Granite supports up to 16 workers because its router has 32 output rows.
+- Choose one, two or four slots. They share one CPU model and one pool of workers. Use `--threads` and `--mask` to select the pool. Parallel Granite supports up to 16 workers because its router has 32 output rows. Parallel Qwen2.5 supports up to 64 workers for its 256-row key and value projections.
 - Choose 256 or 512 context positions per slot. The templated prompt, requested output limit and two spare positions must fit. The client reports an error if a line is too long. Earlier answers may already have been written.
 - The default layout is `--weights repack`. Use `--weights mapped` to read the GGUF in place. Keep the layout and CPU settings fixed when comparing answers. Every sequence has its own KV cache. The client checks model, slot count and scheduling policy before submitting work.
 
-The [eight-request tests](results/desktop/batching/README.md) used three CPU workers. Four slots improved median paired queue throughput by 24% on Granite and 49% on Qwen3 0.6B. The first token took longer. For a single interactive conversation use `scripts/local.py`.
+The [eight-request tests](results/desktop/batching/README.md) used three CPU workers. Four slots improved median paired queue throughput by 24% on Granite and 49% on Qwen3 0.6B. The first token took longer. On [Qwen2.5 1.5B](results/desktop/batching/qwen25/README.md), the warm queue ran 54% faster. For a separate eight-request chat queue including startup and shutdown, four slots reduced median command time from 5.35 to 4.28 seconds with repacked weights and from 7.04 to 4.93 seconds with mapped weights. For a single interactive conversation use `scripts/local.py`.
 
 ## Fast paths
 

@@ -13,6 +13,8 @@ These are the [guarded runtime results](batch44/README.md). The rates are separa
 
 For a separate [whole-command test](commands/README.md), we enabled natural stopping and included startup and shutdown. Four slots finished 1.33× as fast as one on Qwen3 0.6B. The short Granite queue broke even.
 
+For [Qwen2.5 1.5B](qwen25/README.md), we checked each weight layout against its own one-slot reference and tested the attention boundary with repacked weights. Use the same layout for all runs when checking an answer.
+
 ## Why keep the rows ordered?
 
 Ordinary parallel batching can change floating-point reductions even when all requests are greedy. On Granite, the original multi-slot scheduler in the same executable changed between 9 and 33 delivered IDs in every timing round. On Qwen it kept all the short answers and beat ordered batching in five of eight rounds. However, its scores changed on 14 rows in the Qwen boundary check. Some later scores can differ simply because earlier decisions changed. The [score report](batch44/README.md#ordinary-parallel-batching) counts differences while histories were still identical separately.

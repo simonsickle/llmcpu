@@ -2,7 +2,11 @@
 from copy import deepcopy
 
 from slot_audit import audit, natural as audit_natural, MODELS, TASKS, SHIFTS
-from slot_replay import compare, parse_scores
+from slot_replay import compare, parse_scores, WIDTH, fetch_desktop
+
+assert set(WIDTH)==set(MODELS)
+for alias,(width,gguf) in MODELS.items():
+    assert WIDTH[alias]==width and list(fetch_desktop.PACKAGES[alias][2].values())==[gguf]
 
 a,b,c=("a"*64,"b"*64,"c"*64)
 def task(name,slot,length,steps):

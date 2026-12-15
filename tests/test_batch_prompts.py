@@ -103,17 +103,31 @@ class Prompts(unittest.TestCase):
                 list(bp.run(args, ['{"prompt":"OK"}']))
             launch.assert_not_called()
 
+    def test_dense_alias(self):
+        model = Path(bp.local.MODEL_FILES["qwen2.5-1.5b"])
+        with patch.object(bp.local, "resolve_model", return_value=model), \
+                patch.object(bp.local, "cpu_options", return_value=(3, None)), \
+                patch.object(bp.local, "running") as launch, patch.object(bp, "verify_pool"), \
+                patch.object(bp, "process", return_value=[]):
+            for name, slots, alias in (("qwen2.5-1.5b", 2, "qwen2.5-1.5b"),
+                                      ("qwen2.5-1.5b", 1, None), (str(model), 2, None),
+                                      ("granite-moe", 4, None), ("qwen3-0.6b", 2, None)):
+                args = Mock(model=name, slots=slots, steps=4, ctx=256, weights="repack")
+                list(bp.run(args, ['{"prompt":"OK"}']))
+                self.assertEqual(launch.call_args.kwargs["independent_alias"], alias)
+
     def test_isolated_settings(self):
         local = bp.local
         model = Path("granite.gguf")
         with patch.object(local, "runtime", return_value=Path(__file__)), \
                 patch.object(local, "tuned_host", return_value=False), \
-                patch.object(local.weight_cache, "options", return_value=("mapped", [])), \
+                patch.object(local.weight_cache, "options", side_effect=lambda m, b, w, *a, **kw: (w, [])), \
                 patch.object(local.socket, "socket") as sock, \
                 patch.object(local.subprocess, "Popen") as process, \
                 patch.object(local.Client, "request", side_effect=lambda *a, **kw: io.StringIO('{"status":"ok"}')), \
                 patch.dict(os.environ, LLMCPU_SLOT_POLICY="serial", LLMCPU_GREEDY="0", LLMCPU_TEST_IDS="1",
-                           LLMCPU_TEST_SLOT_LOGITS="1", LLMCPU_AVX512="256", LLAMA_ARG_N_PARALLEL="7"):
+                           LLMCPU_TEST_SLOT_LOGITS="1", LLMCPU_AVX512="256", LLAMA_ARG_N_PARALLEL="7",
+                           LLMCPU_SLOT_DENSE="qwen3-4b", LLMCPU_GROUPED_KV="1", LLMCPU_QWEN_GRAMMAR="q15"):
             sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
             process.return_value.poll.return_value = None
             for slots in (1, 2, 4):
@@ -131,8 +145,29 @@ class Prompts(unittest.TestCase):
                 self.assertEqual(env.get("LLMCPU_SLOT_POLICY"), "exact" if slots > 1 else None)
                 self.assertEqual(env["LLMCPU_GREEDY"],"1")
                 self.assertEqual(env["LLMCPU_AVX512"],"256")
-                for key in ("LLMCPU_TEST_IDS","LLMCPU_TEST_SLOT_LOGITS","LLAMA_ARG_N_PARALLEL"):
+                for key in ("LLMCPU_TEST_IDS","LLMCPU_TEST_SLOT_LOGITS","LLAMA_ARG_N_PARALLEL","LLMCPU_SLOT_DENSE"):
                     self.assertNotIn(key,env)
+            alias = "qwen2.5-1.5b"
+            qwen = Path(local.MODEL_FILES[alias])
+            options = dict(model=qwen, backend="cpu", threads=64, ctx=256, weights="repack",
+                           independent_alias=alias, one_shot=True, independent_slots=4)
+            for slots, chosen, layout in ((4, alias, "repack"), (2, alias, "mapped"), (2, None, "repack")):
+                with local.running(**dict(options, independent_slots=slots, independent_alias=chosen, weights=layout)):
+                    pass
+                env = process.call_args.kwargs["env"]
+                self.assertEqual(env.get("LLMCPU_SLOT_DENSE"), chosen)
+                self.assertEqual(env["LLMCPU_SLOT_POLICY"], "exact")
+                self.assertEqual(env["LLMCPU_AVX512"], "256")
+                for key in ("LLMCPU_GROUPED_KV", "LLMCPU_QWEN_GRAMMAR", "LLMCPU_STABLE", "LLMCPU_ORDERED"):
+                    self.assertNotIn(key, env)
+            process.reset_mock()
+            for bad in (dict(threads=65), dict(threads=0), dict(independent_slots=None), dict(independent_slots=1),
+                        dict(model=Path(local.MODEL_FILES["qwen2.5-1.5b-q5"])), dict(grammar_scan=True),
+                        dict(independent_alias=str(qwen)), dict(weights="auto"),
+                        dict(independent_alias="qwen3-4b", model=Path(local.MODEL_FILES["qwen3-4b"]))):
+                with self.subTest(bad=bad), self.assertRaises(ValueError), local.running(**{**options, **bad}):
+                    pass
+            process.assert_not_called()
             for extra in (dict(draft="schema"),dict(batch_threads=4),dict(think=True),dict(ubatch_size=16)):
                 with self.assertRaisesRegex(ValueError, "Independent"), \
                         local.running(model,"cpu",3,256,weights="mapped",one_shot=True,independent_slots=2,**extra):

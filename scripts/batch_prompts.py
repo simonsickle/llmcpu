@@ -117,8 +117,9 @@ def run(args, lines):
     if args.model == "granite-moe" and args.slots > 1 and threads > 16:
         raise ValueError("Granite's 32-row router needs at least two rows per worker. "
                          "Use --threads 16 or fewer, or --slots 1.")
+    dense = args.model if args.slots > 1 and args.model in local.DENSE_SLOT_WORKERS else None
     with local.running(model, "cpu", threads, args.ctx, weights=args.weights, mask=mask,
-                       one_shot=True, independent_slots=args.slots) as client:
+                       one_shot=True, independent_slots=args.slots, independent_alias=dense) as client:
         verify_pool(client, args.slots, args.ctx, model)
         items = itertools.chain((first,), rows)
         yield from process(client, items, args.slots, args.ctx, args.raw)
@@ -128,14 +129,14 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, epilog=(
         'Each nonblank line takes a JSON object such as {"id":1,"prompt":"Name two planets."}. '
         'Outputs are JSON objects in the same order. Each prompt starts with an empty context.'))
-    p.add_argument("model", choices=("granite-moe", "qwen3-0.6b"))
+    p.add_argument("model", choices=("granite-moe", "qwen3-0.6b", *local.DENSE_SLOT_WORKERS))
     p.add_argument("input", nargs="?", default="-", help="UTF-8 JSON Lines input file, or - for stdin")
     p.add_argument("--slots", type=int, choices=(1, 2, 4), default=4, help="Concurrent requests sharing the CPU pool")
     p.add_argument("--ctx", type=int, choices=(256, 512), default=512, help="Context tokens per request")
     p.add_argument("--steps", type=int, default=64, help="Maximum generated tokens, overridable per line")
     p.add_argument("--weights", choices=("repack", "mapped"), default="repack")
     p.add_argument("--raw", action="store_true", help="Complete plain text without applying the chat template")
-    p.add_argument("--threads", type=int, help="Workers shared by all slots, up to 16 for parallel Granite")
+    p.add_argument("--threads", type=int, help="Shared workers, up to 16 for parallel Granite and 64 for parallel Qwen2.5")
     p.add_argument("--mask", help="Hex CPU affinity mask")
     args = p.parse_args()
     if not 1 <= args.steps <= args.ctx - 3 or args.threads is not None and not 1 <= args.threads <= 256:

@@ -47,6 +47,11 @@ MODEL_FILES = {**MODELS, **{key: next(iter(fetch_desktop.PACKAGES[key][2]))
                             for key in fetch_desktop.SINGLE_FILE_BYTES}}
 
 
+# Only an explicit queue alias may request an ordered dense model.
+# Qwen2.5 has 256 K/V rows and the CPU path needs four per worker.
+DENSE_SLOT_WORKERS = {"qwen2.5-1.5b": 64}
+
+
 # Only opt-in grammar shortcuts use these names. q15 is the locally
 # quantized Qwen2.5 1.5B used by the desktop AVX-512 comparison.
 QWEN_GRAMMAR = {name: MODEL_FILES[name] for name in ("qwen2.5-1.5b", "qwen3-0.6b", "qwen3-4b")}
@@ -605,9 +610,17 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False,
-            tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False, independent_slots=None):
+            tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
+            independent_slots=None, independent_alias=None):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
+    if independent_alias is not None:
+        if (independent_alias not in DENSE_SLOT_WORKERS or independent_slots not in (2, 4) or
+                model.name != MODEL_FILES[independent_alias] or grammar_rows or grammar_scan):
+            raise ValueError("Independent dense slots require the matching model alias and plain generation.")
+        limit = DENSE_SLOT_WORKERS[independent_alias]
+        if type(threads) is not int or not 1 <= threads <= limit:
+            raise ValueError(f"Use --threads {limit} or fewer, or --slots 1 for {independent_alias}.")
     if independent_slots is not None:
         if (type(independent_slots) is not int or independent_slots not in (1, 2, 4) or
                 ctx not in (256, 512) or backend != "cpu" or
@@ -620,6 +633,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
                k in ("LLMCPU_VNNI", "LLMCPU_AVX512")}
         if independent_slots > 1:
             env["LLMCPU_SLOT_POLICY"] = "exact"
+            if independent_alias is not None:
+                env["LLMCPU_SLOT_DENSE"] = independent_alias
         batch_threads, batch_mask, ubatch_size = threads, mask, ctx
     env.pop("LLMCPU_SIMPLE_REQUIRED", None)
     if draft_tokens is None:

@@ -29,7 +29,8 @@ import weight_cache
 CTX = 256
 TASKS = ("prose", "json", "merge", "utf8", "trace", "order", "join", "sort")
 SHIFTS = (0, 7, 2, 5, 1, 6, 3, 4)
-WIDTH={"qwen3-0.6b":151936,"granite-moe":49155}
+DENSE=("qwen2.5-1.5b","qwen3-4b")
+WIDTH={"qwen3-0.6b":151936,"granite-moe":49155,**dict.fromkeys(DENSE,151936)}
 MODE={"solo":0,"native":0,"serial":1,"exact":2}
 CLOCK = time.perf_counter
 
@@ -44,6 +45,8 @@ def server(args, slots, binary, arm):
         env.update(LLMCPU_VNNI="0",LLMCPU_AVX512="0")
     if MODE[arm]:
         env["LLMCPU_SLOT_POLICY"]=arm
+        if args.alias in DENSE:
+            env["LLMCPU_SLOT_DENSE"]=args.alias
     if args.scores:
         env["LLMCPU_TEST_SLOT_LOGITS"]="1"
     with socket.socket() as s:

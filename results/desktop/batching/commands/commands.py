@@ -119,7 +119,7 @@ def summarize(data):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("model", nargs="?", choices=["qwen3-0.6b", "granite-moe"])
+    p.add_argument("model", nargs="?", choices=["qwen3-0.6b", "granite-moe", "qwen2.5-1.5b"])
     p.add_argument("--threads", type=int, default=3)
     p.add_argument("--mask", default="0x15")
     p.add_argument("--weights", choices=["repack", "mapped"], default="repack")

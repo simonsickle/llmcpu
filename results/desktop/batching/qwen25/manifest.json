@@ -1,0 +1,65 @@
+{
+  "model": "qwen2.5-1.5b",
+  "gguf_sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+  "server_sha256": "f00e0c126912d2a7ec5694b27d06e538167ab8013e448ecd11a25d70aa5b57a5",
+  "batch_prompts_sha256": "1addc4d692a6dfa5c29382edcfb1261d7a3935cafa650947f729b18df1456ac8",
+  "local_sha256": "cbb477dea0e888e3d05e36c1c3bb7032144df609a3e76bcb542c04601574e7ad",
+  "readme_sha256": "099ff54b487cb8e1f8fdb7278a52b712adfcda1b045856a7222c379ee7d66904",
+  "reports": {
+    "raw/more45-q25.json": {
+      "bytes": 46314,
+      "sha256": "1db8255574ccd58a18ea802646678f5a040a3d336d5b8d83ce777cbf5b8c2c22",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_replay.py qwen2.5-1.5b --weights repack --slots 4 --steps 6 --scenario short --controls native serial exact --scores --out local-runs/more45-q25.json"
+    },
+    "raw/more45-q25-mapped.json": {
+      "bytes": 45332,
+      "sha256": "baeeb12248d84b2d78e3d3980e34425b8da0fea76306e9f3511cad1c3896467e",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_replay.py qwen2.5-1.5b --weights mapped --slots 4 --steps 6 --scenario short --controls native serial exact --scores --out local-runs/more45-q25-mapped.json"
+    },
+    "raw/batch46-q25-slot2.json": {
+      "bytes": 45142,
+      "sha256": "968129a6ed876d1ca2c684313fda0fffcaace5e5de4d3fe1a78462975b0cab4c",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_replay.py qwen2.5-1.5b --weights repack --slots 2 --steps 6 --scenario short --controls native serial exact --scores --out local-runs/batch46-q25-slot2.json"
+    },
+    "raw/batch46-q25-avx2.json": {
+      "bytes": 22018,
+      "sha256": "5ff09908bc20fe83f8cfbefb8c55878fdef48d97109e6970caabbbe51def76ee",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_replay.py qwen2.5-1.5b --weights repack --slots 4 --steps 6 --scenario short --controls exact --avx2 --scores --out local-runs/batch46-q25-avx2.json"
+    },
+    "raw/batch46-q25-pressure.json": {
+      "bytes": 46095,
+      "sha256": "db67d6876c6c29c42c550f511be69ebac11aa676db2250e5c72bc7157de0aa34",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_replay.py qwen2.5-1.5b --weights repack --slots 4 --steps 6 --scenario pressure --controls native serial exact --scores --out local-runs/batch46-q25-pressure.json"
+    },
+    "raw/batch46-q25-boundary.json": {
+      "bytes": 46146,
+      "sha256": "995ce83a8d5e73716e24b592fd04d00fa7cb1c91d481aa9b9daec1480ff0b895",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_replay.py qwen2.5-1.5b --weights repack --slots 4 --steps 6 --scenario boundary --controls native serial exact --scores --out local-runs/batch46-q25-boundary.json"
+    },
+    "raw/batch46-natural-q25.json": {
+      "bytes": 18958,
+      "sha256": "c0a7ddc193c803cfc850e65a029c57f676a84df95d9e355a382ccf65fb2e9b65",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_natural.py qwen2.5-1.5b --weights repack --slots 4 --out local-runs/batch46-natural-q25.json"
+    },
+    "raw/batch46-natural-mapped-q25.json": {
+      "bytes": 18563,
+      "sha256": "2614ed15c72b2aac9aff1fcca01e0afb8ed5b7c0ffd9df71883cde64b7a937fd",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_natural.py qwen2.5-1.5b --weights mapped --slots 4 --out local-runs/batch46-natural-mapped-q25.json"
+    },
+    "raw/batch46-time-q25.json": {
+      "bytes": 176121,
+      "sha256": "7a98ae41f2278b929ccd9bbde4a7a359f650034274e77b30a8a69281f620e8b1",
+      "reproduce": "taskset -c 0,2,4 python3 -B tests/slot_replay.py qwen2.5-1.5b --weights repack --slots 4 --steps 6 --scenario short --controls native serial exact --rounds 8 --out local-runs/batch46-time-q25.json"
+    },
+    "raw/cli46-q25.json": {
+      "bytes": 4961,
+      "sha256": "2c9a3f8d5feffa38cc7b61a3b6a8b84e778b64f2e1026bc1643d1fcc662d785a",
+      "reproduce": "taskset -c 0,2,4 python3 -B results/desktop/batching/commands/commands.py qwen2.5-1.5b --weights repack --threads 3 --mask 0x15 --ctx 256 --out local-runs/cli46-q25.json"
+    },
+    "raw/cli46-q25-mapped.json": {
+      "bytes": 4970,
+      "sha256": "0eec0fd64f2c6073bfd45cc6994c9838931867a7b9c44d05cd106ef3b0893375",
+      "reproduce": "taskset -c 0,2,4 python3 -B results/desktop/batching/commands/commands.py qwen2.5-1.5b --weights mapped --threads 3 --mask 0x15 --ctx 256 --out local-runs/cli46-q25-mapped.json"
+    }
+  }
+}
