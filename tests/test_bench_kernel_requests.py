@@ -42,20 +42,69 @@ class RequestBenchmark(unittest.TestCase):
             self.assertEqual(off["LLMCPU_FOLD5"], off["LLMCPU_RAW_Q5"])
             self.assertEqual(off["LLMCPU_FOLD5"], "0")
 
-    def drive(self, change=None):
+    def test_q40_defaults_and_probe(self):
+        with patch.dict(os.environ, LLMCPU_RAW_Q40="0", LLMCPU_Q40_PROMPT_256="1", LLMCPU_STOCK="1"):
+            for kernel, var, value in (("q40-avx2", "LLMCPU_VNNI", "0"), ("q40-vnni256", "LLMCPU_AVX512", "256")):
+                active = bench.settings(kernel, "new")
+                self.assertEqual({k:v for k,v in active.items() if k.startswith("LLMCPU_")}, {var:value})
+                self.assertEqual(bench.settings(kernel, "off"), dict(active, LLMCPU_Q40_PROMPT_256="0"))
+        flags = b'{"AVX2":1, "AVX_VNNI":0, "VNNI_VL":0, "VNNI_512":0}'
+        with patch.object(bench.subprocess, "check_output", return_value=flags), self.assertRaises(ValueError):
+            bench.q40_features("probe")
+
+    def test_q40_actual_vex_and_evex(self):
+        gemv = "llmcpu Q4_0 raw GEMV AVX-VNNI"
+        strip = "llmcpu Q4_0 raw prompt AVX-VNNI"
+        tile = "llmcpu Q4_0 3x8 mapped prompt AVX-512VL"
+        def run(lengths, markers, vex, evex, mode="new"):
+            flags = dict(AVX_VNNI=int(vex), VNNI_512=int(evex), VNNI_VL=int(evex and not vex))
+            lines = markers + ([bench.VL] if flags["VNNI_VL"] else [])
+            return bench.dispatch("q40-vnni256", mode, lines, lengths=lengths, features=flags)
+        run([256], [gemv, strip], True, False)
+        run([256], [gemv, tile], True, True)
+        run([256], [gemv], False, True, "off")
+        run([8], [gemv, strip], False, True)
+        run([29], [gemv, strip, tile], False, True)
+        run([517], [gemv, tile], False, True)
+        for lengths, markers, vex, evex in [
+            ([7], [gemv, strip], True, False), ([8], [gemv, tile], False, True),
+            ([29], [gemv, tile], False, True), ([8, 256], [gemv, tile], True, True),
+            ([256], [gemv, strip], True, True), ([256], [gemv, tile], True, False),
+            ([256], [strip, tile], False, True), ([256], [gemv, tile + " extra"], False, True),
+            ([256], [gemv, tile, "llmcpu Q4_0 raw stock"], False, True),
+            ([256], [gemv, tile, "llmcpu Q4_0 raw GEMV AVX-512 VNNI"], False, True),
+        ]:
+            with self.subTest(lengths=lengths, markers=markers), self.assertRaises(ValueError):
+                run(lengths, markers, vex, evex)
+        for disabled in ([gemv, strip], [gemv, tile], ["llmcpu Q4_0 raw stock"]):
+            with self.assertRaises(ValueError):
+                run([256], disabled, False, True, "off")
+
+    def drive(self, change=None, kernel="q8-tile16"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / bench.local.EXE).write_bytes(b"server")
+            (root / "check-kquants").write_bytes(b"probe")
             model = root / "sample.gguf"
             model.write_bytes(b"abc")
-            options = argparse.Namespace(kernel="q8-tile16", model=model, mask=5, threads=2, inputs=["64", "code"],
-                                         warmup="32", steps=8, rounds=2, current=root, previous=None)
+            q40 = kernel in bench.Q40
+            options = argparse.Namespace(kernel=kernel, model=model, mask=5, threads=2, inputs=["64", "code"],
+                                         warmup="4" if q40 else "32", steps=8, rounds=2, current=root, previous=None)
 
             @contextmanager
             def running(*args, **kwargs):
                 events = [bench.ROWS]
                 active = not os.getenv("LLMCPU_NO_Q8_TILE16")
-                if active:
+                if q40:
+                    self.assertTrue(kwargs["record_ids"])
+                    active = "LLMCPU_Q40_PROMPT_256" not in os.environ
+                    vnni = kernel == "q40-vnni256"
+                    events = ["llmcpu Q4_0 raw GEMV " + ("AVX-VNNI" if vnni else "AVX2")]
+                    if vnni:
+                        events.append(bench.VL)
+                    if active:
+                        events.append(bench.Q40_VL if vnni else "llmcpu Q4_0 raw prompt AVX2-FMA")
+                elif active:
                     events.append(bench.TILE)
                 yield argparse.Namespace(active=active, weights="mapped", checkpoints_disabled=True,
                                           setup=1., evidence=events)
@@ -63,21 +112,52 @@ class RequestBenchmark(unittest.TestCase):
                     model.write_bytes(b"longer")
 
             def measure(client, text, count, expected):
-                self.assertIn(expected, (3, 32, 64))
+                self.assertIn(expected, (3, 4, 32, 64))
                 answer = dict(wall_s=2. if client.active else 3., ttft_s=1., visible_s=1., itl_p95_ms=0.,
                               itl_max_ms=0., timings=dict(prompt_ms=900., predicted_per_second=2.),
                               text="same", tokens=list(range(count)))
+                if q40:
+                    answer["timings"].update(predicted_n=count, prompt_n=expected)
+                    ids = list(range(count))
+                    if change == "short_delivery":
+                        ids.pop()
+                    if change == "wrong_delivery":
+                        ids.reverse()
+                    client.evidence.extend(f"llmcpu delivered {i}" for i in ids)
+                    if change == "cache":
+                        answer["timings"]["cache_n"] = 1
                 if client.active and change in ("text", "tokens"):
                     answer[change] = "other" if change == "text" else [0] * count
                 return answer
 
-            with (patch.object(bench.local, "running", running),
+            flags = b'{"AVX2":1, "AVX_VNNI":0, "VNNI_VL":1, "VNNI_512":1}'
+            with (patch.object(bench.subprocess, "check_output", return_value=flags) as probe,
+                  patch.object(bench.local, "running", running),
                   patch.object(bench.local, "measure", measure),
                   patch.object(bench, "workload", side_effect=lambda _, case: (
                       "query", [3, 2, 1] if case == "code" or (case == "64" and change == "short")
                       else list(range(int(case))))),
                   redirect_stdout(io.StringIO())):
-                return bench.run(options)
+                report = bench.run(options)
+                if kernel == "q40-vnni256":
+                    self.assertEqual(probe.call_args.kwargs["env"]["LLMCPU_AVX512"], "1")
+                else:
+                    probe.assert_not_called()
+                return report
+
+    def test_q40_stream_and_delivery(self):
+        for kernel in bench.Q40:
+            result = self.drive(kernel=kernel)
+            self.assertEqual(result["sha256"]["off"], result["sha256"]["new"])
+            self.assertEqual("probe" in result["sha256"], kernel == "q40-vnni256")
+            self.assertEqual(result["prompt_eligible"], ["64"])
+            self.assertEqual(result["prompt_min_tokens"], 8)
+            self.assertEqual(result["answers"]["code"]["output_sha256"], bench.digest(list(range(8))))
+            self.assertTrue(result["delivery_checked"])
+            self.assertNotIn("llmcpu delivered", str(result))
+            for change in ("wrong_delivery", "short_delivery", "text", "tokens", "cache", "short"):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    self.drive(change, kernel=kernel)
 
     def test_interleaved_and_paired(self):
         report = self.drive()

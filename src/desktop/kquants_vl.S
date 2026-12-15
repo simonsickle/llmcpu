@@ -474,6 +474,78 @@ end_kernel llmcpu_q6k_512,0
 #include "q8tile_512.inc"
 #include "q8k_quant_512.inc"
 #include "q40raw_512.inc"
+
+// EVEX-VL only. Three output rows by eight activations
+// with independent four-product lanes. No 512-bit arithmetic or data move.
+.text
+.macro q40vl_lane a,b,c
+    vmovdqa64 ymm27,[r9+32*\a]
+    vpbroadcastd ymm28,[r8+96+4*\a]
+    vpbroadcastd ymm29,[r8+128+4*\a]
+    vpbroadcastd ymm30,[r8+160+4*\a]
+    vpdpbusd ymm28,ymm27,[r8+4*\a]{1to8}
+    vpdpbusd ymm29,ymm27,[r8+32+4*\a]{1to8}
+    vpdpbusd ymm30,ymm27,[r8+64+4*\a]{1to8}
+    vcvtdq2ps ymm28,ymm28
+    vcvtdq2ps ymm29,ymm29
+    vcvtdq2ps ymm30,ymm30
+    vfmadd231ps ymm\a,ymm24,ymm28
+    vfmadd231ps ymm\b,ymm25,ymm29
+    vfmadd231ps ymm\c,ymm26,ymm30
+.endm
+.macro q40vl_reduce a,b,c,d,e,f,g,h,off
+    vaddps ymm\a,ymm\e,ymm\a
+    vaddps ymm\b,ymm\f,ymm\b
+    vaddps ymm\c,ymm\g,ymm\c
+    vaddps ymm\d,ymm\h,ymm\d
+    vaddps ymm\a,ymm\a,ymm\c
+    vaddps ymm\b,ymm\b,ymm\d
+    vaddps ymm\a,ymm\a,ymm\b
+    vmovaps [rdx+\off],ymm\a
+.endm
+kernel llmcpu_q40n_3x8_vl,2
+    mov eax,ecx
+    shl rax,32
+    or r10,rax
+.Lq40vl_group:
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+        vxorps ymm\i,ymm\i,ymm\i
+    .endr
+.p2align 5
+.Lq40vl_dot:
+    vmovaps ymm27,[r9+256]
+    vmulps ymm24,ymm27,[r8+192]{1to8}
+    vmulps ymm25,ymm27,[r8+196]{1to8}
+    vmulps ymm26,ymm27,[r8+200]{1to8}
+    q40vl_lane 0,8,16
+    q40vl_lane 1,9,17
+    q40vl_lane 2,10,18
+    q40vl_lane 3,11,19
+    q40vl_lane 4,12,20
+    q40vl_lane 5,13,21
+    q40vl_lane 6,14,22
+    q40vl_lane 7,15,23
+    add r8,208
+    add r9,288
+    dec ecx
+    jne .Lq40vl_dot
+    q40vl_reduce 0,1,2,3,4,5,6,7,0
+    q40vl_reduce 8,9,10,11,12,13,14,15,32
+    q40vl_reduce 16,17,18,19,20,21,22,23,64
+    dec r10
+    test r10d,r10d
+    jz .Lq40vl_done
+    mov rcx,r10
+    shr rcx,32
+    imul eax,ecx,208
+    sub r8,rax
+    add rdx,r11
+    jmp .Lq40vl_group
+.Lq40vl_done:
+end_kernel llmcpu_q40n_3x8_vl
+.purgem q40vl_lane
+.purgem q40vl_reduce
+
 #include "q4raw_512.inc"
 #include "q4rows_512.inc"
 #include "read_router_512.inc"

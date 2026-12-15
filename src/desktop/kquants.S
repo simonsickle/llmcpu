@@ -2171,6 +2171,118 @@ finish llmcpu_pick8
     vmovups [rdx+\off],xmm12
 .endm
 
+// Four or eight prompt columns share a single decoded Q4_0 row.
+// The eight FP32 lanes are the original SGEMM groups of four products.
+.macro q40n_pair a,b,offset,lane,vnni
+    .if \vnni
+        // X+128 and signed W, starting each dot from -128*sum(W).
+        vmovdqa ymm14,[r9+\offset]
+        vmovdqa ymm12,ymm9
+        {vex} vpdpbusd ymm12,ymm14,ymm8
+        vmovdqa ymm14,[r9+\offset+32]
+        vmovdqa ymm13,ymm9
+        {vex} vpdpbusd ymm13,ymm14,ymm8
+    .else
+        // Unsigned nibble and signed X. A pair has magnitude <=3840,
+        // so VPMADDUBSW cannot saturate. Add -8*sum(X) per quartet.
+        vpmaddubsw ymm12,ymm8,[r9+\offset]
+        vpmaddubsw ymm13,ymm8,[r9+\offset+32]
+        vpmaddwd ymm12,ymm12,ymm15
+        vpmaddwd ymm13,ymm13,ymm15
+        vpaddd ymm12,ymm12,[r9+\offset+128]
+        vpaddd ymm13,ymm13,[r9+\offset+160]
+    .endif
+    vpermilps ymm14,ymm11,85*\lane
+    vcvtdq2ps ymm12,ymm12
+    vcvtdq2ps ymm13,ymm13
+    vfmadd231ps ymm\a,ymm14,ymm12
+    vpermilps ymm14,ymm11,85*(\lane+1)
+    vfmadd231ps ymm\b,ymm14,ymm13
+.endm
+
+// Positive block count, scores [rows][4 or 8], W, X panel, rows,
+// byte pitch of W. Each activation record ends with duplicated scales.
+.macro q40n_kernel name,groups,vnni,record
+    .if \vnni
+        vnni_entry \name,2
+    .else
+        kernel \name,2
+    .endif
+    // Preserve the block count above the remaining row count.
+    mov eax,ecx
+    shl rax,32
+    or r10,rax
+    imul eax,ecx,18
+    sub r11,rax
+.Lq40n_row\@:
+    .irp i,0,1,2,3,4,5,6,7
+        .if \i < 4*\groups
+            vxorps ymm\i,ymm\i,ymm\i
+        .endif
+    .endr
+    .if \vnni
+        vmovdqa ymm15,[rip+.Lflip]
+    .else
+        vpcmpeqw ymm15,ymm15,ymm15
+        vpsrlw ymm15,ymm15,15
+    .endif
+.p2align 5
+.Lq40n_dot\@:
+    // One exact 16-byte payload read, including the final block.
+    vbroadcasti128 ymm8,[r8+2]
+    vpbroadcastw xmm10,[r8]
+    vpsrlvd ymm8,ymm8,[rip+.Lq40n_shift]
+    vcvtph2ps ymm10,xmm10
+    vpand ymm8,ymm8,[rip+.Lnibbles]
+    .if \vnni
+        vpsubb ymm8,ymm8,[rip+.Lq40n_eight]
+        vpmaddubsw ymm9,ymm15,ymm8
+        vpmaddwd ymm9,ymm9,[rip+.Lq40n_minus]
+    .endif
+    vmulps ymm11,ymm10,[r9+\record-32]
+    q40n_pair 0,1,0,0,\vnni
+    q40n_pair 2,3,64,2,\vnni
+    .if \groups == 2
+        vmulps ymm11,ymm10,[r9+2*\record-32]
+        q40n_pair 4,5,\record,0,\vnni
+        q40n_pair 6,7,\record+64,2,\vnni
+    .endif
+    add r8,18
+    add r9,\record*\groups
+    dec ecx
+    jne .Lq40n_dot\@
+    reduce_rows 0,1,2,3,0
+    .if \groups == 2
+        reduce_rows 4,5,6,7,16
+    .endif
+    dec r10
+    test r10d,r10d
+    jz .Lq40n_out\@
+    mov rcx,r10
+    shr rcx,32
+    imul eax,ecx,\record*\groups
+    sub r9,rax
+    add r8,r11
+    add rdx,16*\groups
+    jmp .Lq40n_row\@
+.Lq40n_out\@:
+    .if \vnni
+        finish \name
+    .else
+        end_kernel \name
+    .endif
+.endm
+#ifndef LLMCPU_VL
+q40n_kernel llmcpu_q40n4_avx2,1,0,288
+q40n_kernel llmcpu_q40n8_avx2,2,0,288
+#endif
+#ifndef LLMCPU_TEST_AVX2_ONLY
+q40n_kernel llmcpu_q40n4_vnni,1,1,160
+q40n_kernel llmcpu_q40n8_vnni,2,1,160
+#endif
+.purgem q40n_pair
+.purgem q40n_kernel
+
 // Ordinary Q4_0 or Q5_0, two rows per YMM. Keep the four low-nibble
 // products and four high-nibble products in separate FP32 chains.
 // (positive blocks, four outputs, weights, prepared Q8_0, byte stride)
@@ -2296,6 +2408,9 @@ q40p_kernel llmcpu_q50raw_vnni,1,1
 .section .rodata
 #endif
 .p2align 5
+.Lq40n_shift: .long 0,0,0,0,4,4,4,4
+.Lq40n_eight: .fill 32,1,8
+.Lq40n_minus: .fill 16,2,-1
 .Lq40pair: .long 0,0,0,0,1,1,1,1
 .Lq50lo:
     .rept 2

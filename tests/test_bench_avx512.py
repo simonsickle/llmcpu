@@ -50,7 +50,9 @@ folder, tool = Path(args[0]).parent.name, Path(args[0]).stem
 avx2 = env.get("LLMCPU_VNNI") == "0"
 if tool == "check-kquants":
     assert args[1:] == ["--features"] and (avx2 or env["LLMCPU_AVX512"] == "1")
-    print(json.dumps(dict(AVX2=1, VNNI_512=int(not avx2), VNNI_VL=int(not avx2), AVX_VNNI=0)))
+    vex = env.get("Q40_CPU") in ("vex", "dual")
+    wide = not avx2 and env.get("Q40_CPU") != "vex"
+    print(json.dumps(dict(AVX2=1, VNNI_512=int(wide), VNNI_VL=int(wide and not vex), AVX_VNNI=int(vex))))
     sys.exit()
 
 mapped = env.get("LLMCPU_CHECK_ROW_MAJOR") == "1" or opt("--repack") == "0"
@@ -91,6 +93,7 @@ if mapped and mode in ("avx2", "256", "1"):
     isa = {"avx2":"AVX2", "256":"AVX-VNNI", "1":"AVX-512 VNNI"}[mode]
     if env.get("BLOCK32") == "Q4_0":
         if env.get("LLMCPU_RAW_Q40") == "0":
+            assert "LLMCPU_Q40_PROMPT_256" not in env
             print("llmcpu Q4_0 raw stock", file=sys.stderr)
         else:
             print(f"llmcpu Q4_0 raw GEMV {isa}", file=sys.stderr)
@@ -98,6 +101,14 @@ if mapped and mode in ("avx2", "256", "1"):
                 print("llmcpu Q4_0 raw rows AVX-512 VNNI", file=sys.stderr)
                 if not (env.get("NO_TILE") and tool == "llama-bench"):
                     print("llmcpu Q4_0 raw prompt AVX-512 VNNI", file=sys.stderr)
+            elif "LLMCPU_Q40_PROMPT_256" not in env and env.get("Q40_MISSING") != tool:
+                checking = tool == "check-desktop-logits"
+                n = int(opt("-p", "0"))
+                vl = mode == "256" and env.get("Q40_CPU") != "vex"
+                if checking or (n >= 8 and (not vl or n < 16)):
+                    print("llmcpu Q4_0 raw prompt " + ("AVX2-FMA" if avx2 else isa), file=sys.stderr)
+                if vl and (checking or n >= 16):
+                    print("llmcpu Q4_0 3x8 mapped prompt AVX-512VL", file=sys.stderr)
     if env.get("BLOCK32") == "Q5_0":
         assert env.get("LLMCPU_RAW_Q50") == env.get("LLMCPU_Q50_PROMPT")
         active = env.get("LLMCPU_RAW_Q50") != "0"
@@ -342,9 +353,79 @@ class Benchmark(unittest.TestCase):
                           else "llmcpu Q5_0 16-token prompt AVX-512 VNNI")
                 self.assertIn(marker, traces[name])
                 self.assertNotIn(marker, traces[disabled])
+                if block == "Q4_0":
+                    prompt = dict(avx2="llmcpu Q4_0 raw prompt AVX2-FMA", vnni256=bench.Q40_VL,
+                                  avx512="llmcpu Q4_0 raw prompt AVX-512 VNNI")[name]
+                    for events in (traces, data["timing_evidence"][0]):
+                        self.assertIn(prompt, events[name])
+                        self.assertNotIn(prompt, events[disabled])
                 with self.assertRaisesRegex(ValueError, block):
                     bench.evidence(disabled, "\n".join(traces[disabled]+[marker]).encode(),
                                    no_repack=True, compare_block=block)
+
+    def test_q40_prompt_preserves_generation_and_records_actual_products(self):
+        for cpu in ("dual", "vex"):
+            self.out = self.root / (cpu + ".json")
+            with patch.dict(os.environ, BLOCK32="Q4_0", Q40_CPU=cpu, LLMCPU_RAW_Q40="0", LLMCPU_Q40_PROMPT_256="0"):
+                self.invoke("--no-repack", "--compare-q40-prompt", "--rounds", "1")
+            result = json.loads(self.out.read_text())
+            checked = result["parity"]["evidence"]
+            timed, = result["timing_evidence"]
+            self.assertEqual(list(checked), ["stock", "avx2", "vnni256", "avx2_no_q40_prompt", "vnni256_no_q40_prompt"])
+            self.assertEqual(list(timed), list(result["rounds_ns"][0]))
+            for m in ("avx2", "vnni256"):
+                off = m + "_no_q40_prompt"
+                gemv = "llmcpu Q4_0 raw GEMV " + bench.Q4_ISA[m]
+                prompt = "llmcpu Q4_0 raw prompt " + ("AVX2-FMA" if m == "avx2" else "AVX-VNNI")
+                vl = cpu == "dual" and m == "vnni256"
+                self.assertIn(prompt, checked[m])
+                self.assertEqual(prompt in timed[m], not vl)
+                self.assertEqual(result["prompt"][f"median_paired_{m}_over"][off], 1)
+                for traces in (checked, timed):
+                    self.assertIn(gemv, traces[m])
+                    self.assertIn(gemv, traces[off])
+                    self.assertEqual(bench.Q40_VL in traces[m], vl)
+                    self.assertNotIn(prompt, traces[off])
+                    self.assertNotIn(bench.Q40_VL, traces[off])
+
+    def test_q40_prompt_requires_both_processes(self):
+        for tool in ("check-desktop-logits", "llama-bench"):
+            with patch.dict(os.environ, BLOCK32="Q4_0", Q40_MISSING=tool), self.assertRaisesRegex(ValueError, "Q4_0"):
+                self.invoke("--no-repack", "--compare-q40-prompt", "--only-avx2", "--rounds", "1")
+            self.assertFalse(self.out.exists())
+        with patch.dict(os.environ, BLOCK32="Q4_0"):
+            self.invoke("--no-repack", "--compare-q40-prompt", "--only-avx2", "--prompt", "8", "--rounds", "1")
+        data = json.loads(self.out.read_text())
+        self.assertEqual(data["parity"]["matching"], ["stock", "avx2", "avx2_no_q40_prompt"])
+        self.assertIn("llmcpu Q4_0 raw prompt AVX2-FMA", data["timing_evidence"][0]["avx2"])
+
+    def test_q40_prompt_marker_boundaries(self):
+        gemv = "llmcpu Q4_0 raw GEMV AVX-VNNI"
+        strip = "llmcpu Q4_0 raw prompt AVX-VNNI"
+        tile = bench.Q40_VL
+        def verify(n, events, mode="vnni256", checking=False):
+            return bench.evidence(mode, "\n".join(events).encode(), no_repack=True, compare_block="Q4_0",
+                                  checking=checking, prompt=n, q40_vl=True)
+        verify(7, [gemv])
+        verify(8, [gemv, strip])
+        verify(16, [gemv, tile])
+        verify(19, [gemv, strip, tile])
+        for n, events in ((7, [gemv, strip]), (8, [gemv, tile]), (8, [gemv, strip+" incorrect"]),
+                          (16, [gemv, strip, bench.VL]), (16, [tile]), (16, [gemv, tile+" incorrect"])):
+            with self.subTest(n=n, events=events), self.assertRaises(ValueError):
+                verify(n, events)
+        for events in ([gemv, tile], [gemv, strip]):
+            with self.assertRaises(ValueError):
+                verify(16, events, checking=True)
+            with self.assertRaises(ValueError):
+                verify(16, events, mode="vnni256_no_q40_prompt")
+        with self.assertRaises(ValueError):
+            verify(16, ["llmcpu Q4_0 raw stock", tile], mode="vnni256_no_q40")
+        with self.assertRaises(ValueError):
+            verify(16, ["llmcpu Q4_0 raw GEMV AVX-512 VNNI", tile], mode="avx512")
+        for extra in ((), ("--no-repack", "--prompt", "7"), ("--no-repack", "--compare-q40")):
+            with self.assertRaises(SystemExit):
+                self.invoke("--compare-q40-prompt", *extra)
 
     def test_partial_or_unrelated_block_evidence_fails(self):
         with patch.dict(os.environ, BLOCK32="Q4_0", NO_TILE="1"), self.assertRaisesRegex(ValueError, "Q4_0"):

@@ -11,6 +11,8 @@ python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights map
 
 The loader still chooses its usual layout unless you ask for `mapped`. Repacking can change floating-point reductions and even the next token. Compare each layout against its own reference.
 
+A [follow-up on the Q4_0 prompt kernels](q40-prompts/README.md) added AVX2 and 256-bit VNNI support for eight or more input positions. For 128-token prompts the median paired gains over the same build with this change disabled were 1.43× and 1.95× on SmolLM2, and 1.21× and 1.80× on Qwen2.5. The tables below describe the earlier implementation.
+
 ## Throughput on the release build
 
 Rates are medians in tokens per second. **Gain** compares each ISA with the same binary at that width with only the relevant new products disabled. **Wide off** gives the rate for that AVX-512 control. **Native** is an independently optimized llama.cpp b13171 build. The ratios are medians of within-round ratios, so dividing the displayed rates can give a different number. Parentheses count strict wins.
@@ -28,7 +30,7 @@ On Qwen2.5 the fastest prompt rate came from AVX-512. The highest median generat
 
 The five-bit rows refer to the mixed `smollm2-135m` Q4_K_M file. It has 166 Q5_0 matrices and 16 Q4_K matrices. The separate [Q5_K_M results](mapped-q5.md) use a different format.
 
-On Q4_0, all three widths accelerate generation. The new prompt path runs only on full-width AVX-512. On Q5_0, the new generation kernels run only at the two narrower widths. Full-width Q5_0 keeps its previous generation kernel and changes prompt processing. Its generation control still came out ahead in five of eight rounds. Narrow prompt differences and wide Q5_0 generation differences should be treated as controls. The processor, host load, model size and layout all matter.
+In this first release all three widths accelerated Q4_0 generation, and only full-width AVX-512 used the new prompt path. On Q5_0, only the two narrower widths used the new generation kernels. Full-width Q5_0 kept its previous generation kernel and changed prompt processing. Its generation control still came out ahead in five of eight rounds. Narrow prompt differences and wide Q5_0 generation differences in this table should be treated as controls. The processor, host load, model size and layout all matter.
 
 ### Does the prompt switch affect generation?
 

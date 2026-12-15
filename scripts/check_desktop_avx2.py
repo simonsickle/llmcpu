@@ -20,7 +20,7 @@ def dispatch(lines):
     selected = sorted(set(line for line in lines if re.fullmatch(
         r"llmcpu (?:(?:Q(?:[45]_K(?: raw)?|4_0|5_0|6_K|8_0)|MXFP4) stock|Q4_K(?: routed|_batch)? AVX2-FMA"
         r"|Q[45]_K (?:routed )?tiled AVX2(?: \d+x\d+ (?:fma|separate) tail \d+)?"
-        r"|Q[45]_0 raw GEMV AVX2"
+        r"|Q[45]_0 raw GEMV AVX2|Q4_0 raw prompt AVX2-FMA"
         r"|folded Q6_K tiled prompt AVX2 \d+x\d+ (?:fma|separate) tail \d+|Q6_K routed tiled AVX2"
         r"|Q8_0 (?:GEMV|prompt) AVX2-FMA"
         r"|Q[45]_K raw (?:dot|GEMV) AVX2|Q8_K quantize AVX2)", line)))

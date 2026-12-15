@@ -6,13 +6,14 @@ import math
 import os
 from pathlib import Path
 from statistics import median
+import subprocess
 import sys
 from unittest.mock import patch
 
 import local
 import weight_cache
-from bench_avx512 import parse_mask
-from bench_desktop import digest, workload
+from bench_avx512 import Q40_NO_PROMPT, Q40_VL, VL, evidence as kernel_evidence, parse_mask
+from bench_desktop import delivered, digest, workload
 from bench_layouts import order
 
 WARM = "32"
@@ -23,12 +24,20 @@ Q5_ROW = "llmcpu Q5_K raw GEMV AVX-512 VNNI"
 Q5_STOCK = "llmcpu Q5_K raw stock"
 Q8_ONE = "llmcpu Q8_0 GEMV AVX2-FMA"
 Q8_PROMPT = "llmcpu Q8_0 prompt AVX2-FMA"
-MIN_PROMPT = {"q8-tile16": 16, "q8-avx2": 4, "q5": 8}
+Q40 = {"q40-avx2": "avx2", "q40-vnni256": "vnni256"}
+MIN_PROMPT = {"q8-tile16": 16, "q8-avx2": 4, "q5": 8, **dict.fromkeys(Q40, 8)}
 
 
 def settings(kernel, mode):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LLMCPU_", "GGML_"))}
-    if kernel == "q8-avx2":
+    if kernel in Q40:
+        if kernel == "q40-avx2":
+            env["LLMCPU_VNNI"] = "0"
+        else:
+            env["LLMCPU_AVX512"] = "256"
+        if mode == "off":
+            env["LLMCPU_Q40_PROMPT_256"] = "0"
+    elif kernel == "q8-avx2":
         env["LLMCPU_VNNI"] = "0"
         if mode == "off":
             env.update(LLMCPU_Q8_ONE_AVX2="0", LLMCPU_Q8_PROMPT_AVX2="0")
@@ -42,7 +51,39 @@ def settings(kernel, mode):
     return env
 
 
-def dispatch(kernel, mode, lines):
+def q40_features(probe):
+    # With both encodings available, regular products prefer VEX but
+    # the 3x8 tile still uses EVEX registers. Probe without a width cap.
+    env = settings("q40-vnni256", "new")
+    env["LLMCPU_AVX512"] = "1"
+    flags = json.loads(subprocess.check_output([probe, "--features"], env=env))
+    keys = ("AVX2", "AVX_VNNI", "VNNI_VL", "VNNI_512")
+    if tuple(flags.get(k) for k in keys) not in ((1, 1, 0, 0), (1, 0, 1, 1), (1, 1, 0, 1)):
+        raise ValueError("Expected 256-bit VNNI support. Use q40-avx2 for AVX2 alone.")
+    return {k: flags[k] for k in keys}
+
+
+def q40_dispatch(kernel, mode, lines, lengths, features):
+    if not lengths or max(lengths) < 8:
+        raise ValueError("Include a timed prompt of at least eight tokens for mapped Q4_0")
+    isa = Q40[kernel]
+    if isa == "vnni256" and (not features or bool(features["VNNI_VL"]) != (VL in lines)):
+        raise ValueError("Missing or inconsistent VNNI encoding evidence")
+    arm = isa if mode == "new" else isa + Q40_NO_PROMPT
+    vl = isa == "vnni256" and bool(features["VNNI_512"])
+    products = kernel_evidence(arm, "\n".join(lines).encode(), no_repack=True, compare_block="Q4_0",
+                               prompt=max(lengths), q40_vl=vl)
+    # A short prompt or a 3–7-column remainder also needs the ordinary
+    # strip. A separate microbatch of fewer than eight tokens is ineligible.
+    strip = any(8 <= n % 64 < 16 or (n % 512 >= 8 and n % 8 >= 3) for n in lengths)
+    if vl and mode == "new" and strip and "llmcpu Q4_0 raw prompt AVX-VNNI" not in products:
+        raise ValueError("Missing Q4_0 strip for a short prompt or tail")
+    return sorted(s for s in products if s in (VL, Q40_VL) or s.startswith("llmcpu Q4_0 raw "))
+
+
+def dispatch(kernel, mode, lines, *, lengths=(), features=None):
+    if kernel in Q40:
+        return q40_dispatch(kernel, mode, lines, lengths, features)
     active = mode == "new"
     seen = set(lines)
     if kernel == "q8-avx2":
@@ -66,7 +107,7 @@ def dispatch(kernel, mode, lines):
     return sorted(events)
 
 
-def request(client, case, count, answers):
+def request(client, case, count, answers, trace=None):
     text, ids = workload(client, case)
     if len(ids) + count > CTX:
         raise ValueError("Prompt and generation exceed the test context")
@@ -78,6 +119,11 @@ def request(client, case, count, answers):
         raise ValueError(f"Input IDs or completion changed for {case}")
     row = {k: result[k] for k in ("wall_s", "ttft_s", "visible_s", "itl_p95_ms", "itl_max_ms")}
     timing = result["timings"]
+    if trace is not None:
+        if (timing.get("cache_n") or timing.get("draft_n_accepted") or timing.get("prompt_n") != len(ids)
+                or timing.get("predicted_n") != count or len(result["tokens"]) != count):
+            raise ValueError(f"Invalid uncached Q4_0 stream for {case}")
+        trace.append(dict(case=case, timings=timing))
     row.update(prompt_ms=timing["prompt_ms"], decode_tps=timing["predicted_per_second"])
     if (not 0 < row["ttft_s"] <= row["wall_s"] or timing.get("draft_n") or
             not all(math.isfinite(row[k]) and row[k] > 0 for k in ("wall_s", "prompt_ms", "decode_tps"))):
@@ -106,8 +152,14 @@ def run(args):
         binaries["previous"] = (args.previous / local.EXE).resolve()
     binaries.update(off=(args.current / local.EXE).resolve(), new=(args.current / local.EXE).resolve())
     files = dict(binaries, model=args.model)
+    q40 = args.kernel in Q40
+    if q40 and int(args.warmup) >= 8:
+        raise ValueError("Keep the Q4_0 warm-up shorter than eight tokens")
+    if args.kernel == "q40-vnni256":
+        files["probe"] = (args.current / "check-kquants").resolve()
     before = {k: weight_cache.identity(v) for k, v in files.items()}
     hashes = {k: weight_cache.sha256(v) for k, v in files.items()}
+    features = q40_features(files["probe"]) if "probe" in files else None
     answers, evidence, trials = {}, {}, []
     mask = hex(args.mask)
     minimum = MIN_PROMPT[args.kernel]
@@ -116,21 +168,31 @@ def run(args):
         for mode in order(list(binaries), i):
             env = settings(args.kernel, mode)
             times = {}
+            trace = [] if q40 else None
             with (patch.dict(os.environ, env, clear=True),
                   patch.object(local, "runtime", return_value=binaries[mode]),
                   local.running(args.model, "cpu", args.threads, CTX, mask=mask, batch_threads=args.threads,
-                                batch_mask=mask, weights="mapped", bench=True) as client):
+                                batch_mask=mask, weights="mapped", bench=True, record_ids=q40) as client):
                 if client.weights != "mapped" or not client.checkpoints_disabled:
                     raise ValueError("Expected original GGUF weights and no checkpoints")
-                request(client, args.warmup, 4, answers)
+                request(client, args.warmup, 4, answers, trace)
+                if q40 and answers[args.warmup]["inputs"] >= minimum:
+                    raise ValueError("The Q4_0 warm-up can trigger prompt kernels")
                 for case in (order(args.inputs, i) if len(args.inputs) > 1 else args.inputs):
-                    times[case] = request(client, case, args.steps, answers)
+                    times[case] = request(client, case, args.steps, answers, trace)
             # One-shot kernel markers can come from warm-up. Establish
             # prompt eligibility separately for the actual measured cases.
             eligible = [k for k in args.inputs if answers[k]["inputs"] >= minimum]
             if not eligible and args.kernel == "q8-tile16":
                 raise ValueError(f"Include a timed prompt of at least {minimum} tokens for {args.kernel}")
-            events = dispatch(args.kernel, mode, client.evidence)
+            lines = client.evidence
+            if q40:
+                lines = delivered(dict(trials=trace), lines, 0)
+                for r in trace:
+                    if r["output_sha256"] != answers[r["case"]]["output_sha256"]:
+                        raise ValueError("Delivered token IDs differ from the completion stream")
+            events = dispatch(args.kernel, mode, lines, lengths=[answers[k]["inputs"] for k in args.inputs],
+                              features=features)
             if evidence.setdefault(mode, events) != events:
                 raise ValueError(f"Dispatch changed for {mode}")
             sample[mode] = dict(setup_s=client.setup, times=times)
@@ -138,7 +200,10 @@ def run(args):
         trials.append(sample)
     if any(before[k] != weight_cache.identity(v) for k, v in files.items()):
         raise ValueError("Model or executable changed during measurement")
-    return dict(kernel=args.kernel, threads=args.threads, mask=mask, weights="mapped", gpu_layers=0,
+    extra = dict(delivery_checked=True) if q40 else {}
+    if features:
+        extra["features"] = features
+    return dict(kernel=args.kernel, threads=args.threads, mask=mask, weights="mapped", gpu_layers=0, **extra,
                 sha256=hashes, ctx=CTX, steps=args.steps, cases=args.inputs, warmup=args.warmup, answers=answers,
                 evidence_scope="server including warm-up", prompt_min_tokens=minimum, prompt_eligible=eligible,
                 evidence=evidence, summary=summarize(trials, args.inputs), rounds=trials)
@@ -147,17 +212,20 @@ def run(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", type=local.resolve_model, default="qwen3-0.6b")
-    p.add_argument("--kernel", choices=("q8-tile16", "q8-avx2", "q5"), default="q8-tile16")
+    p.add_argument("--kernel", choices=tuple(MIN_PROMPT), default="q8-tile16",
+                   help="Q4_0 toggles only the mapped prompt product. q40-vnni256 needs matching check-kquants.")
     p.add_argument("--current", type=Path, default=local.ROOT / "build/linux/bin")
     p.add_argument("--previous", type=Path, help="Optional earlier Q8_0 server directory without 16-token tiles")
     p.add_argument("--inputs", nargs="+", default=["64", "256", "509", "2048", "code"])
-    p.add_argument("--warmup", default=WARM, help="Token count for a separate untimed request")
+    p.add_argument("--warmup", help="Separate untimed input length (Q4_0 1–7, default 4, otherwise 32)")
     p.add_argument("--threads", type=int, default=3)
     p.add_argument("--mask", type=parse_mask, default=0x15)
     p.add_argument("--steps", type=int, default=16)
     p.add_argument("--rounds", type=int, default=6)
     p.add_argument("--out", required=True, type=Path)
     args = p.parse_args()
+    if args.warmup is None:
+        args.warmup = "4" if args.kernel in Q40 else WARM
     if (args.out.exists() or args.rounds < 1 or not 2 <= args.steps < CTX or args.mask.bit_count() != args.threads
             or args.threads < 1 or args.warmup in args.inputs or len(set(args.inputs)) != len(args.inputs)):
         p.error("Use a fresh file, distinct inputs excluding the warm-up, and one CPU per worker")

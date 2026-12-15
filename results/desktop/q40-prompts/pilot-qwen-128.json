@@ -1,0 +1,716 @@
+{
+  "model": "qwen2.5-1.5b-q4-0",
+  "sha256": {
+    "model": "dcd819ff094852c38faba6873d8ff0c9d51eadb2844539e52042ae5d647bbfdb",
+    "bench": "d469e462dc5852c5d561c1d8fa386c7e5f35437da0d169aef99559420b0592df",
+    "checker": "3182d7401db5ede8f7f98ccc9c6f7c84a19a76f7e7a9e36f7380bf151903492e"
+  },
+  "affinity": [
+    0,
+    2,
+    4
+  ],
+  "parity": {
+    "positions": 456,
+    "width": 151936,
+    "logits": 69282816,
+    "input_sha256": "fa208efb7f9a2cf4d9ac613465adaa80ab10c196bd19b24c61ee7065d1e6cc45",
+    "top_sha256": "82d617132252ec0ed30132f794a32f54840271108722d33ce9a13653e44272ab",
+    "logits_sha256": "73dc4120360cde621586af8786a80fa31acd30cd8a4c619a78ae598533f84b6c"
+  },
+  "evidence": {
+    "avx2": [
+      "llmcpu Q4_0 raw GEMV AVX2",
+      "llmcpu Q4_0 raw prompt AVX2-FMA",
+      "llmcpu Q4_0_raw AVX2-FMA",
+      "llmcpu Q6_K AVX2-FMA",
+      "llmcpu Q6_K_folded AVX2-FMA",
+      "llmcpu Q6_K_pair stock",
+      "llmcpu Q8_K quantize AVX2",
+      "llmcpu folded Q6_K tiled prompt AVX2",
+      "llmcpu folded Q6_K tiled prompt AVX2 96x256 fma tail 2"
+    ],
+    "vnni256": [
+      "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+      "llmcpu Q4_0 raw GEMV AVX-VNNI",
+      "llmcpu Q4_0 raw prompt AVX-VNNI",
+      "llmcpu Q4_0_raw AVX-VNNI",
+      "llmcpu Q6_K AVX-VNNI",
+      "llmcpu Q6_K dot AVX-VNNI",
+      "llmcpu Q6_K_folded AVX-VNNI",
+      "llmcpu Q6_K_pair AVX-VNNI",
+      "llmcpu Q6_K_quad AVX-VNNI",
+      "llmcpu Q8_K quantize AVX2",
+      "llmcpu VNNI encoding AVX-512VL",
+      "llmcpu folded Q6_K tiled prompt AVX-VNNI",
+      "llmcpu folded Q6_K tiled prompt AVX-VNNI 96x256 fma tail 2"
+    ],
+    "avx2_off": [
+      "llmcpu Q4_0 raw GEMV AVX2",
+      "llmcpu Q4_0_raw AVX2-FMA",
+      "llmcpu Q6_K AVX2-FMA",
+      "llmcpu Q6_K_folded AVX2-FMA",
+      "llmcpu Q6_K_pair stock",
+      "llmcpu Q8_K quantize AVX2",
+      "llmcpu folded Q6_K tiled prompt AVX2",
+      "llmcpu folded Q6_K tiled prompt AVX2 96x256 fma tail 2"
+    ],
+    "vnni256_off": [
+      "llmcpu Q4_0 raw GEMV AVX-VNNI",
+      "llmcpu Q4_0_raw AVX-VNNI",
+      "llmcpu Q6_K AVX-VNNI",
+      "llmcpu Q6_K dot AVX-VNNI",
+      "llmcpu Q6_K_folded AVX-VNNI",
+      "llmcpu Q6_K_pair AVX-VNNI",
+      "llmcpu Q6_K_quad AVX-VNNI",
+      "llmcpu Q8_K quantize AVX2",
+      "llmcpu VNNI encoding AVX-512VL",
+      "llmcpu folded Q6_K tiled prompt AVX-VNNI",
+      "llmcpu folded Q6_K tiled prompt AVX-VNNI 96x256 fma tail 2"
+    ]
+  },
+  "timing_evidence": [
+    {
+      "avx2": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0 raw prompt AVX2-FMA",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "vnni256_off": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx2_off": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ]
+    },
+    {
+      "vnni256": [
+        "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx2_off": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "avx2": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0 raw prompt AVX2-FMA",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "vnni256_off": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ]
+    },
+    {
+      "avx2_off": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "vnni256_off": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx2": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0 raw prompt AVX2-FMA",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ]
+    },
+    {
+      "vnni256_off": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx2": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0 raw prompt AVX2-FMA",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "avx2_off": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ]
+    },
+    {
+      "avx2": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0 raw prompt AVX2-FMA",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "vnni256_off": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx2_off": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ]
+    },
+    {
+      "vnni256": [
+        "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx2_off": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "avx2": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0 raw prompt AVX2-FMA",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "vnni256_off": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ]
+    },
+    {
+      "avx2_off": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "vnni256_off": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx2": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0 raw prompt AVX2-FMA",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ]
+    },
+    {
+      "vnni256_off": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx2": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0 raw prompt AVX2-FMA",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "avx2_off": [
+        "llmcpu Q4_0 raw GEMV AVX2",
+        "llmcpu Q4_0_raw AVX2-FMA",
+        "llmcpu Q6_K AVX2-FMA",
+        "llmcpu Q8_K quantize AVX2"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 3x8 mapped prompt AVX-512VL",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q6_K AVX-VNNI",
+        "llmcpu Q6_K dot AVX-VNNI",
+        "llmcpu Q8_K quantize AVX2",
+        "llmcpu VNNI encoding AVX-512VL"
+      ]
+    }
+  ],
+  "prompt_tokens": 128,
+  "decode_tokens": 16,
+  "rounds_ns": [
+    {
+      "avx2": {
+        "prompt": [
+          1647001858,
+          1569887176
+        ],
+        "decode": [
+          619882546,
+          891032990
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          1256853107,
+          1030996864
+        ],
+        "decode": [
+          630474916,
+          598198985
+        ]
+      },
+      "vnni256_off": {
+        "prompt": [
+          2828097475,
+          2599448307
+        ],
+        "decode": [
+          1045522182,
+          898241232
+        ]
+      },
+      "avx2_off": {
+        "prompt": [
+          3106297346,
+          3232761101
+        ],
+        "decode": [
+          721367243,
+          772003252
+        ]
+      }
+    },
+    {
+      "vnni256": {
+        "prompt": [
+          1568879212,
+          1355148447
+        ],
+        "decode": [
+          549139338,
+          779593933
+        ]
+      },
+      "avx2_off": {
+        "prompt": [
+          2747183830,
+          2382687278
+        ],
+        "decode": [
+          559212085,
+          592587232
+        ]
+      },
+      "avx2": {
+        "prompt": [
+          1675448798,
+          1885148404
+        ],
+        "decode": [
+          596416417,
+          715183459
+        ]
+      },
+      "vnni256_off": {
+        "prompt": [
+          3133771853,
+          3034381896
+        ],
+        "decode": [
+          629245724,
+          818243959
+        ]
+      }
+    },
+    {
+      "avx2_off": {
+        "prompt": [
+          2734005092,
+          2538940904
+        ],
+        "decode": [
+          850802772,
+          629713411
+        ]
+      },
+      "vnni256_off": {
+        "prompt": [
+          2545037917,
+          2444906848
+        ],
+        "decode": [
+          627322572,
+          620682881
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          1565361630,
+          1683931841
+        ],
+        "decode": [
+          654051750,
+          628785033
+        ]
+      },
+      "avx2": {
+        "prompt": [
+          1845307544,
+          1944131457
+        ],
+        "decode": [
+          752884670,
+          673766897
+        ]
+      }
+    },
+    {
+      "vnni256_off": {
+        "prompt": [
+          2627959981,
+          2806901579
+        ],
+        "decode": [
+          798683363,
+          633138243
+        ]
+      },
+      "avx2": {
+        "prompt": [
+          1707914982,
+          2064146218
+        ],
+        "decode": [
+          613448392,
+          642302958
+        ]
+      },
+      "avx2_off": {
+        "prompt": [
+          2217204008,
+          2790875804
+        ],
+        "decode": [
+          658534962,
+          872743128
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          1442381305,
+          1554361644
+        ],
+        "decode": [
+          592133840,
+          621763249
+        ]
+      }
+    },
+    {
+      "avx2": {
+        "prompt": [
+          2267083640,
+          1900120160
+        ],
+        "decode": [
+          830002172,
+          705075919
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          1389184649,
+          1192960059
+        ],
+        "decode": [
+          561730812,
+          721921172
+        ]
+      },
+      "vnni256_off": {
+        "prompt": [
+          2227463632,
+          2240368962
+        ],
+        "decode": [
+          586141261,
+          684998902
+        ]
+      },
+      "avx2_off": {
+        "prompt": [
+          2963545983,
+          2331770422
+        ],
+        "decode": [
+          594129444,
+          680121780
+        ]
+      }
+    },
+    {
+      "vnni256": {
+        "prompt": [
+          1281224639,
+          1234059840
+        ],
+        "decode": [
+          545668882,
+          580355524
+        ]
+      },
+      "avx2_off": {
+        "prompt": [
+          3143185417,
+          3046803068
+        ],
+        "decode": [
+          698530507,
+          695292462
+        ]
+      },
+      "avx2": {
+        "prompt": [
+          2454824290,
+          2269594119
+        ],
+        "decode": [
+          647605096,
+          853855810
+        ]
+      },
+      "vnni256_off": {
+        "prompt": [
+          3033523531,
+          2573359520
+        ],
+        "decode": [
+          594672918,
+          621574807
+        ]
+      }
+    },
+    {
+      "avx2_off": {
+        "prompt": [
+          2765491578,
+          2538520834
+        ],
+        "decode": [
+          643590372,
+          662176645
+        ]
+      },
+      "vnni256_off": {
+        "prompt": [
+          2874403942,
+          2983704812
+        ],
+        "decode": [
+          637342401,
+          676843065
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          1615013356,
+          1800873694
+        ],
+        "decode": [
+          657957740,
+          755528318
+        ]
+      },
+      "avx2": {
+        "prompt": [
+          2551443933,
+          2320715151
+        ],
+        "decode": [
+          618302890,
+          642380472
+        ]
+      }
+    },
+    {
+      "vnni256_off": {
+        "prompt": [
+          2386985153,
+          2550530236
+        ],
+        "decode": [
+          695178643,
+          661412912
+        ]
+      },
+      "avx2": {
+        "prompt": [
+          2330980392,
+          2363988141
+        ],
+        "decode": [
+          824326851,
+          699367257
+        ]
+      },
+      "avx2_off": {
+        "prompt": [
+          3245432646,
+          3090093148
+        ],
+        "decode": [
+          667168390,
+          707222476
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          1638333917,
+          1654375183
+        ],
+        "decode": [
+          695611470,
+          712351898
+        ]
+      }
+    }
+  ],
+  "repeats": 2,
+  "warmup": true,
+  "gpu_layers": 0,
+  "repack": false,
+  "summary": {
+    "prompt": {
+      "median": {
+        "avx2": 64.75716579257995,
+        "vnni256": 86.7831394713269,
+        "avx2_off": 48.48506688890456,
+        "vnni256_off": 47.202548208260296
+      },
+      "avx2": {
+        "paired": 1.3353656966897063,
+        "wins": 8
+      },
+      "vnni256": {
+        "paired": 1.7772360446064654,
+        "wins": 8
+      }
+    },
+    "decode": {
+      "median": {
+        "avx2": 22.19167700301554,
+        "vnni256": 25.138818226284382,
+        "avx2_off": 23.13069832125258,
+        "vnni256_off": 23.987426850801647
+      },
+      "avx2": {
+        "paired": 0.9819518349605144,
+        "wins": 4
+      },
+      "vnni256": {
+        "paired": 1.0402283775836425,
+        "wins": 4
+      }
+    }
+  }
+}
