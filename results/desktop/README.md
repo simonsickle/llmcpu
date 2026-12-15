@@ -1,5 +1,7 @@
 # CPU inference on a Core i9-13900K
 
+For another CPU, see the [Windows feature check](../../DESKTOP.md#windows-setup) and [AVX2 fallback results](avx2-fallback.md). Both fallback modes matched every direct token across 12 tasks on this machine. Performance on other desktop processors remains unmeasured.
+
 The objective is elapsed time until the **complete answer** reaches the client. A fast first token helps with interactivity. It is possible to get the first token promptly and then wait for hidden reasoning, a long verification block or a slow tail of individual tokens.
 
 The [offline guide](../../DESKTOP.md) covers installation, model hashes, setup costs, available modes and commands for reproducing the measurements. The following results come from one Windows desktop with 8 performance cores, 16 efficiency cores, 96 GB of DDR5-6600, a WD Black SN850X and an RTX 4090 with 24 GB of VRAM. Both backends use the same GGUF files and llama.cpp revision [88405c1](https://github.com/ggml-org/llama.cpp/commit/88405c1afe4557e6e90e078650d94d61a3a568aa). CUDA uses the release binary. The CPU build includes the assembly and scheduling changes in this repository. The stock comparison disables these changes in the same CPU build.
