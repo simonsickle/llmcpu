@@ -41,7 +41,12 @@ static long test_futex(long number, atomic_int * word, int op, int value,
     return syscall(number, word, op, value, timeout, second, arg);
 }
 
-struct ggml_threadpool;
+struct ggml_threadpool {
+    pthread_mutex_t mutex;
+    pthread_cond_t cond;
+    int n_threads, llmcpu_sync;
+    unsigned llmcpu_spins;
+};
 static inline void ggml_thread_cpu_relax(void) { __asm__ volatile("pause" ::: "memory"); }
 #define syscall test_futex
 #include "../src/desktop/sync.inc"
@@ -99,6 +104,57 @@ static void run(unsigned n, unsigned count, unsigned limit, enum fault inject) {
                    atomic_load(&waits) && atomic_load(&wakes));
 }
 
+static void * bind_worker(void * data) {
+    llmcpu_worker_bound(data, true);
+    return NULL;
+}
+
+static void check_affinity(void) {
+    cpu_set_t available;
+    if (sched_getaffinity(0, sizeof(available), &available)) return;
+    const int count = CPU_COUNT(&available);
+    if (count < 1 || count == CPU_SETSIZE) return;
+    bool mask[CPU_SETSIZE] = {false};
+    int outside = 0;
+    for (size_t i=0; i<CPU_SETSIZE; ++i) {
+        mask[i] = CPU_ISSET(i, &available);
+        if (!mask[i]) outside = (int)i;
+    }
+    unsetenv("LLMCPU_SYNC_SPINS");
+    CHECK(llmcpu_pool_sync(mask,CPU_SETSIZE,count+1,false,&spins)==4);
+    mask[outside] = true;
+    CHECK(!llmcpu_pool_sync(mask,CPU_SETSIZE,count+1,true,&spins));
+    setenv("LLMCPU_SYNC", "0", 1);
+    CHECK(!llmcpu_pool_sync(mask,CPU_SETSIZE,count+1,false,&spins));
+    unsetenv("LLMCPU_SYNC");
+
+    // Simulate one unavailable CPU. No test changes affinity. A successful
+    // bind on this worker reports exactly the CPUs inherited from the parent.
+    struct ggml_threadpool pool = {
+        .mutex=PTHREAD_MUTEX_INITIALIZER, .cond=PTHREAD_COND_INITIALIZER,
+        .n_threads=count+1
+    };
+    pool.llmcpu_sync = llmcpu_pool_sync(mask,CPU_SETSIZE,count+1,false,&spins);
+    CHECK(pool.llmcpu_sync == LLMCPU_SYNC_ON_BIND);
+    llmcpu_worker_bound(&pool, false);
+    llmcpu_wait_for_binding(&pool);
+    CHECK(!pool.llmcpu_sync); // failed to bind, no positive evidence
+
+    setenv("LLMCPU_SYNC_SPINS", "9", 1);
+    for (int i=0; i<16; ++i) {
+        pthread_t thread;
+        pool.llmcpu_sync = LLMCPU_SYNC_ON_BIND;
+        CHECK(!pthread_create(&thread,NULL,bind_worker,&pool));
+        if (i%2) CHECK(!pthread_join(thread,NULL)); // notification before wait
+        llmcpu_wait_for_binding(&pool);
+        CHECK(pool.llmcpu_sync == 4 && pool.llmcpu_spins == 9);
+        if (!(i%2)) CHECK(!pthread_join(thread,NULL));
+    }
+    CHECK(!llmcpu_auto_sync(count+1,count+1,&spins)); // successful widening
+    CHECK(!pthread_mutex_destroy(&pool.mutex));
+    CHECK(!pthread_cond_destroy(&pool.cond));
+}
+
 int main(void) {
     alarm(15);
     unsetenv("LLMCPU_TRACE");
@@ -108,7 +164,7 @@ int main(void) {
     CHECK(!llmcpu_sync_mode());
     setenv("LLMCPU_STOCK", "0", 1);
     bool mask[] = {true, false, true};
-    CHECK(llmcpu_sync_mode()==4 && llmcpu_pool_sync(mask,3,2,&spins)==4 && spins==1024);
+    CHECK(llmcpu_sync_mode()==4 && llmcpu_pool_sync(mask,3,2,true,&spins)==4 && spins==1024);
     setenv("LLMCPU_SYNC_SPINS", "0", 1);
     CHECK(!llmcpu_spin_limit(1024));
     setenv("LLMCPU_SYNC_SPINS", "65537", 1);
@@ -116,26 +172,27 @@ int main(void) {
     setenv("LLMCPU_SYNC_SPINS", "12x", 1);
     CHECK(llmcpu_spin_limit(1024)==1024);
     setenv("LLMCPU_SYNC", "3", 1);
-    CHECK(llmcpu_pool_sync(mask,3,3,&spins)==3);
+    CHECK(llmcpu_pool_sync(mask,3,3,true,&spins)==3);
     setenv("LLMCPU_SYNC", "0", 1);
-    CHECK(!llmcpu_pool_sync(mask,3,3,&spins));
+    CHECK(!llmcpu_pool_sync(mask,3,3,true,&spins));
     unsetenv("LLMCPU_SYNC");
-    CHECK(llmcpu_pool_capacity(mask,3)==2);
-    CHECK(!llmcpu_pool_sync(mask,3,1,&spins) && !llmcpu_pool_sync(mask,3,2,&spins));
-    CHECK(llmcpu_pool_sync(mask,3,3,&spins)==4 && spins==0);
+    CHECK(llmcpu_pool_capacity(mask,3,true)==2);
+    CHECK(!llmcpu_pool_sync(mask,3,1,true,&spins) && !llmcpu_pool_sync(mask,3,2,true,&spins));
+    CHECK(llmcpu_pool_sync(mask,3,3,true,&spins)==4 && spins==0);
     setenv("LLMCPU_SYNC_SPINS", "19", 1);
-    CHECK(llmcpu_pool_sync(mask,3,3,&spins)==4 && spins==19);
+    CHECK(llmcpu_pool_sync(mask,3,3,true,&spins)==4 && spins==19);
     setenv("LLMCPU_STOCK", "1", 1);
-    CHECK(!llmcpu_pool_sync(mask,3,3,&spins));
+    CHECK(!llmcpu_pool_sync(mask,3,3,true,&spins));
     unsetenv("LLMCPU_STOCK");
-    CHECK(!llmcpu_pool_sync(mask,3,3,&spins));
+    CHECK(!llmcpu_pool_sync(mask,3,3,true,&spins));
     setenv("LLMCPU_STOCK", "0", 1);
     memset(mask,0,sizeof(mask));
-    const int available=llmcpu_pool_capacity(mask,3);
+    const int available=llmcpu_pool_capacity(mask,3,true);
     if (available>0) {
-        CHECK(!llmcpu_pool_sync(mask,3,available,&spins));
-        CHECK(llmcpu_pool_sync(mask,3,available+1,&spins)==4);
+        CHECK(!llmcpu_pool_sync(mask,3,available,true,&spins));
+        CHECK(llmcpu_pool_sync(mask,3,available+1,true,&spins)==4);
     }
+    check_affinity();
     atomic_store(&phase, INT_MAX-1);
     run(2, 2, 1024, INTERRUPT);
     atomic_store(&phase, -2);

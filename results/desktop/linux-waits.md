@@ -19,9 +19,31 @@ The three settings rotated through every launch position. Times are medians of t
 
 With two workers, automatic and spin use the same barrier. Forcing sleep there slowed both runs. With three workers, automatic and sleep use the same barrier. Differences between the two columns in each of those pairs show timing variability.
 
+## When Linux narrows a shared mask
+
+Linux can silently drop unavailable CPUs from a request. In this follow-up we asked for CPUs 0, 2 and 5. This VM has no CPU 5. Both the startup trace and the task affinity checks showed that only 0 and 2 were available. We used the same model and prompt as above. All 18 measured output sequences matched the previous 36.
+
+| Workers | Spin ms | Sleep ms | Automatic ms | Spin CPU s | Automatic CPU s |
+|---|---:|---:|---:|---:|---:|
+| [2](linux-waits/clipped-2.json) | 39.9 | 73.0 | 29.7 | 0.07 | 0.06 |
+| [3](linux-waits/clipped-3.json) | 12,305.2 | 83.8 | 67.3 | 24.46 | 0.09 |
+
+A count of requested CPUs alone would leave three workers spinning on two CPUs. Checking the applied mask avoided that stall. Two workers still completed the same request sooner. The test used a development build that also included unrelated opt-in kernels. Each row compares three settings of the same binary.
+
+To reproduce, select two available CPU IDs and run the following from the repository root. The benchmark adds one CPU above the highest possible ID reported by Linux, if it fits the ggml mask.
+
+```sh
+for n in 2 3; do
+    taskset -c 0,2 python3 scripts/bench_barrier.py smollm2-135m --clipped \
+      --threads "$n" --rounds 3 --out "local-runs/clipped-$n.json"
+done
+```
+
 ## How the pool decides
 
-The [launcher](../../scripts/local.py) already caps its automatic worker counts on Linux. Explicit worker counts remain available. When a CPU pool has more configured workers than logical CPUs in its mask, the [Linux barrier](../../src/desktop/sync_linux.h) lets a waiting worker give up its time slice. An empty mask uses the creating thread's affinity at pool creation. The check counts requested mask bits, so later affinity changes or further restrictions imposed by a cpuset can escape detection. Other busy processes, simultaneous multithreading and CPU quotas alone do not trigger this mode.
+The [launcher](../../scripts/local.py) already caps its automatic worker counts on Linux. Explicit worker counts remain available. When a CPU pool has more configured workers than available logical CPUs, the [Linux barrier](../../src/desktop/sync_linux.h) lets a waiting worker give up its time slice. An empty mask uses the creating thread's affinity at pool creation.
+
+A shared mask can also widen an inherited affinity. When it includes CPUs outside that inherited set, the first secondary worker reports the count after [Linux applies the mask](https://man7.org/linux/man-pages/man3/pthread_setaffinity_np.3.html). The pool makes this check once during startup. A failed binding keeps the original barrier. Strict per-worker pinning uses the requested count because a single worker's mask represents only its own CPU. Changes after pool creation can escape detection. Other busy processes, simultaneous multithreading and CPU quotas alone do not trigger this mode.
 
 The last worker advances a generation counter and wakes parked workers. Each waiter checks the counter after every wake, including interrupted system calls. A timeout covers configurations that allow waiting but deny a wake. The [standalone stress test](../../tests/sync_linux.c) checks publication of completed work, counter wrap, changes in team size and syscall failures.
 

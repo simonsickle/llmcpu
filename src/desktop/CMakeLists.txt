@@ -440,11 +440,35 @@ replace_once(MATMUL_TEXT "threadpool->n_barrier        = 0;" [=[
         threadpool->n_barrier        = 0;
 #ifdef LLMCPU_LINUX_FUTEX
         threadpool->llmcpu_sync = llmcpu_pool_sync(tpp->cpumask, GGML_MAX_N_THREADS, tpp->n_threads,
-                                                    &threadpool->llmcpu_spins);
+                                                    tpp->strict_cpu, &threadpool->llmcpu_spins);
 #else
         threadpool->llmcpu_sync = llmcpu_sync_mode();
 #endif
 ]=])
+# A shared CPU mask may replace taskset or be clipped by a cpuset. Ask
+# the first secondary worker after ggml binds it, before publishing the
+# pool. This works even when worker zero starts paused with another mask.
+set(BIND_WORKER [=[    if (ggml_thread_cpumask_is_valid(state->cpumask)) {
+        ggml_thread_apply_affinity(state->cpumask);
+    }]=])
+replace_once(MATMUL_TEXT "${BIND_WORKER}" "
+#ifdef LLMCPU_LINUX_FUTEX
+    const bool bound = ggml_thread_cpumask_is_valid(state->cpumask) &&
+                       ggml_thread_apply_affinity(state->cpumask);
+    if (state->ith == 1) llmcpu_worker_bound(threadpool, bound);
+#else
+${BIND_WORKER}
+#endif")
+set(FIRST_WORKER [=[        int32_t rc = ggml_thread_create(&workers[j].thrd, NULL, ggml_graph_compute_secondary_thread, &workers[j]);
+        GGML_ASSERT(rc == 0);]=])
+replace_once(MATMUL_TEXT "${FIRST_WORKER}" "
+#ifdef LLMCPU_LINUX_FUTEX
+        const bool check_mask = j == 1 && threadpool->llmcpu_sync == LLMCPU_SYNC_ON_BIND;
+#endif
+${FIRST_WORKER}
+#ifdef LLMCPU_LINUX_FUTEX
+        if (check_mask) llmcpu_wait_for_binding(threadpool);
+#endif")
 replace_once(MATMUL_TEXT "void ggml_barrier(struct ggml_threadpool * tp) {" [=[
 #include "@LLMCPU_SYNC_SOURCE@"
 void ggml_barrier(struct ggml_threadpool * tp) {

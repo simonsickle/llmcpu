@@ -32,22 +32,49 @@ static int llmcpu_sync_mode(void) {
 }
 
 #ifdef LLMCPU_LINUX_FUTEX
-static int llmcpu_pool_sync(const bool * mask, size_t length, int workers, unsigned * spins) {
-    const int selected = llmcpu_sync_mode();
-    if (selected == 4) *spins = llmcpu_spin_limit(1024);
-    // An explicit mode (including 0) always takes precedence. Keep the
-    // stock control and pools that fit on their CPUs unchanged.
-    const char * stock = getenv("LLMCPU_STOCK");
-    if (getenv("LLMCPU_SYNC") || !stock || strcmp(stock, "0") || workers < 2 ||
-        sizeof(atomic_int) != 4 || _Alignof(atomic_int) < 4) return selected;
-    const int capacity = llmcpu_pool_capacity(mask, length);
-    if (capacity <= 0 || workers <= capacity) return selected;
+enum { LLMCPU_SYNC_ON_BIND = 8 }; // internal, resolved before pool creation returns
+
+static int llmcpu_auto_sync(int capacity, int workers, unsigned * spins) {
+    if (capacity <= 0 || workers <= capacity) return 0;
     *spins = llmcpu_spin_limit(0);
     if (getenv("LLMCPU_TRACE")) {
         fprintf(stderr, "llmcpu thread sync automatic %d workers %d CPUs\n", workers, capacity);
         fprintf(stderr, "llmcpu thread sync mode 4\n");
     }
     return 4;
+}
+
+static int llmcpu_pool_sync(const bool * mask, size_t length, int workers, bool strict, unsigned * spins) {
+    const int selected = llmcpu_sync_mode();
+    if (selected == 4) *spins = llmcpu_spin_limit(1024);
+    // An explicit mode (including 0) always takes precedence.
+    const char * stock = getenv("LLMCPU_STOCK");
+    if (getenv("LLMCPU_SYNC") || !stock || strcmp(stock, "0") || workers < 2 ||
+        sizeof(atomic_int) != 4 || _Alignof(atomic_int) < 4) return selected;
+    const int capacity = llmcpu_pool_capacity(mask, length, strict);
+    if (capacity < 0) return LLMCPU_SYNC_ON_BIND;
+    return llmcpu_auto_sync(capacity, workers, spins);
+}
+
+// Only worker one can update this mode. The creator checks it before
+// pthread_create and then under the mutex. No graph has started yet.
+static void llmcpu_worker_bound(struct ggml_threadpool * tp, bool bound) {
+    if (tp->llmcpu_sync != LLMCPU_SYNC_ON_BIND) return;
+    const int capacity = bound ? llmcpu_pool_capacity(NULL, 0, false) : 0;
+    if (capacity > 0 && getenv("LLMCPU_TRACE"))
+        fprintf(stderr, "llmcpu thread sync bound %d workers %d CPUs\n", tp->n_threads, capacity);
+    const int selected = llmcpu_auto_sync(capacity, tp->n_threads, &tp->llmcpu_spins);
+    pthread_mutex_lock(&tp->mutex);
+    tp->llmcpu_sync = selected;
+    pthread_cond_broadcast(&tp->cond);
+    pthread_mutex_unlock(&tp->mutex);
+}
+
+static void llmcpu_wait_for_binding(struct ggml_threadpool * tp) {
+    pthread_mutex_lock(&tp->mutex);
+    while (tp->llmcpu_sync == LLMCPU_SYNC_ON_BIND)
+        pthread_cond_wait(&tp->cond, &tp->mutex);
+    pthread_mutex_unlock(&tp->mutex);
 }
 #endif
 

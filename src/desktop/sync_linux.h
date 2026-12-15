@@ -22,19 +22,26 @@ static unsigned llmcpu_spin_limit(unsigned fallback) {
     return limit;
 }
 
-// A nonempty worker mask replaces the inherited affinity. Estimate only
-// the hard limit on simultaneous execution. SMT and CPU quotas can change
-// performance without preventing all the workers from running together.
-static int llmcpu_pool_capacity(const bool * mask, size_t length) {
+// A requested mask can widen taskset but cannot widen an external
+// cpuset. A negative result means to check a worker after binding.
+// Strict pinning gives each worker a different singleton, so retain
+// the requested pool width. Quotas limit CPU time, not concurrency.
+static int llmcpu_pool_capacity(const bool * mask, size_t length, bool strict) {
     int n = 0;
     for (size_t i = 0; i < length; ++i) n += mask[i];
 #if defined(CPU_COUNT)
-    if (!n) {
+    if (!n || !strict) {
         const int saved = errno;
         cpu_set_t available;
-        if (!sched_getaffinity(0, sizeof(available), &available)) n = CPU_COUNT(&available);
+        const bool known = !sched_getaffinity(0, sizeof(available), &available);
         errno = saved;
+        if (!known) return n;
+        if (!n) return CPU_COUNT(&available);
+        for (size_t i = 0; i < length; ++i)
+            if (mask[i] && (i >= CPU_SETSIZE || !CPU_ISSET(i, &available))) return -1;
     }
+#else
+    (void) strict;
 #endif
     return n; // unknown when zero
 }
