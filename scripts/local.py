@@ -342,6 +342,13 @@ def default_proposals(model, kind):
     return 2
 
 
+def document_draft_supported(model, backend, draft):
+    # Extrapolation rebuilds its lookup table from the full prompt, including
+    # the restored prefix. A neural head would also need its own KV state.
+    return draft is None or (backend == "cpu" and model.name == MODELS["qwen4"]
+                             and draft == "extrapolate")
+
+
 def extension_options(env, backend, server, draft, enabled):
     env.pop("LLMCPU_DRAFT_EXTEND", None)
     if enabled:
@@ -548,7 +555,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     env.pop("LLMCPU_GRAMMAR_SCAN", None)
     env.pop("LLMCPU_TEST_IDS", None)
     if record_ids:
-        if (backend != "cpu" and not cuda_sequence) or server or not bench:
+        if (backend != "cpu" and not cuda_sequence) or server or (not bench and prefix_dir is None):
             raise ValueError("Token delivery traces require a bundled test run.")
         env["LLMCPU_TEST_IDS"] = "1"
     if draft=="schema" and (backend!="cpu" or server or screen_vocab or check_screen or create or
@@ -741,8 +748,9 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     if batch["strict"]:
         cmd += ["--cpu-strict-batch", "1"]
     if prefix_dir is not None:
-        if server or draft or bench:
-            raise ValueError("Document checkpoints require ordinary chat with a bundled runtime.")
+        if server or bench or not document_draft_supported(model, backend, draft):
+            raise ValueError("Document checkpoints require bundled chat. "
+                             "The only supported draft is --draft extrapolate on Qwen4 CPU.")
         client.prefix_dir = Path(prefix_dir).resolve()
         client.prefix_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         cmd += ["--slot-save-path", str(client.prefix_dir) + os.sep]
@@ -753,6 +761,17 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
                                block_sum=env.get("LLMCPU_BLOCK_SUM", "0"))
         if operators:
             client.settings["operators"] = operators
+        if draft:
+            # This snapshot ends exactly at the reference prefix. Loading it
+            # never needs the extra recurrent rollback states from mid-prompt.
+            # Keep the live slot and --cache-prompt enabled for the question.
+            cmd += ["--ctx-checkpoints", "0"]
+            client.settings["draft"] = dict(kind=draft, tokens=draft_tokens, minimum=draft_min,
+                                            ctx_checkpoints=0,
+                                            replay=env["LLMCPU_SUFFIX_REPLAY"],
+                                            stable=env.get("LLMCPU_STABLE"),
+                                            verify_batch=env.get("LLMCPU_VERIFY_BATCH"),
+                                            private_kv=env.get("LLMCPU_PRIVATE_KV"))
     draft_args = draft_options(model, draft, draft_tokens, draft_min, draft_span)
     client.projection = projection_options(env, model, backend, server, draft, draft_args,
                                            draft_rank, draft_candidates, draft_keep, draft_recent)
@@ -1154,8 +1173,10 @@ def main():
         p.error("--grammar-rows and --grammar-scan require a local --schema.")
     schema = read_schema(args.schema) if args.schema else None
     document = args.context_file.read_text(encoding="utf-8-sig") if args.context_file else ""
-    if args.cache_document and (not document or args.server or args.draft):
-        p.error("--cache-document requires a nonempty --context-file and no --server or --draft.")
+    if args.cache_document and (not document or args.server or args.bench or
+                                not document_draft_supported(model, args.backend, args.draft)):
+        p.error("--cache-document needs a nonempty --context-file and bundled chat. "
+                "The only supported draft is --draft extrapolate on Qwen4 CPU.")
     if args.keep_models and (args.backend != "cpu" or args.prompt is not None or args.server or
                              args.draft in HEAD_DRAFTS or args.answer_only):
         p.error("--keep-models is for interactive CPU chat with the bundled server and no model-specific draft.")

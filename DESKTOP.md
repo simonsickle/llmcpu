@@ -131,7 +131,16 @@ Read-ahead is advisory. The OS manages page eviction and may read surrounding pa
 .\llmcpu.ps1 qwen4 "Which dates are still open?" --context-file .\notes.txt --cache-document
 ```
 
-The first call evaluates and saves only the common token prefix before the question. Later runs verify and restore its model state. The cache key covers the model, runtime, settings and tokenized prefix. The server checks the actual common prefix before reusing it. New questions and answers are computed normally. The first call pays preparation and hashing costs. A checkpoint can take hundreds of MiB. **The state includes recoverable document tokens and is unencrypted.** Store sensitive documents accordingly. Close the model before removing checkpoints from `models\.llmcpu-context\`. Disk checkpoints require ordinary chat without a draft model or a custom server.
+The first call evaluates and saves only the common token prefix before the question. Later runs verify and restore its model state. The cache key covers the model, runtime, settings and tokenized prefix. The server checks the actual common prefix before reusing it. New questions and answers are computed normally. The first call pays preparation and hashing costs. A checkpoint can take hundreds of MiB. **The state includes recoverable document tokens and is unencrypted.** Store sensitive documents accordingly. Close the model before removing checkpoints from `models\.llmcpu-context\`.
+
+For independent edits to the **same original document**, Qwen4 on the bundled CPU runtime can combine a checkpoint with `--draft extrapolate`. Keep the file and settings unchanged between requests. Each request verifies new proposals against Qwen4. The saved state ends before the instruction, so the second command starts from the original report. A change to the document, proposal limit or replay settings requires a new checkpoint.
+
+```powershell
+.\llmcpu.ps1 qwen4 'Change `revision A` to `revision B`. Return the complete report.' --context-file .\report.txt --cache-document --tuned-ops --draft extrapolate --draft-tokens 511 --steps 1024
+.\llmcpu.ps1 qwen4 'Change `revision A` to `revision C`. Return the complete report.' --context-file .\report.txt --cache-document --tuned-ops --draft extrapolate --draft-tokens 511 --steps 1024
+```
+
+Only the final document state is needed for this mode, so the server skips intermediate rollback snapshots. The live slot still caches the conversation. A long proposal can introduce a pause between bursts of text. Use a smaller `--draft-tokens` limit if smooth streaming matters more. Other draft modes and custom servers cannot use disk checkpoints.
 
 **Try suffix proposals for repeated passages and code edits.** The AVX2 reverse search finds a prior suffix in the current request. A longer match increases the proposal length. The target model verifies the candidates in a batch. This is a small, local implementation inspired by [SuffixDecoding](https://arxiv.org/abs/2411.04975) and [speculative decoding](https://arxiv.org/abs/2211.17192). Acceptance and wall time depend on the prompt. Batched verification can change floating-point rounding and the generated IDs. The default is direct greedy decoding.
 
