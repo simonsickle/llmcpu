@@ -92,6 +92,14 @@ try {
     if ($TestAvx2 -and (($disassembly -match '\bvpdp\w+') -or -not ($disassembly -match '\bud2\b'))) {
         throw 'The AVX2 test object must trap every VNNI instruction.'
     }
+    if (-not $TestAvx2) {
+        $wide = & dumpbin.exe /disasm "$build\kquants_vl.obj"
+        Confirm-NativeExit 'Checking AVX-512 assembly encodings'
+        if (($wide -match '^\s+[A-F0-9]+:\s+C[45]\s+.*\bvpdp\w+') -or
+            -not ($wide -match '\bvpdpbusd\s+zmm')) {
+            throw 'Expected 512-bit dot products and no VEX-encoded VNNI in kquants_vl.obj.'
+        }
+    }
     & "$build\bin\check-kquants.exe"
     Confirm-NativeExit 'Testing assembly kernels'
 } finally {

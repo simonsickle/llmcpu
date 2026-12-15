@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include "cpu.hpp"
 #include "repack.h"
 #include "ggml-cpu.h"
 #include <cstdint>
@@ -195,11 +196,11 @@ int bandwidth(int argc, char ** argv) {
     return 0;
 }
 
-extern "C" bool llmcpu_vnni();
 extern "C" void llmcpu_q4k(int, float *, const void *, const void *, int);
 extern "C" void llmcpu_q8(int, float *, const void *, const void *);
 
-// CPUID hardware flags only. AMX and AVX-512 also need OS state support.
+// VNNI_VL and VNNI_512 describe enabled paths, including the OS state
+// check and build/runtime overrides. AVX512_VNNI is the raw CPUID bit.
 int features() {
     unsigned b,c,d;
 #ifdef _MSC_VER
@@ -211,8 +212,9 @@ int features() {
     if (!__get_cpuid_count(7, 0, &a, &b, &c, &d)) return 1;
 #endif
     std::printf("{\"AVX2\":%u,\"AVX_VNNI\":%u,\"AVX512F\":%u,\"AVX512_VNNI\":%u,"
-                "\"AMX_TILE\":%u,\"AMX_INT8\":%u,\"AMX_BF16\":%u}\n",
-                (b>>5)&1, unsigned(llmcpu_vnni()), (b>>16)&1, (c>>11)&1, (d>>24)&1, (d>>25)&1, (d>>22)&1);
+                "\"VNNI_VL\":%u,\"VNNI_512\":%u,\"AMX_TILE\":%u,\"AMX_INT8\":%u,\"AMX_BF16\":%u}\n",
+                (b>>5)&1, unsigned(llmcpu_vnni() && !llmcpu_use_vl), (b>>16)&1, (c>>11)&1,
+                unsigned(llmcpu_use_vl), unsigned(llmcpu_avx512()), (d>>24)&1, (d>>25)&1, (d>>22)&1);
     return 0;
 }
 

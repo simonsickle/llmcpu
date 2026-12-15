@@ -1,6 +1,7 @@
 // Exercise the exact internal ggml block layout used by the desktop build.
 // Compare against the original x86 functions from the SAME build, not a
 // dequantized approximation with different FP32 accumulation order.
+#include "cpu.inc"
 #include "screen_rows.hpp"
 #include "repack.h"
 #include "tiled/tiled-kernel.h"
@@ -46,7 +47,6 @@
 #include <vector>
 
 extern "C" {
-bool llmcpu_vnni();
 int llmcpu_unique_max(int, const float *);
 int llmcpu_last_max(int, const float *);
 unsigned llmcpu_touch(unsigned, const void *, size_t);
@@ -553,6 +553,9 @@ static void exercise(int blocks, int tiles, int pattern, bool bench) {
     original4();
     fast4();
     compare("Q4_K", blocks, ref, test);
+    std::fill_n(test.data()+1, tiles*8, -211.f);
+    ggml_gemv_q4_K_8x8_q8_K(blocks*256,test.data()+1,tiles*8,q4.data(),a.data(),1,tiles*8);
+    compare("Q4_K dispatch", blocks, ref, test);
     check_records(blocks,tiles,q4,a,ref);
 
     auto b = a;
@@ -586,6 +589,34 @@ static void exercise(int blocks, int tiles, int pattern, bool bench) {
     stock_q4k(256*blocks, ref4.data()+7, tiles*8, q4.data(), d.data(), 1, tiles*8);
     std::vector<llmcpu_header> headers(blocks*tiles);
     llmcpu_q4k_headers(blocks*tiles, headers.data(), q4.data());
+    // Exercise the selected entry as well as the 256-bit assembly below.
+    // Null pointers for missing inputs catch an accidental fourth read.
+    for (int n : {2,3,4}) for (bool prepared : {false,true}) {
+        if (prepared && n != 4) continue;
+        auto route = llmcpu_route_kernel(n,prepared,false);
+        if (!route) {
+            GGML_ASSERT(n == 2 && !llmcpu_avx512());
+            continue;
+        }
+        const block_q8_K * inputs[] = {a.data(),b.data(),c.data(),d.data()};
+        const std::vector<float> * refs[] = {&ref,&ref2,&ref3,&ref4};
+        const int offsets[] = {1,3,4,7};
+        std::vector<float> out[4];
+        llmcpu_four group{};
+        for (int j=0; j<n; ++j) {
+            out[j] = *refs[j];
+            group.input[j] = inputs[j];
+            group.out[j] = out[j].data()+offsets[j];
+            std::fill_n(group.out[j], 8*tiles, -200.f);
+        }
+        for (int t=0; t<tiles; ++t) {
+            group.first = headers.data()+t*blocks;
+            group.end = group.first+blocks;
+            route(blocks,&group,q4.data()+t*blocks);
+            for (int j=0; j<n; ++j) group.out[j]+=8;
+        }
+        for (int j=0; j<n; ++j) compare("Q4_K route dispatch",blocks,*refs[j],out[j]);
+    }
     auto triple = [&] {
         llmcpu_four group;
         group.input[0]=a.data(); group.input[1]=b.data();
@@ -690,6 +721,11 @@ static void exercise(int blocks, int tiles, int pattern, bool bench) {
     original6();
     fast6();
     compare("Q6_K", blocks, ref, test);
+    std::fill_n(test.data()+1, tiles, -232.f);
+    for (int j = 0; j < tiles; ++j)
+        ggml_get_type_traits_cpu(GGML_TYPE_Q6_K)->vec_dot(
+            blocks*256, test.data()+1+j, 0, q6.data()+blocks*j, 0, a.data(), 0, 1);
+    compare("Q6_K dispatch", blocks, ref, test);
     for (int j = 0; j < tiles; ++j)
         stock_q6k(blocks*256, ref2.data()+3+j, 0, q6.data()+blocks*j, 0, b.data(), 0, 1);
     std::fill(test.begin()+1, test.begin()+1+tiles, -1.f);

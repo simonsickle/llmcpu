@@ -4,7 +4,7 @@ llmcpu measures how fast a desktop CPU can run a large language model **without 
 
 There are two parts.
 
-- The **[desktop runtime](DESKTOP.md)** runs Inkling 2 Mini, Qwen4 35B A3B and Qwen3.8 27B from their ordinary Q4_K_M GGUFs, fully offline. It is a pinned llama.cpp build with [AVX2 and AVX-VNNI kernels](src/desktop/kquants.S) and target-verified token proposals. Windows 11 is the main target and [Linux builds too](DESKTOP.md#linux-x86-64).
+- The **[desktop runtime](DESKTOP.md)** runs Inkling 2 Mini, Qwen4 35B A3B and Qwen3.8 27B from their ordinary Q4_K_M GGUFs, fully offline. It is a pinned llama.cpp build with [AVX2 and AVX-VNNI](src/desktop/kquants.S), [AVX-512 VNNI](src/desktop/kquants_vl.S) and target-verified token proposals. Windows 11 is the main target and [Linux builds too](DESKTOP.md#linux-x86-64).
 - The **standalone Linux engine** runs Qwen2.5 Instruct 0.5B, 1.5B and 3B, TinyLlama 1.1B Chat and TinyStories without llama.cpp. Its kernels include [AVX-512 BF16](src/qwen/bf16.S), [AVX2](src/qwen/avx2.S) and [INT8 and Q4](src/dot.S).
 
 ## Results at a glance
@@ -33,7 +33,7 @@ Generating a token on a CPU is limited by memory traffic more than by arithmetic
 - **Few trials.** Most tables use two to four. The standalone numbers come from a shared VM with noisy timing.
 - **Proposals can lose.** With the low-latency preset, ordinary generation on Inkling ran at 0.90× of direct CPU decoding. Verified text also arrives in bursts. In the [alternating test](results/desktop/ranges-direct.md) the median longest pause was 2.3 s on the CPU and 22 ms on CUDA.
 - **The standalone baseline has no draft model.** The 1.62× to 2.49× figure compares a draft plus verification against plain llama.cpp decoding. Both sides use BF16 weights, which few people run on a CPU.
-- **x86-64 only.** The desktop kernels stop at 256-bit AVX2 and AVX-VNNI. That build has no AVX-512 path, and there is no ARM port.
+- **x86-64 only.** The desktop binary needs AVX2 and selects wider kernels at runtime. There is no ARM port.
 - **No 1,000× result.** Several reports include a distance-to-1,000× column. No measurement here supports a claim of that size.
 
 ## Why it might be useful to you
@@ -47,10 +47,10 @@ Generating a token on a CPU is limited by memory traffic more than by arithmetic
 
 This is research code from one person, measured on two machines. The most useful contributions are measurements I cannot make and ports I have not started.
 
-- **Run it on your CPU.** AMD Zen 4 and Zen 5, Intel chips without efficiency cores and laptops are all untested. On Linux or WSL2, `python3 scripts/desktop.py q05 --compare` writes `summary.json`, `workers.csv` and `machine.json` under `local-runs/`. On Windows, `.\llmcpu.ps1 qwen4 "A guide to reading a query plan" --steps 128 --bench 3` prints JSON. Open an issue with the output. It includes the prompt's token IDs, so use a prompt you are happy to share.
+- **Run it on your CPU.** More measurements on Zen 4, Zen 5, Intel chips without efficiency cores and laptops would help. On Linux or WSL2, `python3 scripts/desktop.py q05 --compare` writes `summary.json`, `workers.csv` and `machine.json` under `local-runs/`. On Windows, `.\llmcpu.ps1 qwen4 "A guide to reading a query plan" --steps 128 --bench 3` prints JSON. Open an issue with the output. It includes the prompt's token IDs, so use a prompt you are happy to share.
 - **A fair speculative baseline.** Run llama.cpp with its own draft model on the [same prompts](tests/qwen/prompts.txt).
 - **A model too large for the GPU.** The test desktop has 96 GB of RAM and 24 GB of VRAM. A model that needs partial offload is where a CPU path might win outright. That has not been measured.
-- **AVX-512 desktop kernels.** [kquants.S](src/desktop/kquants.S) has no 512-bit code. The standalone engine does.
+- **AVX-512 comparisons.** Compare [the 256-bit and 512-bit paths](DESKTOP.md#avx-512-on-the-desktop) on the same GGUF, with the same worker count. Include both prompt and generation rates.
 - **A preset that never loses to direct decoding.** The controller already pauses unprofitable proposals. On Inkling it still [finishes ordinary generation later](results/desktop/latency-pause-inkling2.md) than direct decoding.
 - **Sampling.** Proposals and screening at temperatures above zero are untested.
 - **An ARM port.** NEON and SVE versions of the kernels for Apple Silicon and other ARM machines.

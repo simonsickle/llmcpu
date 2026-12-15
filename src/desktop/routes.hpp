@@ -69,6 +69,10 @@ extern "C" void llmcpu_q4k_headers(int, llmcpu_header *, const void *);
 const llmcpu_header * llmcpu_prepare_headers(const void *, int, int, size_t, int, bool);
 extern "C" void llmcpu_q4k_routed(int, llmcpu_pair *, const void *, const void *, int, const void *);
 
+using llmcpu_route_fn = void(int, llmcpu_four *, const void *);
+// A null function selects the original multi-tile, two-input kernel.
+llmcpu_route_fn * llmcpu_route_kernel(int count, bool prepared, bool fold);
+
 // 'rows' is the original ggml router's list of (expert slot, token) pairs.
 // This is called only for a Q4_Kx8 tensor. Return the first leftover row
 // so ggml can send an odd tail through the single-vector path.
@@ -93,39 +97,32 @@ int llmcpu_routed(const Row * rows, int64_t count, int64_t width, int64_t first,
         const int blocks = int(width/256);
         const auto headers = grouped < 8 ? nullptr : llmcpu_prepare_headers(
                 weights + start*weight_stride, blocks, tiles, weight_stride, grouped, true);
-        for (int i = 0; i < grouped + (triple ? 3 : 0); i += 4) {
+        for (int i = 0; i < handled;) {
             llmcpu_four group;
-            const int n = i == grouped ? 3 : 4;
+            const int n = i < grouped ? 4 : triple ? 3 : 2;
             for (int j = 0; j < n; ++j) {
                 const auto & r = rows[i+j];
                 group.input[j] = input + (r.i1 % inputs)*input_slot + r.i2*input_token;
                 auto out = static_cast<char *>(dst) + r.i1*out_slot + r.i2*out_token;
                 group.out[j] = reinterpret_cast<float *>(out) + start;
             }
-            for (int tile = 0; tile < tiles; ++tile) {
-                const auto data = weights + (start+tile*8)*weight_stride;
-                if (n == 3) {
-                    llmcpu_q4k_route3(blocks, &group, data);
-                } else if (headers) {
-                    group.first = headers+blocks*tile;
-                    group.end = group.first+blocks;
-                    (fold ? llmcpu_q4k_min4_prepared : llmcpu_q4k_route4_prepared)(blocks, &group, data);
-                } else {
-                    (fold ? llmcpu_q4k_min4 : llmcpu_q4k_route4)(blocks, &group, data);
+            if (auto kernel = llmcpu_route_kernel(n, headers != nullptr, fold)) {
+                for (int tile = 0; tile < tiles; ++tile) {
+                    if (headers && n == 4) {
+                        group.first = headers+blocks*tile;
+                        group.end = group.first+blocks;
+                    }
+                    kernel(blocks, &group, weights + (start+tile*8)*weight_stride);
+                    for (int j = 0; j < n; ++j) group.out[j] += 8;
                 }
-                for (int j = 0; j < n; ++j) group.out[j] += 8;
+            } else {
+                alignas(32) llmcpu_pair pair;
+                pair.out[0] = group.out[0];
+                pair.out[1] = group.out[1];
+                llmcpu_q4k_routed(blocks, &pair, weights + start*weight_stride,
+                                  group.input[0], tiles, group.input[1]);
             }
-        }
-        for (int i = grouped; !triple && i < handled; i += 2) {
-            alignas(32) llmcpu_pair pair;
-            const char * a[2];
-            for (int j = 0; j < 2; ++j) {
-                const auto & r = rows[i+j];
-                a[j] = input + (r.i1 % inputs)*input_slot + r.i2*input_token;
-                auto out = static_cast<char *>(dst) + r.i1*out_slot + r.i2*out_token;
-                pair.out[j] = reinterpret_cast<float *>(out) + start;
-            }
-            llmcpu_q4k_routed(int(width/256), &pair, weights + start*weight_stride, a[0], tiles, a[1]);
+            i += n;
         }
     }
     return handled;

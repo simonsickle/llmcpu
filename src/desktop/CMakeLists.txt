@@ -84,25 +84,37 @@ if(LLMCPU_TEST_AVX2_ONLY)
         message(FATAL_ERROR "Unexpected AVX-VNNI assembly in kquants.S")
     endif()
     set(ASM_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/avx2-only.S")
-    file(CONFIGURE OUTPUT "${ASM_SOURCE}" CONTENT "@AVX2_TEXT@" @ONLY)
-    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp" TARGET_DIRECTORY ggml-cpu
+    file(CONFIGURE OUTPUT "${ASM_SOURCE}" CONTENT "#define LLMCPU_TEST_AVX2_ONLY\n@AVX2_TEXT@" @ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/fold6.cpp" TARGET_DIRECTORY ggml-cpu
         PROPERTIES COMPILE_DEFINITIONS LLMCPU_TEST_AVX2_ONLY)
+else()
+    # Isolate EVEX encodings. Never change the ISA or rounding of the stock
+    # ggml objects (the numerical reference and the fallback share them).
+    set(ASM_VL "${CMAKE_CURRENT_SOURCE_DIR}/kquants_vl.S")
 endif()
 if(WIN32)
     # Use the Clang integrated assembler for COFF, MSVC for C/C++.
     find_program(ZIG zig HINTS "${ROOT}/.venv-win/Lib/site-packages/ziglang" REQUIRED)
-    set(OBJ "${CMAKE_CURRENT_BINARY_DIR}/kquants.obj")
-    add_custom_command(OUTPUT "${OBJ}"
-        COMMAND "${ZIG}" cc -target x86_64-windows-msvc -c "${ASM_SOURCE}" -o "${OBJ}"
-        DEPENDS "${ASM_SOURCE}" VERBATIM)
-    add_custom_target(kquants DEPENDS "${OBJ}")
+    function(assemble name source)
+        set(obj "${CMAKE_CURRENT_BINARY_DIR}/${name}.obj")
+        add_custom_command(OUTPUT "${obj}"
+            COMMAND "${ZIG}" cc -target x86_64-windows-msvc -c "${source}" -o "${obj}"
+            DEPENDS "${source}" "${ASM_SOURCE}" VERBATIM)
+        set_source_files_properties("${obj}" TARGET_DIRECTORY ggml-cpu
+            PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+        target_sources(ggml-cpu PRIVATE "${obj}")
+        set(asm_objects ${asm_objects} "${obj}" PARENT_SCOPE)
+    endfunction()
+    assemble(kquants "${ASM_SOURCE}")
+    if(ASM_VL)
+        assemble(kquants_vl "${ASM_VL}")
+    endif()
+    add_custom_target(kquants DEPENDS ${asm_objects})
     add_dependencies(ggml-cpu kquants)
-    set_source_files_properties("${OBJ}" TARGET_DIRECTORY ggml-cpu
-        PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
-    target_sources(ggml-cpu PRIVATE "${OBJ}")
 else()
     enable_language(ASM)
-    target_sources(ggml-cpu PRIVATE "${ASM_SOURCE}")
+    target_sources(ggml-cpu PRIVATE "${ASM_SOURCE}" ${ASM_VL})
 endif()
 target_sources(ggml-cpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/dispatch.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/matrix.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/hyper.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/topk.cpp"

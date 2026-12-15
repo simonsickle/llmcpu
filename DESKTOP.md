@@ -14,7 +14,7 @@ Install Visual Studio with **Desktop development with C++** and a Windows SDK. R
 .\scripts\build_desktop.ps1 -CheckCpu
 ```
 
-The probe uses the x64 compiler alone. It checks AVX2, FMA, F16C, BMI1, BMI2 and Windows support for saving AVX registers. It reports AVX-VNNI separately. On a compatible Intel or AMD CPU without AVX-VNNI, quantized products can use upstream AVX2 kernels. The check only establishes instruction support. Model memory, memory bandwidth, core layout and prediction accuracy affect speed. The large-model desktop results here were measured on one i9-13900K with 96 GiB of RAM.
+The probe uses the x64 compiler alone. It checks AVX2, FMA, F16C, BMI1, BMI2 and Windows support for saving AVX registers. It reports AVX-VNNI and AVX-512 VNNI separately. On CPUs without either feature, quantized products can use upstream AVX2 kernels. The check only establishes instruction support. Model memory, memory bandwidth, core layout and prediction accuracy affect speed. The large-model desktop results here were measured on one i9-13900K with 96 GiB of RAM.
 
 The normal build runs the same check automatically and also needs 64-bit Python 3.11 or newer and Git.
 
@@ -25,9 +25,9 @@ $py = '.\.venv-win\Scripts\python.exe'
 .\llmcpu.ps1 qwen4
 ```
 
-The build uses a private Python environment with pinned CMake, Ninja and Zig. MSVC builds C and C++, and Zig's integrated assembler produces Win64 COFF objects. If Python is missing from the command path, pass `-Python 'C:\path\to\python.exe'` to the build script. `.\scripts\build_desktop.ps1 -Offline` rebuilds and tests with the tools and sources already installed. The CPU binary detects AVX-VNNI at runtime.
+The build uses a private Python environment with pinned CMake, Ninja and Zig. MSVC builds C and C++, and Zig's integrated assembler produces Win64 COFF objects. If Python is missing from the command path, pass `-Python 'C:\path\to\python.exe'` to the build script. `.\scripts\build_desktop.ps1 -Offline` rebuilds and tests with the tools and sources already installed. The CPU binary detects both VNNI instruction sets at runtime.
 
-**Check the AVX2 fallback on a newer CPU.** After a normal build, the following commands create a separate test runtime in `build/desktop-avx2` and compare its generated tokens with the normal runtime. The test reports AVX-VNNI as unavailable and replaces the handwritten VNNI instructions with traps. Both runtimes use the generic worker settings. The model must already be installed. The test uses the optional low-latency files it finds locally.
+**Check the AVX2 fallback on a newer CPU.** After a normal build, the following commands create a separate test runtime in `build/desktop-avx2` and compare its generated tokens with the normal runtime. The test disables both VNNI paths, omits the AVX-512 object and replaces the remaining handwritten VNNI instructions with traps. Both runtimes use the generic worker settings. The model must already be installed. The test uses the optional low-latency files it finds locally.
 
 ```powershell
 .\scripts\build_desktop.ps1 -Offline -TestAvx2
@@ -417,8 +417,24 @@ For an [ordered BF16 lookup across multiple guesses](results/desktop/matrix-meth
 
 For separate scheduling tests use `--diagonal` to share activation broadcasts across neighboring rows, `--panels shape` to select Q8 tiles by dimension, or `--panels carry` to retain all partial sums between chunks of a long inner dimension. The BF16 staging options are `--panels weights tokens balanced`. With `--core-groups` each number is a worker count per expert for Q4_K and Q5_0/Q8_0 respectively. Zero keeps the original scheduler for that type.
 
+## AVX-512 on the desktop
+
+Use the normal build on Windows or Linux. The [CPU check](src/desktop/cpu.hpp) requires AVX-512F, DQ, BW, VL, VNNI and OS support for the mask and ZMM registers before using the [wide kernels](src/desktop/kquants_vl.S). AVX-VNNI is a separate feature. On processors such as Zen 4 that expose only AVX-512 VNNI, the runtime can also use EVEX encodings of the 256-bit dots.
+
+Set these environment variables **before starting a new process**. The CPU check runs once.
+
+| Setting | Quantized products |
+|---|---|
+| Default | Full-width kernels where supported, then 256-bit VNNI or stock AVX2 |
+| `LLMCPU_AVX512=256` | Keep 256-bit VNNI on either instruction set and disable the full-width kernels |
+| `LLMCPU_AVX512=0` | Disable all AVX-512, including VL. AVX-VNNI remains available if supported |
+| `LLMCPU_STOCK=1` | Select the original CPU control in direct binary invocations. Use `--backend stock` with the launcher |
+
+Run `check-kquants --features` to inspect the selection. `VNNI_512` means full-width kernels are available. `VNNI_VL` means the 256-bit kernels need EVEX. In `LLMCPU_TRACE=1` logs the historical `AVX-VNNI` operator labels are retained for report compatibility. Look for `VNNI encoding AVX-512VL` and the separate `AVX-512 VNNI` events to identify the encodings used. See the [Zen 4 checks](results/desktop/avx512.md).
+
 ## What the assembly changes
 
+- [The 512-bit path](src/desktop/kquants_vl.S) reads all eight Q4_K rows with one 64-byte load. It packs two independent tokens into each ZMM accumulator. The prompt kernel applies scales every 64 terms. The single-token and routed kernels keep integer sums for all 256 terms first. The Q6_K dot combines two groups of 32 in integers before restoring the original eight FP32 lanes. All use the existing weight layouts.
 - [kquants.S](src/desktop/kquants.S) uses VEX-encoded `vpdpbusd` and `vpdpwssd`. Q4_K consumes eight rows together. The dense prompt path handles four input vectors at once. The routed path shares weight loads and decoded scales among tokens using the same expert. High nibbles stay at 16 times their value until the dot products are complete. The final arithmetic shift is exact. Separate accumulators preserve ggml's different GEMV and GEMM rounding points. For longer batches the assembly expands the Q4_K scale header once per tile into a bounded worker-local buffer. Its lane order matches the integer packing operation. The weights keep their four-bit representation on disk.
 - Q6_K folds the zero point into the activation sums and shares unpacking between two or four inputs. The Q5_0 and Q8_0 prompt kernels use `w = u − z` to precompute `−z × sum(x)` for each group of four input bytes. Every row reuses the same correction. A signed −128 activation takes the original sign-handling path. A group of four or eight tokens can share each weight decode. Single-token generation uses sequential weight rows.
 - The FP32 single-vector routine works on pairs of rows. At width 64 it keeps the entire input in eight YMM registers across the row loop.
@@ -562,7 +578,7 @@ A separate CMake build works with GCC, Ninja and a local checkout of the pinned 
 ```sh
 git clone --branch b13171 --depth 1 https://github.com/ggml-org/llama.cpp.git .deps/llama.cpp
 cmake -S src/desktop -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/linux --target check-kquants check-desktop-logits pack-palette fit-screen llama-server --parallel 8
+cmake --build build/linux --target check-kquants check-desktop-logits pack-palette fit-screen llama-server llama-bench --parallel 8
 build/linux/bin/check-kquants
 python3 scripts/local.py ./model.gguf "Explain CPU caches."
 ```

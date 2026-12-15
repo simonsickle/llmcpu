@@ -1,5 +1,6 @@
 // Interpose only on the exact ggml layouts used by kquants.S.
 // Unchanged AVX2 implementations remain linked for A/B tests and fallback.
+#include "cpu.hpp"
 #include "repack.h"
 #include "ggml-cpu.h"
 #include "rows.h"
@@ -13,11 +14,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
-#ifdef _MSC_VER
-#include <intrin.h>
-#else
-#include <cpuid.h>
-#endif
 
 static_assert(sizeof(block_q4_0x8) == 144 && offsetof(block_q4_0x8, qs) == 16);
 static_assert(QK_K == 256 && sizeof(block_q4_Kx8) == 1152 && offsetof(block_q4_Kx8, qs) == 128);
@@ -30,6 +26,11 @@ static_assert(sizeof(llmcpu_row) == 16 && offsetof(llmcpu_row, input) == 0);
 
 extern "C" {
 void llmcpu_q4k(int, float *, const void *, const void *, int);
+void llmcpu_q4k_512(int, float *, const void *, const void *, int);
+void llmcpu_q4k_quad_512(int, float *, const void *, const void *, int, void *);
+void llmcpu_q4k_quad_512_prepared(int, float *, const void *, const void *, int, void *);
+llmcpu_route_fn llmcpu_q4k_route2_512, llmcpu_q4k_route3_512;
+llmcpu_route_fn llmcpu_q4k_route4_512, llmcpu_q4k_route4_512_prepared;
 void llmcpu_q4k_records(int, float *, const void *, const void *, int);
 void llmcpu_q4k_split(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad(int, float *, const void *, const void *, int, void *);
@@ -38,6 +39,7 @@ void llmcpu_q6k_five(int, float *, const void *, const void *, int);
 void llmcpu_q6k_eight(int, float *, const void *, const void *, int);
 void llmcpu_q6k_quad(int, float *, const void *, const llmcpu_row *);
 void llmcpu_q6k(int, float *, const void *, const void *);
+void llmcpu_q6k_512(int, float *, const void *, const void *);
 void llmcpu_q6k_pair(int, float *, const void *, const void *, float *, const void *);
 void llmcpu_q5(int, float *, const void *, const void *);
 void llmcpu_q8(int, float *, const void *, const void *);
@@ -72,20 +74,31 @@ void stock_q5(int, float *, size_t, const void *, size_t, const void *, size_t, 
 void stock_q8(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 }
 
-extern "C" bool llmcpu_vnni() {
+// These controls are read once, before any ggml workers start. A setting
+// can restrict the detected ISA, never enable a missing CPU or OS feature.
+namespace {
 #ifdef LLMCPU_TEST_AVX2_ONLY
-    return false;
-#elif defined(_MSC_VER)
-    int regs[4];
-    __cpuidex(regs, 7, 0);
-    if (regs[0] < 1) return false;
-    __cpuidex(regs, 7, 1);
-    return (regs[0] & (1 << 4)) != 0;
+constexpr llmcpu::Features cpu{};
 #else
-    unsigned a, b, c, d;
-    return __get_cpuid_count(7, 0, &a, &b, &c, &d) && a >= 1 &&
-           __get_cpuid_count(7, 1, &a, &b, &c, &d) && (a & (1u << 4));
+const auto cpu = llmcpu::detect();
 #endif
+const int vector_width = [] {
+    const char * mode = std::getenv("LLMCPU_AVX512");
+    if (!cpu.evex() || (mode && !std::strcmp(mode, "0"))) return 0;
+    return mode && !std::strcmp(mode, "256") ? 256 : 512;
+}();
+}
+
+// Tested by the assembly entry points. Prefer VEX for existing 256-bit
+// kernels when both instruction encodings are available.
+extern "C" const bool llmcpu_use_vl = vector_width && !cpu.vex();
+
+extern "C" bool llmcpu_vnni() {
+    return cpu.vex() || llmcpu_use_vl;
+}
+
+extern "C" bool llmcpu_avx512() {
+    return vector_width == 512;
 }
 
 // Core type is only a tuning hint. CPUID.1A reports the current logical
@@ -120,6 +133,12 @@ static bool enabled(const char * kernel, bool needs_vnni = true) {
     const auto stock = std::getenv("LLMCPU_STOCK");
     const bool use = !(stock && std::strcmp(stock, "1") == 0) && (!needs_vnni || llmcpu_vnni());
     if (std::getenv("LLMCPU_TRACE")) {
+        // Existing report parsers key on the operator group "AVX-VNNI".
+        // Report its actual instruction encoding separately.
+        if (use && needs_vnni && llmcpu_use_vl) {
+            static const int logged = std::fprintf(stderr, "llmcpu VNNI encoding AVX-512VL\n");
+            (void) logged;
+        }
         std::fprintf(stderr, "llmcpu %s %s\n", kernel, use ? (needs_vnni ? "AVX-VNNI" : "AVX2-FMA") : "stock");
         std::fflush(stderr);
     }
@@ -331,6 +350,23 @@ extern "C" bool llmcpu_use_route4() {
 extern "C" bool llmcpu_use_min4() {
     static const bool active = std::getenv("LLMCPU_MIN4") && enabled("Q4_K_folded_min");
     return active;
+}
+
+llmcpu_route_fn * llmcpu_route_kernel(int count, bool prepared, bool fold) {
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    if (llmcpu_avx512() && !(fold && count == 4)) {
+        static const bool trace = std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu Q4_K routed AVX-512 VNNI\n");
+        (void)trace;
+        if (count == 2) return llmcpu_q4k_route2_512;
+        if (count == 3) return llmcpu_q4k_route3_512;
+        return prepared ? llmcpu_q4k_route4_512_prepared : llmcpu_q4k_route4_512;
+    }
+#endif
+    if (count == 2) return nullptr;
+    if (count == 3) return llmcpu_q4k_route3;
+    if (fold) return prepared ? llmcpu_q4k_min4_prepared : llmcpu_q4k_min4;
+    return prepared ? llmcpu_q4k_route4_prepared : llmcpu_q4k_route4;
 }
 
 extern "C" bool llmcpu_use_pairs(ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count) {
@@ -796,6 +832,15 @@ extern "C" void ggml_gemv_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void 
                 return;
             }
         }
+#ifndef LLMCPU_TEST_AVX2_ONLY
+        if (llmcpu_avx512()) {
+            static const bool trace = std::getenv("LLMCPU_TRACE") &&
+                std::fprintf(stderr,"llmcpu Q4_K GEMV AVX-512 VNNI\n");
+            (void)trace;
+            llmcpu_q4k_512(n / QK_K, s, w, a, nc / 8);
+            return;
+        }
+#endif
         llmcpu_q4k(n / QK_K, s, w, a, nc / 8);
     } else {
         stock_q4k(n, s, bs, w, a, nr, nc);
@@ -926,10 +971,21 @@ extern "C" void ggml_gemm_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void 
         alignas(32) float scales[64];
     } scratch;
     static_assert(offsetof(workspace, header) == 256 && offsetof(workspace, scales) == 288);
+    auto direct = llmcpu_q4k_quad;
+    auto prepared = llmcpu_q4k_quad_prepared;
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    if (llmcpu_avx512()) {
+        static const bool trace = std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu Q4_K GEMM AVX-512 VNNI\n");
+        (void)trace;
+        direct = llmcpu_q4k_quad_512;
+        prepared = llmcpu_q4k_quad_512_prepared;
+    }
+#endif
     for (int col = 0; col < nc; col += 8) {
         auto weights = static_cast<const block_q4_Kx8 *>(w) + col / 8 * blocks;
         scratch.header = llmcpu_prepare_headers(weights, int(blocks), 1, blocks*sizeof(block_q4_K), nr, false);
-        const auto kernel = scratch.header ? llmcpu_q4k_quad_prepared : llmcpu_q4k_quad;
+        const auto kernel = scratch.header ? prepared : direct;
         for (int row = 0; row < nr; row += 4) {
             auto x = static_cast<const block_q8_Kx4 *>(a) + row / 4 * blocks;
             kernel(int(blocks), s + row * bs + col, weights, x, int(bs), &scratch);
@@ -941,6 +997,15 @@ extern "C" void ggml_vec_dot_q6_K_q8_K(int n, float * s, size_t bs, const void *
                                        const void * a, size_t by, int nrc) {
     static const bool use = enabled("Q6_K");
     if (use && nrc == 1 && n > 0 && !(n % QK_K)) {
+#ifndef LLMCPU_TEST_AVX2_ONLY
+        if (llmcpu_avx512()) {
+            static const bool trace = std::getenv("LLMCPU_TRACE") &&
+                std::fprintf(stderr,"llmcpu Q6_K dot AVX-512 VNNI\n");
+            (void)trace;
+            llmcpu_q6k_512(n / QK_K, s, w, a);
+            return;
+        }
+#endif
         llmcpu_q6k(n / QK_K, s, w, a);
     } else {
         stock_q6k(n, s, bs, w, bx, a, by, nrc);

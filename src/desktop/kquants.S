@@ -1,9 +1,12 @@
 // GGML's interleaved Q4_Kx8 and row-major Q6_K, both with Q8_K inputs.
-// AVX-VNNI (VEX), AVX2, FMA, F16C. The C++ dispatch checks CPUID first.
+// AVX2, FMA, F16C. Mark every function containing an integer dot with
+// vnni_entry so AVX-512VL-only hosts reach its EVEX copy in kquants_vl.S.
+// C++ checks CPU and OS support before calling any VNNI routine.
 // Arguments: blocks per row, output, weights, activations, Q4 tile count.
 // Keep the Win64 register assignment internally on both ABIs.
 .intel_syntax noprefix
 .text
+#ifndef LLMCPU_VL
 // Reusable sense barrier for this x86-64 CPU backend. Three aligned
 // 32-bit words are on distinct cache lines. Only arrival needs a locked
 // instruction. All producers publish before lock xadd, the last arrival
@@ -50,14 +53,24 @@ llmcpu_barrier:
 #else
 .size llmcpu_barrier,.-llmcpu_barrier
 #endif
+#endif
 
 // tiles=-1 loads only the fifth argument as a full-width pointer.
-.macro entry name, tiles, save=1
+.macro kernel name, tiles, save=1, vnni=0
 .p2align 5
 .globl \name
+#ifndef _WIN32
+.type \name,@function
+#endif
+\name:
+#if !defined(LLMCPU_VL) && !defined(LLMCPU_TEST_AVX2_ONLY)
+    .if \vnni
+        cmp BYTE PTR [rip+llmcpu_use_vl],0
+        jne \name\()_vl
+    .endif
+#endif
 #ifdef _WIN32
 .seh_proc \name
-\name:
     .if \tiles == 3 || \tiles == -1
         mov r10,[rsp+40]
     .elseif \tiles
@@ -78,8 +91,6 @@ llmcpu_barrier:
     .endif
     .seh_endprologue
 #else
-.type \name,@function
-\name:
     .if \tiles == 3 || \tiles == -1
         mov r10,r8
     .elseif \tiles
@@ -95,7 +106,21 @@ llmcpu_barrier:
 #endif
 .endm
 
-.macro finish name, save=1
+.macro entry name, tiles, save=1, vnni=0
+#ifdef LLMCPU_VL
+    kernel \name\()_vl,\tiles,\save
+#else
+    kernel \name,\tiles,\save,\vnni
+#endif
+.endm
+
+// One predictable branch per VNNI function, before any argument
+// shuffling or stack allocation. No CPUID or dispatch in the dot loops.
+.macro vnni_entry name, tiles, save=1
+    entry \name,\tiles,\save,1
+.endm
+
+.macro end_kernel name, save=1
 #ifdef _WIN32
     .if \save
         .irp i,6,7,8,9,10,11,12,13,14,15
@@ -117,6 +142,15 @@ llmcpu_barrier:
 #endif
 .endm
 
+.macro finish name, save=1
+#ifdef LLMCPU_VL
+    end_kernel \name\()_vl,\save
+#else
+    end_kernel \name,\save
+#endif
+.endm
+
+#ifndef LLMCPU_VL
 // Touch exactly one byte at each specified page stride. A real byte load
 // can establish a file-backed page mapping. A speculative prefetch need not.
 // (positive number of steps, first address, byte stride)
@@ -576,13 +610,14 @@ finish llmcpu_recent_pages,0
 .p2align 5
 .Lrecent_score: .fill 8,4,0xfffffc00
 .Lrecent_step:  .fill 8,4,1
+#endif
 
 // Q4_0x8 stores two signed nibbles per byte. Flip both sign bits to
 // obtain unsigned codes in [0,15]. All eight outputs then share the
 // same correction -8 * sum(x). An activation of -128 requires the
 // original signed-byte behavior. Report it before writing any logits.
 // (positive block count, 40-byte records, original Q8_0 activation)
-entry llmcpu_prepare_q40,0,0
+vnni_entry llmcpu_prepare_q40,0,0
     vpxor ymm5,ymm5,ymm5
     mov eax,0x08080808
     vmovd xmm4,eax
@@ -615,7 +650,7 @@ entry llmcpu_prepare_q40,0,0
 finish llmcpu_prepare_q40,0
 
 // (positive block count, scores, Q4_0x8 weights, prepared input, tiles)
-entry llmcpu_q40,1
+vnni_entry llmcpu_q40,1
     mov r11,r9
     mov eax,0x88888888
     vmovd xmm12,eax
@@ -692,7 +727,7 @@ finish llmcpu_q40
     {vex} vpdpbusd ymm7,ymm11,ymm9
 .endm
 
-.macro scales off
+.macro scale_fields off
     // Two 12-byte scale records straddle the lane boundary. Load four
     // bytes early so each record stays inside one 128-bit lane. The
     // first load overlaps the FP16 deltas, the last the quantized bytes.
@@ -706,7 +741,10 @@ finish llmcpu_q40
     vpand ymm9,ymm9,[rip+.Lscale_mask]
     vpand ymm8,ymm8,[rip+.Lnibbles]
     vpor ymm8,ymm8,ymm9
+.endm
 
+.macro scales off
+    scale_fields \off
     // Each half is now eight scales followed by eight minima. Assemble
     // adjacent minima in parallel with scale duplication. Both shuffles
     // use vpackssdw's neuron order 0,1,4,5,2,3,6,7.
@@ -854,7 +892,7 @@ record_pack llmcpu_split_pack,1
 .endm
 
 .macro q4_gemv name,records,split=0
-entry \name,1
+vnni_entry \name,1
     mov r11,r9
     mov eax,0x0f0f0f0f
     vmovd xmm12,eax
@@ -1059,7 +1097,7 @@ finish llmcpu_q4k_headers
 .endm
 
 .macro dense_quad name,prepared
-entry \name,2
+vnni_entry \name,2
     .if \prepared
         mov rax,[r11+256]
     .endif
@@ -1175,7 +1213,7 @@ dense_quad llmcpu_q4k_quad_prepared,1
 
 // (blocks per row, llmcpu_four scratch, weights) -> 3 or 4 independent groups of 8 values
 .macro routed_quad name,prepared,count=4,fold=0
-entry \name,0
+vnni_entry \name,0
     .if \prepared
         mov rax,[rdx+576]
     .else
@@ -1299,7 +1337,7 @@ routed_quad llmcpu_q4k_min4_prepared,1,4,1
     add r11,64
 .endm
 
-entry llmcpu_q4k_routed,2
+vnni_entry llmcpu_q4k_routed,2
 .Lrouted_tile:
     vxorps ymm0,ymm0,ymm0
     mov eax,ecx
@@ -1436,7 +1474,7 @@ finish llmcpu_q4k_routed
     vmovss [rdx],xmm0
 .endm
 
-entry llmcpu_q6k,0
+vnni_entry llmcpu_q6k,0
     vxorps ymm0,ymm0,ymm0
     mov eax,0x0f0f0f0f
     vmovd xmm14,eax
@@ -1471,7 +1509,7 @@ finish llmcpu_q6k
 // Keep both integer sums, zero-point corrections, and FP32 results
 // independent. The two destination pointers need not be adjacent.
 // (blocks, out0, weights, input0, out1, input1)
-entry llmcpu_q6k_pair,3
+vnni_entry llmcpu_q6k_pair,3
     vxorps ymm0,ymm0,ymm0
     vxorps ymm13,ymm13,ymm13
     vmovdqa ymm14,[rip+.Lnibbles]
@@ -1642,7 +1680,7 @@ finish llmcpu_fold6_inputs,0
     {vex} vpdpwssd ymm\c,ymm14,ymm15
 .endm
 .macro fold6_kernel name,fused
-entry \name,1
+vnni_entry \name,1
     mov eax,ecx
 .Lfold6_groups\@:
     .irp i,0,1,2,3,4,5,6,7,8,9,10,11
@@ -1713,7 +1751,7 @@ fold6_kernel llmcpu_fold6_fma,1
 .endm
 
 .macro row32 name,bits,stride,save
-entry \name,0,\save
+vnni_entry \name,0,\save
     vxorps ymm0,ymm0,ymm0
     lea r11,[rip+ggml_table_f32_f16]
     .if \bits == 5
@@ -1758,7 +1796,7 @@ row32 llmcpu_q8,8,34,0
 // Report any -128 activation to the caller: the original signed-byte
 // negation wraps on that input, so the old path must handle it verbatim.
 .macro prepare32 name,mantissa
-entry \name,0,0
+vnni_entry \name,0,0
     vmovd xmm4,r9d
     vpbroadcastb ymm4,xmm4
     vpxor ymm3,ymm3,ymm3
@@ -1794,7 +1832,7 @@ prepare32 llmcpu_prepare32_mantissa,1
 // block, so all dot products walk a single sequential input stream.
 // (blocks, workspace, llmcpu_row vectors[count], unsigned weight offset)
 .macro prepare_tokens name,count,mantissa=0
-entry \name,0,0
+vnni_entry \name,0,0
     vmovd xmm4,r9d
     vpbroadcastb ymm4,xmm4
     vpxor ymm3,ymm3,ymm3
@@ -1873,7 +1911,7 @@ prepare_tokens llmcpu_prepare3,3
 // the FP32 mantissa. The eight lane sums and reduction stay in order.
 // (blocks, output, weights, prepared activation, rows). K % 128 == 0.
 .macro stream_rows name,bits,step,ahead=0
-entry \name,1
+vnni_entry \name,1
     vmovd xmm6,ecx
     lea r11,[rip+ggml_table_f32_f16]
     vmovaps ymm7,[rip+.Lmantissa_base]
@@ -1916,7 +1954,7 @@ stream_rows llmcpu_stream5_ahead,5,22,1
 // relative to this producer's first row. A clipped two-row lead makes
 // even the final prefetch target one of the rows we actually compute.
 // K/32 (a multiple of four), scores, weights, prepared x, count, IDs.
-entry llmcpu_pick8,2
+vnni_entry llmcpu_pick8,2
     vmovd xmm5,ecx
     imul eax,ecx,34
     vmovd xmm6,eax
@@ -2073,7 +2111,7 @@ finish llmcpu_pick8
 
 // (blocks, output, packed weights, prepared activation, stride, table pairs)
 .macro palette_kernel name,joint
-entry \name,2
+vnni_entry \name,2
     .if \joint
         vmovq xmm13,rdx
         mov rdx,[r11+8]
@@ -2170,7 +2208,7 @@ palette_kernel llmcpu_joint_four,1
 
 // (blocks, output, records, activation panel, row stride, JointTable)
 .macro joint_batch name,nt
-entry \name,2
+vnni_entry \name,2
     vmovq xmm15,rdx
     mov rdx,[r11+8]
     mov r11,[r11]
@@ -2224,6 +2262,7 @@ joint_batch llmcpu_joint_eight,8
         vxorps ymm\i,ymm\i,ymm\i
     .endr
 .endm
+#ifndef LLMCPU_VL
 .macro f32_pair_reduce
     vaddps ymm0,ymm0,ymm2
     vaddps ymm1,ymm1,ymm3
@@ -2805,6 +2844,7 @@ entry llmcpu_upper_product,2
     dec r11d
     jne .Lupper_pair
 finish llmcpu_upper_product
+#endif
 
 // Coarse scores for an optional low-rank *draft* projection. The basis
 // reduces a hidden vector to rank bytes before this pass. Each signed
@@ -2812,7 +2852,7 @@ finish llmcpu_upper_product
 // and eight float scales. The offsets cancel the +128 on our unsigned
 // input. The remaining positive input scale is common to every score.
 // (rank, destination, packed rows, projected input, groups of 8)
-entry llmcpu_sketch8,1
+vnni_entry llmcpu_sketch8,1
 .p2align 5
 .Lsketch_group:
     .irp j,0,1,2,3,4,5,6,7
@@ -2902,7 +2942,7 @@ finish llmcpu_bound_split,0
 // multiples of 16, so one exact arithmetic shift serves four VNNI dots.
 // The final bias compensates for storing q+8 in both halves of the byte.
 // (32-value blocks, destination, packed matrix, 64-byte input blocks, tiles)
-entry llmcpu_screen8,1
+vnni_entry llmcpu_screen8,1
     shl ecx,6
     vmovdqa ymm14,[rip+.Lnibbles]
 .p2align 5
@@ -3010,7 +3050,7 @@ finish llmcpu_axis_add,0
 // S index eight exact integer corrections prepared from x. The remaining
 // codes are two-bit fields in both forms, so the weight traffic is equal.
 .macro affine_screen name, lattice
-entry \name,1
+vnni_entry \name,1
     shl ecx,6
     vmovdqa ymm10,[rip+.Laffine_mask]
     vpsllw ymm11,ymm10,2
@@ -3086,7 +3126,7 @@ affine_screen llmcpu_lattice2,1
 // ordinary 3-bit fields in each byte. The spare two bits of each byte
 // form two more fields. Preserve the 8x and 32x factors until after the
 // integer dots so no per-weight scalar extraction or rounding is needed.
-entry llmcpu_screen3,1
+vnni_entry llmcpu_screen3,1
     mov eax,0x07070707
     vmovd xmm12,eax
     vpbroadcastd ymm12,xmm12
@@ -3159,7 +3199,7 @@ finish llmcpu_screen3
 // field is unpacked once, then multiplied by two independent broadcasts.
 // Preserve the single-column integer shifts, scale product and FMA order.
 // (blocks, output, weights, two 256-block input arrays, tiles, column bytes)
-entry llmcpu_screen3_pair,2
+vnni_entry llmcpu_screen3_pair,2
     vmovq xmm11,r11
     mov eax,0x07070707
     vmovd xmm12,eax
@@ -3265,7 +3305,7 @@ finish llmcpu_screen3_pair
     vcvtdq2ps ymm\a,ymm\a
     vfmadd231ps ymm\b,ymm\a,ymm10
 .endm
-entry llmcpu_screen3_quad,2
+vnni_entry llmcpu_screen3_quad,2
     mov eax,0x01010101
     vmovd xmm15,eax
     vpbroadcastd ymm15,xmm15
@@ -3339,6 +3379,7 @@ finish llmcpu_screen3_quad
 .purgem four_screen_dot
 .purgem four_screen_acc
 
+#ifndef LLMCPU_VL
 // Paired binary64 evaluation of exp(-g), then the reference binary32
 // conversion, addition and division. Mark lanes near any binary32
 // rounding midpoint so the caller can use its original scalar expf.
@@ -3497,13 +3538,14 @@ finish \name,0
 .endm
 stream_reduce llmcpu_hc4_separate,0
 stream_reduce llmcpu_hc4_fused,1
+#endif
 
 // Eight sign bits per byte, in planes 32 activation bytes apart. Move
 // one plane to bit 7 for VNNI. Keep three independent chains without
 // Win64 saves. The final division is exact, even for negative sums.
 // 8192 * 128 * 128 fits in int32, including every intermediate sum.
 // (blocks of 256, packed signs, signed activation) -> sum at positive bits
-entry llmcpu_sign_dot,0,0
+vnni_entry llmcpu_sign_dot,0,0
     vpxor ymm0,ymm0,ymm0
     vpxor ymm1,ymm1,ymm1
     vpxor ymm2,ymm2,ymm2
@@ -3545,6 +3587,7 @@ finish llmcpu_sign_dot,0
 .Lsign_bit:
     .fill 32,1,128
 
+#ifndef LLMCPU_VL
 // Offline fit of the three-bit estimates. Each row starts with seven
 // choices of sign and scale. For a fixed integer vector q, rank the fits
 // by the energy they explain, (w' D^2 q)^2 / (q' D^2 q), in each block.
@@ -3725,13 +3768,14 @@ fit_sweep llmcpu_fit_affine_codes,1
 fit_sweep llmcpu_fit_lattice_codes,2
 .purgem fit_sum
 .purgem fit_lane
+#endif
 
 // Bounded mixed-precision estimate. Eight calibrated columns use three
 // bits and the other 24 use two, with a common bias of four. Decode the
 // latter as twice the stored integer, before applying the shared scale.
 // 8 rows x (8*3+24*2) bits occupy 72 bytes, followed across the tile by
 // 16 bytes of half scales per block. Exact rescoring uses the GGUF.
-entry llmcpu_screen_mixed,1
+vnni_entry llmcpu_screen_mixed,1
     vpbroadcastd ymm10,[rip+.Lm3low]
     vpsllw ymm11,ymm10,3
     vpbroadcastd ymm12,[rip+.Lm2low]
@@ -3818,6 +3862,7 @@ entry llmcpu_screen_mixed,1
 finish llmcpu_screen_mixed
 
 
+#ifndef LLMCPU_VL
 // Broadcast one residual stream's mixing coefficient over 32 FP32
 // coordinates at a time. The original multiply rounds before the add.
 // (groups of 32, destination, block output, residual, coefficient)
@@ -4506,6 +4551,7 @@ verify_products llmcpu_verify_bf12_triple,1,3,1
 .purgem bf12_decode
 verify_products llmcpu_verify_f32_pair,0,2
 verify_products llmcpu_verify_f32_triple,0,3
+#endif
 
 // Four Q8_K inputs share each Q6_K bit-plane decode. Dot products use
 // the same eight integer lanes and the same FP32 reduction tree as GEMV.
@@ -4566,7 +4612,7 @@ verify_products llmcpu_verify_f32_triple,0,3
 .endm
 
 // (blocks, scratch[4], weights, llmcpu_row vectors[4])
-entry llmcpu_q6k_quad,0
+vnni_entry llmcpu_q6k_quad,0
     mov eax,ecx
     mov rcx,[r9+16]
     mov r10,[r9+32]
@@ -4650,7 +4696,7 @@ finish llmcpu_q6k_quad
 .endm
 
 // (blocks, scores[5], Q6_K weights, Q8_K inputs, input stride in bytes)
-entry llmcpu_q6k_five,1
+vnni_entry llmcpu_q6k_five,1
     lea r11,[r9+2*r10]
     add r11,r10
     .irp i,0,1,2,3,4
@@ -4697,7 +4743,7 @@ finish llmcpu_q6k_five
 .endm
 
 // (blocks, aligned scratch[64], weights, first input, byte stride)
-entry llmcpu_q6k_eight,1
+vnni_entry llmcpu_q6k_eight,1
     lea r11,[r9+r10*2]
     add r11,r10
     lea rax,[r9+r10*4]
@@ -4745,7 +4791,7 @@ finish llmcpu_q6k_eight
 // positions by the time we convert to float. Each input slab holds
 // eight Q8_K blocks and a second, contiguous copy of their scales.
 .macro q6_tile8 name,fused
-entry \name,0
+vnni_entry \name,0
     mov r10d,292
     lea r11,[r9+3*292]
     lea rax,[r9+4*292]
@@ -4804,7 +4850,7 @@ q6_tile8 llmcpu_q6k_slab8_fma,1
 // and the half-to-float conversion over all eight independent accumulators.
 // Four and eight tokens use the mantissa-biased activation records.
 .macro eight_tokens name,bits,step
-entry \name,0
+vnni_entry \name,0
     .irp i,0,1,2,3,4,5,6,7
         vxorps ymm\i,ymm\i,ymm\i
     .endr
@@ -4875,7 +4921,7 @@ eight_tokens llmcpu_q8_eight,8,34
 .endm
 
 .macro four_tokens name,bits,step
-entry \name,1
+vnni_entry \name,1
     .irp i,0,1,2,3,4,5,6,7
         vxorps ymm\i,ymm\i,ymm\i
     .endr
@@ -4926,7 +4972,7 @@ four_tokens llmcpu_q8_four,8,34
 // All integer corrections keep the original four-product grouping.
 // (blocks, aligned workspace, token descriptors)
 .macro transpose_inputs name,tokens,integer=0
-entry \name,0
+vnni_entry \name,0
     vmovdqa ymm12,[rip+.Lflip]
     .if \integer
         vpxor ymm14,ymm14,ymm14
@@ -5023,7 +5069,7 @@ transpose_inputs llmcpu_prepare_q8_integer4,4,1
 // descriptor. Keep the same eight chains between passes. Only the last
 // slice runs the reduction or touches a user's output.
 .macro transpose_rows name,main,tail,ahead,pad=0,slice=0
-entry \name,1
+vnni_entry \name,1
     .if \tail || \slice
         // Use rdx for the second activation stream inside the loop.
         vmovq xmm13,rdx
@@ -5233,7 +5279,7 @@ transpose_rows llmcpu_q8_slice8,4,4,0,0,1
 .endm
 
 .macro twin_rows name,integer,ahead
-entry \name,1
+vnni_entry \name,1
 #ifdef _WIN32
     // The last eight local bytes and the caller's first argument slot.
     mov [rsp+160],rdx
@@ -5322,7 +5368,7 @@ twin_rows llmcpu_q8_integer_ahead,1,1
 // terms and ONE scale vector shared by both halves of each dot.
 // (blocks, aligned workspace, two or four input/output descriptors)
 .macro dual_prepare name,pairs
-entry \name,0,2
+vnni_entry \name,0,2
     vmovdqa ymm14,[rip+.Lflip]
     vmovdqa ymm15,[rip+.Lmantissa_base]
     vpxor ymm13,ymm13,ymm13
@@ -5419,7 +5465,7 @@ dual_prepare llmcpu_prepare_q8_dual4,2
 
 // (blocks, eight results, unmodified Q8_0 rows, prepared input, row stride)
 .macro dual_product name,pairs
-entry \name,1
+vnni_entry \name,1
     .irp i,0,1,2,3,4,5,6,7
         vxorps ymm\i,ymm\i,ymm\i
     .endr
@@ -5629,6 +5675,7 @@ finish llmcpu_prompt_joint
     .endr
 .endm
 
+#ifndef LLMCPU_VL
 // Qwen4 sparse attention. The full-set path compares integer encodings
 // so NaNs, infinity and either sign above 2^30 always fail the guard.
 // Inputs and outputs can be unaligned. Count is in groups of eight.
@@ -5912,6 +5959,7 @@ kv_values llmcpu_kv_values3,3
 .purgem kv_values
 .purgem kv_value_lane
 
+#endif
 
 .macro ordered_sum
     vaddps ymm0,ymm4,ymm0
@@ -5924,7 +5972,7 @@ kv_values llmcpu_kv_values3,3
     vmovups [rdx],ymm0
 .endm
 
-entry llmcpu_prompt_ordered,0
+vnni_entry llmcpu_prompt_ordered,0
     // Requires prepare32_mantissa. The signed sum of four byte products
     // is at most 65536 in magnitude. Throughout [2^23,2^24), every change
     // of one in the FP32 encoding changes the number by exactly one.
@@ -5979,7 +6027,7 @@ finish llmcpu_prompt_ordered
 // Flags bit 0 reloads sums, bit 1 finishes the reduction. Rounding
 // stays identical to the uninterrupted kernel. State is 32-byte aligned.
 .macro diagonal_product name, carry
-entry \name,3*\carry
+vnni_entry \name,3*\carry
     vmovaps ymm15,[rip+.Lmantissa_base]
 .if \carry
     test r11d,1
@@ -6027,7 +6075,7 @@ diagonal_product llmcpu_prompt_carry,1
 // point chains retain their original operation and reduction order.
 // Same arguments and pitches as llmcpu_q8_packed_{cols,tokens}.
 .macro paired_q8 name,batch
-entry \name,1+\batch
+vnni_entry \name,1+\batch
     mov eax,ecx
     vmovaps ymm15,[rip+.Lmantissa_base]
 .if \batch
@@ -6081,7 +6129,7 @@ paired_q8 llmcpu_q8d_tokens,1
 // hold the same weight group hot and advance the activation pointer.
 // Both loops use the exact same sequence of products and reductions.
 .macro packed_q8 name, batch
-entry \name,1+\batch
+vnni_entry \name,1+\batch
     mov eax,ecx
     .if \batch
         vmovd xmm12,r11d
@@ -6125,7 +6173,7 @@ packed_q8 llmcpu_q8_packed_tokens,1
 // Four signed vectors, four bias terms and four activation scales.
 // (blocks, destination, source, stride, groups of 4)
 .macro prompt_inputs name, indirect
-entry \name,1
+vnni_entry \name,1
     .if \indirect
         mov r9,[r8+16]
         mov r10,[r8+32]
@@ -6209,7 +6257,7 @@ prompt_inputs llmcpu_prompt_gather,1
 // weights are reused over the whole group before the next 8 rows.
 // (blocks, destination, packed W, packed X, output pitch in bytes, groups)
 .macro prompt_compute name, indirect
-entry \name,2
+vnni_entry \name,2
 .Lpq_group\@:
     vxorps ymm0,ymm0,ymm0
     vxorps ymm1,ymm1,ymm1
@@ -6296,7 +6344,7 @@ prompt_compute llmcpu_prompt_scatter,1
     triple_dot \c,2
 .endm
 .macro three_tokens name,bits,step
-entry \name,1
+vnni_entry \name,1
     .irp i,0,1,2,3,4,5,6,7,8,9,10,11
         vxorps ymm\i,ymm\i,ymm\i
     .endr
@@ -6322,7 +6370,7 @@ three_tokens llmcpu_q8_three,8,34
 
 // (blocks, scratch[4 or 8 floats], weights, first input, row stride, second input)
 .macro four_rows name,bits,step,args,centered
-entry \name,\args
+vnni_entry \name,\args
     .irp i,0,1,2,3
         vxorps ymm\i,ymm\i,ymm\i
     .endr
@@ -6378,6 +6426,7 @@ four_rows llmcpu_q8x4_offset,8,34,1,1
 four_rows llmcpu_q5x4_offset_pair,5,22,2,1
 four_rows llmcpu_q8x4_offset_pair,8,34,2,1
 
+#ifndef LLMCPU_VL
 // Lossless conversion from ordinary GGUF Q4_K to Q4_Kx8. A 4-by-4
 // transpose of qwords moves 128 bytes without extracting scalar values.
 .macro transpose_quant base, offset, half
@@ -6759,6 +6808,7 @@ llmcpu_previous:
     ret
 #ifndef _WIN32
 .size llmcpu_previous,.-llmcpu_previous
+#endif
 #endif
 
 #ifdef _WIN32

@@ -414,7 +414,8 @@ def render(folder):
         lines.append(f"| {mask} | {data['threads']} | " + " | ".join(values) + " |")
     if (folder / "features.json").is_file():
         flags = load(folder / "features.json")
-        if not all(v in (0, 1) for v in flags.values()) or not flags["AVX2"] or not flags["AVX_VNNI"]:
+        if (not all(v in (0, 1) for v in flags.values()) or not flags["AVX2"] or
+                not (flags["AVX_VNNI"] or flags.get("VNNI_VL"))):
             raise ValueError("Required x86 features were absent")
         lines += ["", "CPUID reports " + ", ".join(k.replace("_", "-") for k,v in flags.items() if v) +
                   ". This host lacks " +
