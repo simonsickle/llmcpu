@@ -493,6 +493,10 @@ Set these environment variables **before starting a new process**. The CPU check
 | `LLMCPU_FOLD_ROUTES=0` | Leave the tiled expert products to GGML while keeping dense prompt tiles |
 | `LLMCPU_Q8K_QUANT=256` | Limit Q8_K activation conversion to AVX2. Use `0` to restore the original conversion |
 | `LLMCPU_NO_Q8_TILE16=1` | Disable the [16-position Q8_0 prompt tile](results/desktop/q8-prompts.md) while keeping the smaller AVX-512 kernels |
+| `LLMCPU_Q8_ONE_GRAIN=0` | Give each worker a fixed set of Q8_0 output rows. The [shared queue](results/desktop/q8-rows.md) defaults to at most 128 rows per job. Accepted limits are multiples of 8 from 32 to 4096 |
+| `LLMCPU_Q8_ONE_AVX2=0` | Use the previous single-token Q8_0 implementation when VNNI is unavailable or disabled |
+| `LLMCPU_Q8_ONE_VNNI=0` | Use the previous sequential Q8_0 implementation for 256-bit VNNI generation |
+| `LLMCPU_Q8_PROMPT_AVX2=0` | Disable the AVX2 Q8_0 prompt kernel independently of generation |
 | `LLMCPU_NO_MXFP4=1` | Keep the original MXFP4 matrix products while allowing other CPU kernels |
 | `LLMCPU_NO_MX_PACK=1` | Use the original MXFP4 packer on load, independently of the matrix products |
 | `LLMCPU_STOCK=1` | Select the original CPU control in direct binary invocations. Use `--backend stock` with the launcher |

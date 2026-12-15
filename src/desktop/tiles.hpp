@@ -1,5 +1,7 @@
 #pragma once
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 
 namespace llmcpu {
 // A tile owns a complete dot product for each output, so changing the
@@ -37,6 +39,40 @@ struct MatrixPlan {
         return {row,col,std::min(step,m-row),std::min(cols,n-col)};
     }
 };
+// Q8_0 GEMV. Start with the original four-row split. For large
+// projections choose a whole number of rounds so the nominally equal
+// workers have equal numbers of tickets. Only the last ticket can
+// have a four-row remainder when the kernel consumes eight at once.
+struct Q8RowPlan {
+    struct Strip { int first, rows; };
+    int rows, jobs, unit;
+
+    static int parse_grain(const char * text) {
+        if (!text) return 128;
+        char * end;
+        const long value=std::strtol(text,&end,10);
+        return !*end && value>=32 && value<=4096 && value%8==0 ? int(value) : 0;
+    }
+
+    // Caller supplies at least four rows per worker, in multiples of four.
+    Q8RowPlan(int m, int workers, int step, int grain) : rows(m), jobs(workers), unit(4) {
+        if (workers<2 || grain<32 || grain>4096 || grain%8 || m<2LL*workers*grain) return;
+        const int64_t rounds=1+(m-1)/(int64_t(workers)*grain);
+        const int64_t count=rounds*workers;
+        // Every worker also fetches one out-of-range ticket at completion.
+        if (count>INT32_MAX-workers) return;
+        jobs=int(count);
+        unit=step;
+    }
+
+    Strip operator[](int job) const {
+        const int64_t groups=(int64_t(rows)+unit-1)/unit;
+        const int first=int(groups*job/jobs)*unit;
+        const int end=job+1==jobs ? rows : int(groups*(job+1)/jobs)*unit;
+        return {first,end-first};
+    }
+};
+
 // Consecutive tickets refer to the same token panel until the last
 // neuron. Each worker initially owns its thread index. A single fetch_add
 // then reserves one or more tickets without changing the reduction order.

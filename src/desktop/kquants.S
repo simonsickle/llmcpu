@@ -2310,6 +2310,125 @@ q40p_kernel llmcpu_q50raw_vnni,1,1
 .Lq50scales: .byte 0,1,0,1,0,1,0,1,8,9,8,9,8,9,8,9
 .text
 
+// Four independent contiguous streams. AVX2 uses GGML's signed-byte
+// negation. AVX-VNNI shares each X and its -128*sum4(X) correction,
+// after rejecting any activation of -128 before the first score.
+.macro q8one_row addr,i,vnni
+    movzx eax,word ptr [\addr]
+    vbroadcastss ymm6,[r11+rax*4]
+    .if \vnni
+        vpxor ymm8,ymm9,[\addr+2]
+        vmovdqa ymm7,ymm15
+        vmulps ymm6,ymm6,ymm5
+        {vex} vpdpbusd ymm7,ymm8,ymm4
+    .else
+        vmovdqu ymm7,[\addr+2]
+        vmulps ymm6,ymm6,ymm5
+        vpabsb ymm8,ymm7
+        vpsignb ymm7,ymm4,ymm7
+        vpmaddubsw ymm7,ymm8,ymm7
+        vpmaddwd ymm7,ymm7,ymm9
+    .endif
+    vcvtdq2ps ymm7,ymm7
+    vfmadd231ps ymm\i,ymm6,ymm7
+.endm
+// (blocks per row, output, weights, input, positive multiple of four rows)
+.macro q8one name,vnni
+.if \vnni
+    vnni_entry \name,1
+    imul eax,ecx,96
+    add rax,r9
+    vmovdqa ymm9,[rip+.Lflip]
+.else
+    kernel \name,1
+.endif
+    imul ecx,ecx,34
+    vmovq xmm10,r9
+    vmovq xmm11,rdx
+    lea r11,[rip+ggml_table_f32_f16]
+    .if !\vnni
+        vpcmpeqd ymm9,ymm9,ymm9
+        vpsrlw ymm9,ymm9,15
+    .endif
+    // Quarter the worker's range. Each stream advances through every
+    // block in memory order. The output stride in bytes equals rows.
+    vmovd xmm13,r10d
+    .if !\vnni
+        lea rax,[r9+rcx]
+    .endif
+    vmovq xmm14,rax
+    mov eax,r10d
+    shr eax,2
+    imul rcx,rax
+.Lq8one_next\@:
+    vmovd xmm12,r10d
+    vmovq r9,xmm10
+    vmovq r10,xmm14
+    lea rdx,[r8+2*rcx]
+    .irp i,0,1,2,3
+        vxorps ymm\i,ymm\i,ymm\i
+    .endr
+.p2align 5
+.Lq8one_k\@:
+    .if \vnni
+        vmovdqa ymm4,[r9]
+        vmovdqa ymm15,[r9+32]
+        vmovaps ymm5,[r9+64]
+    .else
+        movzx eax,word ptr [r9]
+        vbroadcastss ymm5,[r11+rax*4]
+        vmovdqu ymm4,[r9+2]
+    .endif
+    q8one_row r8,0,\vnni
+    q8one_row r8+rcx,1,\vnni
+    q8one_row rdx,2,\vnni
+    q8one_row rdx+rcx,3,\vnni
+    add r8,34
+    add rdx,34
+    .if \vnni
+        add r9,96
+    .else
+        add r9,34
+    .endif
+    cmp r9,r10
+    jb .Lq8one_k\@
+    vmovq rdx,xmm11
+    vmovd r10d,xmm12
+    // Keep the reference +4, +2, +1 tree before scattering four scores.
+    vmovd eax,xmm13
+    .irp i,0,1,2,3
+        vextractf128 xmm12,ymm\i,1
+        vaddps xmm\i,xmm12,xmm\i
+    .endr
+    vshufps xmm12,xmm0,xmm1,0x44
+    vshufps xmm6,xmm0,xmm1,0xee
+    vshufps xmm7,xmm2,xmm3,0x44
+    vshufps xmm8,xmm2,xmm3,0xee
+    vaddps xmm12,xmm12,xmm6
+    vaddps xmm7,xmm7,xmm8
+    vhaddps xmm12,xmm12,xmm7
+    vmovss [rdx],xmm12
+    vextractps [rdx+rax],xmm12,1
+    vextractps [rdx+2*rax],xmm12,2
+    lea rax,[rax+2*rax]
+    vextractps [rdx+rax],xmm12,3
+    add rdx,4
+    vmovq xmm11,rdx
+    sub r10d,4
+    jne .Lq8one_next\@
+.if \vnni
+    finish \name
+.else
+    end_kernel \name
+.endif
+.endm
+#ifndef LLMCPU_VL
+q8one llmcpu_q8one_avx2,0
+#endif
+q8one llmcpu_q8one_vnni,1
+.purgem q8one
+.purgem q8one_row
+
 // A nibble is an index, not a quantized approximation. The table for the
 // first half and the table for the second half are contiguous. One
 // vpshufb restores both halves of either a Q5_0 or Q8_0 block with 128

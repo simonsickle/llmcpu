@@ -34,6 +34,13 @@ Q4_ISA = {"avx2": "AVX2", "vnni256": "AVX-VNNI", "avx512": "AVX-512 VNNI"}
 VL = "llmcpu VNNI encoding AVX-512VL"
 UPSTREAM = "llmcpu checker upstream b13171"
 TIMING_ONLY = ("native", "cuda")
+Q8_AVX2 = {
+    "avx2": (True, True),
+    "avx2_no_q8": (False, False),
+    "avx2_q8_prompt": (False, True),
+    "avx2_q8_gemv": (True, False),
+}
+Q8_ONE = {"avx2": "AVX2-FMA", "vnni256": "AVX-VNNI", "avx512": "AVX-512 VNNI"}
 # Validate b13171's context defaults on both sides of a CPU/CUDA comparison.
 CONTEXT = dict(n_batch=2048, n_ubatch=512, type_k="f16", type_v="f16", flash_attn=-1,
                poll=50, embeddings=False, n_cpu_moe=0, main_gpu=0, split_mode="layer",
@@ -71,6 +78,10 @@ def environment(mode):
     if mode.endswith("_no_q5"):
         env.update(LLMCPU_RAW_Q5="0", LLMCPU_FOLD5="0")
         mode = mode.removesuffix("_no_q5")
+    if mode in Q8_AVX2 and mode != "avx2":
+        one, tiles = Q8_AVX2[mode]
+        env.update(LLMCPU_Q8_ONE_AVX2=str(int(one)), LLMCPU_Q8_PROMPT_AVX2=str(int(tiles)))
+        mode = "avx2"
     if mode not in (*TIMING_ONLY, "upstream"):
         env["LLMCPU_STOCK"] = "1" if mode == "stock" else "0"
     if mode == "avx2":
@@ -78,6 +89,48 @@ def environment(mode):
     if mode in ("vnni256", "avx512", "previous_avx512"):
         env["LLMCPU_AVX512"] = "256" if mode == "vnni256" else "1"
     return env
+
+
+def q8_one_isa(mode):
+    return mode.removesuffix("_prior").removesuffix("_static")
+
+
+def run_environment(mode, grain):
+    if grain is None or q8_one_isa(mode) not in Q8_ONE:
+        return environment(mode)
+    isa = q8_one_isa(mode)
+    env = environment(isa)
+    # Keep prefill fixed. Only the two narrow products have a separate
+    # predecessor. The static AVX-512 arm already runs the prior kernel.
+    env["LLMCPU_Q8_ONE_GRAIN"] = str(grain if isa == mode else 0)
+    active = "0" if mode.endswith("_prior") else "1"
+    if isa == "avx2":
+        env.update(LLMCPU_Q8_ONE_AVX2=active, LLMCPU_Q8_PROMPT_AVX2="1")
+    elif isa == "vnni256":
+        env["LLMCPU_Q8_ONE_VNNI"] = active
+    return env
+
+
+def q8_one_products(mode, grain, lines, seen, prompt, checking):
+    isa = q8_one_isa(mode)
+    expected = set()
+    if mode in ("stock", "avx2_prior"):
+        if "llmcpu Q8_0 stock" not in seen:
+            raise ValueError(f"Missing Q8_0 stock dot in {mode}")
+    elif mode == "vnni256_prior":
+        expected.add("llmcpu Q8_0 GEMV sequential AVX-VNNI")
+    else:
+        expected.add("llmcpu Q8_0 GEMV " + Q8_ONE[isa])
+    if mode in Q8_ONE:
+        expected.add(f"llmcpu Q8_0 GEMV queue grain {grain}")
+    if isa == "avx2" and (checking or prompt >= 4) and "llmcpu Q8_0 prompt AVX2-FMA" not in seen:
+        raise ValueError(f"Missing fixed Q8_0 AVX2 prompt product in {mode}")
+    # Check exact singleton markers. Ordinary rows can be prompt tails,
+    # and a queue event alone does not identify its multiplication kernel.
+    actual = {line for line in lines if line.startswith("llmcpu Q8_0 GEMV ")}
+    if actual != expected:
+        raise ValueError(f"Expected Q8_0 products and queue for {mode}: {sorted(expected)}")
+    seen.update(actual)
 
 
 def block_products(block, mode, seen, disabled, prompt, checking):
@@ -115,7 +168,13 @@ def block_products(block, mode, seen, disabled, prompt, checking):
 
 
 def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=False, compare_q5=False,
-             compare_block=None, checking=False, prompt=256):
+             compare_q8_avx2=False, compare_block=None, checking=False, prompt=256, q8_one_grain=None):
+    arm = mode
+    if q8_one_grain is not None:
+        mode = q8_one_isa(mode)
+    q8 = Q8_AVX2.get(mode) if compare_q8_avx2 else None
+    if q8 is not None:
+        mode = "avx2"
     disabled = mode.endswith("_no_fold6")
     mode = mode.removesuffix("_no_fold6")
     stock_block = compare_block and mode.endswith(BLOCK32[compare_block])
@@ -138,7 +197,7 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
             raise ValueError("Expected an upstream build for the timing-only control")
     elif mode == "avx2":
         # Q6_K and other operators may legitimately stay on stock routines.
-        active = no_repack or compare_q5 or "llmcpu Q4_K AVX2-FMA" in lines
+        active = no_repack or compare_q5 or q8 is not None or "llmcpu Q4_K AVX2-FMA" in lines
         if (not active or VL in lines or
                 tags & {"AVX-VNNI", "AVX-512 VNNI"} or
                 any(line in lines for line in ("llmcpu Q4_K stock", "llmcpu Q4_K_batch stock"))):
@@ -165,13 +224,19 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
             raise ValueError(f"Missing {isa} Q6_K prompt tiles")
     # A CPU feature banner or the Q8_K conversion can run even if the
     # multiplication fell back. Check actual products on both workloads.
-    if compare_block and mode in Q4_ISA:
+    if q8_one_grain is not None and mode in (*Q8_ONE, "stock"):
+        q8_one_products(arm, q8_one_grain, lines, seen, prompt, checking)
+    elif q8 is not None:
+        observed = ("llmcpu Q8_0 GEMV AVX2-FMA" in seen, "llmcpu Q8_0 prompt AVX2-FMA" in seen)
+        if observed != q8 or (not q8[0] and "llmcpu Q8_0 stock" not in seen):
+            raise ValueError(f"Expected Q8_0 AVX2 generation and prompt dispatch {q8}, got {observed}")
+    elif compare_block and mode in Q4_ISA:
         block_products(compare_block, mode, seen, stock_block, prompt, checking)
     elif stock_q5:
         products = {s for s in seen if s.startswith("llmcpu Q5_K ")}
         if products != {"llmcpu Q5_K raw stock"}:
             raise ValueError(f"Expected stock Q5_K products in {mode} control")
-    elif (mode in Q4_ISA and not compare_fold6 and
+    elif (mode in Q4_ISA and not compare_fold6 and not compare_q8_avx2 and
           (compare_q5 or (no_repack and (mode == "avx2" or require_q4)))):
         isa = Q4_ISA[mode]
         kind = "Q5_K" if compare_q5 else "Q4_K"
@@ -183,9 +248,9 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
 
 
 def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False, compare_fold6=False,
-                 compare_q5=False, compare_block=None):
+                 compare_q5=False, compare_block=None, compare_q8_avx2=False, q8_one_grain=None):
     cmd = [binary, model, str(threads), str(threads)]
-    env = environment(mode)
+    env = run_environment(mode, q8_one_grain)
     if no_repack:
         env["LLMCPU_CHECK_ROW_MAJOR"] = "1"
     with tempfile.TemporaryFile() as log, subprocess.Popen(
@@ -203,8 +268,8 @@ def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False
             layout = "row-major" if no_repack else "repacked"
             raise ValueError(f"{mode} checker did not confirm the {layout} layout")
         return values, evidence(mode, stderr, no_repack=no_repack, require_q4=require_q4,
-                                compare_block=compare_block, checking=True,
-                                compare_fold6=compare_fold6, compare_q5=compare_q5)
+                                compare_block=compare_block, checking=True, q8_one_grain=q8_one_grain,
+                                compare_fold6=compare_fold6, compare_q5=compare_q5, compare_q8_avx2=compare_q8_avx2)
 
 
 def cuda_evidence(stderr, audit):
@@ -240,7 +305,7 @@ def cuda_evidence(stderr, audit):
     return proof
 
 
-def measure(binary, mode, args, verified_cuda=None):
+def measure(binary, mode, args, verified_cuda=None, *, traces=None):
     cuda = mode == "cuda"
     compare_cuda = bool(getattr(args, "cuda_dir", None))
     repack = not getattr(args, "no_repack", False)
@@ -248,7 +313,8 @@ def measure(binary, mode, args, verified_cuda=None):
     # The preflight exits before timing. In each fresh process the first
     # repetition after llama-bench's warmup can still capture a CUDA graph.
     repeats = 2 if audit else args.repeats + int(compare_cuda)
-    env = environment(mode)
+    grain = getattr(args, "q8_one_grain", None)
+    env = run_environment(mode, grain)
     cmd = [binary, "-m", args.model, "-t", str(args.threads), "-ngl", "999" if cuda else "0", "-o", "jsonl",
            "-r", str(repeats), "-p", str(args.prompt), "-n", str(args.generate)]
     if not repack:
@@ -271,11 +337,14 @@ def measure(binary, mode, args, verified_cuda=None):
         if not audit and any(verified_cuda[k] != v for k, v in proof.items()):
             raise ValueError("CUDA device or layer count changed after preflight")
     else:
-        evidence(mode, run.stderr, no_repack=not repack, prompt=args.prompt,
-                 require_q4=getattr(args, "include_avx2", False),
-                 compare_fold6=getattr(args, "compare_fold6", False),
-                 compare_block=getattr(args, "compare_block", None),
-                 compare_q5=getattr(args, "compare_q5", False))
+        observed = evidence(mode, run.stderr, no_repack=not repack, prompt=args.prompt, q8_one_grain=grain,
+                            require_q4=getattr(args, "include_avx2", False),
+                            compare_fold6=getattr(args, "compare_fold6", False),
+                            compare_block=getattr(args, "compare_block", None),
+                            compare_q5=getattr(args, "compare_q5", False),
+                            compare_q8_avx2=getattr(args, "compare_q8_avx2", False))
+        if traces is not None:
+            traces[mode] = observed
     rows = [json.loads(line) for line in run.stdout.splitlines()]
     if len(rows) != 2:
         raise ValueError("Expected exactly one prompt and one generation result")
@@ -309,15 +378,24 @@ def summarize(rounds, workload, tokens):
             summary[f"median_paired_{mode}_over"] = {
                 k: round(median(a / b for a, b in zip(rates[mode], v)), 4)
                 for k, v in rates.items() if k != mode}
+        if mode + "_prior" in rates:
+            pairs = zip(rates[mode + "_static"], rates[mode + "_prior"])
+            summary[f"median_paired_{mode}_static_over_prior"] = round(median(a / b for a, b in pairs), 4)
     return summary
 
 
 def benchmark(args):
     modes = {"stock": args.bin_dir}
-    if args.only_avx2 or args.include_avx2:
-        modes["avx2"] = args.bin_dir
-    if not args.only_avx2:
-        modes.update(vnni256=args.bin_dir, avx512=args.bin_dir)
+    if args.compare_q8_one:
+        for isa in Q8_ONE if args.compare_q8_one == "all" else [args.compare_q8_one]:
+            if isa != "avx512":
+                modes[isa + "_prior"] = args.bin_dir
+            modes[isa + "_static"] = modes[isa] = args.bin_dir
+    else:
+        if args.only_avx2 or args.include_avx2:
+            modes["avx2"] = args.bin_dir
+        if not args.only_avx2:
+            modes.update(vnni256=args.bin_dir, avx512=args.bin_dir)
     if args.compare_fold6:
         # Keep every other optimization unchanged for each ISA pair.
         modes.update({name + "_no_fold6": args.bin_dir for name in modes if name in Q4_ISA})
@@ -326,6 +404,8 @@ def benchmark(args):
         modes.update({name + suffix: args.bin_dir for name in modes if name in Q4_ISA})
     if args.compare_q5:
         modes.update({name + "_no_q5": args.bin_dir for name in modes if name in Q4_ISA})
+    if args.compare_q8_avx2:
+        modes.update({name: args.bin_dir for name in Q8_AVX2})
     if args.base_dir:
         modes["base"] = args.base_dir
     if args.previous_avx512_dir:
@@ -348,10 +428,12 @@ def benchmark(args):
             if label not in TIMING_ONLY:
                 tools[label + "_checker"] = folder / ("check-desktop-logits" + EXE)
     identities = {p: weight_cache.identity(p) for p in tools.values()}
-    env = environment("avx2" if args.only_avx2 else "avx512")
+    env = environment("avx2" if args.only_avx2 or args.compare_q8_one == "avx2" else "avx512")
     flags = json.loads(subprocess.check_output([probe, "--features"], env=env))
     if "avx2" in modes and flags.get("AVX2") != 1:
         raise ValueError("This CPU must support AVX2")
+    if args.compare_q8_one and "vnni256" in modes and not (flags.get("AVX_VNNI") or flags.get("VNNI_VL")):
+        raise ValueError("256-bit VNNI is unavailable. Use --compare-q8-one avx2.")
     if "avx512" in modes and flags.get("VNNI_512") != 1:
         raise ValueError("AVX-512 VNNI is unavailable. Use --only-avx2, adding --compare-q5 for Q5_K.")
     features = {name: int(flags[name]) for name in ("AVX2", "AVX_VNNI", "VNNI_VL", "VNNI_512")}
@@ -368,7 +450,8 @@ def benchmark(args):
         values, traces[mode] = check_logits(folder / ("check-desktop-logits" + EXE), mode,
                                              args.model, args.threads, args.no_repack, args.include_avx2,
                                              args.compare_fold6, args.compare_q5,
-                                             compare_block=args.compare_block)
+                                             compare_block=args.compare_block, compare_q8_avx2=args.compare_q8_avx2,
+                                             q8_one_grain=args.q8_one_grain)
         if mode == "stock":
             reference = values
         elif values != reference:
@@ -377,6 +460,8 @@ def benchmark(args):
 
     cuda = measure(tools["cuda_bench"], "cuda", args) if args.cuda_dir else None
     settings = dict(gpu_layers=0, repack=not args.no_repack)
+    if args.compare_q8_one:
+        settings["q8_one_grain"] = args.q8_one_grain
     if cuda:
         settings = dict(cpu_gpu_layers=0, context=CONTEXT, cuda=dict(**cuda, requested_gpu_layers=999),
                         discarded_first_ns=[])
@@ -385,7 +470,10 @@ def benchmark(args):
     timed_rounds = 0 if args.check_only else (args.rounds or len(order))
     for i in range(timed_rounds):
         print(f"Round {i+1}  {' '.join(order)}", file=sys.stderr, flush=True)
-        rounds.append({k: measure(modes[k] / ("llama-bench" + EXE), k, args, cuda) for k in order})
+        dispatch = {} if args.compare_q8_one else None
+        rounds.append({k: measure(modes[k] / ("llama-bench" + EXE), k, args, cuda, traces=dispatch) for k in order})
+        if dispatch is not None:
+            settings.setdefault("timing_evidence", []).append(dispatch)
         if cuda:
             # Drop the same validated repetition on every CPU and GPU arm.
             discarded = {}
@@ -430,6 +518,12 @@ def main():
                                 help=f"Check mapped {block} products and repeat with only those kernels disabled")
     comparison.add_argument("--compare-q5", action="store_true",
                             help="Check Q5_K prompt and decode kernels and repeat with only those kernels disabled")
+    comparison.add_argument("--compare-q8-avx2", action="store_true",
+                            help="Test each combination of the AVX2 Q8_0 prompt and generation kernels")
+    comparison.add_argument("--compare-q8-one", choices=(*Q8_ONE, "all"),
+                            help="Compare mapped Q8_0 GEMV with prior kernels, static rows and queued rows")
+    p.add_argument("--q8-one-grain", type=int,
+                   help="Max rows per queued job (default 128). Needs at least 2 x threads x grain output rows")
     isa = p.add_mutually_exclusive_group()
     isa.add_argument("--include-avx2", action="store_true", help="Also test AVX2 with VNNI disabled")
     isa.add_argument("--only-avx2", action="store_true", help="Compare AVX2 with stock, skipping VNNI modes")
@@ -456,6 +550,19 @@ def main():
         p.error("Use at least 16 prompt tokens to compare Q5_0 tiles")
     if args.compare_q5 and not args.check_only and args.prompt < 8:
         p.error("Q5_K tiles need at least eight prompt tokens")
+    if args.compare_q8_one:
+        if not args.no_repack or args.threads < 2:
+            p.error("--compare-q8-one needs --no-repack and at least two threads on a non-NUMA pool")
+        if args.only_avx2 or args.include_avx2:
+            p.error("Select the ISA with --compare-q8-one instead of --only-avx2 or --include-avx2")
+        if args.q8_one_grain is None:
+            args.q8_one_grain = 128
+        if not 32 <= args.q8_one_grain <= 4096 or args.q8_one_grain % 8:
+            p.error("--q8-one-grain must be a multiple of eight from 32 through 4096")
+    elif args.q8_one_grain is not None:
+        p.error("--q8-one-grain requires --compare-q8-one")
+    if args.compare_q8_avx2 and not args.check_only and args.prompt < 4:
+        p.error("Q8_0 AVX2 prompt products need at least four prompt tokens")
     if (not 1 <= args.threads <= 256 or min(args.prompt, args.generate, args.repeats) < 1 or
             (args.rounds is not None and args.rounds < 1)):
         p.error("Use 1 to 256 threads and positive token and trial counts")

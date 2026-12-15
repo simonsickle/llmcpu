@@ -845,6 +845,11 @@ extern "C" int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stri
 
 extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
                               int64_t rows, const llmcpu_row * vectors, int count) {
+    llmcpu_matrix_rows(type,width,weights,stride,rows,vectors,count,false);
+}
+
+void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, size_t stride,
+                        int64_t rows, const llmcpu_row * vectors, int count, bool q8_one) {
     if (type==GGML_TYPE_Q4_0) {
 #ifndef LLMCPU_TEST_AVX2_ONLY
         if (llmcpu_use_q40raw() && llmcpu_rows512(type,int(width/32),weights,stride,rows,vectors,count,row_panel))
@@ -1047,8 +1052,14 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         }
     }
 #ifndef LLMCPU_TEST_AVX2_ONLY
-    if (grouped && use_offsets && llmcpu_rows512(type, blocks, weights, stride, rows, vectors, count, packed))
+    if (grouped && use_offsets && llmcpu_rows512(type, blocks, weights, stride, rows, vectors, count, packed)) {
+        if (q8_one) {
+            static const bool traced=std::getenv("LLMCPU_TRACE") &&
+                std::fprintf(stderr,"llmcpu Q8_0 GEMV AVX-512 VNNI\n");
+            (void)traced;
+        }
         return;
+    }
 #endif
     // At wider K a two-row four-token kernel uses less input scratch
     // and avoids re-reading input vectors for each output row.
@@ -1138,6 +1149,11 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         } else {
             for (int64_t i = 0; i < rows; ++i)
                 single(blocks, v.output+i, weights + i*stride, v.input);
+            if (q8_one && !llmcpu_avx512()) {
+                static const bool traced=std::getenv("LLMCPU_TRACE") &&
+                    std::fprintf(stderr,"llmcpu Q8_0 GEMV sequential AVX-VNNI\n");
+                (void)traced;
+            }
         }
     }
 }

@@ -19,10 +19,11 @@ static int matrix_probe(int argc, char ** argv) {
     const int m=expert ? (four ? (k==2048 ? 512 : k==512 ? 2048 : k==2304 ? 2304 : 0)
                                : k==1152 ? 2304 : 0) :
                 q40 || q50 ? (k==576 ? 1536 : k==1536 ? 576 : k==4096 ? 1536 : k==8960 ? 1536 : 0) :
-                eight ? (k==256 ? 8192 : k==512 ? 2048 : k==2048 ? 12288 :
+                eight ? (k==256 ? 8192 : k==512 ? 2048 : k==1024 ? 3072 :
+                         k==2048 ? 12288 : k==2880 ? 4096 : k==3072 ? 1024 :
                          k==4096 ? 2048 : k==8192 ? 260 : 0) :
                          k==5120 ? 10240 : k==17408 ? 5120 : 0;
-    if (!m || (expert ? n!=1 && n!=8 : eight && n<8)) return 2;
+    if (!m || (expert && n!=1 && n!=8)) return 2;
     const int experts = expert ? (four && k!=2304 ? 128 : 32) : 1;
     const int outputs = expert ? 8 : n;
     const auto type=four ? GGML_TYPE_Q4_K : q40 ? GGML_TYPE_Q4_0 : (q50 || five) ? GGML_TYPE_Q5_0 :
@@ -125,7 +126,15 @@ static int matrix_probe(int argc, char ** argv) {
                 static_cast<float *>(y->data),static_cast<float *>(y->data)+elements));
     } else {
         run();
-        std::memcpy(expected.data(),y->data,elements*sizeof(float));
+        if (eight && n==1) {
+            std::vector<block_q8_0> input(k/32);
+            ggml_get_type_traits_cpu(GGML_TYPE_Q8_0)->from_float(static_cast<const float *>(x->data),input.data(),k);
+            for (int i=0; i<m; ++i)
+                stock_q8(k,expected.data()+i,0,static_cast<const char *>(w->data)+i*w->nb[1],0,input.data(),0,1);
+            if (std::memcmp(expected.data(),y->data,elements*sizeof(float))) return 1;
+        } else {
+            std::memcpy(expected.data(),y->data,elements*sizeof(float));
+        }
     }
     for (float v : expected) if (!std::isfinite(v)) return 1;
     std::vector<double> duration;

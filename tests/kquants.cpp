@@ -2932,6 +2932,7 @@ static void check_matrix_plans() {
     std::puts("Two-dimensional tiles cover all rows and tokens exactly once in 2400 randomized plans.");
 }
 
+#include "q8_avx2.inc"
 #include "matrix_probe.inc"
 #include "depth.inc"
 #include "controller.inc"
@@ -2960,6 +2961,16 @@ static void check_matrix_plans() {
 extern "C" bool llmcpu_use_bf16();
 
 int main(int argc, char ** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--q8-one")) {
+        ggml_cpu_init();
+        check_q8_one();
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--q8-avx2")) {
+        ggml_cpu_init();
+        check_q8_avx2();
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--q8k-quant")) {
         ggml_cpu_init();
         check_q8k_quant();
@@ -3010,6 +3021,7 @@ int main(int argc, char ** argv) {
             llmcpu_use_pairs(GGML_TYPE_Q8_0,64,68,16,4) ||
             llmcpu_use_pairs(GGML_TYPE_Q5_0,64,44,16,4) ||
             llmcpu_use_pairs(GGML_TYPE_MXFP4,64,34,16,4) || llmcpu_mx_route_kernel(2)) return 2;
+        if (!llmcpu_vnni()) check_q8_avx2();
         check_q8k_quant();
         check_avx2_q4();
         check_mxfp4();
@@ -3196,6 +3208,8 @@ int main(int argc, char ** argv) {
     check_matrix_plans();
     check_scale_fields();
     ggml_cpu_init(); // populate the stock kernel's half-to-float lookup table
+    if (!llmcpu_vnni()) check_q8_avx2();
+    check_q8_one();
     check_raw_demand();
     check_q40raw();
     check_q50raw();

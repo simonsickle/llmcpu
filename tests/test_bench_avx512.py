@@ -71,6 +71,22 @@ elif mode not in ("native","avx2","cuda"):
     print("llmcpu Q4_K " + ("stock" if mode in ("stock","base") else "AVX-VNNI"), file=sys.stderr)
 if mode == "1":
     print("llmcpu Q4_K GEMV AVX-512 VNNI", file=sys.stderr)
+if env.get("Q8_ONE") and mode in ("stock", "avx2", "256", "1"):
+    assert mapped
+    marker = "stock"
+    if mode == "avx2":
+        assert env["LLMCPU_Q8_PROMPT_AVX2"] == "1"
+        print("llmcpu Q8_0 prompt AVX2-FMA", file=sys.stderr)
+        if env["LLMCPU_Q8_ONE_AVX2"] == "1":
+            marker = "GEMV AVX2-FMA"
+    elif mode == "256":
+        marker = "GEMV AVX-VNNI" if env["LLMCPU_Q8_ONE_VNNI"] == "1" else "GEMV sequential AVX-VNNI"
+    elif mode == "1":
+        marker = "GEMV AVX-512 VNNI"
+    print("llmcpu Q8_0 " + marker, file=sys.stderr)
+    grain = env.get("LLMCPU_Q8_ONE_GRAIN", "0")
+    if grain != "0" and tool != env.get("Q8_SKIP_QUEUE"):
+        print("llmcpu Q8_0 GEMV queue grain " + grain, file=sys.stderr)
 if mapped and mode in ("avx2", "256", "1"):
     isa = {"avx2":"AVX2", "256":"AVX-VNNI", "1":"AVX-512 VNNI"}[mode]
     if env.get("BLOCK32") == "Q4_0":
@@ -94,7 +110,15 @@ if mapped and mode in ("avx2", "256", "1"):
             print(f"llmcpu Q5_0 raw GEMV {isa}", file=sys.stderr)
         else:
             print("llmcpu Q5_0 stock" if avx2 else "llmcpu 32_value_rows AVX-VNNI", file=sys.stderr)
-    if env.get("Q5_MODEL"):
+    if env.get("Q8_MODEL") and mode == "avx2":
+        if env.get("LLMCPU_Q8_ONE_AVX2", "1") == "1":
+            print("llmcpu Q8_0 GEMV AVX2-FMA", file=sys.stderr)
+        else:
+            print("llmcpu Q8_0 stock", file=sys.stderr)
+        if (env.get("LLMCPU_Q8_PROMPT_AVX2", "1") == "1" and
+                not (env.get("Q8_MISSING") and tool == "llama-bench")):
+            print("llmcpu Q8_0 prompt AVX2-FMA", file=sys.stderr)
+    elif env.get("Q5_MODEL"):
         if env.get("LLMCPU_RAW_Q5") == "0":
             assert env["LLMCPU_FOLD5"] == "0"
             print("llmcpu Q5_K raw stock", file=sys.stderr)
@@ -342,6 +366,73 @@ class Benchmark(unittest.TestCase):
         bench.evidence("avx2", trace, no_repack=True, require_q4=True, compare_fold6=True)
         with self.assertRaisesRegex(ValueError, "Q4_K"):
             bench.evidence("avx2", trace, no_repack=True, require_q4=True)
+
+    def test_q8_avx2_separate_controls(self):
+        with patch.dict(os.environ, Q8_MODEL="1", LLMCPU_Q8_ONE_AVX2="0"):
+            self.invoke("--no-repack", "--only-avx2", "--compare-q8-avx2", "--rounds", "1")
+        report = json.loads(self.out.read_text())
+        traces = report["parity"]["evidence"]
+        self.assertEqual(list(traces), ["stock", "avx2", "avx2_no_q8", "avx2_q8_prompt", "avx2_q8_gemv"])
+        self.assertEqual(list(report["rounds_ns"][0]), list(traces))
+        for name in list(traces)[1:]:
+            self.assertEqual("llmcpu Q8_0 GEMV AVX2-FMA" in traces[name], name in ("avx2", "avx2_q8_gemv"))
+            self.assertEqual("llmcpu Q8_0 prompt AVX2-FMA" in traces[name], name in ("avx2", "avx2_q8_prompt"))
+
+    def test_q8_avx2_rejects_fallback_and_control_drift(self):
+        with patch.dict(os.environ, Q8_MODEL="1", Q8_MISSING="1"), self.assertRaisesRegex(ValueError, "Q8_0"):
+            self.invoke("--no-repack", "--only-avx2", "--compare-q8-avx2", "--rounds", "1")
+        self.assertFalse(self.out.exists())
+        for trace in (b"llmcpu Q4_K stock", b"llmcpu Q8_0 AVX2-FMA",
+                      b"llmcpu Q8_0 stock\nllmcpu Q8_0 prompt AVX2-FMA",
+                      b"llmcpu Q8_0 stock\nllmcpu Q8_0 GEMV AVX2-FMA"):
+            with self.assertRaises(ValueError):
+                bench.evidence("avx2_no_q8", trace, no_repack=True, compare_q8_avx2=True)
+
+    def test_q8_one_products_and_schedules_in_each_process(self):
+        with patch.dict(os.environ, Q8_ONE="1", LLMCPU_Q8_ONE_GRAIN="16", LLMCPU_Q8_ONE_VNNI="0"):
+            self.invoke("--no-repack", "--compare-q8-one", "all", "--q8-one-grain", "96", "--rounds", "2")
+        report = json.loads(self.out.read_text())
+        self.assertNotIn("private", json.dumps(report))
+        self.assertEqual(report["q8_one_grain"], 96)
+        checked = report["parity"]["evidence"]
+        self.assertEqual(list(checked), ["stock", "avx2_prior", "avx2_static", "avx2",
+                                        "vnni256_prior", "vnni256_static", "vnni256", "avx512_static", "avx512"])
+        self.assertEqual(report["timing_evidence"], [checked, checked])
+        for isa, suffix in bench.Q8_ONE.items():
+            marker = "llmcpu Q8_0 GEMV " + suffix
+            self.assertIn(marker, checked[isa])
+            self.assertIn(marker, checked[isa + "_static"])
+            self.assertEqual(report["decode"][f"median_paired_{isa}_over"][isa + "_static"], 1)
+        for mode, events in checked.items():
+            self.assertEqual("llmcpu Q8_0 GEMV queue grain 96" in events, mode in bench.Q8_ONE)
+        self.assertIn("llmcpu Q8_0 GEMV sequential AVX-VNNI", checked["vnni256_prior"])
+        self.assertIn("llmcpu Q8_0 stock", checked["avx2_prior"])
+        self.assertEqual(report["decode"]["median_paired_vnni256_static_over_prior"], 1)
+
+    def test_q8_one_rejects_missing_queues_and_wrong_products(self):
+        for tool in ("check-desktop-logits", "llama-bench"):
+            with patch.dict(os.environ, Q8_ONE="1", Q8_SKIP_QUEUE=tool), self.assertRaisesRegex(ValueError, "queue"):
+                self.invoke("--no-repack", "--compare-q8-one", "avx2", "--rounds", "1")
+            self.assertFalse(self.out.exists())
+        wide = b"llmcpu Q8_0 GEMV AVX-512 VNNI\n"
+        queue = b"llmcpu Q8_0 GEMV queue grain 128\n"
+        for mode, trace in (("avx512", wide + queue.replace(b"128", b"96")),
+                            ("avx512_static", wide + queue), ("stock", b"llmcpu Q8_0 stock\n" + queue),
+                            ("avx512", b"llmcpu Q8_0 rows AVX-512 VNNI\n" + queue),
+                            ("vnni256_prior", b"llmcpu 32_value_rows AVX-VNNI"),
+                            ("vnni256", b"llmcpu Q8_0 GEMV sequential AVX-VNNI\n" + queue)):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "Q8_0"):
+                bench.evidence(mode, trace, no_repack=True, q8_one_grain=128)
+
+    def test_q8_one_limits(self):
+        with self.assertRaises(SystemExit):
+            self.invoke("--q8-one-grain", "96")
+        with self.assertRaises(SystemExit):
+            self.invoke("--compare-q8-one", "avx512")
+        for extra in (("--threads", "1", "--mask", "1"), ("--include-avx2",),
+                      ("--q8-one-grain", "0"), ("--q8-one-grain", "33"), ("--q8-one-grain", "4104")):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                self.invoke("--no-repack", "--compare-q8-one", "vnni256", *extra)
 
     def test_q5_probe_and_q4_are_not_products(self):
         for mode, isa in bench.Q4_ISA.items():

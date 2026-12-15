@@ -12,6 +12,11 @@
 #include <cstring>
 #include <memory>
 
+#if defined(__AVX2__) && ((defined(__FMA__) && defined(__F16C__)) || defined(_MSC_VER))
+#define LLMCPU_HAVE_Q8_AVX2
+#include "q8_avx2.hpp"
+#endif
+
 extern "C" {
 void llmcpu_prompt_w8(int, void *, const void *, size_t);
 void llmcpu_prompt_w5(int, void *, const void *, size_t);
@@ -519,6 +524,17 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     const int block = k_quant ? 256 : 32;
     const auto input_type = k_quant ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;
     static const bool disabled = std::getenv("LLMCPU_NO_SGEMM") != nullptr;
+#ifdef LLMCPU_HAVE_Q8_AVX2
+    // Only ordinary dense projections reach these kernels. Keep the
+    // palette, expert and packed-tile eligibility checks unchanged.
+    if (!packed && type==GGML_TYPE_Q8_0 && n==1 &&
+        (params->use_ref || params->nth<1 || params->ith<0 || params->ith>=params->nth ||
+         m<4LL*params->nth || k<1 || k>INT32_MAX/32 || lda<k || lda>INT32_MAX/34 ||
+         ldb<k || ldb>INT32_MAX/34 || ldc<m || ldc>INT32_MAX/4)) return false;
+    if (!disabled && !packed && type==GGML_TYPE_Q8_0 && btype==GGML_TYPE_Q8_0 &&
+        ctype==GGML_TYPE_F32 && (!llmcpu_vnni() || (n==1 && !llmcpu_avx512())) &&
+        llmcpu::q8_avx2::product(params,m,n,k,a,lda,b,ldb,c,ldc)) return true;
+#endif
     const bool q40 = type == GGML_TYPE_Q4_0;
     if (disabled || (!k_quant && !q40 && type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0 && type != GGML_TYPE_MXFP4) ||
         btype != input_type || ctype != GGML_TYPE_F32 || k < 1 || k > INT32_MAX/block ||
@@ -549,6 +565,7 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
             llmcpu_signed_q8_exception(int(k),b,step,n))
         return llamafile_sgemm(params,m,n,k,a,lda,b,ldb,c,ldc,atype,btype,ctype);
 #endif
+    const bool q8_one = n==1 && type==GGML_TYPE_Q8_0 && !packed && k>=16 && k<=256 && lda==k;
     const bool q50 = type==GGML_TYPE_Q5_0 && n>=5 && !packed &&
                      !llmcpu_ordered_enabled(type,false) && llmcpu_use_q50_prompt();
     const bool use_tiles = packed && type == GGML_TYPE_Q8_0 && n > 1 && n <= 65536 &&
@@ -672,9 +689,18 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
                 vectors[j].input = static_cast<const char *>(b) + (first+j)*step;
                 vectors[j].output = static_cast<float *>(c) + (first+j)*ldc + row;
             }
-            llmcpu_pairs(type, k*block, static_cast<const char *>(a) + row*stride, stride, rows, vectors, count);
+            llmcpu_matrix_rows(type, k*block, static_cast<const char *>(a) + row*stride,
+                               stride, rows, vectors, count, q8_one);
         }
     };
+#ifdef LLMCPU_HAVE_Q8_AVX2
+    if (q8_one && llmcpu_avx512() && llmcpu::q8_avx2::default_rows()) {
+        // The wide kernel still prepares and evaluates each eight-row
+        // stream through the ordinary llmcpu_pairs path.
+        llmcpu::q8_rows(params,int(m),8,[&](int first,int rows) { tile(first,rows,0,1); });
+        return true;
+    }
+#endif
     static const int grain = [] {
         const auto s = std::getenv("LLMCPU_MATRIX_ROWS");
         const int nr = s ? std::atoi(s) : 0;

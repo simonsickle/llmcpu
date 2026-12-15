@@ -2,6 +2,8 @@
 
 Qwen3 0.6B uses Q8_0 for most of its matrices. The earlier [operator profile](avx512.md#where-the-cpu-spends-time) put 88% of prompt operator time in these dense products. The [new kernel](../../src/desktop/q8tile_512.inc) computes three output rows for 16 positions at once on a CPU with AVX-512 VNNI. There is no pack file to prepare. The default path keeps the model in its original format and uses the existing 144 KiB of scratch per worker.
 
+For generation on the same model, see the [AVX2 and VNNI row scheduling measurements](q8-rows.md). Those runs compare the single-token products and work assignments independently.
+
 ## Throughput
 
 The new kernel achieved **1.28× the prompt throughput of the prior AVX-512 build** in the median of 15 round pairs. It won 13 of those pairs. Against native llama.cpp it won 15 of 15, with a paired median of **1.42×**. The three prompt lengths received equal weight. The 16-token tile never runs on single-token generation. The paired generation ratio against the previous version ranged from 0.82× to 1.62× with a median of 1.10×. We see no consistent improvement in generation.

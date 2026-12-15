@@ -18,11 +18,12 @@ def dispatch(lines):
     if any("AVX-VNNI" in line or "AVX-512" in line for line in lines):
         raise ValueError("Unexpected VNNI dispatch in the fallback build")
     selected = sorted(set(line for line in lines if re.fullmatch(
-        r"llmcpu (?:(?:Q(?:4_K(?: raw)?|4_0|5_0|6_K|8_0)|MXFP4) stock|Q4_K(?: routed|_batch)? AVX2-FMA"
-        r"|Q4_K (?:routed )?tiled AVX2(?: \d+x\d+ (?:fma|separate) tail \d+)?"
+        r"llmcpu (?:(?:Q(?:[45]_K(?: raw)?|4_0|5_0|6_K|8_0)|MXFP4) stock|Q4_K(?: routed|_batch)? AVX2-FMA"
+        r"|Q[45]_K (?:routed )?tiled AVX2(?: \d+x\d+ (?:fma|separate) tail \d+)?"
         r"|Q[45]_0 raw GEMV AVX2"
         r"|folded Q6_K tiled prompt AVX2 \d+x\d+ (?:fma|separate) tail \d+|Q6_K routed tiled AVX2"
-        r"|Q4_K raw (?:dot|GEMV) AVX2|Q8_K quantize AVX2)", line)))
+        r"|Q8_0 (?:GEMV|prompt) AVX2-FMA"
+        r"|Q[45]_K raw (?:dot|GEMV) AVX2|Q8_K quantize AVX2)", line)))
     if not selected:
         raise ValueError("No fallback quantized kernels were observed")
     return selected
