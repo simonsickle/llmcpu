@@ -1,8 +1,7 @@
-// Split a Granite singleton across three workers. The usual direct path
-// assigns one expert per worker. Here eight selected experts form one
-// contiguous list of 16-row groups. Two experts span worker boundaries.
-// Keep each Q4_Kx8 record on a single worker.
-static bool granite_rows(ggml_tensor * dst, int worker, bool repacked) {
+// Three workers split the eight selected experts into 16-row groups.
+// Four workers each take two complete experts. Both schedules keep each
+// Q4_Kx8 record on one worker and write the original rank order.
+static bool granite_rows(ggml_tensor * dst, int worker, int workers, bool repacked) {
     static const bool use = [] {
         const auto * opt = std::getenv("LLMCPU_GRANITE_ROWS");
         const auto * stock = std::getenv("LLMCPU_STOCK");
@@ -10,7 +9,7 @@ static bool granite_rows(ggml_tensor * dst, int worker, bool repacked) {
                llmcpu_avx512() && llmcpu_vnni() && !std::getenv("LLMCPU_NO_PAIRS") &&
                !std::getenv("LLMCPU_DIRECT_Q4") && !std::getenv("LLMCPU_DIRECT_RAW");
     }();
-    if (!use || worker < 0 || worker >= 3 || dst->src[3] || verifying.flags || verifying.records)
+    if (!use || worker < 0 || worker >= workers || dst->src[3] || verifying.flags || verifying.records)
         return false;
 
     const auto * w = dst->src[0];
@@ -85,12 +84,7 @@ static bool granite_rows(ggml_tensor * dst, int worker, bool repacked) {
     // Q8_K leaves the group sums of zero blocks untouched.
     alignas(64) char input[4*sizeof(block_q8_K)]{};
     int cached = -1;
-    const int groups = fan*(rows/group);
-    const int end = group*(groups*(worker + 1)/3);
-    for (int at = group*(groups*worker/3); at < end;) {
-        const int i = at/rows;
-        const int stop = std::min(end, (i + 1)*rows);
-        const int start = at - i*rows, count = stop - at;
+    const auto apply = [&](int i, int start, int count) {
         const int rank = order[i].rank, column = gate_up ? 0 : rank;
         if (column != cached) {
             quantize(static_cast<const float *>(x->data) + column*width, input, width);
@@ -107,6 +101,18 @@ static bool granite_rows(ggml_tensor * dst, int worker, bool repacked) {
             const llmcpu_row vec{input, out};
             llmcpu_pairs(w->type, width, weights, w->nb[1], count, &vec, 1);
         }
+    };
+    if (workers == 4) {
+        apply(2*worker, 0, rows);
+        apply(2*worker + 1, 0, rows);
+        return true;
+    }
+    const int groups = fan*(rows/group);
+    const int end = group*(groups*(worker + 1)/3);
+    for (int at = group*(groups*worker/3); at < end;) {
+        const int i = at/rows;
+        const int stop = std::min(end, (i + 1)*rows);
+        apply(i, at - i*rows, stop - at);
         at = stop;
     }
     return true;

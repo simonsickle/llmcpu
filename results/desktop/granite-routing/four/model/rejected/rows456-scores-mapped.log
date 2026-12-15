@@ -1,0 +1,18 @@
+fixed upstream 22414680 ['llmcpu checker upstream b13171']
+fixed prior 22414680 ['llmcpu F32 AVX2-FMA', 'llmcpu Q4_K raw GEMV AVX-512 VNNI', 'llmcpu Q4_K routed tiled AVX-512 VNNI', 'llmcpu Q4_K rows AVX-512 VNNI', 'llmcpu Q4_K tiled AVX-512 VNNI', 'llmcpu Q4_K tiled AVX-512 VNNI 128x256 fma tail 2', 'llmcpu Q4_K_raw AVX-VNNI', 'llmcpu Q6_K AVX-VNNI', 'llmcpu Q6_K dot AVX-512 VNNI', 'llmcpu Q6_K routed tiled AVX-512 VNNI', 'llmcpu Q6_K tiled AVX-512 VNNI', 'llmcpu Q6_K_folded AVX-VNNI', 'llmcpu Q6_K_pair AVX-VNNI', 'llmcpu Q6_K_quad AVX-VNNI', 'llmcpu Q8_K quantize AVX-512 VNNI', 'llmcpu VNNI encoding AVX-512VL', 'llmcpu folded Q6_K tiled prompt AVX-512 VNNI', 'llmcpu folded Q6_K tiled prompt AVX-512 VNNI 96x256 fma tail 2']
+fixed rows 22414680 ['llmcpu F32 AVX2-FMA', 'llmcpu Granite Q4_K rows AVX-512 VNNI', 'llmcpu Granite Q6_K rows AVX-512 VNNI', 'llmcpu Q4_K raw GEMV AVX-512 VNNI', 'llmcpu Q4_K routed tiled AVX-512 VNNI', 'llmcpu Q4_K rows AVX-512 VNNI', 'llmcpu Q4_K tiled AVX-512 VNNI', 'llmcpu Q4_K tiled AVX-512 VNNI 128x256 fma tail 2', 'llmcpu Q4_K_raw AVX-VNNI', 'llmcpu Q6_K AVX-VNNI', 'llmcpu Q6_K dot AVX-512 VNNI', 'llmcpu Q6_K routed tiled AVX-512 VNNI', 'llmcpu Q6_K tiled AVX-512 VNNI', 'llmcpu Q6_K_folded AVX-VNNI', 'llmcpu Q6_K_pair AVX-VNNI', 'llmcpu Q6_K_quad AVX-VNNI', 'llmcpu Q8_K quantize AVX-512 VNNI', 'llmcpu VNNI encoding AVX-512VL', 'llmcpu folded Q6_K tiled prompt AVX-512 VNNI', 'llmcpu folded Q6_K tiled prompt AVX-512 VNNI 96x256 fma tail 2']
+Traceback (most recent call last):
+  File "/workspace/llmcpu/local-runs/rows4-verify56/run.py", line 210, in <module>
+    result=run(args)
+           ^^^^^^^^^
+  File "/workspace/llmcpu/local-runs/rows4-verify56/run.py", line 176, in run
+    trial = server_launch(rr,slots,api,local,model,tools["server"].resolve(),settings,plan,a.scores)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/llmcpu/local-runs/rows4-verify56/run.py", line 110, in server_launch
+    launch = rr.launch(api, local, model, binary, settings, planned)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/llmcpu/results/desktop/repacked-q4/requests/run.py", line 83, in launch
+    need(client.binary == server and client.weights == cfg["weights"] and client.checkpoints_disabled
+  File "/workspace/llmcpu/results/desktop/repacked-q4/requests/audit.py", line 37, in need
+    raise ValueError(message)
+ValueError: Unexpected CPU or cache settings

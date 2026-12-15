@@ -798,9 +798,20 @@ python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 3 --ctx 20
 LLMCPU_GRANITE_ROWS=1 python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 3 --ctx 2048 --steps 32 --weights mapped
 ```
 
-For repacked weights, change both invocations to `--weights repack`. Changing the layout itself can change the answer. The environment setting is optional. It only affects eligible single-token Q4_K and Q6_K expert products with three workers. The bundled CPU launcher selects the optimized backend. Other thread counts, AVX2-only machines and larger batches keep their usual schedules.
+For repacked weights, change both invocations to `--weights repack`. Changing the layout itself can change the answer. The environment setting is optional. It only affects eligible single-token Q4_K and Q6_K expert products with three or four workers. The bundled CPU launcher selects the optimized backend. Other thread counts, AVX2-only machines and larger batches keep their usual schedules.
 
 On the Linux test machine, [warm requests](results/desktop/granite-routing/model/summary.md) were 1.080–1.107× as fast with mapped weights and 1.040–1.057× as fast with repacked weights, using the median of eight paired ratios per workload. On mapped weights after 128 input tokens, the time to generate the 31 tokens following the first fell from a median 469 to 390 ms. That interval improved in all eight pairs. The first token of a fresh request took slightly longer in the median on both layouts. See the [method and caveats](results/desktop/granite-routing/model/README.md).
+
+### Granite on four AVX-512 workers
+
+With four workers the same option assigns two whole experts to each worker. Try it with mapped weights and a short prompt followed by a longer reply. Compare the same worker count, model and layout with and without the variable. The worker count itself can affect the answer.
+
+```sh
+python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 4 --ctx 2048 --steps 32 --weights mapped
+LLMCPU_GRANITE_ROWS=1 python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 4 --ctx 2048 --steps 32 --weights mapped
+```
+
+On a [five-request mix](results/desktop/granite-routing/four/model/README.md) with mapped weights the two eight-pair series measured 1.073× and 1.045× for whole requests. After the first token, generation improved in 7 of 8 pairs in each series. Results were [less consistent for repacked weights](results/desktop/granite-routing/four/model/replication/summary.md). In particular, the 128-token prompt with a 32-token reply ran slower in both series. Leave the option off for that workload.
 
 ### Use a smaller local model for proposals
 

@@ -2,7 +2,9 @@
 
 The [released option](../../../DESKTOP.md#granite-on-three-avx-512-workers) uses `LLMCPU_GRANITE_ROWS=1`. The [server study](model/README.md) measures full requests, including first-token latency, after separate [native guards](native/README.md). This page reports the in-process pilot. The [separate Q6_K arithmetic trial](retained/README.md) kept the original scheduler and gained less than 1% in each layout.
 
-In the 64-step follow-up, the mapped median paired ratio was 1.219×. Splitting by order gave 0.807× when the reference ran first and 1.394× when the new schedule ran first. Combining each pair of opposite orders gave 1.056×. For repacked weights the median was 1.053×, with 12 wins out of 16. The [table](table.md) retains both order splits.
+The [four-worker extension](four/model/README.md) gives each worker two whole experts. Two sets of eight paired runs found a 1.079× and 1.090× gain after the first tokens on a fixed mixture of five mapped requests. The [repacked results](four/model/replication/summary.md) include a slowdown on the 128-token input in both series.
+
+In the three-worker 64-step follow-up, the mapped median paired ratio was 1.219×. Splitting by order gave 0.807× when the reference ran first and 1.394× when the new schedule ran first. Combining each pair of opposite orders gave 1.056×. For repacked weights the median was 1.053×, with 12 wins out of 16. The [table](table.md) retains both order splits.
 
 On the [16-step pilot](table.md), assigning contiguous groups of rows across eight selected experts completed the same work **1.087× as fast with repacked weights** and **1.080× as fast with mapped weights** by the median paired wall ratio. The candidate won 9 of 12 pairs on repacked weights and 10 of 12 on mapped weights. Both order splits favored it.
 

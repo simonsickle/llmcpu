@@ -22,7 +22,7 @@ python3 scripts/local.py granite-moe "What is a CPU cache?" --ctx 2048 --steps 9
 
 On Linux, `python3 scripts/prepare_weights.py granite-moe` can prepare a 577 MiB file for repeated launches. The [disk read-ahead experiments](results/desktop/read-ahead.md) found that reading the shared weights first and the selected experts on demand gave faster first tokens than loading the whole pack in the background.
 
-On an AVX-512 VNNI CPU, try [Granite with three workers](DESKTOP.md#granite-on-three-avx-512-workers) and `LLMCPU_GRANITE_ROWS=1`. This optional schedule improved [warm request speed](results/desktop/granite-routing/model/summary.md) by 8–11% with mapped weights across three workloads. First-token latency on a fresh request was slightly worse.
+On an AVX-512 VNNI CPU, try [Granite with three workers](DESKTOP.md#granite-on-three-avx-512-workers) and `LLMCPU_GRANITE_ROWS=1`. This optional schedule improved [warm request speed](results/desktop/granite-routing/model/summary.md) by 8–11% with mapped weights across three workloads. First-token latency on a fresh request was slightly worse. With [four workers](DESKTOP.md#granite-on-four-avx-512-workers) the same flag sped up a mix of five mapped requests by 4.5–7.3% across two trials. Some repacked workloads ran slower.
 
 For a smaller download, try `smollm2-135m` (101 MiB) or `danube3-0.5b` (303 MiB) in both commands above. [Reading the original GGUF](results/desktop/mapped-q4.md) with `--weights mapped` avoids a separate weight pack. SmolLM2 reached 949 prompt tokens/s and 206 generated tokens/s with three CPU workers on the AVX-512 test machine. These are throughput tests on a 135M model. Larger models have different memory requirements and speeds.
 
