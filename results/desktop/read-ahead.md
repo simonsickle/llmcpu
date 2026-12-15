@@ -170,6 +170,14 @@ For the first request alone, after startup, Issue and Meta split 6/12 at 1.002×
 
 The cache-retained control illustrates that uncertainty. At most three of 2,956,438 pages were missing at launch. The layer, metadata and prediction counters all reported zero bytes advised, yet the paired launch ratio was 1.103×. That difference cannot be credited to prefetching.
 
+### Rechecking a pending expert read
+
+A [separate experiment](read-ahead/tail38/README.md) asked whether the original page check missed useful work. When its sample was mostly resident, we rechecked the last full 2 MiB window of a selected down projection that had needed a demand hint. If half or more of those pages were still missing, the reader could try the existing next-layer forecast. Both settings used the same experimental binary and the same prediction budget.
+
+Across 18 cold pairs, the second check accounted for 610 predictions. The next layer needed 580 of them, and all 580 were ready. Total ready windows rose from 2,728 to 3,291. **Launch through completion was faster in only 7 of 18 pairs**, with a median paired ratio of 0.924×. The first request after startup split 9/18 at 0.998×. The interval from the first token to completion improved to 1.018× (11/18), and the repeat took longer at 0.981× (7/18). Setup varied substantially before the extra check could run. This trial gave no clear reason to ship a second trigger.
+
+All 96 fixed-length responses matched their reference ID hashes, including the separate no-drop control. All six configurations in both cold score checks matched the complete FP32 references. The [individual pairs](read-ahead/tail38/pairs.csv) include every loss.
+
 ### Checking the reader
 
 All **91,696,128 vocabulary scores** on the [456-position input](read-ahead/oss-full.json) matched the [independent unmodified backend](avx512/gpt-oss-20b-layouts.json) on its original GGUF layout. The file was warm. A [cold check](read-ahead/oss-active.json) matched all **3,217,408 scores** after a one-token prefix over 16 singleton steps. The layer reader submitted 5.69 GiB of hints during that check. Both tests compare input and top-token hashes as well as the complete FP32 stream. The timings used an earlier development binary. Each record includes its executable digest.

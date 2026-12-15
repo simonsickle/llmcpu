@@ -1,0 +1,183 @@
+diff --git a/src/desktop/raw_lookahead.hpp b/src/desktop/raw_lookahead.hpp
+--- a/src/desktop/raw_lookahead.hpp
++++ b/src/desktop/raw_lookahead.hpp
+@@ -45,6 +45,45 @@
+     unsigned cold=0, waiting=0, metadata=0, scores=0, candidates=0, selected=0, ready=0;
+     unsigned sent=0, errors=0, expired=0, suppressed=0;
+     unsigned unavailable[4]={};
++
++    // A high expert ID can be warm while a different selected expert's
++    // final matrix is still arriving. Keep only an offset within that
++    // matrix, then revalidate the owner before a single second probe.
++    static bool tail_enabled() {
++        static const bool enabled=[] {
++            const char * option=std::getenv("LLMCPU_RAW_TAIL");
++            const char * priority=std::getenv("LLMCPU_RAW_META");
++            return option && !std::strcmp(option,"1") && priority && !std::strcmp(priority,"1");
++        }();
++        return enabled;
++    }
++    struct Tail {
++        bool active=false, pending=false;
++        size_t offset=SIZE_MAX;
++        unsigned probes=0, recovered=0, scores=0, candidates=0, selected=0, ready=0;
++    } tail;
++
++    static bool fits(const RawRuns::Plane & p,size_t offset) {
++        return p.address && p.stride==stride && p.address<=UINTPTR_MAX-experts*stride &&
++               !(offset%page) && offset<=p.address%page+experts*stride-chunk;
++    }
++    void remember(const RawRuns & runs,uintptr_t addr,size_t bytes) {
++        if (!tail.active || bytes!=chunk || runs.count!=3 || runs.experts!=experts) return;
++        const auto & down=runs.planes[2];
++        const auto base=down.address-down.address%page;
++        if (addr>=base && fits(down,addr-base)) tail.offset=addr-base;
++    }
++    template<class Probe>
++    bool retry(const RawRuns::Plane & down,Probe probe) {
++        if (!tail.active || !fits(down,tail.offset)) return false;
++        ++tail.probes;
++        const auto addr=down.address-down.address%page+tail.offset;
++        const int pages=probe(addr,chunk);
++        if (pages<0 || pages>int(chunk/page)) { ++errors; return false; }
++        if (pages>int(chunk/page/2)) return false;
++        ++tail.recovered;
++        return true;
++    }
+
+     // An expert starts on an arbitrary byte. Its first two aligned 2 MiB
+     // windows fit entirely before the next expert, even for maximum skew.
+@@ -109,6 +148,9 @@
+     template<class Probe>
+     void settle(size_t index, unsigned bit, const RawRuns & runs, Probe probe) {
+         allowance=0;
++        tail.offset=SIZE_MAX;
++        const bool from_tail=tail.pending;
++        tail.pending=false;
+         if (!n) return;
+         if (expected==index && first==bit && runs.experts==experts &&
+             runs.count==3 && runs.planes[0].stride==stride) {
+@@ -116,9 +158,13 @@
+                 const auto c=pending[i];
+                 if (!runs.active[c.expert]) continue;
+                 ++selected;
++                if (from_tail) ++tail.selected;
+                 const int pages=probe(window(runs.planes[0].address,c.expert,c.part),chunk);
+                 if (pages<0) ++errors;
+-                if (pages==int(chunk/page)) ++ready;
++                if (pages==int(chunk/page)) {
++                    ++ready;
++                    if (from_tail) ++tail.ready;
++                }
+             }
+         } else expired+=n;
+         n=0;
+@@ -179,7 +225,9 @@
+         // second projection still cold while peers start the first one?
+         const int left=resident(window(check.planes[0].address,last,1),chunk);
+         if (left<0) { ++errors; return; }
+-        if (left>int(chunk/page/2)) return;
++        const bool recovered=left>int(chunk/page/2);
++        if (recovered && (tail.offset==SIZE_MAX || !plane(cur.ffn_down_exps) ||
++                !check.add(cur.ffn_down_exps) || !retry(check.planes[2],resident))) return;
+         ++waiting;
+         const auto * a=cur.attn_post_norm;
+         const auto * b=next.attn_post_norm;
+@@ -198,6 +246,11 @@
+         first=up ? 1u : 2u;
+         submit(check.planes[1].address,votes,budget,input->ne[2]==1,resident,
+                [](uintptr_t addr,size_t bytes){return !madvise(reinterpret_cast<void *>(addr),bytes,MADV_WILLNEED);});
++        if (recovered) {
++            ++tail.scores;
++            tail.candidates+=n;
++            tail.pending=n!=0;
++        }
+     }
+
+     void arm(uint64_t current_bytes) {
+@@ -218,6 +271,9 @@
+                      selected,ready,sent,expired+n,errors,suppressed);
+         std::fprintf(stderr,"llmcpu next metadata current %u next %u gate %u bias %u\n",
+                      unavailable[0],unavailable[1],unavailable[2],unavailable[3]);
++        if (tail.active)
++            std::fprintf(stderr,"llmcpu tail probes %u recovered %u scores %u candidates %u selected %u ready %u\n",
++                         tail.probes,tail.recovered,tail.scores,tail.candidates,tail.selected,tail.ready);
+     }
+ };
+ } // namespace llmcpu
+diff --git a/src/desktop/weights.cpp b/src/desktop/weights.cpp
+--- a/src/desktop/weights.cpp
++++ b/src/desktop/weights.cpp
+@@ -437,6 +437,7 @@
+             const size_t index=graph->index_of(t);
+             const auto & layer=graph->owner()[index];
+             const unsigned bit=t==layer.ffn_up_exps ? 1u : t==layer.ffn_gate_exps ? 2u : 4u;
++            watch->tail.active=llmcpu::RawLookahead::tail_enabled();
+             watch->settle(index,bit,runs,llmcpu::RawLookahead::resident);
+         }
+         auto advise=[&](uintptr_t addr, size_t bytes, size_t payload) {
+@@ -444,9 +445,10 @@
+             unsigned char status[512]; // 2 MiB at 4 KiB per page
+             const size_t n=1+(bytes-1)/size_t(page);
+             auto * ptr=reinterpret_cast<void *>(addr);
+-            if (n<=sizeof(status) && !mincore(ptr,bytes,status) &&
+-                    std::all_of(status,status+n,[](unsigned char v){return v&1;})) return true;
++            const bool measured=n<=sizeof(status) && !mincore(ptr,bytes,status);
++            if (measured && std::all_of(status,status+n,[](unsigned char v){return v&1;})) return true;
+             if (madvise(ptr,bytes,MADV_WILLNEED)) return false;
++            if (measured && graph->lookahead) graph->lookahead->remember(runs,addr,bytes);
+             graph->hinted+=payload;
+             return true;
+         };
+diff --git a/tests/raw_lookahead.inc b/tests/raw_lookahead.inc
+--- a/tests/raw_lookahead.inc
++++ b/tests/raw_lookahead.inc
+@@ -49,6 +49,48 @@
+         ++calls;
+         return true;
+     };
++    // Only a full, missing down-plane request from this route qualifies.
++    Trial extra;
++    runs.planes[2]={base+2*32*Trial::stride,Trial::stride};
++    const auto down=runs.planes[2];
++    const auto origin=down.address-down.address%Trial::page;
++    const auto last=origin+11*Trial::chunk;
++    auto never=[](uintptr_t,size_t)->int { std::exit(2); };
++    extra.remember(runs,last,Trial::chunk);
++    check(!extra.retry(down,never)); // disabled
++    extra.tail.active=true;
++    extra.remember(runs,origin-Trial::page,Trial::chunk);
++    extra.remember(runs,origin+32*Trial::stride,Trial::chunk);
++    extra.remember(runs,last+1,Trial::chunk);
++    extra.remember(runs,last,Trial::chunk-1);
++    check(!extra.retry(down,never));
++    extra.remember(runs,origin,Trial::chunk);
++    extra.remember(runs,last,Trial::chunk);
++    extra.remember(runs,last+Trial::chunk,32);
++    check(!extra.retry({UINTPTR_MAX-1,Trial::stride},never));
++    check(!extra.retry({down.address,Trial::stride-1},never));
++    check(!extra.retry(down,failed) && extra.errors==1);
++    check(!extra.retry(down,[](uintptr_t,size_t){return 257;}));
++    check(extra.retry(down,[&](uintptr_t addr,size_t bytes) {
++        check(addr==last && bytes==Trial::chunk);
++        return 256;
++    }));
++    check(extra.tail.probes==3 && extra.tail.recovered==1);
++    extra.first=1;
++    extra.expected=4;
++    extra.n=2;
++    extra.pending[0]={1,0};
++    extra.pending[1]={31,0};
++    extra.tail.pending=true;
++    extra.settle(4,1,runs,ready);
++    check(extra.selected==1 && extra.ready==1 && extra.tail.selected==1 && extra.tail.ready==1);
++    check(!extra.tail.pending && !extra.retry(down,never));
++    extra.n=1;
++    extra.settle(4,1,runs,ready);
++    check(extra.selected==2 && extra.tail.selected==1);
++    extra.remember(runs,last,Trial::chunk);
++    extra.settle(5,1,runs,never);
++    check(!extra.retry(down,never)); // a route with zero predictions still resets
+     Trial plan;
+     plan.mode=Trial::observe;
+     plan.arm(4*Trial::chunk-1);
