@@ -1,0 +1,65 @@
+# Complete prompt blocks on a single CPU slot
+
+[The Qwen3 0.6B directory proof](q3-directory.md) compares eight sequential requests to one server per policy. A cache hit must comprise a whole number of 256-token chunks and stop before the final token of each prompt. This leaves the original last-layer output selection intact. Sampling a response does not turn it into verified prompt state.
+
+The Qwen3 proof covers 64 output steps with 151,936 FP32 scores per step. Blocks matched all 64 full-row hashes, 64 output IDs and eight text digests. It reused 7,168 of the 7,619 later prompt tokens. Ordinary automatic caching reused 7,574 and changed 56 score hashes. All generated IDs and text digests still matched. A hash mismatch does not quantify the size of a numerical difference. These score runs give no timing estimate.
+
+## Offline verification
+
+Use Python 3.11+ in this directory. `test_reuse.py` creates deterministic in-memory examples. Neither tests nor report generation load model files, launch servers, require installed packages or access the network. Set `proof` to the unmodified score JSON. The first two checks pin the exact recorded bytes against the [machine-readable summary](q3-directory.json) and the Markdown table.
+
+~~~sh
+proof=raw/reuse50-directory_qwen3-0.6b.json
+sha256sum -c SHA256SUMS
+python3 -BS test_reuse.py
+python3 -BS report.py --sources . --json --check q3-directory.json "$proof"
+python3 -BS report.py --sources . --check q3-directory.md "$proof"
+~~~
+
+For other studies, pass one or more score files and any corresponding timing files in any order. Each timing file must identify a supplied score file by the SHA-256 of the exact bytes. Reformatting a score file invalidates its link to the timing record. Each new file is written exclusively. The optional `--sources` checks the original launcher scripts.
+
+~~~sh
+python3 -BS report.py "$proof" "$timing" --sources "$launcher" --out comparison.md
+python3 -BS report.py "$proof" "$timing" --json --out comparison.json
+python3 -BS report.py "$proof" "$timing" --check comparison.md
+~~~
+
+The validator checks model identity, the expected executable SHA-256, explicit multiplication markers, ordered requests, token types and lengths, uncached and cached prompt counts, block decisions, answer and score hashes, and clock consistency. It recomputes automatic reuse from the previous prompt plus every generated token except the last. The last ID is sampled and delivered without being decoded into the cache. It recomputes block reuse by walking complete prompt chunks and excluding each terminal prompt token. The boundary fixture deliberately repeats a 769-token input.
+
+The launcher checks slot views, score positions, vocabulary widths and delivery traces in order. The archived JSON retains digests and prefix decisions. It does not include the raw slot-view stream or FP32 values. An independent audit can check the recorded hashes and recover all comparisons, but cannot replay the tokenizer or independently regenerate the float arrays. The question fixture asks for a field in a public staff directory. This study does not score the truth of the answers.
+
+## Replay inputs
+
+We ran the [first pilot](candidate.patch) in a dedicated benchmark server. The [launcher](run.py) requests one slot without context shifting, saved state or model switching. It clears inherited model options and verifies actual token counts. The score check rejects a retry that splits a prompt into additional calls. The pilot does not track changes to the slot from a disk restore. Use a fresh server for this experiment. The [fixture](scenarios.py) uses the [fictional staff directory](../../document-alignment/staff.csv).
+
+The recorded build uses llmcpu revision `800ef181599e6076f84b055275e0b6ebe4d3acce5fd5228023848c9ae5fc96da` with the complete-prompt patch. Use the pinned checkout's `scripts/local.py`, `scripts/weight_cache.py` and `results/desktop/document-alignment/staff.csv` with its normal CPU build and model location. The raw candidate patch SHA-256 is `beeaef9b85edd6b8ad99dcbc6205422c25c133445c7ce9ca281e4b60c255baef`. The staged Git diff for the same edits has SHA-256 `32b09e1917e8939b5d5171417fe7c9e46dfa8e4c5807a946765b35b9534c88cd`. A fresh build may produce a different server digest. Pass `--server-sha` to the validator with the exact digest of that binary for a local replay.
+
+| Input | SHA-256 |
+| --- | --- |
+| Recorded CPU server | `75c87275d374f0c650dc6a2be10665245fd8700e18db8381daf85137da2e8981` |
+| run.py | `534c102b19902d503e991721553384baf760f7059dee9d358cd97fcdee42ea71` |
+| scenarios.py | `29f33e969ec37e6ca35f8dab5a6fa0327bd6f78f0cc42af766a6283e49a90d77` |
+| scripts/local.py | `cbb477dea0e888e3d05e36c1c3bb7032144df609a3e76bcb542c04601574e7ad` |
+| scripts/weight_cache.py | `7c52c2ccf9629338d40dfe12a11418dc0d33ade3ef4bf64611b64aac5bef55d6` |
+| staff.csv | `b67edd9570c129e62f84cdf768481b226336f989af3480b6260e1a86e4b8552c` |
+
+Run on Linux with CPUs 0, 2 and 4 available and AVX-512 VNNI. Set `launcher` to the absolute path of this directory in the current repository. The comparison uses the [pinned source](https://github.com/simonsickle/llmcpu/commit/800ef181599e6076f84b055275e0b6ebe4d3acce5fd5228023848c9ae5fc96da) in a separate disposable checkout. From that checkout, apply the patch, use the [Linux build instructions](../../../../DESKTOP.md#linux-x86-64) and install the pinned Qwen3 0.6B weights. Choose fresh output paths.
+
+~~~sh
+set -eu
+git apply "$launcher/candidate.patch"
+scripts/build_desktop.sh
+python3 scripts/fetch_desktop.py qwen3-0.6b
+c++ -std=c++17 -Isrc/desktop "$launcher/limit.cpp" -o build/prefix-limits
+build/prefix-limits
+server=build/linux/bin/llama-server
+proof=build/directory-scores.json
+timing=build/directory-times.json
+taskset -c 0,2,4 python3 -BS "$launcher/run.py" qwen3-0.6b --repo . --binary "$server" \
+  --weights mapped --scenario directory --steps 8 --scores --out "$proof"
+taskset -c 0,2,4 python3 -BS "$launcher/run.py" qwen3-0.6b --repo . --binary "$server" \
+  --weights mapped --scenario directory --steps 8 --proof "$proof" --rounds 4 --out "$timing"
+python3 -BS "$launcher/report.py" --sources "$launcher" --server-sha "$(sha256sum "$server" | cut -d' ' -f1)" "$proof" "$timing"
+~~~
+
+Use `--scenario edges --steps 3` for a separate boundary proof, or add `--avx2` for an independent restricted-ISA study. Do not combine their timings. Every reported comparison stays within one model, layout, binary, ISA setting and prompt sequence.

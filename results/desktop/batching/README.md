@@ -25,6 +25,8 @@ The score runs hash every FP32 vocabulary vector immediately before sampling. Th
 
 ## Reproduce the controls
 
+For questions about one shared document, [the one-slot prefix experiment](prefix-blocks/README.md) reused 7,168 of 7,619 later input tokens on Qwen3 0.6B. All 64 generated IDs and all 64 full vocabulary rows matched fresh computation. Automatic caching changed 56 rows on the same sequence.
+
 The [Qwen2.5 rebuild checks](qwen25/rebuilds/README.md) compare complete score vectors across the original run, a fresh Linux build and the AVX2-only build.
 
 Run from the repository root with the bundled Linux CPU server and local GGUFs. Choose allowed CPU IDs and a new output path on each machine. The [manifest](batch44/raw-map.json) gives commands, file sizes and hashes for every run. Run the score check and benchmark separately.
