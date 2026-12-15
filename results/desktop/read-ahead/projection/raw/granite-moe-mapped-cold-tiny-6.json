@@ -1,0 +1,1140 @@
+{
+  "header": {
+    "version": "projection-v1",
+    "model": "granite-moe",
+    "model_sha256": "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
+    "weights": "mapped",
+    "threads": 3,
+    "mask": "0x15",
+    "cpus": [
+      0,
+      2,
+      4
+    ],
+    "drop_gguf": true,
+    "source_sha256": "ee0e00b3db3e68b7ab21f96f291e88d6daf26c89f5888c383cc78f6a3c20e94d",
+    "server_sha256": "47828233516766365ed61f3db5ca52cad44025cc08eef6afd98952afb6ba9919",
+    "checker_sha256": "a8b0789409e8e391a2997fee48525e1d06f15c06456a30b37f70486401eec6d9",
+    "kind": "timing",
+    "steps": 8,
+    "prompt": "tiny",
+    "order": [
+      [
+        "off",
+        "early",
+        "late"
+      ],
+      [
+        "early",
+        "late",
+        "off"
+      ],
+      [
+        "late",
+        "off",
+        "early"
+      ],
+      [
+        "off",
+        "late",
+        "early"
+      ],
+      [
+        "late",
+        "early",
+        "off"
+      ],
+      [
+        "early",
+        "off",
+        "late"
+      ]
+    ],
+    "proof_sha256": "a98ff24ba1a40867368b2da1832325eba5d87cbf5cc035abf78c52b7624a5a4f"
+  },
+  "rounds": [
+    {
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.13564935800241074,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.8644015329991817,
+          "ttft_s": 0.5993188050051685,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 817647616,
+          "minor_faults": 10529,
+          "major_faults": 126
+        },
+        "ready": {
+          "read_bytes": 4198400,
+          "minor_faults": 32347,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 1.004033718003484,
+          "ttft_s": 0.7389509900094708,
+          "read_bytes": 821846016,
+          "minor_faults": 42876,
+          "major_faults": 126
+        },
+        "repeat": {
+          "wall_s": 0.13674863000051118,
+          "ttft_s": 0.04118847299832851,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 42888,
+          "major_faults": 126
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.7276529029986705,
+          "ttft_s": 0.55813033200684,
+          "read_bytes": 817647616,
+          "minor_faults": 10517,
+          "major_faults": 126
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 30",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.2027963410000666,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.4526419660032843,
+          "ttft_s": 0.314487112002098,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 10994,
+          "major_faults": 119
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32344,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.6583531189971836,
+          "ttft_s": 0.5201982649959973,
+          "read_bytes": 821846016,
+          "minor_faults": 43338,
+          "major_faults": 119
+        },
+        "repeat": {
+          "wall_s": 0.10222911399614532,
+          "ttft_s": 0.013876350996724796,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43350,
+          "major_faults": 119
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.350412852007139,
+          "ttft_s": 0.3006107610053732,
+          "read_bytes": 778813440,
+          "minor_faults": 10982,
+          "major_faults": 119
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 4441221",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.1230099579988746,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.32192964400019264,
+          "ttft_s": 0.20349620199704077,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11463,
+          "major_faults": 136
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32343,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.44581324300088454,
+          "ttft_s": 0.3273798009977327,
+          "read_bytes": 821846016,
+          "minor_faults": 43806,
+          "major_faults": 136
+        },
+        "repeat": {
+          "wall_s": 0.12113922100252239,
+          "ttft_s": 0.024383459000091534,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 0,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43806,
+          "major_faults": 136
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.20079042299767025,
+          "ttft_s": 0.17911274299694924,
+          "read_bytes": 778813440,
+          "minor_faults": 11463,
+          "major_faults": 136
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2908906",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      }
+    },
+    {
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.10972140100057004,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.351213474998076,
+          "ttft_s": 0.22182236299704527,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11607,
+          "major_faults": 145
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32341,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.46509493299527094,
+          "ttft_s": 0.33570382099424023,
+          "read_bytes": 821846016,
+          "minor_faults": 43948,
+          "major_faults": 145
+        },
+        "repeat": {
+          "wall_s": 0.1347552680017543,
+          "ttft_s": 0.028030481000314467,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 0,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43948,
+          "major_faults": 145
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.21645820699632168,
+          "ttft_s": 0.1937918819967308,
+          "read_bytes": 778813440,
+          "minor_faults": 11607,
+          "major_faults": 145
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2768644",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.09804262599936919,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3293268679990433,
+          "ttft_s": 0.23102456899505341,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11593,
+          "major_faults": 147
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32342,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.4387055359984515,
+          "ttft_s": 0.3404032369944616,
+          "read_bytes": 821846016,
+          "minor_faults": 43935,
+          "major_faults": 147
+        },
+        "repeat": {
+          "wall_s": 0.13107567800034303,
+          "ttft_s": 0.013592312003311235,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43946,
+          "major_faults": 147
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.19825118999870028,
+          "ttft_s": 0.21743225699174218,
+          "read_bytes": 778813440,
+          "minor_faults": 11582,
+          "major_faults": 147
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2626509",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11961721500119893,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3675361720015644,
+          "ttft_s": 0.25644685400038725,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 817647616,
+          "minor_faults": 11866,
+          "major_faults": 150
+        },
+        "ready": {
+          "read_bytes": 4198400,
+          "minor_faults": 32343,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.49164300299889874,
+          "ttft_s": 0.3805536849977216,
+          "read_bytes": 821846016,
+          "minor_faults": 44209,
+          "major_faults": 150
+        },
+        "repeat": {
+          "wall_s": 0.2562568060020567,
+          "ttft_s": 0.020982279005693272,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 44220,
+          "major_faults": 150
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.11127936599950772,
+          "ttft_s": 0.23546457499469398,
+          "read_bytes": 817647616,
+          "minor_faults": 11855,
+          "major_faults": 150
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 30",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      }
+    },
+    {
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.16648413900111336,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.35145605700381566,
+          "ttft_s": 0.23283817600167822,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11421,
+          "major_faults": 135
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32344,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.5262396870020893,
+          "ttft_s": 0.4076218059999519,
+          "read_bytes": 821846016,
+          "minor_faults": 43765,
+          "major_faults": 135
+        },
+        "repeat": {
+          "wall_s": 0.11567087699950207,
+          "ttft_s": 0.015842120999877807,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 1,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43766,
+          "major_faults": 135
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.2357851800043136,
+          "ttft_s": 0.21699605500180041,
+          "read_bytes": 778813440,
+          "minor_faults": 11420,
+          "major_faults": 135
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 3515482",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11324016399885295,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.34379235400410835,
+          "ttft_s": 0.24342935100139584,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 817647616,
+          "minor_faults": 11658,
+          "major_faults": 145
+        },
+        "ready": {
+          "read_bytes": 4198400,
+          "minor_faults": 32338,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.4613133469974855,
+          "ttft_s": 0.360950343994773,
+          "read_bytes": 821846016,
+          "minor_faults": 43996,
+          "major_faults": 145
+        },
+        "repeat": {
+          "wall_s": 0.1192087539966451,
+          "ttft_s": 0.0167201889998978,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 44007,
+          "major_faults": 145
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.22458360000746325,
+          "ttft_s": 0.22670916200149804,
+          "read_bytes": 817647616,
+          "minor_faults": 11647,
+          "major_faults": 145
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 30",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.09127924500353402,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.5123405670019565,
+          "ttft_s": 0.3098316920004436,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11190,
+          "major_faults": 146
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32337,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.6052848280014587,
+          "ttft_s": 0.40277595299994573,
+          "read_bytes": 821846016,
+          "minor_faults": 43527,
+          "major_faults": 146
+        },
+        "repeat": {
+          "wall_s": 0.11781060600333149,
+          "ttft_s": 0.029055946004518773,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43538,
+          "major_faults": 146
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.39452996099862503,
+          "ttft_s": 0.2807757459959248,
+          "read_bytes": 778813440,
+          "minor_faults": 11179,
+          "major_faults": 146
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2222629",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      }
+    },
+    {
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.15109677000145894,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3208386309997877,
+          "ttft_s": 0.22356995399604784,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 817647616,
+          "minor_faults": 11652,
+          "major_faults": 152
+        },
+        "ready": {
+          "read_bytes": 4198400,
+          "minor_faults": 32341,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.4758192700028303,
+          "ttft_s": 0.37855059299909044,
+          "read_bytes": 821846016,
+          "minor_faults": 43993,
+          "major_faults": 152
+        },
+        "repeat": {
+          "wall_s": 0.11441819399624364,
+          "ttft_s": 0.016184698994038627,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 44005,
+          "major_faults": 152
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.20642043700354407,
+          "ttft_s": 0.20738525500200922,
+          "read_bytes": 817647616,
+          "minor_faults": 11640,
+          "major_faults": 152
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 30",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.08918212600110564,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.30673751999711385,
+          "ttft_s": 0.20673911799531197,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11889,
+          "major_faults": 150
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32334,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.39646344799984945,
+          "ttft_s": 0.29646504599804757,
+          "read_bytes": 821846016,
+          "minor_faults": 44223,
+          "major_faults": 150
+        },
+        "repeat": {
+          "wall_s": 0.13197190199571196,
+          "ttft_s": 0.017402448997017927,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 1,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 44224,
+          "major_faults": 150
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.1747656180014019,
+          "ttft_s": 0.18933666899829404,
+          "read_bytes": 778813440,
+          "minor_faults": 11888,
+          "major_faults": 150
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2936969",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11883988200133899,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.5760465530038346,
+          "ttft_s": 0.39294597700063605,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 10813,
+          "major_faults": 132
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32342,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.697692146000918,
+          "ttft_s": 0.5145915699977195,
+          "read_bytes": 821846016,
+          "minor_faults": 43155,
+          "major_faults": 132
+        },
+        "repeat": {
+          "wall_s": 0.15773114100011298,
+          "ttft_s": 0.0530094839996309,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43167,
+          "major_faults": 132
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.4183154120037216,
+          "ttft_s": 0.33993649300100515,
+          "read_bytes": 778813440,
+          "minor_faults": 10801,
+          "major_faults": 132
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 3255189",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      }
+    },
+    {
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.1575591250002617,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3537291570028174,
+          "ttft_s": 0.23293683100200724,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11414,
+          "major_faults": 145
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32342,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.5120562140000402,
+          "ttft_s": 0.39126388799923006,
+          "read_bytes": 821846016,
+          "minor_faults": 43756,
+          "major_faults": 145
+        },
+        "repeat": {
+          "wall_s": 0.14131425700179534,
+          "ttft_s": 0.014237647999834735,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43768,
+          "major_faults": 145
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.21241490000102203,
+          "ttft_s": 0.2186991830021725,
+          "read_bytes": 778813440,
+          "minor_faults": 11402,
+          "major_faults": 145
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 4290940",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11427811199973803,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3239316980034346,
+          "ttft_s": 0.2149793819990009,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11604,
+          "major_faults": 156
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32339,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.4424713940024958,
+          "ttft_s": 0.33351907799806213,
+          "read_bytes": 821846016,
+          "minor_faults": 43943,
+          "major_faults": 156
+        },
+        "repeat": {
+          "wall_s": 0.1356106719977106,
+          "ttft_s": 0.026213354998617433,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 0,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43943,
+          "major_faults": 156
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.18832102600572398,
+          "ttft_s": 0.18876602700038347,
+          "read_bytes": 778813440,
+          "minor_faults": 11604,
+          "major_faults": 156
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 3167198",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.1159170559985796,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3895468880000408,
+          "ttft_s": 0.25764957000501454,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 817647616,
+          "minor_faults": 11645,
+          "major_faults": 153
+        },
+        "ready": {
+          "read_bytes": 4198400,
+          "minor_faults": 32338,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.5062958620037534,
+          "ttft_s": 0.3743985440087272,
+          "read_bytes": 821846016,
+          "minor_faults": 43983,
+          "major_faults": 153
+        },
+        "repeat": {
+          "wall_s": 0.12168151199875865,
+          "ttft_s": 0.01426321500184713,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43995,
+          "major_faults": 153
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.26786537600128213,
+          "ttft_s": 0.2433863550031674,
+          "read_bytes": 817647616,
+          "minor_faults": 11633,
+          "major_faults": 153
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 30",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      }
+    },
+    {
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.08896021299733547,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.49906336500134785,
+          "ttft_s": 0.2277769319989602,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11825,
+          "major_faults": 155
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32346,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.5931327539947233,
+          "ttft_s": 0.3218463209923357,
+          "read_bytes": 821846016,
+          "minor_faults": 44171,
+          "major_faults": 155
+        },
+        "repeat": {
+          "wall_s": 0.13431981099711265,
+          "ttft_s": 0.016939802997512743,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 44182,
+          "major_faults": 155
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.3647435540042352,
+          "ttft_s": 0.21083712900144747,
+          "read_bytes": 778813440,
+          "minor_faults": 11814,
+          "major_faults": 155
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 5677364",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.09522375800588634,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.4791770230003749,
+          "ttft_s": 0.2579236889941967,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 817647616,
+          "minor_faults": 11700,
+          "major_faults": 149
+        },
+        "ready": {
+          "read_bytes": 4198400,
+          "minor_faults": 32344,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.5800610380028957,
+          "ttft_s": 0.35880770399671746,
+          "read_bytes": 821846016,
+          "minor_faults": 44044,
+          "major_faults": 149
+        },
+        "repeat": {
+          "wall_s": 0.1632560520010884,
+          "ttft_s": 0.05016833300032886,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 44055,
+          "major_faults": 149
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.3159209709992865,
+          "ttft_s": 0.20775535599386785,
+          "read_bytes": 817647616,
+          "minor_faults": 11689,
+          "major_faults": 149
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 20",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.13079119499889202,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3600211099983426,
+          "ttft_s": 0.22811979599646293,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 778813440,
+          "minor_faults": 11502,
+          "major_faults": 139
+        },
+        "ready": {
+          "read_bytes": 43032576,
+          "minor_faults": 32344,
+          "major_faults": 0
+        },
+        "launch": {
+          "wall_s": 0.49714622699684696,
+          "ttft_s": 0.3652449129949673,
+          "read_bytes": 821846016,
+          "minor_faults": 43846,
+          "major_faults": 139
+        },
+        "repeat": {
+          "wall_s": 0.10293441599787911,
+          "ttft_s": 0.014794028997130226,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 1,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 821846016,
+          "minor_faults": 43847,
+          "major_faults": 139
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.25708669400046347,
+          "ttft_s": 0.2133257669993327,
+          "read_bytes": 778813440,
+          "minor_faults": 11501,
+          "major_faults": 139
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2768056",
+        "trace": [
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI"
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "early_over_off": {
+      "launch_wall_s": {
+        "median": 1.017521268986473,
+        "wins": 3,
+        "base_first": 0.7621425908206868,
+        "target_first": 1.05708097018528
+      },
+      "launch_ttft_s": {
+        "median": 1.1187059056813007,
+        "wins": 4,
+        "base_first": 0.8961566382162384,
+        "target_first": 1.1225700978068265
+      },
+      "first_wall_s": {
+        "median": 1.0033139078499729,
+        "wins": 3,
+        "base_first": 0.6710230970306817,
+        "target_first": 1.0464751445074192
+      },
+      "first_ttft_s": {
+        "median": 1.144221591045432,
+        "wins": 4,
+        "base_first": 0.7856825408326767,
+        "target_first": 1.1560910745676403
+      },
+      "repeat_wall_s": {
+        "median": 1.1136478530334428,
+        "wins": 4,
+        "base_first": 1.0118677599644472,
+        "target_first": 1.2154279461024386
+      },
+      "repeat_ttft_s": {
+        "median": 0.6620001653581994,
+        "wins": 2,
+        "base_first": 0.5754481026808586,
+        "target_first": 0.7485522280355402
+      }
+    },
+    "early_over_late": {
+      "launch_wall_s": {
+        "median": 0.8537893013814455,
+        "wins": 1,
+        "base_first": 0.869408355632567,
+        "target_first": 0.8381702471303241
+      },
+      "launch_ttft_s": {
+        "median": 1.0130149173019418,
+        "wins": 4,
+        "base_first": 1.0120311378172242,
+        "target_first": 1.0139986967866594
+      },
+      "first_wall_s": {
+        "median": 0.7163085874277522,
+        "wins": 1,
+        "base_first": 0.6859813171937906,
+        "target_first": 0.7213935849556303
+      },
+      "first_ttft_s": {
+        "median": 0.8765020815308154,
+        "wins": 3,
+        "base_first": 0.7514989008979265,
+        "target_first": 1.0015052621637044
+      },
+      "repeat_wall_s": {
+        "median": 0.9772659145787115,
+        "wins": 2,
+        "base_first": 0.9818375520131956,
+        "target_first": 0.9726942771442274
+      },
+      "repeat_ttft_s": {
+        "median": 0.5441865079341699,
+        "wins": 1,
+        "base_first": 0.5431448206681544,
+        "target_first": 0.8733294595753222
+      }
+    },
+    "late_over_off": {
+      "launch_wall_s": {
+        "median": 1.1437244797366355,
+        "wins": 4,
+        "base_first": 1.2001592388991456,
+        "target_first": 0.9887505476180272
+      },
+      "launch_ttft_s": {
+        "median": 1.0501626512522457,
+        "wins": 3,
+        "base_first": 1.2768810290086725,
+        "target_first": 0.9568952195492775
+      },
+      "first_wall_s": {
+        "median": 1.1086399670255669,
+        "wins": 5,
+        "base_first": 1.3309692395609272,
+        "target_first": 1.1012575024934632
+      },
+      "first_ttft_s": {
+        "median": 1.1080667491035376,
+        "wins": 6,
+        "base_first": 1.1306501825829964,
+        "target_first": 1.106092020298818
+      },
+      "repeat_wall_s": {
+        "median": 1.079720420319049,
+        "wins": 4,
+        "base_first": 1.1288551211474587,
+        "target_first": 1.0305857194906394
+      },
+      "repeat_ttft_s": {
+        "median": 1.2995567169708453,
+        "wins": 5,
+        "base_first": 1.689197295517994,
+        "target_first": 1.0554261642129086
+      }
+    }
+  },
+  "journal_sha256": "8679b4b3d15f7b63280aa47414525e7991af5a088645e1aa653e18ec6866d24a"
+}

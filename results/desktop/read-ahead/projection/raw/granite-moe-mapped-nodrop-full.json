@@ -1,0 +1,90 @@
+{
+  "header": {
+    "version": "projection-v1",
+    "model": "granite-moe",
+    "model_sha256": "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
+    "weights": "mapped",
+    "threads": 3,
+    "mask": "0x15",
+    "cpus": [
+      0,
+      2,
+      4
+    ],
+    "drop_gguf": false,
+    "source_sha256": "ee0e00b3db3e68b7ab21f96f291e88d6daf26c89f5888c383cc78f6a3c20e94d",
+    "server_sha256": "47828233516766365ed61f3db5ca52cad44025cc08eef6afd98952afb6ba9919",
+    "checker_sha256": "a8b0789409e8e391a2997fee48525e1d06f15c06456a30b37f70486401eec6d9",
+    "kind": "full",
+    "steps": 456,
+    "prompt": null,
+    "order": [
+      [
+        "off",
+        "early",
+        "late"
+      ]
+    ],
+    "proof_sha256": null
+  },
+  "rounds": [
+    {
+      "off": {
+        "prelaunch_resident_pages": 200646,
+        "scores": {
+          "positions": 456,
+          "width": 49155,
+          "logits": 22414680,
+          "input_sha256": "17e8efb46c7e189ae1c23fe18b26e0d061234c89a122ad326487464060813458",
+          "top_sha256": "a1ee178a46cbda722cef119dade5ff4ac7e53f015eb9a128ef2ff49f09589d05",
+          "logits_sha256": "48713461b31152eb0a68d9b0673e1f3dab1b2484ae5eae525903932a6d095dc8"
+        },
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 50",
+        "trace": [
+          "llmcpu checker repack disabled",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu Q4_K rows AVX-512 VNNI",
+          "llmcpu Q4_K routed tiled AVX-512 VNNI"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 200646,
+        "scores": {
+          "positions": 456,
+          "width": 49155,
+          "logits": 22414680,
+          "input_sha256": "17e8efb46c7e189ae1c23fe18b26e0d061234c89a122ad326487464060813458",
+          "top_sha256": "a1ee178a46cbda722cef119dade5ff4ac7e53f015eb9a128ef2ff49f09589d05",
+          "logits_sha256": "48713461b31152eb0a68d9b0673e1f3dab1b2484ae5eae525903932a6d095dc8"
+        },
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 115344",
+        "trace": [
+          "llmcpu checker repack disabled",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu Q4_K rows AVX-512 VNNI",
+          "llmcpu Q4_K routed tiled AVX-512 VNNI"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 200646,
+        "scores": {
+          "positions": 456,
+          "width": 49155,
+          "logits": 22414680,
+          "input_sha256": "17e8efb46c7e189ae1c23fe18b26e0d061234c89a122ad326487464060813458",
+          "top_sha256": "a1ee178a46cbda722cef119dade5ff4ac7e53f015eb9a128ef2ff49f09589d05",
+          "logits_sha256": "48713461b31152eb0a68d9b0673e1f3dab1b2484ae5eae525903932a6d095dc8"
+        },
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 114524",
+        "trace": [
+          "llmcpu checker repack disabled",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu Q4_K rows AVX-512 VNNI",
+          "llmcpu Q4_K routed tiled AVX-512 VNNI"
+        ]
+      }
+    }
+  ],
+  "summary": null,
+  "journal_sha256": "1df768f102047383681729e1a1aad5cd9ae626e7edbdca451856047351b97968"
+}

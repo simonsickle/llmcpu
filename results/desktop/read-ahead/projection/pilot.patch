@@ -1,0 +1,111 @@
+--- a/src/desktop/CMakeLists.txt
++++ b/src/desktop/CMakeLists.txt
+@@ -1243,4 +1243,13 @@
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MODEL}")
+ file(READ "${MODEL}" MODEL_TEXT)
++if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
++    replace_once(MODEL_TEXT "#include \"llama-model-loader.h\""
++        "#include \"llama-model-loader.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/early_head.hpp\"")
++    replace_once(MODEL_TEXT "    vocab.load(ml, kv);" [=[
++    llmcpu::hint_early_output(ml,params,hparams,"early");
++    vocab.load(ml, kv);
++    llmcpu::hint_early_output(ml,params,hparams,"late");
++]=])
++endif()
+ replace_once(MODEL_TEXT "struct llama_model::impl {"
+     "#include \"${CMAKE_CURRENT_SOURCE_DIR}/upper.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/palette_model.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/dense_model.hpp\"\nstruct llama_model::impl {\n    llmcpu::UpperBank llmcpu_upper;\n    llmcpu::PaletteBank llmcpu_palettes;\n    llmcpu::DenseBank llmcpu_dense;")
+--- /dev/null
++++ b/src/desktop/early_head.hpp
+@@ -0,0 +1,92 @@
++#pragma once
++// Linux pilot. Submit the same bounded ranges before or after vocabulary setup.
++// Hints use the loader's open file descriptor without reading or allocating model data.
++#include <algorithm>
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <fcntl.h>
++#include <new>
++#include <sys/stat.h>
++#include <unistd.h>
++
++namespace llmcpu {
++
++inline void hint_early_output(const llama_model_loader & ml, const llama_model_params & params,
++                              const llama_hparams & hp, const char * phase) {
++    const auto flag=[](const char * key,const char * expected) {
++        const char * actual=std::getenv(key);
++        return actual && !std::strcmp(actual,expected);
++    };
++    const bool control=phase[0]=='e' && flag("LLMCPU_HEAD_PREFETCH","off");
++    if ((!control && !flag("LLMCPU_HEAD_PREFETCH",phase)) || !flag("LLMCPU_DEMAND","1") ||
++        std::getenv("LLMCPU_EARLY_HEAD") || std::getenv("LLMCPU_RAW_META") ||
++        std::getenv("LLMCPU_RAW_NEXT") || std::getenv("LLMCPU_GRAMMAR_SCAN") ||
++        !flag("LLMCPU_STOCK","0") || std::getenv("LLMCPU_PACK_DIR") ||
++        std::getenv("LLMCPU_PACK_CREATE") || std::getenv("LLMCPU_SCREEN") ||
++        std::getenv("LLMCPU_GRAMMAR_ROWS") || std::getenv("LLMCPU_SIMPLE_REQUIRED") ||
++        (std::getenv("LLMCPU_PREFETCH") && !flag("LLMCPU_PREFETCH","gguf")) ||
++        flag("LLMCPU_RAW_DENSE","1") || params.vocab_only || hp.vocab_only || params.no_alloc ||
++        params.n_gpu_layers!=0 || params.use_extra_bufts || params.load_mode!=LLAMA_LOAD_MODE_MMAP ||
++        !ml.use_mmap || ml.use_direct_io || ml.no_alloc || ml.files.size()!=1 || !ml.files[0] ||
++        hp.n_layer()!=24 || hp.n_expert!=32) return;
++    const bool tied=ml.get_arch()==LLM_ARCH_GRANITE_MOE;
++    if (!tied && ml.get_arch()!=LLM_ARCH_OPENAI_MOE) return;
++    const auto & file=*ml.files[0];
++    const int fd=file.file_id();
++    struct stat st{};
++    const size_t length=file.size();
++    if (fd<0 || file.has_direct_io() || fstat(fd,&st) || !S_ISREG(st.st_mode) ||
++        st.st_size<0 || uint64_t(st.st_size)!=length ||
++        length!=(tied ? 821845024ULL : 12109566624ULL)) return;
++    const long page=sysconf(_SC_PAGESIZE);
++    if (page!=4096) return;
++    try {
++        const auto tok=ml.weights_map.find("token_embd.weight");
++        const auto out=ml.weights_map.find("output.weight");
++        if (tok==ml.weights_map.end() || (out==ml.weights_map.end())!=tied) return;
++        const size_t bytes=tied ? size_t(49155)*840 : size_t(201088)*3060;
++        const auto valid=[&](const auto & w) {
++            const auto * t=w.tensor;
++            return w.idx==0 && w.offs<=length && bytes<=length-w.offs && t &&
++                t->type==(tied ? GGML_TYPE_Q6_K : GGML_TYPE_Q8_0) &&
++                t->ne[0]==(tied ? 1024 : 2880) && t->ne[1]==(tied ? 49155 : 201088) &&
++                ggml_is_matrix(t) && ggml_is_contiguous(t) && ggml_nbytes(t)==bytes;
++        };
++        if (!valid(tok->second) || (!tied && !valid(out->second))) return;
++        const size_t tensor=(tied ? tok : out)->second.offs;
++        size_t start=tensor;
++        const size_t end=start+bytes;
++        if (!tied && start<tok->second.offs+bytes && tok->second.offs<end) return;
++        // Leave the beginning of GPT-OSS's head to the original loader.
++        if (!tied) {
++            start=end-(128u<<20);
++            start+=(size_t(page)-start%page)%page;
++        }
++        const long free_pages=sysconf(_SC_AVPHYS_PAGES);
++        if (free_pages<=0 || (end-start+page-1)/page>size_t(free_pages)/2) return;
++        size_t done=0, calls=0;
++        int error=0;
++        using clock=std::chrono::steady_clock;
++        const auto begin=clock::now();
++        for (size_t at=start; !control && at<end;) {
++            const size_t n=std::min(end-at,(2u<<20)-at%page);
++            error=posix_fadvise(fd,off_t(at),off_t(n),POSIX_FADV_WILLNEED);
++            if (error) break;
++            done+=n;
++            ++calls;
++            at+=n;
++        }
++        const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now()-begin);
++        if (flag("LLMCPU_TRACE","1"))
++            std::fprintf(stderr,"llmcpu output hint %s %s tensor %zu end %zu start %zu "
++                         "calls %zu bytes %zu error %d ns %lld\n",control ? "off" : phase,
++                         tied ? "tied" : "separate",tensor,end,start,calls,done,error,
++                         static_cast<long long>(ns.count()));
++    } catch (const std::bad_alloc &) {
++        // Optional map lookups may allocate temporary strings.
++    }
++}
++} // namespace llmcpu

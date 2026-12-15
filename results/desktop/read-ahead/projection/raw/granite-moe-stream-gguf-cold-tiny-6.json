@@ -1,0 +1,1464 @@
+{
+  "header": {
+    "version": "projection-v1",
+    "model": "granite-moe",
+    "model_sha256": "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
+    "weights": "stream-gguf",
+    "threads": 3,
+    "mask": "0x15",
+    "cpus": [
+      0,
+      2,
+      4
+    ],
+    "drop_gguf": true,
+    "source_sha256": "ee0e00b3db3e68b7ab21f96f291e88d6daf26c89f5888c383cc78f6a3c20e94d",
+    "server_sha256": "47828233516766365ed61f3db5ca52cad44025cc08eef6afd98952afb6ba9919",
+    "checker_sha256": "a8b0789409e8e391a2997fee48525e1d06f15c06456a30b37f70486401eec6d9",
+    "kind": "timing",
+    "steps": 8,
+    "prompt": "tiny",
+    "order": [
+      [
+        "off",
+        "early",
+        "late"
+      ],
+      [
+        "early",
+        "late",
+        "off"
+      ],
+      [
+        "late",
+        "off",
+        "early"
+      ],
+      [
+        "off",
+        "late",
+        "early"
+      ],
+      [
+        "late",
+        "early",
+        "off"
+      ],
+      [
+        "early",
+        "off",
+        "late"
+      ]
+    ],
+    "proof_sha256": "79cd9111e1be837a8111627118d5701da838caae13a19d88983dc46e30a96311"
+  },
+  "rounds": [
+    {
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.45555970399436774,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.412506652995944,
+          "ttft_s": 0.23587387999577913,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 679067648,
+          "minor_faults": 11148,
+          "major_faults": 26
+        },
+        "ready": {
+          "read_bytes": 63389696,
+          "minor_faults": 32343,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.8704190439966624,
+          "ttft_s": 0.6937862709964975,
+          "read_bytes": 742457344,
+          "minor_faults": 43491,
+          "major_faults": 27
+        },
+        "repeat": {
+          "wall_s": 0.14357923100033076,
+          "ttft_s": 0.018553342000814155,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 742457344,
+          "minor_faults": 43503,
+          "major_faults": 27
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.26892742199561326,
+          "ttft_s": 0.21732053799496498,
+          "read_bytes": 679067648,
+          "minor_faults": 11136,
+          "major_faults": 26
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 30",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 70840320 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27144192 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 19181568 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11594318100105738,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.29148878900014097,
+          "ttft_s": 0.12269777300389251,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11784,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32342,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.4080773149980814,
+          "ttft_s": 0.23928629900183296,
+          "read_bytes": 738861056,
+          "minor_faults": 44126,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.1109867210034281,
+          "ttft_s": 0.017932453003595583,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 44138,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.18050206799671287,
+          "ttft_s": 0.10476532000029692,
+          "read_bytes": 636637184,
+          "minor_faults": 11772,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 3455865",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.12283767999906559,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.2473081890057074,
+          "ttft_s": 0.10139095300110057,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11924,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32338,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.3707402169966372,
+          "ttft_s": 0.22482298099203035,
+          "read_bytes": 738861056,
+          "minor_faults": 44262,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.11558534399955533,
+          "ttft_s": 0.017307529000390787,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 44273,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.13172284500615206,
+          "ttft_s": 0.08408342400070978,
+          "read_bytes": 636637184,
+          "minor_faults": 11913,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2601533",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      }
+    },
+    {
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.28875805599818705,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.46953613300138386,
+          "ttft_s": 0.2709422589978203,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 10956,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32343,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.7602821639957256,
+          "ttft_s": 0.561688289992162,
+          "read_bytes": 738861056,
+          "minor_faults": 43299,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.11475278000580147,
+          "ttft_s": 0.018376517000433523,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 43311,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.3547833529955824,
+          "ttft_s": 0.2525657419973868,
+          "read_bytes": 636637184,
+          "minor_faults": 10944,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 3576107",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.14127922500483692,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.28899986000033095,
+          "ttft_s": 0.1207054140031687,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11655,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32345,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.43139020200032974,
+          "ttft_s": 0.2630957560031675,
+          "read_bytes": 738861056,
+          "minor_faults": 44000,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.11194521599827567,
+          "ttft_s": 0.014575973997125402,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 44012,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.17705464400205528,
+          "ttft_s": 0.1061294400060433,
+          "read_bytes": 636637184,
+          "minor_faults": 11643,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 6197147",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11281164799584076,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.28778300499834586,
+          "ttft_s": 0.1274812879928504,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 683536384,
+          "minor_faults": 11765,
+          "major_faults": 25
+        },
+        "ready": {
+          "read_bytes": 63389696,
+          "minor_faults": 32340,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.40121219499997096,
+          "ttft_s": 0.2409104779944755,
+          "read_bytes": 746926080,
+          "minor_faults": 44105,
+          "major_faults": 26
+        },
+        "repeat": {
+          "wall_s": 0.15022329999919748,
+          "ttft_s": 0.02579518699349137,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 746926080,
+          "minor_faults": 44117,
+          "major_faults": 26
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.13755970499914838,
+          "ttft_s": 0.10168610099935904,
+          "read_bytes": 683536384,
+          "minor_faults": 11753,
+          "major_faults": 25
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 31",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 68050944 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 25534464 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 18296832 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10567680 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12981216 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      }
+    },
+    {
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11020229600399034,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.2860782689967891,
+          "ttft_s": 0.1228544499972486,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11821,
+          "major_faults": 25
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32346,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.4001935980049893,
+          "ttft_s": 0.2369697790054488,
+          "read_bytes": 738861056,
+          "minor_faults": 44167,
+          "major_faults": 26
+        },
+        "repeat": {
+          "wall_s": 0.12453224199998658,
+          "ttft_s": 0.01733652899565641,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 44179,
+          "major_faults": 26
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.16154602699680254,
+          "ttft_s": 0.10551792100159219,
+          "read_bytes": 636637184,
+          "minor_faults": 11809,
+          "major_faults": 25
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2402384",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11397675499756588,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.2759454260012717,
+          "ttft_s": 0.11270789700211026,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 678899712,
+          "minor_faults": 11578,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 63389696,
+          "minor_faults": 32341,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.3940910589954001,
+          "ttft_s": 0.23085352999623865,
+          "read_bytes": 742289408,
+          "minor_faults": 43919,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.11972686399531085,
+          "ttft_s": 0.014990880998084322,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 0,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 742289408,
+          "minor_faults": 43919,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.15621856200596085,
+          "ttft_s": 0.09771701600402594,
+          "read_bytes": 678899712,
+          "minor_faults": 11578,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 30",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 70250496 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 26849280 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 19611648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10567680 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12981216 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11374037300265627,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.26982782800041605,
+          "ttft_s": 0.11800742399645969,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11893,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32341,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.38783258799958276,
+          "ttft_s": 0.2360121839956264,
+          "read_bytes": 738861056,
+          "minor_faults": 44234,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.11707878900051583,
+          "ttft_s": 0.01484038399939891,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 0,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 44234,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.15274903899990022,
+          "ttft_s": 0.10316703999706078,
+          "read_bytes": 636637184,
+          "minor_faults": 11893,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 6212140",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      }
+    },
+    {
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.3748789840028621,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.47119572199881077,
+          "ttft_s": 0.2844011370034423,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 678899712,
+          "minor_faults": 10907,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 63389696,
+          "minor_faults": 32342,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.8496716040026513,
+          "ttft_s": 0.6628770190072828,
+          "read_bytes": 742289408,
+          "minor_faults": 43249,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.10686647299735341,
+          "ttft_s": 0.023427391999575775,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 742289408,
+          "minor_faults": 43261,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.36432924900145736,
+          "ttft_s": 0.2609737450038665,
+          "read_bytes": 678899712,
+          "minor_faults": 10895,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 40",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 70840320 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 26849280 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 19611648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10567680 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12981216 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11317740099912044,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.2751144860012573,
+          "ttft_s": 0.12394590299663832,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11618,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32343,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.39242871099850163,
+          "ttft_s": 0.24126012799388263,
+          "read_bytes": 738861056,
+          "minor_faults": 43961,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.12507338699651882,
+          "ttft_s": 0.013294730997586157,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 43973,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.1500410990047385,
+          "ttft_s": 0.11065117199905217,
+          "read_bytes": 636637184,
+          "minor_faults": 11606,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2870710",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.1084875849992386,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.2656333299964899,
+          "ttft_s": 0.10728341299545718,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11808,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32342,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.3748051500006113,
+          "ttft_s": 0.21645523299957858,
+          "read_bytes": 738861056,
+          "minor_faults": 44150,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.10745088600378949,
+          "ttft_s": 0.01741861700429581,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 44162,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.15818244399270043,
+          "ttft_s": 0.08986479599116137,
+          "read_bytes": 636637184,
+          "minor_faults": 11796,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2584518",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      }
+    },
+    {
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11478240200085565,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.2575730079988716,
+          "ttft_s": 0.1062281679987791,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11879,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32340,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.37315196399868,
+          "ttft_s": 0.22180712399858749,
+          "read_bytes": 738861056,
+          "minor_faults": 44219,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.11226857099973131,
+          "ttft_s": 0.013828619004925713,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 0,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 44219,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.1453044369991403,
+          "ttft_s": 0.09239954899385339,
+          "read_bytes": 636637184,
+          "minor_faults": 11879,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 3022400",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.08716947099310346,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3277723489954951,
+          "ttft_s": 0.1279011119986535,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11932,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32338,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.4154859319969546,
+          "ttft_s": 0.215614695000113,
+          "read_bytes": 738861056,
+          "minor_faults": 44270,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.10826602899760474,
+          "ttft_s": 0.013980187999550253,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 0,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 44270,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.2195063199978904,
+          "ttft_s": 0.11392092399910325,
+          "read_bytes": 636637184,
+          "minor_faults": 11932,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 2300559",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.11763118900125846,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.3287429819974932,
+          "ttft_s": 0.11469591099739773,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 684392448,
+          "minor_faults": 11917,
+          "major_faults": 26
+        },
+        "ready": {
+          "read_bytes": 63389696,
+          "minor_faults": 32339,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.45046869199723005,
+          "ttft_s": 0.2364216209971346,
+          "read_bytes": 747782144,
+          "minor_faults": 44256,
+          "major_faults": 27
+        },
+        "repeat": {
+          "wall_s": 0.1150356050056871,
+          "ttft_s": 0.013933618000010028,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 747782144,
+          "minor_faults": 44268,
+          "major_faults": 27
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.2137073769918061,
+          "ttft_s": 0.1007622929973877,
+          "read_bytes": 684392448,
+          "minor_faults": 11905,
+          "major_faults": 26
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 30",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 66330624 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 25534464 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 18296832 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10567680 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12981216 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      }
+    },
+    {
+      "early": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.5142233549995581,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.5559310540047591,
+          "ttft_s": 0.3242781670051045,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 11171,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32346,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 1.0727364619961008,
+          "ttft_s": 0.8410835749964463,
+          "read_bytes": 738861056,
+          "minor_faults": 43517,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.10499972399702528,
+          "ttft_s": 0.014222088000678923,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 43528,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.4509313300077338,
+          "ttft_s": 0.31005607900442556,
+          "read_bytes": 636637184,
+          "minor_faults": 11160,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint early tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 11084219",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "off": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.14008854800340487,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.2864127450011438,
+          "ttft_s": 0.12637238499883097,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 683655168,
+          "minor_faults": 11467,
+          "major_faults": 25
+        },
+        "ready": {
+          "read_bytes": 63389696,
+          "minor_faults": 32344,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.42724521800118964,
+          "ttft_s": 0.26720485799887683,
+          "read_bytes": 747044864,
+          "minor_faults": 43811,
+          "major_faults": 26
+        },
+        "repeat": {
+          "wall_s": 0.13087954199727392,
+          "ttft_s": 0.018346861994359642,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 12,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 747044864,
+          "minor_faults": 43823,
+          "major_faults": 26
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.15553320300386986,
+          "ttft_s": 0.10802552300447132,
+          "read_bytes": 683655168,
+          "minor_faults": 11455,
+          "major_faults": 25
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint off tied tensor 1737280 end 43027480 start 1737280 calls 0 bytes 0 error 0 ns 40",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 67620864 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 25534464 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 18296832 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10567680 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12981216 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      },
+      "late": {
+        "prelaunch_resident_pages": 0,
+        "setup_s": 0.39270626500365324,
+        "input_sha256": "28256e9d3edbce801e2f5b21e202730d459c6349c5db19be7ca4dd296f12f1a6",
+        "first": {
+          "wall_s": 0.5148870490011177,
+          "ttft_s": 0.26517656999931205,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 636637184,
+          "minor_faults": 10901,
+          "major_faults": 23
+        },
+        "ready": {
+          "read_bytes": 102223872,
+          "minor_faults": 32339,
+          "major_faults": 1
+        },
+        "launch": {
+          "wall_s": 0.9147573920054128,
+          "ttft_s": 0.6650469130036072,
+          "read_bytes": 738861056,
+          "minor_faults": 43240,
+          "major_faults": 24
+        },
+        "repeat": {
+          "wall_s": 0.10684651500196196,
+          "ttft_s": 0.013762593000137713,
+          "output_sha256": "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "read_bytes": 0,
+          "minor_faults": 11,
+          "major_faults": 0
+        },
+        "through_repeat": {
+          "read_bytes": 738861056,
+          "minor_faults": 43251,
+          "major_faults": 24
+        },
+        "first_minus_repeat": {
+          "wall_s": 0.40804053399915574,
+          "ttft_s": 0.25141397699917434,
+          "read_bytes": 636637184,
+          "minor_faults": 10890,
+          "major_faults": 23
+        },
+        "delivery": [
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4",
+          "df74b4426b35dee9c8da9c84deb3ef0b6dd3ee4d7f3ed1afa93ffd72efbe7ab4"
+        ],
+        "hint": "llmcpu output hint late tied tensor 1737280 end 43027480 start 1737280 calls 20 bytes 41290200 error 0 ns 6774460",
+        "trace": [
+          "llmcpu prefetched dense GGUF tensors",
+          "llmcpu enabled GGUF expert streaming",
+          "llmcpu Q4_K raw GEMV AVX-512 VNNI",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 102678528 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 72609792 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 27439104 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 20066304 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 10272768 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 12391392 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 3084288 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 1179648 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0",
+          "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 182845440 hint_bytes 0 fallback 0"
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "early_over_off": {
+      "launch_wall_s": {
+        "median": 1.0501671307930476,
+        "wins": 4,
+        "base_first": 2.132975816116499,
+        "target_first": 0.5277148590351867
+      },
+      "launch_ttft_s": {
+        "median": 1.0373214628112772,
+        "wins": 3,
+        "base_first": 2.899398226687367,
+        "target_first": 0.4289042201642431
+      },
+      "first_wall_s": {
+        "median": 1.0128167650690418,
+        "wins": 4,
+        "base_first": 1.4151715899980788,
+        "target_first": 0.6129091773167065
+      },
+      "first_ttft_s": {
+        "median": 0.9259230916817982,
+        "wins": 2,
+        "base_first": 1.922397401526564,
+        "target_first": 0.4705109068787825
+      },
+      "repeat_wall_s": {
+        "median": 1.1545011726492147,
+        "wins": 5,
+        "base_first": 1.0226178884954418,
+        "target_first": 1.2464751050296268
+      },
+      "repeat_ttft_s": {
+        "median": 1.1623248356124045,
+        "wins": 5,
+        "base_first": 1.0346237626884665,
+        "target_first": 1.2900259085363426
+      }
+    },
+    "early_over_late": {
+      "launch_wall_s": {
+        "median": 0.9033072934756692,
+        "wins": 2,
+        "base_first": 1.0318720251672608,
+        "target_first": 0.8527326369640429
+      },
+      "launch_ttft_s": {
+        "median": 0.9718069135728017,
+        "wins": 3,
+        "base_first": 1.0287198838579683,
+        "target_first": 0.7907025327493967
+      },
+      "first_wall_s": {
+        "median": 0.8873009562450185,
+        "wins": 2,
+        "base_first": 1.035692644461795,
+        "target_first": 0.8484312204734151
+      },
+      "first_ttft_s": {
+        "median": 0.8284481735574831,
+        "wins": 2,
+        "base_first": 1.0410739073580177,
+        "target_first": 0.817744137535901
+      },
+      "repeat_wall_s": {
+        "median": 1.0392017512045748,
+        "wins": 5,
+        "base_first": 1.0636618559441875,
+        "target_first": 1.0175885319945126
+      },
+      "repeat_ttft_s": {
+        "median": 0.966421339398108,
+        "wins": 1,
+        "base_first": 0.9891583006874145,
+        "target_first": 0.9651512259321413
+      }
+    },
+    "late_over_off": {
+      "launch_wall_s": {
+        "median": 1.0959750354905076,
+        "wins": 3,
+        "base_first": 2.1651616718887206,
+        "target_first": 0.9847510329000486
+      },
+      "launch_ttft_s": {
+        "median": 1.0200390315035786,
+        "wins": 3,
+        "base_first": 2.747561416464517,
+        "target_first": 0.9741897509679093
+      },
+      "first_wall_s": {
+        "median": 1.1360496672284346,
+        "wins": 3,
+        "base_first": 1.6679862266365315,
+        "target_first": 0.995789427019156
+      },
+      "first_ttft_s": {
+        "median": 1.067924204998488,
+        "wins": 4,
+        "base_first": 2.294558594737543,
+        "target_first": 1.0561356261079047
+      },
+      "repeat_wall_s": {
+        "median": 1.124788468652719,
+        "wins": 4,
+        "base_first": 1.224930377887109,
+        "target_first": 1.0246465594183292
+      },
+      "repeat_ttft_s": {
+        "median": 1.2025386497459056,
+        "wins": 5,
+        "base_first": 1.3330963136217178,
+        "target_first": 1.007592876414262
+      }
+    }
+  },
+  "journal_sha256": "83ac381a67a5de0a6b2cef1369c5d29db1770596fc65188e7865433f097b48e2"
+}

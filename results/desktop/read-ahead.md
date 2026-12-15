@@ -184,6 +184,10 @@ Across 18 cold pairs, the second check accounted for 610 predictions. The next l
 
 All 96 fixed-length responses matched their reference ID hashes, including the separate no-drop control. All six configurations in both cold score checks matched the complete FP32 references. The [individual pairs](read-ahead/tail38/pairs.csv) include every loss.
 
+### Reading the output matrix during vocabulary setup
+
+In a [separate experiment](read-ahead/projection/README.md), we asked the OS to read Granite’s 39.38 MiB output matrix before or after vocabulary setup. Starting early beat the later request in only one of six mapped pairs and two of six layer-reader pairs. All three policies, including no extra hint, matched the same scores. The [36-launch comparison](read-ahead/projection/findings.md) shows the effect of launch order.
+
 ### Checking the reader
 
 All **91,696,128 vocabulary scores** on the [456-position input](read-ahead/oss-full.json) matched the [independent unmodified backend](avx512/gpt-oss-20b-layouts.json) on its original GGUF layout. The file was warm. A [cold check](read-ahead/oss-active.json) matched all **3,217,408 scores** after a one-token prefix over 16 singleton steps. The layer reader submitted 5.69 GiB of hints during that check. Both tests compare input and top-token hashes as well as the complete FP32 stream. The timings used an earlier development binary. Each record includes its executable digest.
