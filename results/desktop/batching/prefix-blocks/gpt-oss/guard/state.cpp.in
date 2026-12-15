@@ -1,0 +1,260 @@
+// Generated on demand. Quiet single-sequence text fixtures with synthetic
+// token metadata, no model file and no tensor evaluation.
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+#ifdef NDEBUG
+#error "The metadata guard requires assertions"
+#endif
+#define CHECK(ok) do { if (!(ok)) throw std::runtime_error(std::string(#ok)+" line "+std::to_string(__LINE__)); } while(0)
+#define GGML_ASSERT(x) CHECK(x)
+#define GGML_UNUSED(x) ((void)(x))
+#define GGML_PAD(x,n) (((x)+(n)-1)&~((n)-1))
+#define LLAMA_LOG_DEBUG(...) ((void)0)
+#define LLAMA_LOG_ERROR(...) ((void)0)
+#define SRV_TRC(...) ((void)0)
+#define SLT_TRC(...) ((void)0)
+
+@@DEFINITIONS@@
+@@CELLS@@
+@@SWA@@
+struct llama_hparams {
+    uint32_t n_swa=128, ple_n_heads=0;
+    int n_embd=2880, n_expert=32, ple_embd_token=-1;
+    llama_swa_type swa_type=LLAMA_SWA_TYPE_STANDARD;
+    bool attn_soft_cap=false;
+    float f_max_alibi_bias=0;
+    int n_layer() const {return 24;}
+    int n_head(int) const {return 64;}
+    int n_head_kv(int) const {return 8;}
+    int n_embd_head_k(int) const {return 64;}
+    int n_embd_head_v(int) const {return 64;}
+    int n_rot(int) const {return 64;}
+    int n_ff_exp(int) const {return 2880;}
+    int n_expert_used(int) const {return 4;}
+    bool is_swa(int i) const {return i%2==0;}
+@@MASK@@
+};
+struct llama_ubatch {
+    uint32_t n_tokens, n_seqs_unq=1, n_seqs=1;
+    llama_seq_id seq_id_unq[1]={0};
+    std::vector<llama_pos> pos;
+    std::vector<llama_token> backing;
+    std::vector<int> n_seq_id;
+    std::vector<std::vector<llama_seq_id>> seq_id;
+    const int * type=nullptr;
+    const llama_token * token=nullptr;
+    bool equal_seqs() const {return true;}
+    bool is_mixed() const {return false;}
+    bool is_pos_2d() const {return false;}
+    llama_ubatch(const std::vector<int> & ids, int offset, int count) :
+        n_tokens(count), backing(ids.begin()+offset,ids.begin()+offset+count),
+        n_seq_id(count,1), seq_id(count,std::vector<llama_seq_id>{0}) {
+        for (int i=0;i<count;++i) pos.push_back(offset+i);
+    }
+    // Initialize token after vector growth, so pointers stay valid.
+    void finish() {token=backing.data();}
+};
+
+enum ggml_type {GGML_TYPE_Q8_0, GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_MXFP4};
+static void ggml_backend_buffer_clear(int *,int) {CHECK(false);}
+struct llama_kv_cache {
+@@SLOT@@
+    int debug=0;
+    uint32_t n_stream=1, n_swa;
+    llama_swa_type swa_type;
+    llama_hparams hparams;
+    std::vector<uint32_t> seq_to_stream{0}, v_heads{0};
+    llama_kv_cells_vec v_cells;
+    std::vector<std::pair<int,std::shared_ptr<int>>> ctxs_bufs;
+    llama_kv_cache * other=nullptr;
+    ggml_type k=GGML_TYPE_F16, v=GGML_TYPE_F16;
+    llama_kv_cache(int capacity, int window) :
+        n_swa(window), swa_type(window ? LLAMA_SWA_TYPE_STANDARD : LLAMA_SWA_TYPE_NONE),
+        v_cells(1) {v_cells[0].resize(capacity);}
+    void clear(bool);
+    bool seq_rm(llama_seq_id,llama_pos,llama_pos);
+    llama_pos seq_pos_min(llama_seq_id) const;
+    llama_pos seq_pos_max(llama_seq_id) const;
+    slot_info find_slot(const llama_ubatch &,bool) const;
+    slot_info_vec_t prepare(const std::vector<llama_ubatch> &);
+    void apply_ubatch(const slot_info &, const llama_ubatch &);
+    uint32_t get_n_kv(const slot_info &) const;
+    static uint32_t get_n_kv_slices(const llama_ubatch &);
+    uint32_t get_n_kv_rows(const llama_ubatch &) const;
+    uint32_t get_size() const {return v_cells[0].size();}
+    uint32_t get_n_stream() const {return n_stream;}
+    ggml_type type_k() const {return k;}
+    ggml_type type_v() const {return v;}
+    const llama_kv_cells & get_cells(int seq) const {CHECK(seq==0);return v_cells[0];}
+};
+@@CACHE@@
+
+struct llama_memory_i {virtual ~llama_memory_i()=default;};
+struct llama_kv_cache_iswa : llama_memory_i {
+    std::unique_ptr<llama_kv_cache> kv_base{new llama_kv_cache(2048,0)};
+    std::unique_ptr<llama_kv_cache> kv_swa{new llama_kv_cache(512,128)};
+    llama_kv_cache * get_base() const {return kv_base.get();}
+    llama_kv_cache * get_swa() const {return kv_swa.get();}
+    void clear(bool);
+    bool seq_rm(llama_seq_id,llama_pos,llama_pos);
+    llama_pos seq_pos_min(llama_seq_id) const;
+};
+@@ISWA@@
+
+// The geometry probe checks metadata only. Its address and extents are
+// synthetic and are never dereferenced.
+constexpr int LLM_ARCH_OPENAI_MOE=1, LLAMA_FTYPE_MOSTLY_MXFP4_MOE=2,
+              LLAMA_LOAD_MODE_MMAP=3, LLAMA_CONTEXT_TYPE_DEFAULT=4;
+static int mapped_anchor;
+struct ggml_tensor {
+    ggml_type type;
+    int64_t ne[4];
+    void *data=&mapped_anchor;
+    ggml_tensor *view_src=nullptr;
+    bool contiguous=true;
+};
+static bool ggml_is_contiguous(const ggml_tensor *t) {return t->contiguous;}
+static uint64_t ggml_nbytes(const ggml_tensor *t) {
+    const uint64_t n=uint64_t(t->ne[0])*t->ne[1]*t->ne[2]*t->ne[3];
+    return t->type==GGML_TYPE_MXFP4 ? n/32*17 : t->type==GGML_TYPE_Q8_0 ? n/32*34 : n*4;
+}
+static ggml_tensor output{GGML_TYPE_Q8_0,{2880,201088,1,1}};
+static ggml_tensor query{GGML_TYPE_Q8_0,{2880,4096,1,1}};
+static ggml_tensor key{GGML_TYPE_Q8_0,{2880,512,1,1}};
+static ggml_tensor proj{GGML_TYPE_Q8_0,{4096,2880,1,1}};
+static ggml_tensor router{GGML_TYPE_F32,{2880,32,1,1}};
+static ggml_tensor expert{GGML_TYPE_MXFP4,{2880,2880,32,1}};
+struct layer {
+    ggml_tensor *wq=&query,*wk=&key,*wv=&key,*wo=&proj,*wqkv=nullptr,*wqkv_b=nullptr;
+    ggml_tensor *ffn_gate_inp=&router,*ffn_gate_exps=&expert,*ffn_up_exps=&expert,*ffn_down_exps=&expert;
+};
+struct mapping {
+    void *addr=&mapped_anchor;
+    uint64_t size=12109566624ULL;
+    std::string path="models/gpt-oss-20b-MXFP4.gguf";
+};
+struct llama_model {
+    int arch=LLM_ARCH_OPENAI_MOE;
+    int ftype() const {return LLAMA_FTYPE_MOSTLY_MXFP4_MOE;}
+    int n_gpu_layers() const {return 0;}
+    int load_mode() const {return LLAMA_LOAD_MODE_MMAP;}
+    llama_hparams hparams;
+    std::vector<layer> layers=std::vector<layer>(24);
+    std::vector<mapping> files=std::vector<mapping>(1);
+    const auto &get_mappings() const {return files;}
+    struct {int n_tokens() const {return 201088;}} vocab;
+    ggml_tensor *output=&::output,*tok_embd=&::output,*output_b=nullptr;
+};
+struct llama_cparams {
+    int ctx_type=LLAMA_CONTEXT_TYPE_DEFAULT, n_seq_max=1, n_ctx_seq=2048, n_ubatch=256, n_batch=2048;
+    int n_outputs_max_per_seq=1, n_threads=3, n_threads_batch=3;
+    bool training=false, embeddings=false, embeddings_nextn=false;
+    bool flash_attn=true, causal_attn=true, kv_unified=false, kv_quantized=false, moe_random_routing=false;
+};
+struct llama_context {
+    llama_model m;
+    llama_cparams params;
+    llama_kv_cache_iswa memory;
+    llama_memory_i *active=&memory;
+    const auto &get_model() const {return m;}
+    const auto &get_cparams() const {return params;}
+    llama_memory_i *get_memory() const {return active;}
+};
+namespace llmcpu_slots {
+@@OPTIONS@@
+}
+@@CANDIDATE@@
+@@RULE@@
+
+struct server_tokens {
+    bool has_mtmd=false;
+    std::vector<int> ids;
+    int size() const {return int(ids.size());}
+    int pos_next(int n=-1) const {CHECK(!has_mtmd);return n<0 ? size() : n;}
+    size_t size_up_to_pos(int p) const {return std::min(ids.size(),size_t(p));}
+    int get_common_prefix(const server_tokens &b) const {
+        int n=0;
+        while(n<size() && n<b.size() && ids[n]==b.ids[n]) ++n;
+        return n;
+    }
+    void keep_first(int n) {CHECK(n>=0 && n<=size());ids.resize(n);}
+};
+struct checkpoint {
+    int pos_min=0,pos_max=0,n_tokens=0;
+};
+struct server_prompt_reuse {
+    int n_past=0, pos_next=0;
+    std::shared_ptr<checkpoint> ckpt;
+};
+struct server_prompt {
+    server_tokens tokens;
+    std::vector<std::shared_ptr<checkpoint>> checkpoints;
+    int n_tokens() const {return tokens.size();}
+    void clear() {tokens.ids.clear();checkpoints.clear();}
+    server_prompt_reuse get_reuse(int32_t,bool,int32_t,llama_pos) const;
+};
+@@REUSE@@
+
+constexpr int SERVER_TASK_TYPE_COMPLETION=1;
+struct Task {
+    int type=SERVER_TASK_TYPE_COMPLETION, size=0, n_tokens_shared=0;
+    bool parent=false,child=false;
+    int n_tokens() const {return size;}
+    bool is_parent() const {return parent;}
+    bool is_child() const {return child;}
+    struct {
+        int n_cache_reuse=0, n_cmpl=1;
+        struct {float temp=0;bool backend_sampling=false;} sampling;
+    } params;
+};
+struct Stats {uint64_t n_gen=0,n_prompt_processed=0,n_prompt_cached=0;};
+@@SLOT_HEADER@@
+    llama_kv_cache_iswa &mem;
+    Task request;
+    Task *task=&request;
+    int id=0, alora_invocation_start=-1;
+    bool truncated=false, audio_stream=false, rt=false;
+    std::vector<int> lora, inp_embd;
+    Stats stats;
+    server_prompt prompt;
+    explicit server_slot(llama_context &ctx):mem(ctx.memory) {llmcpu_blocks=llmcpu_oss=true;}
+    void callback_on_reset(server_slot &) {}
+    void release() {
+@@LIFECYCLE@@
+    }
+@@PROMPT_CLEAR@@
+};
+static int clears=0;
+static llama_kv_cache_iswa * llama_get_memory(llama_context *ctx) {return &ctx->memory;}
+static void llama_memory_clear(llama_kv_cache_iswa *mem,bool data) {
+    CHECK(!data); ++clears; mem->clear(data);
+}
+static int choose(server_slot &slot,llama_context *ctx_tgt,const server_tokens &input_tokens,int n_decision_first=-1) {
+    int n_past=0;
+@@CHOOSE@@
+    return n_past;
+}
+static void truncate_at(server_slot &slot,llama_context *ctx_tgt,int p0) {
+@@CLEANUP@@
+}
+static bool guard_retry(server_slot &slot) {
+    struct List {
+        server_slot &item;
+        int size() const {return 1;}
+        server_slot &front() {return item;}
+    } slots{slot};
+    std::string err;
+@@RETRY@@
+    return !err.empty();
+}
