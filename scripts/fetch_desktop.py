@@ -15,6 +15,8 @@ CUDA = {
     "cudart-llama-bin-win-cuda-13.5-x64.zip":
         "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
 }
+DANUBE3 = ("h2oai/h2o-danube3-500m-chat-GGUF", "73d306884d4f4ed09fa6d146fe3260e3b739dc74")
+QWEN25 = ("Qwen/Qwen2.5-1.5B-Instruct-GGUF", "91cad51170dc346986eccefdc2dd33a9da36ead9")
 QWEN = ("ggml-org/Qwen4-35B-A3B-GGUF", "3491e7cd686ae33d406931faf76db98fc6cb9c06")
 PACKAGES = {
     "smollm2-135m": ("bartowski/SmolLM2-135M-Instruct-GGUF",
@@ -22,10 +24,13 @@ PACKAGES = {
         "SmolLM2-135M-Instruct-Q4_K_M.gguf":
             "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
     }),
-    "danube3-0.5b": ("h2oai/h2o-danube3-500m-chat-GGUF",
-                     "73d306884d4f4ed09fa6d146fe3260e3b739dc74", {
+    "danube3-0.5b": (*DANUBE3, {
         "h2o-danube3-500m-chat-Q4_K_M.gguf":
             "021f78849c5670ecb2aa4cd7c5972eee0a3c9e41e33e5902c408a2ab989f0b43",
+    }),
+    "danube3-0.5b-q5": (*DANUBE3, {
+        "h2o-danube3-500m-chat-Q5_K_M.gguf":
+            "32645ff099bb40bf1f9d5035b5cda887ed54d3760e0ab1b5ac2dc8cdd2f7ab42",
     }),
     "qwen3-0.6b": ("Qwen/Qwen3-0.6B-GGUF",
                    "23749fefcc72300e3a2ad315e1317431b06b590a", {
@@ -37,10 +42,13 @@ PACKAGES = {
         "granite-3.0-1b-a400m-instruct-Q4_K_M.gguf":
             "074f09e13484e54e73c93830d34e9fa9917a6319fb8bae762a22594b9b4da0dc",
     }),
-    "qwen2.5-1.5b": ("Qwen/Qwen2.5-1.5B-Instruct-GGUF",
-                    "91cad51170dc346986eccefdc2dd33a9da36ead9", {
+    "qwen2.5-1.5b": (*QWEN25, {
         "qwen2.5-1.5b-instruct-q4_k_m.gguf":
             "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+    }),
+    "qwen2.5-1.5b-q5": (*QWEN25, {
+        "qwen2.5-1.5b-instruct-q5_k_m.gguf":
+            "b46661073c18e5b56a41fa320975f866a00def1ff08feef4718e013258896f8c",
     }),
     "qwen3-4b": ("unsloth/Qwen3-4B-Instruct-2507-GGUF",
                  "a06e946bb6b655725eafa393f4a9745d460374c9", {
@@ -93,9 +101,11 @@ PACKAGES = {
 SINGLE_FILE_BYTES = {
     "smollm2-135m": 105_454_432,
     "danube3-0.5b": 317_877_408,
+    "danube3-0.5b-q5": 368_454_816,
     "qwen3-0.6b": 639_446_688,
     "granite-moe": 821_845_024,
     "qwen2.5-1.5b": 1_117_320_736,
+    "qwen2.5-1.5b-q5": 1_285_494_304,
     "qwen3-4b": 2_497_281_120,
     "gpt-oss-20b": 12_109_566_624,
 }
