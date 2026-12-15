@@ -73,6 +73,8 @@ All four llmcpu configurations matched on the same 456 input IDs, top choices an
 
 Comparing the two upstream layouts on the same 456 input tokens, all 456 score rows differed and **61 top tokens changed**. At zero-based position 58, for example, the mapped layout selects token 558 and the packed layout selects token 11. Each step uses a fixed input token so later inputs are unaffected by earlier predictions. This measures a numerical difference between two upstream computation paths. It does not assess which output is better.
 
+A [synthetic expert graph study](mxfp4-experts/README.md) tested eight-row storage with the original mapped reduction. In a 24-round confirmation with rotating weights, the two-stream AVX-512 kernel ran 1.343× as fast with one shared input and 1.346× as fast with four distinct inputs as the mapped graph. Every output matched the mapped row reference. These graph measurements exclude weight packing and the rest of the model. The experiment leaves the runtime unchanged.
+
 ## How the kernels work
 
 The [row-major kernel](../../src/desktop/mxrows_512.inc) reads pairs of 17-byte blocks. It decodes E2M1 codes with a lookup table and applies E8M0 exponents. It shares the weight decode across as many as eight routed inputs and preserves the x86 accumulation order for each output. The panel uses the worker's existing 144 KiB scratch space. Odd block counts, short strips and exceptional signed inputs can fall back to ggml.
