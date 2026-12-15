@@ -35,4 +35,14 @@ The upper bound chooses permanent slots with advance knowledge of the entire tra
 
 ## GPT-OSS 20B checks
 
-This archive has no original GGUF results yet.
+Each of the independent b13171, accelerated mapped and cache-enabled arms matched on input IDs, winners, SHA-256 digests of every FP32 score row and the complete score stream. Each output position has 201,088 scores.
+
+| Workload | Scored positions | FP32 values per arm | Score SHA-256 prefix |
+| --- | ---: | ---: | --- |
+| [step](raw/mxhot53-step.json) | 16 | 3,217,408 | deaf7722ecb13fed |
+
+Counters cover only eligible singleton projections in the instrumented candidate. Forty-five 64-row strips make one matrix. The final two columns count subsequent reuses among all four selected matrix visits per observation. First conversions are excluded from the numerator.
+
+| Workload | Observations | Admitted | Built strips | Reused strips | Busy | Visits reused | Fraction |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [step](raw/mxhot53-step.json) | 1,155 | 132 | 5,940 | 11,880 | 0 | 264 / 4,620 | 5.71% |
