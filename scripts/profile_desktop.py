@@ -128,7 +128,9 @@ def matrix_summary(graphs):
             result[phase].update(adjacent_routed_bytes=comparable, repeated_adjacent_routed_bytes=repeated)
         if phase == "decode":
             result[phase]["verification_windows"] = verification_windows(steps)
-            blocks = verification_windows(steps, aligned=True)
+            # Aligned replay also measures the wide worker pool. Keep the
+            # more expensive sliding-window estimate at its original widths.
+            blocks = verification_windows(steps, (2, 4, 8, 16, 32, 64, 128, 256, 512), aligned=True)
             if blocks:
                 result[phase]["verification_blocks"] = blocks
     return result

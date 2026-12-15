@@ -188,9 +188,13 @@ int check(const char * path, int threads, int batch_threads, int verify, int pre
     if (prefix && !send(ids.data(), prefix*sizeof(llama_token))) return 7;
     const int32_t header[] = {0x4c435055, width, count-prefix};
     if (!calibrate && !send(header, sizeof header)) return 7;
-    int position = 0;
     const bool clock_groups = prefix && std::getenv("LLMCPU_CHECK_TIME");
-    for (int length : steps) {
+    const bool warm_replay = replay && std::getenv("LLMCPU_REPLAY_WARM");
+    // The checker normally launches once per width. With just one wide
+    // group, faulting in every newly selected expert can dominate the
+    // entire interval. Visit the same graph and weights, then discard the
+    // sequence, including the prompt. Never emit scores from the warm-up.
+    auto fill_batch = [&](int position, int length) {
         llama_batch_ext_clear(batch.get());
         for (int i=0; i<length; ++i) {
             const int index = llama_batch_ext_add_token(batch.get(), 0, ids[position+i]);
@@ -198,6 +202,22 @@ int check(const char * path, int threads, int batch_threads, int verify, int pre
             if (index != i || !llama_batch_ext_set_pos(batch.get(), index, &pos) ||
                 !llama_batch_ext_set_output_logits(batch.get(), index, position >= prefix || i == length-1)) return 8;
         }
+        return 0;
+    };
+    if (warm_replay) {
+        int pos = 0;
+        for (int length : steps) {
+            if (fill_batch(pos, length)) return 8;
+            if (llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get())) return 9;
+            pos += length;
+        }
+        llama_synchronize(ctx.get());
+        llama_memory_clear(llama_get_memory(ctx.get()), true);
+        std::fprintf(stderr, "llmcpu replay warm %d %d\n", prefix, continuation);
+    }
+    int position = 0;
+    for (int length : steps) {
+        if (fill_batch(position, length)) return 8;
         const auto begin = std::chrono::steady_clock::now();
         if (llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get())) return 9;
         if (calibrate) {

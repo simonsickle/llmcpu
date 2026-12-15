@@ -653,11 +653,16 @@ class Evidence(unittest.TestCase):
     def test_replay_group_cost_and_reference_checks(self):
         self.assertEqual(list(bench_replay.schedule([2,8],2)),
                          [(1,1),(1,2),(1,8),(2,8),(2,2),(2,1)])
-        for widths in ([],[1],[4,4],[5]):
+        self.assertEqual(list(bench_replay.schedule([64,128,256,512],1,512)),
+                         [(1,1),(1,64),(1,128),(1,256),(1,512)])
+        for widths in ([],[1],[4,4],[5],[1024]):
             with self.assertRaises(ValueError):
                 list(bench_replay.schedule(widths,1))
+        with self.assertRaises(ValueError):
+            list(bench_replay.schedule([128],1,64))
         self.assertEqual(bench_replay.pools("inkling2",248,64,8),("wide",True))
         self.assertEqual(bench_replay.pools("qwen4",248,64,8),("decode",False))
+        self.assertEqual(bench_replay.pools("qwen4",32,128,128),("wide",False))
         self.assertEqual(bench_replay.threshold(4,1.875),"50.0%")
         self.assertEqual(bench_replay.threshold(4,4.1),"no saving")
         with self.assertRaises(ValueError):
@@ -677,6 +682,16 @@ class Evidence(unittest.TestCase):
             trace += [f"llmcpu verification group {pos} {width} 123" for pos in range(128,192,width)]
             data["runs"].append(dict(record,group=width,evidence=trace))
         bench_replay.validate(data)
+        with patch.dict(data, warm=True):
+            with self.assertRaisesRegex(ValueError, "warm-up"):
+                bench_replay.validate(data)
+            for run in data["runs"]:
+                run["evidence"].append("llmcpu replay warm 128 64")
+            bench_replay.validate(data)
+        with self.assertRaisesRegex(ValueError, "warm-up"):
+            bench_replay.validate(data)
+        for run in data["runs"]:
+            run["evidence"].pop()
         for key, value in (("logits_sha256","0"*64), ("input_sha256","0"*64), ("strict",False),
                            ("positions",32), ("batch_mask","0xffff")):
             with patch.dict(data["runs"][-1], {key:value}), self.assertRaises(ValueError):

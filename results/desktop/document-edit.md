@@ -7,7 +7,7 @@ The [benchmark](../../scripts/bench_document_edit.py) puts the [survey](../../sc
 | Device and mode | First output s | Restore s | Decode tokens/s | Longest pause s | Complete s | Range s |
 |---|---:|---:|---:|---:|---:|---:|
 | CPU, fresh | 3.670 | — | 170.84 | 2.782 | 7.708 | 7.502–9.265 |
-| CPU, restored | 0.483 | 0.167 | 159.21 | 2.943 | 4.828 | 4.505–4.983 |
+| CPU, restored | 0.483 | 0.168 | 159.21 | 2.943 | 4.828 | 4.505–4.983 |
 | RTX 4090, fresh | 0.319 | — | 135.88 | 0.018 | 5.392 | 5.343–5.438 |
 | RTX 4090, restored | 0.212 | 0.119 | 134.66 | 0.032 | 5.323 | 5.199–5.458 |
 

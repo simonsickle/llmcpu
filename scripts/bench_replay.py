@@ -18,10 +18,10 @@ import profile_desktop
 from report_profile import acceptance_floor
 
 
-def schedule(widths, rounds):
+def schedule(widths, rounds, steps=512):
     if (not widths or rounds < 1 or len(set(widths)) != len(widths) or
-            any(width not in (2, 4, 8, 16, 32) for width in widths)):
-        raise ValueError("Use distinct powers of two from 2 to 32 and positive rounds")
+            any(width not in (2, 4, 8, 16, 32, 64, 128, 256, 512) or steps % width for width in widths)):
+        raise ValueError("Use distinct powers of two dividing the continuation and positive rounds")
     items = [1, *widths]
     for i in range(rounds):
         for width in (reversed(items) if i % 2 else items):
@@ -39,7 +39,10 @@ def pools(name, prefix, steps, width):
 def collect(name, args):
     model = local.resolve_model(name)
     threads, mask = local.cpu_options(model, None, None)
+    operators = local.operator_profile(model.name) if args.tuned_ops else {}
+    upper, palette, dense = local.exact_layout(model) if args.exact_pack else bench.ORIGINAL_LAYOUT
     with local.running(model, "cpu", threads, 4096, mask=mask, profile=True,
+                       tuned_ops=args.tuned_ops, lossless_floats=upper, palette_experts=palette, dense_layout=dense,
                        trace_matrices=True, bench=True) as client:
         prompt, ids = bench.workload(client, args.input)
         n = len(ids)
@@ -62,12 +65,23 @@ def collect(name, args):
                 output_sha256=bench.digest(measured["tokens"]), blocks={str(w): blocks[w] for w in args.widths},
                 runs=[])
     print(f"{name} traced {n} prompt and {args.steps} greedy positions", flush=True)
-    for number, width in schedule(args.widths, args.rounds):
+    if operators:
+        data["operators"] = operators
+    if args.exact_pack:
+        data["exact_pack"] = True
+    if args.warm:
+        data["warm"] = True
+    for number, width in schedule(args.widths, args.rounds, args.steps):
         pool, private = pools(name, n, args.steps, width)
-        with patch.dict(os.environ, LLMCPU_STABLE="15", LLMCPU_CHECK_TIME="1",
+        with patch.dict(os.environ, operators, LLMCPU_STABLE="15", LLMCPU_CHECK_TIME="1",
                         LLMCPU_VERIFY_BATCH="2" if pool == "wide" else "0",
                         LLMCPU_PRIVATE_KV="2" if private else "0"):
-            record, rows = check_desktop.compute(model, "tuned", width, n, steps=args.steps, replay=replay)
+            if args.warm:
+                os.environ["LLMCPU_REPLAY_WARM"] = "1"
+            else:
+                os.environ.pop("LLMCPU_REPLAY_WARM", None)
+            record, rows = check_desktop.compute(model, "tuned", width, n, steps=args.steps, replay=replay,
+                                                 upper=upper, palette=palette, dense=dense)
         record.update(group=width, round=number, pool=pool, private=private)
         if not data["runs"]:
             reference = rows
@@ -85,7 +99,7 @@ def collect(name, args):
 def validate(data):
     name, prefix, steps = data["name"], data["prefix"], data["steps"]
     runs = data["runs"]
-    trials = list(schedule(data["widths"], data["rounds"]))
+    trials = list(schedule(data["widths"], data["rounds"], steps))
     if (data["model"] != local.MODELS[name] or not 2 <= prefix <= 1024-steps or
             steps not in (64,128,256,512) or [(r["round"],r["group"]) for r in runs] != trials or
             set(data["blocks"]) != set(map(str,data["widths"])) or
@@ -106,6 +120,12 @@ def validate(data):
         raise ValueError("Unequal direct weight counts across widths")
     for r in runs:
         verification.timings(r)
+        bench.operator_evidence("cpu", data["model"], data.get("operators"), r["evidence"])
+        if data.get("exact_pack"):
+            bench.layout_evidence("cpu-exact", r["evidence"], data["model"])
+        warm = [line for line in r["evidence"] if line.startswith("llmcpu replay warm ")]
+        if warm != ([f"llmcpu replay warm {prefix} {steps}"] if data.get("warm") else []):
+            raise ValueError("Unexpected replay warm-up")
         if ((r["pool"], r["private"]) != pools(name, prefix, steps, r["group"]) or
                 r["prefix"] != prefix or r["positions"] != steps or r["width"] < 1 or
                 r["logits"] != steps*r["width"] or
@@ -150,9 +170,27 @@ def render(folder):
              "covers all trials after the first width-one reference.", "",
              "| Model | Input | Positions | Rounds | Width | Workers | Group ms | ms/position | Score checks | Bytes threshold | Time threshold |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    warm_note = False
     for path in sorted(folder.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         validate(data)
+        if data.get("warm") and not warm_note:
+            lines[-2:-2] = [
+                "For warm runs each checker process first evaluates the full sequence at its assigned width, "
+                "synchronizes, clears sequence memory and starts over from the prompt. This reduces first-touch "
+                "costs for infrequently used experts. Tuned and packed runs use the extra CPU operators and "
+                "reversible weight layouts respectively. All widths score the full vocabulary, including the "
+                "small groups where the low-latency preset can skip losing scores. "
+                "The measurements isolate verifier costs for known tokens. Live generation also needs "
+                "a predictor and a strategy for handling rejected guesses.", ""]
+            warm_note = True
+        label = data["name"]
+        if data.get("operators") or data.get("exact_pack") or data.get("warm"):
+            if not str(data["workload"]).isdecimal():
+                label += " " + str(data["workload"])
+            label += " tuned" if data.get("operators") else ""
+            label += " packed" if data.get("exact_pack") else ""
+            label += " warm" if data.get("warm") else ""
         for width in [1,*data["widths"]]:
             selected = [r for r in data["runs"] if r["group"] == width]
             n = selected[0]["batch_threads" if selected[0]["pool"]=="wide" else "threads"]
@@ -164,7 +202,7 @@ def render(folder):
                 block = data["blocks"][str(width)]
                 byte_pct = f"{acceptance_floor(width,block['direct'],block['grouped']):.1%}"
                 time_pct = threshold(width, ms/base)
-            lines.append(f"| {data['name']} | {data['prefix']} | {data['steps']} | {len(selected)} | "
+            lines.append(f"| {label} | {data['prefix']} | {data['steps']} | {len(selected)} | "
                          f"{width} | {n} | {ms:.2f} | {ms/width:.2f} | {count:,} | {byte_pct} | {time_pct} |")
     if not lines[-1].startswith("| ") or lines[-1].startswith("| Model"):
         raise ValueError("No replay data")
@@ -178,13 +216,16 @@ if __name__ == "__main__":
     p.add_argument("--steps", type=int, choices=[64,128,256,512], default=64)
     p.add_argument("--rounds", type=int, default=2)
     p.add_argument("--input", default="128", help="Prompt length, code or copy")
+    p.add_argument("--tuned-ops", action="store_true", help="Use tuned operators for the trace and every replay")
+    p.add_argument("--exact-pack", action="store_true", help="Use reversible layouts in both the trace and replay")
+    p.add_argument("--warm", action="store_true", help="Run each complete sequence once and clear its state before timing")
     p.add_argument("--out", type=Path, default=local.ROOT/"local-runs"/time.strftime("replay-%Y%m%d-%H%M%S"))
     p.add_argument("--report", type=Path)
     args = p.parse_args()
     if args.report:
         args.report.write_text(render(args.out), encoding="utf-8")
     else:
-        list(schedule(args.widths,args.rounds))
+        list(schedule(args.widths,args.rounds,args.steps))
         args.out.mkdir(parents=True, exist_ok=True)
         for name in args.models:
             path = args.out/(name+".json")
