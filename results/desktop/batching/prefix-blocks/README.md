@@ -8,6 +8,8 @@ The Qwen3 proof covers 64 output steps with 151,936 FP32 scores per step. Blocks
 
 The [partial-block controls](partial/README.md) ask whether the last 256-token chunk can be shortened. On Qwen3 0.6B, 26 carefully aligned cuts reproduced the full vocabulary at 78 output positions. On Granite, these cuts changed all 78 score rows and two text responses. This rules out using the same shortcut for both models.
 
+The [Qwen3-only server](partial/qwen/README.md) checks the model, input layout and execution path before taking a shorter cut. Ten runs matched all 86,299,648 checked scores per policy, including the AVX2 repetitions. On eight chat questions the server evaluated 1,424 prompt tokens compared with 2,352 under complete-block reuse. The [answer checks](partial/qwen/summary.md) also show why model quality matters. Only two answers matched the requested fields exactly, including in the fresh reference.
+
 The [long-context experiment](long/README.md) extends the mapped slot beyond 2,048 tokens. On Granite, three different questions about an expanded staff directory required 3,415 prompt evaluations instead of 9,559 in total. A separate control filled the context with 4,086 prompt tokens, eight generated IDs and two spare positions.
 
 The [three-document experiment](banks/README.md) tests alternating requests without reading ahead. It can keep three separate prefixes in memory. On four requests per model, it reused 256 tokens that a single slot missed. The second and third KV streams together cost 448 MiB on Qwen3 and 192 MiB on Granite.

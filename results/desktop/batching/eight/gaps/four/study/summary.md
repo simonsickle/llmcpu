@@ -8,8 +8,12 @@ The counts include isolated probes. EOS counts refer to the eight chats. Calls c
 
 | Model | Weights | ISA | Cells | Prompt IDs | Output IDs | EOS | FP32 values per arm | Solo calls | Default | Indexed | Masks |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| [granite-moe](raw/four64-granite-mapped-auto-scores.json.gz) | mapped | auto | 256 | 653 | 260 | 4 | 12,780,300 | 260 | 188 | 159 | 15/15 |
+| [granite-moe](raw/four64-granite-mapped-auto-scores.json.gz) | mapped | auto | 512 | 2,639 | 352 | 4 | 17,302,560 | 352 | 271 | 215 | 15/15 |
 | [granite-moe](raw/four64-granite-repack-auto-scores.json.gz) | repack | auto | 256 | 653 | 267 | 4 | 13,124,385 | 267 | 191 | 155 | 15/15 |
 | [granite-moe](raw/four64-granite-repack-auto-scores.json.gz) | repack | auto | 512 | 2,639 | 359 | 4 | 17,646,645 | 359 | 273 | 217 | 15/15 |
+| [qwen3-0.6b](raw/four64-q3-mapped-auto-scores.json.gz) | mapped | auto | 256 | 680 | 266 | 4 | 40,414,976 | 266 | 191 | 156 | 15/15 |
+| [qwen3-0.6b](raw/four64-q3-mapped-auto-scores.json.gz) | mapped | auto | 512 | 2,666 | 358 | 4 | 54,393,088 | 358 | 269 | 218 | 15/15 |
 | [qwen3-0.6b](raw/four64-q3-repack-auto-scores.json.gz) | repack | auto | 256 | 680 | 266 | 4 | 40,414,976 | 266 | 188 | 158 | 15/15 |
 | [qwen3-0.6b](raw/four64-q3-repack-auto-scores.json.gz) | repack | auto | 512 | 2,666 | 358 | 4 | 54,393,088 | 358 | 267 | 220 | 15/15 |
 
@@ -19,7 +23,9 @@ In the 512-cell runs all eight boundary requests progressed from position 255 to
 
 | Model | Weights | ISA | Requests indexed at 255 | Late singleton rows | Full 0/2/3 graphs |
 |---|---|---|---:|---:|---:|
+| granite-moe | mapped | auto | 4 | 22 | 5 |
 | granite-moe | repack | auto | 4 | 22 | 5 |
+| qwen3-0.6b | mapped | auto | 4 | 22 | 4 |
 | qwen3-0.6b | repack | auto | 4 | 22 | 4 |
 
 ### One-slot references
@@ -28,9 +34,9 @@ The 256-cell and 512-cell references match on every shared input. For each model
 
 | Model | Cells | Profiles | Distinct response streams | Distinct FP32 streams |
 |---|---:|---:|---:|---:|
-| granite-moe | 256 | 1 | 1 | 1 |
-| granite-moe | 512 | 1 | 1 | 1 |
-| qwen3-0.6b | 256 | 1 | 1 | 1 |
-| qwen3-0.6b | 512 | 1 | 1 | 1 |
+| granite-moe | 256 | 2 | 2 | 2 |
+| granite-moe | 512 | 2 | 2 | 2 |
+| qwen3-0.6b | 256 | 2 | 1 | 1 |
+| qwen3-0.6b | 512 | 2 | 1 | 1 |
 
 [Method and limitations](README.md) · [Capture index](captures.json)
