@@ -6,6 +6,22 @@ import audit
 
 
 class NegativeControls(unittest.TestCase):
+    def test_timing_controls(self):
+        changes={"granite-moe":["queries","edit"],"smollm2-135m":["queries"],"qwen3-0.6b":[]}
+        for model,changed in changes.items():
+            path=audit.ROOT/"records"/f"kvtiming47-{model}.json"
+            data=audit.read(path)
+            info=audit.timing(data,strict=True)
+            self.assertEqual(info["negative_changed"],changed)
+            self.assertEqual(info["wall"]["split_cost"] is None,bool(changed))
+            self.assertEqual(data["summary"]["split_vs_default"]["both"]["wall_s"]["wins"],0)
+            data["summary"]["split_vs_default"]["both"]["wall_s"]["wins"]=1
+            with self.assertRaises(ValueError):
+                audit.timing(data,strict=True)
+        paths=audit.manifest(audit.ROOT/"records")
+        with self.assertRaisesRegex(ValueError,"Missing timing control"):
+            audit.audit([f for f in paths if f!=path],strict=True,complete=True)
+
     def test_model(self):
         original=audit.read(audit.ROOT/"records"/"parts46-full_smollm2-135m.json")
         info=audit.trace(original,strict=True)

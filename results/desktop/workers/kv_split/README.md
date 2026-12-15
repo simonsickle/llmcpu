@@ -11,7 +11,7 @@ python3 -BS audit.py --complete
 python3 -BS test_audit.py -v
 ```
 
-The default run verifies the [record checksums](records/SHA256SUMS), pinned binary and model identities, guest settings, request coverage, full FP32 row hashes, original worker-search digests and the synthetic controls. Add `--json` for machine-readable results. Pass one or more JSON filenames for independent checks of new recordings. The latter mode accepts new executable hashes and incomplete sets of experiments. Use `--complete` to also require full SmolLM2, Granite and Qwen3 trials and the SmolLM2 boundary sweep from the recorded builds.
+The default run verifies the [record checksums](records/SHA256SUMS), pinned binary and model identities, guest settings, request coverage, full FP32 row hashes, original worker-search digests and the synthetic controls. Add `--json` for machine-readable results. Pass one or more JSON filenames for independent checks of new recordings. The latter mode accepts new executable hashes and incomplete sets of experiments. Use `--complete` to also require full SmolLM2, Granite and Qwen3 trials, their four-round timing controls and the SmolLM2 boundary sweep from the recorded builds.
 
 ## What changed
 
@@ -80,7 +80,15 @@ Run each test separately. The guest-specific scripts refuse other topologies or 
 
 ## Measure cost independently
 
-In [four paired rounds on Granite](records/kvtiming47-granite-moe.json), the regular four-worker pool finished first in every round against each fixed three-worker alternative. The two requests used 568 and 433 input IDs and 32 outputs each. Combining the requests, the paired speed ratio was **0.869×** with four prompt workers and **0.779×** with three. The unmodified split pool changed both answers, so these measurements cannot isolate the cost of fixing the partition count.
+**The regular four-worker pool won every round on all three models** against both fixed three-worker alternatives. The table compares elapsed time for the two requests together. Each used 32 output tokens. Both alternatives keep four attention partitions during generation. The first uses four workers for long prompts and three for generation. The second uses three for both.
+
+| Model | Log and code input lengths | Fixed split vs four workers | Fixed three vs four workers | Answers changed by the unmodified split |
+|---|---:|---:|---:|---|
+| [Granite 1B A400M](records/kvtiming47-granite-moe.json) | 568 and 433 | 0.869× | 0.779× | Both |
+| [Qwen3 0.6B](records/kvtiming47-qwen3-0.6b.json) | 543 and 380 | 0.858× | 0.748× | Neither |
+| [SmolLM2 135M](records/kvtiming47-smollm2-135m.json) | 568 and 435 | 0.805× | 0.736× | Log analysis |
+
+Only Qwen3 kept both answers under the unmodified split. Holding worker counts constant there, the fixed partition count gave a combined ratio of 0.921× and lost all four rounds. The faster prompt pool did help relative to using three fixed workers throughout, with combined ratios of 1.168×, 1.196× and 1.076× on Granite, Qwen3 and SmolLM2 respectively.
 
 The score audit adds substantial work. The separate timing runner rejects any score-hashing marker. It requires the same sampler and delivery checks, exact fixed-arm IDs and KV activation. Its two uncached workloads analyze a long slow-query log and rewrite a Python module. Both must reach 256 input IDs. The runner measures 32 or 64 generated IDs and uses 16 fresh server launches for four balanced rounds. Use an idle machine and keep each run's output path fresh.
 

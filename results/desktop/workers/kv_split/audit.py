@@ -419,6 +419,7 @@ def cross_check(traces,roots,graphs,strict,complete):
 
 def audit(paths,strict=False,complete=False):
     traces, roots, graphs, result = [],{},[],{}
+    measured = set()
     for path in paths:
         d=read(path)
         try:
@@ -427,6 +428,10 @@ def audit(paths,strict=False,complete=False):
                 traces.append(d)
             elif d.get("kind")=="fixed_kv_time":
                 summary=timing(d,strict)
+                if complete:
+                    require(summary["model"] not in measured and summary["rounds"]==4 and
+                            summary["steps"]==32,"Expected one four-round, 32-token timing per model")
+                    measured.add(summary["model"])
             elif "shapes" in d:
                 summary=graph(d,strict)
                 graphs.append(d)
@@ -441,6 +446,8 @@ def audit(paths,strict=False,complete=False):
         require(path.name not in result,"Duplicate file name")
         result[path.name]=summary
     cross_check(traces,roots,graphs,strict,complete)
+    if complete:
+        require(measured=={"granite-moe","qwen3-0.6b","smollm2-135m"},"Missing timing control")
     return result
 
 
@@ -458,7 +465,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("records",type=Path,nargs="*",help="Pass files for standalone structural and numerical checks")
     p.add_argument("--json",action="store_true",help="Machine-readable audit results")
-    p.add_argument("--complete",action="store_true",help="Require all three full replays and the boundary sweep")
+    p.add_argument("--complete",action="store_true",help="Require all three full replays, timings and the boundary sweep")
     a=p.parse_args()
     try:
         data=audit(a.records or manifest(ROOT/"records"),strict=not a.records or a.complete,complete=a.complete)
