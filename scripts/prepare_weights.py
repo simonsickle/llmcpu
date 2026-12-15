@@ -4,7 +4,7 @@ import time
 
 import prepare_dense
 import prepare_palette
-from local import exact_layout, resolve_model, running, runtime
+from local import cpu_options, exact_layout, resolve_model, running, runtime
 from weight_cache import check, prepare
 
 
@@ -40,7 +40,9 @@ def main():
         start = time.perf_counter()
 
         def load(folder):
-            with running(model, "cpu", 8, 4096, weights="packed", create=folder, one_shot=True) as client:
+            threads, mask = cpu_options(model, None, None)
+            with running(model, "cpu", threads, 4096, mask=mask, weights="packed",
+                         create=folder, one_shot=True) as client:
                 print(f"Packed and ready in {client.setup:.2f}s", flush=True)
             return client.evidence
 

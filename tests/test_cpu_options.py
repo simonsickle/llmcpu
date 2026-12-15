@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import cpu_cache
 import local
+import prepare_weights
 
 
 class LinuxCapacity(unittest.TestCase):
@@ -16,6 +17,7 @@ class LinuxCapacity(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
+        self.root = root
         self.membership = root / "proc" / "self" / "cgroup"
         self.membership.parent.mkdir(parents=True)
         self.cgroup = root / "sys" / "fs" / "cgroup"
@@ -26,6 +28,19 @@ class LinuxCapacity(unittest.TestCase):
         with patch.object(os, "sched_getaffinity", return_value=affinity, create=True):
             return cpu_cache.linux_worker_limit(limit, mask, cgroup=self.cgroup,
                                                membership=self.membership, cpus=self.cpus)
+
+    def test_weight_preparation_uses_launch_limits(self):
+        model = self.root / "model.gguf"
+        with patch.object(sys, "argv", ["prepare_weights.py", "model"]), \
+                patch.object(prepare_weights, "resolve_model", return_value=model), \
+                patch.object(prepare_weights, "cpu_options", return_value=(1, "0x8")) as choose, \
+                patch.object(prepare_weights, "prepare", side_effect=lambda _, load: load(self.root)), \
+                patch.object(prepare_weights, "running") as launch, patch("builtins.print"):
+            launch.return_value.__enter__.return_value.setup = 0.1
+            prepare_weights.main()
+        choose.assert_called_once_with(model, None, None)
+        launch.assert_called_once_with(model, "cpu", 1, 4096, mask="0x8", weights="packed",
+                                       create=self.root, one_shot=True)
 
     def test_quota_and_affinity_apply_independently(self):
         for raw, expected in (("max 100000", 8), ("400000 100000", 4), ("150000 100000", 2),
