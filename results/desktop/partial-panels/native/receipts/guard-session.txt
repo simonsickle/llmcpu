@@ -1,0 +1,39 @@
+build/paired59/check-desktop-logits: OK
+build/paired59/check-kquants: OK
+build/paired59/llama-server: OK
+22:02:32 start kq4-0
+Q4_0 large prompts match the linked matrix at all four rounding modes.
+Q4_0 padded prompt disabled.
+22:02:32 start kq4-1
+llmcpu Q4_0 raw prompt AVX-512 VNNI
+Q4_0 padded mode 1 matched 232920 direct scores plus padded SGEMM controls.
+22:02:32 start kq4-2
+llmcpu Q4_0 padded x2 AVX-512 VNNI
+Q4_0 padded mode 2 matched 84248 direct scores plus padded SGEMM controls.
+22:02:33 start kq4-3
+llmcpu Q4_0 raw prompt AVX-512 VNNI
+Q4_0 padded mode 3 matched 317168 direct scores plus padded SGEMM controls.
+22:02:34 start kq8
+llmcpu Q4_K routed AVX-512 VNNI
+Q4_K, Q5_K, Q6_K, Q5_0 and Q8_0 match upstream bit for bit, including signed extremes and output guards.
+22:02:44 start legacy
+F32 and BF16 assembly matches the upstream vector and matrix kernels bit for bit.
+Skipped VNNI kernels. AVX2 dispatch checks passed.
+22:02:50 start q4-guard
+PASS protected Q4_0 mode=1 scores=267144 accepted=192 declines=333
+PASS protected Q4_0 mode=0 scores=0 accepted=0 declines=2
+22:02:52 start q8-build
+8ca67d2eeb252976d595085c0ce408a9d891a6f368bf8de1cc7d7994b7e282fe  build/paired59-guard/q8/guard
+de34e76fea8848a2ddf99802ed2ce72c5a6076e77c44c30d99657d180f88a30c  build/paired59-guard/q8/model
+22:02:56 start q8-guard
+PASS q8_tail=1 matrix=36 attempts=1128 accepted=258 exact=353932 declines=519
+build/paired59-guard/q8/guard: OK
+22:02:57 start q4-build
+Verified Q4_0 candidate postimages, link wrappers and static archives
+build/paired59/check-desktop-logits: OK
+build/paired59/check-kquants: OK
+build/paired59/llama-server: OK
+build/paired59-guard/q4-guard: OK
+build/paired59-guard/q8/guard: OK
+build/paired59-guard/q8/model: OK
+build/paired59-guard/q4/profile: OK

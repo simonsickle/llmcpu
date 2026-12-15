@@ -8,6 +8,8 @@ An [experimental partial-panel kernel](q8-tails/README.md) reuses the 16-token p
 
 The [96 paired short-prompt trials](q8-tails/summary.md) showed why prompt length matters. Padding the only group ran at 0.745× the original speed on 12–15 tokens, winning 7 of 32 pairs. Padding the second group ran at 1.100× on 28–31 tokens, winning 24 of 32. At 30 tokens it won all eight pairs. At 31 it won four. Unchanged control lengths gave 1.017×. These are warm prompt times on one VM, with no cache reuse or server startup in the timing. The production remainder path is unchanged.
 
+On the [mapped CPU server](partial-panels/requests/summary.md), restricting padding to 28–31 tokens gave a 1.069× first-token ratio and a 1.032× whole-request ratio across the four lengths. The unchanged 15- and 32-token controls gave 1.125× and 1.038× respectively. The twelve paired launches were too variable to establish a request-level benefit. The [expanded score checks](partial-panels/scores/summary.md) matched upstream at every tested position.
+
 ## Throughput
 
 The new kernel achieved **1.28× the prompt throughput of the prior AVX-512 build** in the median of 15 round pairs. It won 13 of those pairs. Against native llama.cpp it won 15 of 15, with a paired median of **1.42×**. The three prompt lengths received equal weight. The 16-token tile never runs on single-token generation. The paired generation ratio against the previous version ranged from 0.82× to 1.62× with a median of 1.10×. We see no consistent improvement in generation.

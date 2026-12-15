@@ -1,0 +1,257 @@
+{
+  "version": 1,
+  "driver_sha256": "fb19f0281a779e39dbee106ee0a9624389d80e5c34c43554944136199a7c43b8",
+  "source": {
+    "base": "16acdd0e92cbfbad84db082af128b3660edfa7e621400ada35d5638a1afe9517",
+    "tree": "8dc3c2c0694f3b1153e13cfaf9aafc981748e9a6db19be63e45b2e0081c8994c",
+    "patch_sha256": "5ed52abc5173e2c8df6bcfb4a860d5d740a9fcdb5d13ae0f1c2881d00dc43664",
+    "prior": "522acd69fb19095d27988436a9ba377ac66cd4097f841fdd26bf48eebe56a384",
+    "upstream": "88405c1afe4557e6e90e078650d94d61a3a568aa",
+    "files": {
+      "src/desktop/CMakeLists.txt": "1ad4363e634258774d6735380e9116a8a40a66987a0a412b4eea4d26e5b9732f",
+      "src/desktop/cpu.hpp": "840451227fec438ff08632b46d42b70ef449ac3eef2b1ca29e60422e166b6b20",
+      "src/desktop/dispatch.cpp": "3313023a85644cc0df91eb89dd06847c1a815bbdf5932d30a831cec399ef0b66",
+      "src/desktop/matrix.cpp": "ec9fe096463848b5c5ac361a6e283d52c9fecafb55dbf213b1ab23ea5049edb9",
+      "src/desktop/matrix.inc": "a3c696c4c856149af9ad5d6485dd9edba34622bb093b319ca71784eafb97c97c",
+      "src/desktop/q40raw.inc": "59e924ac0378096a5cb4a4f6d9115f3a6c26363fda48c1e3c3f6377f8369828c",
+      "src/desktop/q8tile_512.hpp": "fc683fb6c9c932e6f0a6444a2deb8dbab0bf3e38d3738886247db4f2c3dbaf66",
+      "src/desktop/rows.h": "55951e9fd47bcd6e6611d103253fc0775bf7f48bd525f1e275d016c9217e795b",
+      "src/desktop/rows_512.hpp": "8697fdca99c0953805faed4a728458951a65dbdc960e357e82323d4aefa74a75",
+      "tests/desktop_logits.cpp": "984dd7a9c6d24a654925cbc5788c2ee58e712fe6777448bbe2b35a05bfd7735e",
+      "tests/kquants.cpp": "3cff158cfeea7084937c1d17cb5c46aae82622ebe0b04c76b100573dbc5ea29b",
+      "tests/q40raw.inc": "716568c7ad20ccd276eb5aa26fd7eddea64cd761eb39150c4c307e2729d2888a",
+      "tests/rows_512.inc": "9f538ef3aa3ef7a5057d2d55d197b30926af01691c6d896262531555a017770b"
+    }
+  },
+  "model": "qwen3-0.6b",
+  "mode": 1,
+  "suite": "pilot",
+  "model_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "checker_sha256": {
+    "reference": "c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5",
+    "prior": "1126cb2ed0d3ed72443207d9b6865b94b953e48921d2ef81f3f724cf9655e653",
+    "candidate": "e354bffde26d3f5d362cdd67665ebb8920e9d92db795c34ba8fd5fa55ffcbb69"
+  },
+  "settings": {
+    "threads": 3,
+    "batch_threads": 3,
+    "cpus": [
+      0,
+      2,
+      4
+    ],
+    "gpu_layers": 0,
+    "repack": false,
+    "common": {
+      "LLMCPU_CHECK_ROW_MAJOR": "1",
+      "LLMCPU_TRACE": "1",
+      "LLMCPU_STOCK": "0",
+      "LLMCPU_AVX512": "512",
+      "LLMCPU_REPLAY_MASK": "0x15",
+      "LLMCPU_REPLAY_BATCH_MASK": "0x15",
+      "LLMCPU_REPLAY_STRICT": "1"
+    },
+    "overrides": {
+      "reference": {},
+      "prior": {},
+      "off": {
+        "LLMCPU_Q8_TAIL": "0"
+      },
+      "on": {
+        "LLMCPU_Q8_TAIL": "1"
+      }
+    }
+  },
+  "results": [
+    {
+      "kind": "all",
+      "n": 28,
+      "verify": 28,
+      "prefix": 1,
+      "positions": 28,
+      "width": 151936,
+      "logits": 4254208,
+      "prefix_sha256": "c9ef9bd66be720a334bfda5cb425f28b35f20c5c82cf95c86a41995bdaab34c9",
+      "input_sha256": "efd1897f1503832d2a37a7f03f7a935ffefd3fc3d515e25a0f10fab38af1cd7c",
+      "top": [
+        15,
+        13,
+        198,
+        12,
+        264,
+        729,
+        3110,
+        369,
+        1492,
+        323,
+        476,
+        1495,
+        304,
+        264,
+        4625,
+        624,
+        1096,
+        1246,
+        3019,
+        304,
+        3410,
+        264,
+        10295,
+        624,
+        334,
+        14976,
+        8474,
+        311
+      ],
+      "top_sha256": "03df32ae0b5179011e207c970014cbcf5f660016b8c4ba9f3e1bb7b66637a1b6",
+      "logits_sha256": "8f643e6a6c07c9a83fce0e2cc8853bed2f6a9fcb1326b178072ff31c33dd4253",
+      "stream_sha256": "74a6c641cc40dc1c1552485d8115a89bc3beb2487cabd144f059fb687c08e16d",
+      "evidence": {
+        "reference": [
+          "llmcpu checker repack disabled",
+          "llmcpu checker upstream b13171",
+          "llmcpu replay 1 28"
+        ],
+        "prior": [
+          "llmcpu 32_value_groups AVX-VNNI",
+          "llmcpu 32_value_rows AVX-VNNI",
+          "llmcpu Q8_0 16-token prompt AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV queue grain 128",
+          "llmcpu Q8_0 rows AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL",
+          "llmcpu activation_offsets AVX-VNNI",
+          "llmcpu checker repack disabled",
+          "llmcpu parallel BPE vocabulary",
+          "llmcpu replay 1 28",
+          "llmcpu thread sync bound 3 workers 3 CPUs"
+        ],
+        "off": [
+          "llmcpu 32_value_groups AVX-VNNI",
+          "llmcpu 32_value_rows AVX-VNNI",
+          "llmcpu Q8_0 16-token prompt AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV queue grain 128",
+          "llmcpu Q8_0 rows AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL",
+          "llmcpu activation_offsets AVX-VNNI",
+          "llmcpu checker repack disabled",
+          "llmcpu parallel BPE vocabulary",
+          "llmcpu replay 1 28",
+          "llmcpu thread sync bound 3 workers 3 CPUs"
+        ],
+        "on": [
+          "llmcpu 32_value_groups AVX-VNNI",
+          "llmcpu 32_value_rows AVX-VNNI",
+          "llmcpu Q8_0 GEMV AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV queue grain 128",
+          "llmcpu Q8_0 partial prompt AVX-512 VNNI",
+          "llmcpu Q8_0 rows AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL",
+          "llmcpu activation_offsets AVX-VNNI",
+          "llmcpu checker repack disabled",
+          "llmcpu parallel BPE vocabulary",
+          "llmcpu replay 1 28",
+          "llmcpu thread sync bound 3 workers 3 CPUs"
+        ]
+      }
+    },
+    {
+      "kind": "all",
+      "n": 31,
+      "verify": 31,
+      "prefix": 1,
+      "positions": 31,
+      "width": 151936,
+      "logits": 4710016,
+      "prefix_sha256": "c9ef9bd66be720a334bfda5cb425f28b35f20c5c82cf95c86a41995bdaab34c9",
+      "input_sha256": "438c8a391ea9b5661b435cf9e182da9401c5c828af8dfb5316644c4b8febd83b",
+      "top": [
+        13,
+        279,
+        16,
+        15,
+        13,
+        11,
+        12,
+        264,
+        2025,
+        3110,
+        369,
+        1492,
+        279,
+        6084,
+        88254,
+        304,
+        264,
+        4625,
+        1849,
+        1096,
+        279,
+        3019,
+        304,
+        3410,
+        264,
+        10295,
+        624,
+        334,
+        14976,
+        8474,
+        311
+      ],
+      "top_sha256": "9d5a9601db3a94e62a9cf4c94d2785ee57f167771ba08b5ca7af5e4b06af0822",
+      "logits_sha256": "3e87c8036ecdb96889f2d0a08cf10f2626c70c9a8e9b3d85ade741a5815fec8e",
+      "stream_sha256": "8675b2a42a91f42502fe22f31621ab51b4fe30e8453a256837ffafe6148a597d",
+      "evidence": {
+        "reference": [
+          "llmcpu checker repack disabled",
+          "llmcpu checker upstream b13171",
+          "llmcpu replay 1 31"
+        ],
+        "prior": [
+          "llmcpu 32_value_groups AVX-VNNI",
+          "llmcpu 32_value_rows AVX-VNNI",
+          "llmcpu Q8_0 16-token prompt AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV queue grain 128",
+          "llmcpu Q8_0 rows AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL",
+          "llmcpu activation_offsets AVX-VNNI",
+          "llmcpu checker repack disabled",
+          "llmcpu parallel BPE vocabulary",
+          "llmcpu replay 1 31",
+          "llmcpu thread sync bound 3 workers 3 CPUs"
+        ],
+        "off": [
+          "llmcpu 32_value_groups AVX-VNNI",
+          "llmcpu 32_value_rows AVX-VNNI",
+          "llmcpu Q8_0 16-token prompt AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV queue grain 128",
+          "llmcpu Q8_0 rows AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL",
+          "llmcpu activation_offsets AVX-VNNI",
+          "llmcpu checker repack disabled",
+          "llmcpu parallel BPE vocabulary",
+          "llmcpu replay 1 31",
+          "llmcpu thread sync bound 3 workers 3 CPUs"
+        ],
+        "on": [
+          "llmcpu 32_value_groups AVX-VNNI",
+          "llmcpu 32_value_rows AVX-VNNI",
+          "llmcpu Q8_0 GEMV AVX-512 VNNI",
+          "llmcpu Q8_0 GEMV queue grain 128",
+          "llmcpu Q8_0 partial prompt AVX-512 VNNI",
+          "llmcpu Q8_0 rows AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL",
+          "llmcpu activation_offsets AVX-VNNI",
+          "llmcpu checker repack disabled",
+          "llmcpu parallel BPE vocabulary",
+          "llmcpu replay 1 31",
+          "llmcpu thread sync bound 3 workers 3 CPUs"
+        ]
+      }
+    }
+  ],
+  "payload_sha256": "f729e877367e24a0811d37d34caecd9c0535df916f194bb0588cca7a723b4d17"
+}

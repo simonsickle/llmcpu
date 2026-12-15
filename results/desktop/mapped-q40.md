@@ -15,6 +15,8 @@ A [follow-up on the Q4_0 prompt kernels](q40-prompts/README.md) added AVX2 and 2
 
 A separate [experiment on the 8,960-input projection](q40-split/README.md) kept partial sums in the existing worker buffer across slices. It improved warm Qwen prompt evaluation by about 11% at 128 and 256 tokens on the same AVX-512 CPU. The fresh-process comparison gave 0.975× at 128 tokens. The report includes the candidate patch, both sets of results and a profiler for replay.
 
+For shorter prompts, a [partial-panel experiment](partial-panels/README.md) filled spare AVX-512 lanes on the ordinary and 8,960-input projections. On Qwen2.5 1.5B, the [four lengths from 28 to 31 tokens](partial-panels/requests/summary.md) together ran 1.097× as fast in twelve paired server trials. The English question at 28 tokens gave 0.983×. The large launch-order effect and variation across inputs make this an experimental result.
+
 ## Throughput on the release build
 
 Rates are medians in tokens per second. **Gain** compares each ISA with the same binary at that width with only the relevant new products disabled. **Wide off** gives the rate for that AVX-512 control. **Native** is an independently optimized llama.cpp b13171 build. The ratios are medians of within-round ratios, so dividing the displayed rates can give a different number. Parentheses count strict wins.
