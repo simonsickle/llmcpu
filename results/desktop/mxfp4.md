@@ -91,6 +91,8 @@ The [SmolLM2 drafting experiment](oss-assistant/README.md) translates suggestion
 
 **Keep direct generation for this workload.** Complete replies took 37.68 and 37.41 seconds directly, compared with 38.92 and 37.10 seconds with drafting. Each pass avoided 3.71–3.87 seconds of work, but wider target calls cost an extra 2.85–3.08 seconds and drafting added 1.67–1.76 seconds. Variation in the remaining single-token calls was large enough to change the winner. These two passes reversed the order for each prompt and kept both models warm in one process. The 1.59 seconds of setup and HTTP delivery are outside the comparison.
 
+[Per-step accounting](oss-assistant/costs/README.md) found that the assistant spent 2.571 of its 3.425 seconds on calls that offered no token. Most of that time went to predictions whose top two scores were less than three points apart. The assistant only knows this margin after it runs.
+
 A [follow-up UTF-8 screen](oss-assistant/utf8/README.md) recovered 98 positions where the assistant had stopped early and matched 54 of 73 offers on the same examples. Only the ASCII policy above has live timing and grouped score checks.
 
 ## How the kernels work
