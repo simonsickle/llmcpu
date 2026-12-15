@@ -81,9 +81,9 @@ kernel llmcpu_q4k_avx2,1
     jne .Lavx2_q4_tile
 end_kernel llmcpu_q4k_avx2
 
-// Dense Q8_Kx4 input. All four tokens share each decoded weight stripe.
+// Shared dense and routed stripes. The latter use separate Q8_K vectors.
 // Low sums use ymm0..3 after merging, leaving ymm4..11 free for high.
-.macro avx2_q4_part i,high,a,b,c,d,e,f,g,h
+.macro avx2_q4_part i,high,step,p0,p1,p2,p3,a,b,c,d,e,f,g,h,count
     .if !\high
         vmovdqa ymm11,[rip+.Lnibbles]
     .endif
@@ -99,15 +99,23 @@ end_kernel llmcpu_q4k_avx2
             vpand ymm12,ymm11,[r8+128+256*\i+64*\j]
             vpand ymm13,ymm11,[r8+160+256*\i+64*\j]
         .endif
-        avx2_q4_dot \a,\b,12,13,r9+16+256*\i+128*\high+32*\j,\j
-        avx2_q4_dot \c,\d,12,13,r9+24+256*\i+128*\high+32*\j,\j
-        avx2_q4_dot \e,\f,12,13,r9+32+256*\i+128*\high+32*\j,\j
-        avx2_q4_dot \g,\h,12,13,r9+40+256*\i+128*\high+32*\j,\j
+        avx2_q4_dot \a,\b,12,13,\p0+\step*(8*\i+4*\high+\j),\j
+        avx2_q4_dot \c,\d,12,13,\p1+\step*(8*\i+4*\high+\j),\j
+        .if \count >= 3
+            avx2_q4_dot \e,\f,12,13,\p2+\step*(8*\i+4*\high+\j),\j
+        .endif
+        .if \count >= 4
+            avx2_q4_dot \g,\h,12,13,\p3+\step*(8*\i+4*\high+\j),\j
+        .endif
     .endr
     vphaddw ymm\a,ymm\a,ymm\b
     vphaddw ymm\b,ymm\c,ymm\d
-    vphaddw ymm\c,ymm\e,ymm\f
-    vphaddw ymm\d,ymm\g,ymm\h
+    .if \count >= 3
+        vphaddw ymm\c,ymm\e,ymm\f
+    .endif
+    .if \count >= 4
+        vphaddw ymm\d,ymm\g,ymm\h
+    .endif
 .endm
 
 .macro avx2_q4_pair lo,hi
@@ -140,15 +148,7 @@ kernel \name,2
         vmovaps [r11+416+32*\t],ymm12
     .endr
     .irp i,0,1,2,3
-        avx2_q4_part \i,0,0,1,2,3,4,5,6,7
-        avx2_q4_part \i,1,4,5,6,7,8,9,10,11
-        .if \prepared
-            vmovdqa ymm8,[rax+64+96*\i]
-            vmovdqa ymm9,[rax+96+96*\i]
-            vmovdqa ymm10,[rax+128+96*\i]
-        .else
-            scales 24*\i
-        .endif
+        quad_block \i,32,r9+16,r9+24,r9+32,r9+40,\prepared,4,0,avx2_q4_part
         vmovdqu xmm11,[r9+1040+32*\i]
         vphaddw xmm11,xmm11,[r9+1056+32*\i]
         vinserti128 ymm11,ymm11,xmm11,1
@@ -190,5 +190,3 @@ avx2_q4_quad llmcpu_q4k_quad_avx2_prepared,1
 
 .purgem avx2_q4_quad
 .purgem avx2_q4_pair
-.purgem avx2_q4_part
-.purgem avx2_q4_dot

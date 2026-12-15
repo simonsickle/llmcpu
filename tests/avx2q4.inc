@@ -2,6 +2,8 @@
 // can omit the assembly and retain just the stock dispatch comparisons.
 #ifndef LLMCPU_TEST_AVX2_ONLY
 extern "C" {
+llmcpu_route_fn llmcpu_q4k_route2_avx2, llmcpu_q4k_route3_avx2;
+llmcpu_route_fn llmcpu_q4k_route4_avx2, llmcpu_q4k_route4_avx2_prepared;
 void llmcpu_q4k_avx2(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad_avx2(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_quad_avx2_prepared(int, float *, const void *, const void *, int, void *);
@@ -14,7 +16,7 @@ static void check_avx2_q4() {
     for (int pattern : {0, -128, 127}) {
         const int width = blocks*256, rows = tiles*8, pitch = rows+13;
         std::vector<block_q4_Kx8> w(tiles*blocks);
-        std::vector<block_q8_K> v(blocks);
+        std::vector<block_q8_K> v(4*blocks);
         std::vector<block_q8_Kx4> x(5*blocks);
         for (auto & b : w) {
             for (int j=0; j<8; ++j) {
@@ -51,6 +53,34 @@ static void check_avx2_q4() {
         llmcpu_q4k_avx2(blocks,out.data()+3,w.data(),v.data(),tiles);
         compare("Q4_K AVX2",blocks,ref,out);
         std::vector<llmcpu_header> headers(blocks);
+        // Routed products keep GEMV rounding. Scatter the outputs and
+        // leave unused pointer slots null to catch accidental tail reads.
+        for (int count : {2, 3, 4}) {
+            const int order[] = {2, 0, 3, 1};
+            ref.assign(4*pitch+6,-197.f);
+            for (int j=0; j<count; ++j)
+                stock_q4k(width,ref.data()+3+order[j]*pitch,pitch,w.data(),v.data()+blocks*j,1,rows);
+            for (bool prepared : {false,true}) {
+                if (prepared && count != 4) continue;
+                const auto dot = count == 2 ? llmcpu_q4k_route2_avx2 :
+                                 count == 3 ? llmcpu_q4k_route3_avx2 :
+                                 prepared ? llmcpu_q4k_route4_avx2_prepared : llmcpu_q4k_route4_avx2;
+                out.assign(ref.size(),-197.f);
+                llmcpu_four group{};
+                for (int j=0; j<count; ++j) group.input[j] = v.data()+blocks*j;
+                for (int i=0; i<tiles; ++i) {
+                    for (int j=0; j<count; ++j) group.out[j] = out.data()+3+i*8+order[j]*pitch;
+                    const auto * weights = w.data()+i*blocks;
+                    if (prepared) {
+                        llmcpu_q4k_headers(blocks,headers.data(),weights);
+                        group.first = headers.data();
+                        group.end = group.first+blocks;
+                    }
+                    dot(blocks,&group,weights);
+                }
+                compare("Q4_K AVX2 routed",blocks,ref,out);
+            }
+        }
         struct alignas(32) Scratch {
             float partial[64];
             const llmcpu_header * header;

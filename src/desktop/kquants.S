@@ -1023,9 +1023,9 @@ q4_gemv llmcpu_q4k_split,1,1
     .endif
 .endm
 
-.macro quad_block idx,step,p0,p1,p2,p3,prepared,count=4,fold=0
-    quad_part \idx,0,\step,\p0,\p1,\p2,\p3,0,1,2,3,4,5,6,7,\count
-    quad_part \idx,1,\step,\p0,\p1,\p2,\p3,4,5,6,7,8,9,10,11,\count
+.macro quad_block idx,step,p0,p1,p2,p3,prepared,count=4,fold=0,part=quad_part
+    \part \idx,0,\step,\p0,\p1,\p2,\p3,0,1,2,3,4,5,6,7,\count
+    \part \idx,1,\step,\p0,\p1,\p2,\p3,4,5,6,7,8,9,10,11,\count
     .if \prepared
         vmovdqa ymm8,[rax+64+96*\idx]
         vmovdqa ymm9,[rax+96+96*\idx]
@@ -1174,9 +1174,14 @@ dense_quad llmcpu_q4k_quad_prepared,1
 // In the routed kernel each token has its own input and output pointer.
 // Unlike dense GEMM, the expert path scales only after all 256 terms.
 // Accumulate in integers in the worker's private scratch until then.
-.macro quad_routed_product idx,lo,hi,input,fold
+.macro quad_routed_product idx,lo,hi,input,fold,avx2
     vpmaddwd ymm\lo,ymm\lo,ymm8
-    {vex} vpdpwssd ymm\lo,ymm\hi,ymm9
+    .if \avx2
+        vpmaddwd ymm\hi,ymm\hi,ymm9
+        vpaddd ymm\lo,ymm\lo,ymm\hi
+    .else
+        {vex} vpdpwssd ymm\lo,ymm\hi,ymm9
+    .endif
     .if !\fold
         vmovq xmm12,[\input+260+8*\idx]
         vphaddw xmm12,xmm12,xmm12
@@ -1215,9 +1220,13 @@ dense_quad llmcpu_q4k_quad_prepared,1
     {vex} vpdpwssd ymm\reg,ymm13,ymm11
 .endm
 
-// (blocks per row, llmcpu_four scratch, weights) -> 3 or 4 independent groups of 8 values
-.macro routed_quad name,prepared,count=4,fold=0
+// (blocks per row, llmcpu_four scratch, weights) -> 2, 3 or 4 independent groups of 8 values
+.macro routed_quad name,prepared,count=4,fold=0,avx2=0
+.if \avx2
+kernel \name,0
+.else
 vnni_entry \name,0
+.endif
     .if \prepared
         mov rax,[rdx+576]
     .else
@@ -1225,7 +1234,9 @@ vnni_entry \name,0
     .endif
     mov r9,[rdx]
     mov rcx,[rdx+8]
-    mov r10,[rdx+16]
+    .if \count >= 3
+        mov r10,[rdx+16]
+    .endif
     .if \count == 4
         mov r11,[rdx+24]
     .endif
@@ -1233,19 +1244,27 @@ vnni_entry \name,0
     .irp j,0,1,2,3,4,5,6,7
         vmovups [rdx+320+32*\j],ymm0
     .endr
-    vmovdqa ymm14,[rip+.Lnibbles]
+    .if !\avx2
+        vmovdqa ymm14,[rip+.Lnibbles]
+    .endif
 .p2align 5
 .Lroute4_block\@:
     .irp i,0,1,2,3
-        quad_block \i,8,r9+4,rcx+4,r10+4,r11+4,\prepared,\count,\fold
+        .if \avx2
+            quad_block \i,8,r9+4,rcx+4,r10+4,r11+4,\prepared,\count,0,avx2_q4_part
+        .else
+            quad_block \i,8,r9+4,rcx+4,r10+4,r11+4,\prepared,\count,\fold
+        .endif
         .if \fold && !\prepared
             vmovdqa [rdx+192+32*\i],ymm10
         .endif
-        quad_routed_product \i,0,4,r9,\fold
-        quad_routed_product \i,1,5,rcx,\fold
-        quad_routed_product \i,2,6,r10,\fold
+        quad_routed_product \i,0,4,r9,\fold,\avx2
+        quad_routed_product \i,1,5,rcx,\fold,\avx2
+        .if \count >= 3
+            quad_routed_product \i,2,6,r10,\fold,\avx2
+        .endif
         .if \count == 4
-            quad_routed_product \i,3,7,r11,\fold
+            quad_routed_product \i,3,7,r11,\fold,\avx2
         .endif
     .endr
     .if \fold
@@ -1266,14 +1285,18 @@ vnni_entry \name,0
     quad_deltas \prepared
     quad_fp 0,4,r9,rdx+320
     quad_fp 1,5,rcx,rdx+320
-    quad_fp 2,6,r10,rdx+320
+    .if \count >= 3
+        quad_fp 2,6,r10,rdx+320
+    .endif
     .if \count == 4
         quad_fp 3,7,r11,rdx+320
     .endif
     add r8,1152
     add r9,292
     add rcx,292
-    add r10,292
+    .if \count >= 3
+        add r10,292
+    .endif
     .if \count == 4
         add r11,292
     .endif
@@ -1288,8 +1311,10 @@ vnni_entry \name,0
     vpermq ymm0,ymm0,0xd8
     vsubps ymm1,ymm1,ymm5
     vpermq ymm1,ymm1,0xd8
-    vsubps ymm2,ymm2,ymm6
-    vpermq ymm2,ymm2,0xd8
+    .if \count >= 3
+        vsubps ymm2,ymm2,ymm6
+        vpermq ymm2,ymm2,0xd8
+    .endif
     .if \count == 4
         vsubps ymm3,ymm3,ymm7
         vpermq ymm3,ymm3,0xd8
@@ -1297,11 +1322,21 @@ vnni_entry \name,0
         vmovups [rax],ymm3
     .endif
     .irp i,0,1,2
-        mov rax,[rdx+32+8*\i]
-        vmovups [rax],ymm\i
+        .if \i < \count
+            mov rax,[rdx+32+8*\i]
+            vmovups [rax],ymm\i
+        .endif
     .endr
 finish \name
 .endm
+#if !defined(LLMCPU_VL) && !defined(LLMCPU_TEST_AVX2_ONLY)
+routed_quad llmcpu_q4k_route2_avx2,0,2,0,1
+routed_quad llmcpu_q4k_route3_avx2,0,3,0,1
+routed_quad llmcpu_q4k_route4_avx2,0,4,0,1
+routed_quad llmcpu_q4k_route4_avx2_prepared,1,4,0,1
+.purgem avx2_q4_part
+.purgem avx2_q4_dot
+#endif
 routed_quad llmcpu_q4k_route3,0,3
 routed_quad llmcpu_q4k_route4,0
 routed_quad llmcpu_q4k_route4_prepared,1

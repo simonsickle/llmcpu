@@ -34,6 +34,8 @@ void llmcpu_q4k_512(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad_512(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_quad_512_prepared(int, float *, const void *, const void *, int, void *);
 llmcpu_route_fn llmcpu_q4k_route2_512, llmcpu_q4k_route3_512;
+llmcpu_route_fn llmcpu_q4k_route2_avx2, llmcpu_q4k_route3_avx2;
+llmcpu_route_fn llmcpu_q4k_route4_avx2, llmcpu_q4k_route4_avx2_prepared;
 llmcpu_route_fn llmcpu_q4k_route4_512, llmcpu_q4k_route4_512_prepared;
 void llmcpu_q4k_records(int, float *, const void *, const void *, int);
 void llmcpu_q4k_split(int, float *, const void *, const void *, int);
@@ -242,8 +244,17 @@ extern "C" bool llmcpu_use_bf16() {
     return use;
 }
 
+// The trap build keeps the upstream dispatch as a separate control.
+static bool q4_enabled(const char * name) {
+#ifdef LLMCPU_TEST_AVX2_ONLY
+    return enabled(name);
+#else
+    return enabled(name, llmcpu_vnni());
+#endif
+}
+
 extern "C" bool llmcpu_use_routed() {
-    static const bool use = !std::getenv("LLMCPU_NO_PAIRS") && enabled("Q4_K_expert_pair");
+    static const bool use = !std::getenv("LLMCPU_NO_PAIRS") && q4_enabled("Q4_K_expert_pair");
     return use;
 }
 
@@ -346,12 +357,12 @@ extern "C" int llmcpu_route_slab() {
 }
 
 extern "C" bool llmcpu_use_route3() {
-    static const bool active = !std::getenv("LLMCPU_NO_ROUTE3") && enabled("Q4_K_expert_triple");
+    static const bool active = !std::getenv("LLMCPU_NO_ROUTE3") && q4_enabled("Q4_K_expert_triple");
     return active;
 }
 
 extern "C" bool llmcpu_use_route4() {
-    static const bool active = !std::getenv("LLMCPU_NO_ROUTE4") && enabled("Q4_K_expert_quad");
+    static const bool active = !std::getenv("LLMCPU_NO_ROUTE4") && q4_enabled("Q4_K_expert_quad");
     return active;
 }
 
@@ -362,6 +373,14 @@ extern "C" bool llmcpu_use_min4() {
 
 llmcpu_route_fn * llmcpu_route_kernel(int count, bool prepared, bool fold) {
 #ifndef LLMCPU_TEST_AVX2_ONLY
+    if (!llmcpu_vnni()) {
+        static const bool trace = std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu Q4_K routed AVX2-FMA\n");
+        (void)trace;
+        if (count == 2) return llmcpu_q4k_route2_avx2;
+        if (count == 3) return llmcpu_q4k_route3_avx2;
+        return prepared ? llmcpu_q4k_route4_avx2_prepared : llmcpu_q4k_route4_avx2;
+    }
     if (llmcpu_avx512() && !(fold && count == 4)) {
         static const bool trace = std::getenv("LLMCPU_TRACE") &&
             std::fprintf(stderr,"llmcpu Q4_K routed AVX-512 VNNI\n");
@@ -821,19 +840,9 @@ extern "C" void ggml_gemv_q4_0_8x8_q8_0(int n, float * s, size_t bs, const void 
     stock_q40(n,s,bs,w,a,nr,nc);
 }
 
-// Only dense Q4_K has AVX2 implementations of both entry points.
-// The trap build keeps the upstream dispatch as a separate control.
-static bool dense_q4_enabled(const char * name) {
-#ifdef LLMCPU_TEST_AVX2_ONLY
-    return enabled(name);
-#else
-    return enabled(name, llmcpu_vnni());
-#endif
-}
-
 extern "C" void ggml_gemv_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void * w,
                                         const void * a, int nr, int nc) {
-    static const bool use = dense_q4_enabled("Q4_K");
+    static const bool use = q4_enabled("Q4_K");
     if (use && nr == 1 && nc > 0 && !(nc % 8) && n > 0 && !(n % QK_K)) {
 #ifndef LLMCPU_TEST_AVX2_ONLY
         if (!llmcpu_vnni()) {
@@ -974,10 +983,10 @@ const llmcpu_header * llmcpu_prepare_headers(const void * weights, int blocks, i
     if (threshold < 1 || vectors < threshold || tiles < 1 || blocks < 1 || blocks > limit/tiles ||
         stride != sizeof(block_q4_K)*blocks) return nullptr;
     if (routed) {
-        static const bool active = enabled("Q4_K_expert_headers");
+        static const bool active = q4_enabled("Q4_K_expert_headers");
         if (!active) return nullptr;
     } else {
-        static const bool active = dense_q4_enabled("Q4_K_dense_headers");
+        static const bool active = q4_enabled("Q4_K_dense_headers");
         if (!active) return nullptr;
     }
     static thread_local llmcpu_header scratch[limit];
@@ -987,7 +996,7 @@ const llmcpu_header * llmcpu_prepare_headers(const void * weights, int blocks, i
 
 extern "C" void ggml_gemm_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void * w,
                                         const void * a, int nr, int nc) {
-    static const bool use = dense_q4_enabled("Q4_K_batch");
+    static const bool use = q4_enabled("Q4_K_batch");
     if (!use || nr <= 0 || nr % 4 || nc <= 0 || nc % 8 || n <= 0 || n % QK_K || bs > INT32_MAX) {
         stock_q4k_batch(n, s, bs, w, a, nr, nc);
         return;
