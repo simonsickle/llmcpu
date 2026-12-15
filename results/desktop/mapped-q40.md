@@ -1,6 +1,6 @@
 # Running Q4_0 and Q5_0 directly from a GGUF
 
-On three CPU workers, SmolLM2 135M Q4_0 reached **965 prompt tokens/s and 205 generated tokens/s** with AVX-512 VNNI. Against a native llama.cpp build on the same CPU, the paired gains were 1.55× and 1.59×. On Qwen2.5 1.5B Q4_0 the initial trial reached **93 and 23 tokens/s**. Both models run directly from the original file without a second weight pack.
+On three CPU workers, SmolLM2 135M Q4_0 reached **965 prompt tokens/s and 205 generated tokens/s** with AVX-512 VNNI. Against a native llama.cpp build on the same CPU, the paired gains were 1.55× and 1.59×. Qwen2.5 1.5B Q4_0 reached **95.95 prompt tokens/s and 23.07 generated tokens/s**, 1.66× and 1.40× native llama.cpp. Both models run directly from the original file without a second weight pack.
 
 Use the [desktop build](../../DESKTOP.md#linux-x86-64) and a pinned download.
 
@@ -19,8 +19,12 @@ Rates are medians in tokens per second. **Gain** compares each ISA with the same
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [SmolLM2 Q4_0](mapped-q40/smol.json) | prompt | 507.74 | 1.19× (6/8) | 476.84 | 0.99× (4/8) | 964.54 | 2.08× (8/8) | 422.82 | 622.32 | 1.55× (7/8) |
 | [SmolLM2 Q4_0](mapped-q40/smol.json) | decode | 181.09 | 1.23× (8/8) | 194.09 | 1.42× (8/8) | 204.99 | 1.45× (8/8) | 139.24 | 133.75 | 1.59× (7/8) |
+| [Qwen2.5 Q4_0](mapped-q40/qwen.json) | prompt | 43.24 | 0.91× (2/8) | 44.68 | 1.05× (5/8) | 95.95 | 1.96× (8/8) | 50.68 | 59.95 | 1.66× (8/8) |
+| [Qwen2.5 Q4_0](mapped-q40/qwen.json) | decode | 22.48 | 1.47× (8/8) | 25.26 | 1.49× (8/8) | 23.07 | 1.46× (8/8) | 16.42 | 16.85 | 1.40× (8/8) |
 | [SmolLM2 Q5_0](mapped-q40/five.json) | prompt | 418.40 | 0.97× (3/8) | 633.04 | 0.99× (4/8) | 970.43 | 1.54× (8/8) | 749.37 | 581.76 | 1.66× (8/8) |
 | [SmolLM2 Q5_0](mapped-q40/five.json) | decode | 130.12 | 1.31× (5/8) | 134.34 | 1.10× (7/8) | 130.00 | 0.95× (3/8) | 158.95 | 102.66 | 1.35× (7/8) |
+
+On Qwen2.5 the fastest prompt rate came from AVX-512. The highest median generation rate came from 256-bit VNNI at 25.26 tokens/s. Full-width AVX-512 beat both its disabled control and native llama.cpp in all eight rounds of each workload.
 
 The five-bit rows refer to the mixed `smollm2-135m` Q4_K_M file. It has 166 Q5_0 matrices and 16 Q4_K matrices. The separate [Q5_K_M results](mapped-q5.md) use a different format.
 
