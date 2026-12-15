@@ -36,6 +36,21 @@ Forcing the same strip sizes on single-token generation gave mixed results. A [s
 
 The [initial implementation](avx512/gpt-oss-20b-mapped.json) reached 38.55 prompt and 10.48 generated tokens/s with a 128-token prompt. It used ggml scheduling at every batch length. The two full benchmarks ran at different times on the shared host. Use the within-round sweep above to isolate the effect of scheduling.
 
+### Why single-token work still uses a queue
+
+A separate experiment split the four selected experts into three fixed ranges, one per worker. Each worker took 3,840 output rows and converted each of its input vectors once. This removes the work queue but makes the whole graph wait for its slowest range.
+
+The [2,000 graph timings](avx512/mxfp4-fixed.tsv) used four synthetic 2,880 × 2,880 expert matrices, 16.81 MiB in total, with three persistent workers on CPUs 0, 2 and 4. One shared vector represents the gate or up projection. Four separate vectors represent the down projection. Each case alternated schedules over 10 pairs with 25 timed repetitions per launch. The graph matched its layout's stock reference before and after timing. Each row below compares the two within-launch medians across those pairs.
+
+| Layout | Input vectors | Original ms | Fixed ms | Paired speedup | Fixed wins |
+|---|---:|---:|---:|---:|---:|
+| Mapped row order | 1 | 0.513 | 0.634 | 0.819× | 4/10 |
+| Mapped row order | 4 | 0.515 | 0.638 | 0.818× | 2/10 |
+| Repacked | 1 | 0.416 | 0.424 | 0.982× | 2/10 |
+| Repacked | 4 | 0.420 | 0.411 | 1.020× | 7/10 |
+
+The fixed split regressed both row-major cases and had little effect on packed latency. We left it out of the runtime. These are hot graph timings. A full model streams many more weights.
+
 ## Repacked layout
 
 With repacking enabled, a [separate five-way rotation](avx512/gpt-oss-20b-repacked.json) used the same host, affinity, model, token counts and two repetitions per workload. The loader reported 9,682 MiB for CPU_REPACK. Each invocation started a fresh process. Timed rates exclude model loading and repacking.
