@@ -25,7 +25,7 @@ The score runs hash every FP32 vocabulary vector immediately before sampling. Th
 
 ## Reproduce the controls
 
-For questions about one shared document, [the one-slot prefix experiment](prefix-blocks/README.md) reused 7,168 of 7,619 later input tokens on Qwen3 0.6B. All 64 generated IDs and all 64 full vocabulary rows matched fresh computation. Automatic caching changed 56 rows on the same sequence.
+For repeated questions about one document, [one slot with complete prefix blocks](prefix-blocks/release/README.md) reused 7,168 tokens on each model. Across four paired launches, it finished the eight requests 3.89× as fast on Qwen3 0.6B and 2.91× as fast on Granite as recomputing each prompt in the same slot. All 64 generated IDs and all 64 vocabulary score rows per model matched fresh computation. Automatic caching changed 56 rows per model and 22 generated IDs on Granite. [Try the shared-document commands](../../../DESKTOP.md#shared-documents).
 
 The [Qwen2.5 rebuild checks](qwen25/rebuilds/README.md) compare complete score vectors across the original run, a fresh Linux build and the AVX2-only build.
 

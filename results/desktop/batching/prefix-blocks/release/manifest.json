@@ -1,0 +1,65 @@
+{
+  "inputs": {
+    "verify.py": "719cae74db843269a310358be778eb970d3f87d5aabc3f24bcaa71e93d122189",
+    "test_release.py": "be543eb2ce5fe0fa1a583238916afe28bccf6d481d1c561a9051a24a08a9124c",
+    "sources.json": "f5c6e8fad8a9eefe9be6488df08275e4d872f6d4a3855de9e871e3632edf35f7"
+  },
+  "reports": {
+    "reuse51-directory_qwen3-0.6b": {
+      "bytes": 527617,
+      "sha256": "0bfab183e4b85ae52af5930525cfdda02cfc662f77bd867ce455028e5c93a813",
+      "gzip_sha256": "58614b7d14fa63afcff40d9125b5f77d1d087e4c6ba1f1dd0cc8d649b519d482",
+      "log_sha256": "362e8b776535d06f6466418b1ea75b487c98b0bd736376ece8e19e4851862d2f",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$study/run.py\" qwen3-0.6b --repo \"$source\" --binary \"$binary\" --weights mapped --scores --steps 8 --scenario directory --out \"$out/reuse51-directory_qwen3-0.6b.json\" > \"$out/reuse51-directory_qwen3-0.6b.log\" 2>&1"
+    },
+    "reuse51-edges_qwen3-0.6b": {
+      "bytes": 418936,
+      "sha256": "fde0a992aa428f806b13f53645aebab036ac2878f8178d911f3f1764a4ed6d72",
+      "gzip_sha256": "224d716fccd0c2a43aa2cdf174ec48f471ed31b92dfb1a22801799bd752059ae",
+      "log_sha256": "684c39953d8e4cd3ed8493451143f54124adfddb79959a5a36fd297b9f638e22",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$study/run.py\" qwen3-0.6b --repo \"$source\" --binary \"$binary\" --weights mapped --scores --steps 3 --scenario edges --out \"$out/reuse51-edges_qwen3-0.6b.json\" > \"$out/reuse51-edges_qwen3-0.6b.log\" 2>&1"
+    },
+    "reuse51-avx2_qwen3-0.6b": {
+      "bytes": 526892,
+      "sha256": "e2287df4fc1290688b084e6e8e55076eb76e3f57d4624552742c50b2d046b1c7",
+      "gzip_sha256": "e0bd2c065ed749e430be6a4ee5d2456192c17ed31c05b207b56c86a8aece5297",
+      "log_sha256": "942b7bd6622fe746dff02dd8081f0a192e070a416ebff10bd2ab63b9f7771801",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$study/run.py\" qwen3-0.6b --repo \"$source\" --binary \"$binary\" --weights mapped --avx2 --scores --steps 8 --scenario directory --out \"$out/reuse51-avx2_qwen3-0.6b.json\" > \"$out/reuse51-avx2_qwen3-0.6b.log\" 2>&1"
+    },
+    "reuse51-time_qwen3-0.6b": {
+      "bytes": 1362213,
+      "sha256": "0d881860b62cb0a2533eed29e48a3d812fcd42d894292142f71e9d31173cbc39",
+      "gzip_sha256": "5d5cb84608892549a377c383ede9e1784a5cfbaef8dc322c9c05652dc7636ba5",
+      "log_sha256": "876e4defa186c9d2f2b8ac64aa4c28732842a5d1dffdf7b3dbc67cf6bbe0388b",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$study/run.py\" qwen3-0.6b --repo \"$source\" --binary \"$binary\" --weights mapped --proof \"$out/reuse51-directory_qwen3-0.6b.json\" --rounds 4 --steps 8 --scenario directory --out \"$out/reuse51-time_qwen3-0.6b.json\" > \"$out/reuse51-time_qwen3-0.6b.log\" 2>&1"
+    },
+    "reuse51-directory_granite-moe": {
+      "bytes": 572512,
+      "sha256": "2176edcdffaccbf2985254c2028f9c3fd72e3d47860760af452f8d32fac4caaf",
+      "gzip_sha256": "e683a155905b0c4c39945c07f166585bd4e1493d8447f9299cf7f4a28cdbf77e",
+      "log_sha256": "acb913a4422e521058fcf1ac4ab8ff2a81920013a16af3c7193bb27491fc4662",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$study/run.py\" granite-moe --repo \"$source\" --binary \"$binary\" --weights mapped --scores --steps 8 --scenario directory --out \"$out/reuse51-directory_granite-moe.json\" > \"$out/reuse51-directory_granite-moe.log\" 2>&1"
+    },
+    "reuse51-edges_granite-moe": {
+      "bytes": 419054,
+      "sha256": "fa69444c7d904be0bfce742b7ecd481fbcb427dd9a6b54fa935e69273b44c3e7",
+      "gzip_sha256": "b40031d47571e13bd5d00a268a8fd9a9fd9a88093d87ca95d25c1c814bb83ca2",
+      "log_sha256": "b48150202eaf05a6bf42c7eacc4030fc2b2eee947bfd3e04da93362061d12c34",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$study/run.py\" granite-moe --repo \"$source\" --binary \"$binary\" --weights mapped --scores --steps 3 --scenario edges --out \"$out/reuse51-edges_granite-moe.json\" > \"$out/reuse51-edges_granite-moe.log\" 2>&1"
+    },
+    "reuse51-avx2_granite-moe": {
+      "bytes": 571707,
+      "sha256": "91d20e2e94df23ddaad7744c5cdae3e6d9b6b446e72ea114aacfd60026ab10f0",
+      "gzip_sha256": "db2eac8eb3c8844004e02b469a58908fd820109879516f414432f76e4cfbda44",
+      "log_sha256": "98c7f52111beb5dc0c039001932a0abbe0762a59e380976e804afda0a4eb54b8",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$study/run.py\" granite-moe --repo \"$source\" --binary \"$binary\" --weights mapped --avx2 --scores --steps 8 --scenario directory --out \"$out/reuse51-avx2_granite-moe.json\" > \"$out/reuse51-avx2_granite-moe.log\" 2>&1"
+    },
+    "reuse51-time_granite-moe": {
+      "bytes": 1481921,
+      "sha256": "ee3c117a45db09064a5e5257cdf305ae8a61f3747ffcad68aa5ac5ce6fb1fbcc",
+      "gzip_sha256": "0ce9ff1b20740a889281b51442529484d7ac44c2492d606d7d860e9d6a8d25c0",
+      "log_sha256": "3a7c9baf18cdda7bf991aaeba1e4122e898ff90c3e1d2faa8b0d65a07e98c3f3",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$study/run.py\" granite-moe --repo \"$source\" --binary \"$binary\" --weights mapped --proof \"$out/reuse51-directory_granite-moe.json\" --rounds 4 --steps 8 --scenario directory --out \"$out/reuse51-time_granite-moe.json\" > \"$out/reuse51-time_granite-moe.log\" 2>&1"
+    }
+  }
+}

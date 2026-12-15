@@ -1,0 +1,183 @@
+"""Offline controls for a single mapped slot with 256-token prompt blocks."""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import batch_prompts as bp
+import local
+
+
+def answer(size, cached, steps=4):
+    return dict(id_slot=0, index=0, stop=True, stop_type="eos", truncated=False, content="answer",
+                timings=dict(prompt_n=size-cached, predicted_n=2, cache_n=cached), tokens_predicted=2,
+                generation_settings=dict(temperature=0, n_predict=steps, ignore_eos=False, backend_sampling=False))
+
+
+def pool(model):
+    return [dict(model_path=str(model), total_slots=1, default_generation_settings=dict(n_ctx=2048)),
+            [dict(id=0, is_processing=False, speculative=False, n_ctx=2048, llmcpu_prefix_block=256)]]
+
+
+class PrefixBlocks(unittest.TestCase):
+    def test_cli(self):
+        with patch.object(bp, "run", return_value=[]) as run:
+            for alias in ("granite-moe", "qwen3-0.6b"):
+                for mode in (None, "reuse", "recompute"):
+                    defaults = (4, 512, "repack") if mode is None else (1, 2048, "mapped")
+                    flags = [] if mode is None else [f"--{mode}-prefix"]
+                    full = ["--slots","1","--ctx","2048","--weights","mapped"]
+                    for explicit in (([], full) if mode else ([],)):
+                        with patch.object(sys, "argv", ["batch_prompts.py", alias, *flags, *explicit]):
+                            bp.main()
+                        args = run.call_args.args[0]
+                        self.assertEqual((args.slots, args.ctx, args.weights), defaults)
+                        self.assertEqual(run.call_args.kwargs["prefix_mode"], mode)
+            run.reset_mock()
+            bad = [["granite-moe", "--ctx", "2048"],
+                   ["granite-moe", "--reuse-prefix", "--recompute-prefix"]]
+            for flag in ("--reuse-prefix", "--recompute-prefix"):
+                bad.extend([[alias, flag] for alias in ("qwen2.5-1.5b", "qwen3-4b")])
+                for option, value in (("--slots","2"), ("--slots","4"), ("--weights","repack"),
+                                      ("--ctx","256"), ("--ctx","512")):
+                    bad.append(["granite-moe", flag, option, value])
+            for options in bad:
+                with self.subTest(options=options), patch.object(sys, "argv", ["batch_prompts.py", *options]), \
+                        patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as stop:
+                    bp.main()
+                self.assertEqual(stop.exception.code, 2)
+            run.assert_not_called()
+
+    def test_boundaries(self):
+        ids = list(range(1000))
+        for n, expected in ((0,0), (1,0), (255,0), (256,0), (257,256), (511,256), (512,256),
+                            (513,512), (768,512), (769,768)):
+            self.assertEqual(bp.reusable(ids[:n], ids), expected)
+            self.assertEqual(bp.reusable(ids, ids[:n]), expected)
+            self.assertEqual(bp.reusable(ids[:n], ids[:n]), expected)
+        for common, expected in ((255,0), (256,256), (511,256), (512,512)):
+            self.assertEqual(bp.reusable(ids, ids[:common] + [999]), expected)
+
+    def test_json_queue(self):
+        # The third prompt misses. The fourth matches the second prompt but
+        # must still miss because only the preceding prompt is eligible.
+        prompts = [[1]*512, [1]*513, [2]*530, [1]*513, [1]*768, [1]*769, [1]*769]
+        expected = [0, 256, 0, 0, 512, 512, 768]
+        name = "qwen3-0.6b"
+        model = Path(local.MODEL_FILES[name])
+        lines = [json.dumps(dict(id=str(i), prompt=f"task {i}", steps=4+i)) for i in range(len(prompts))]
+        with patch.object(local, "resolve_model", return_value=model), patch.object(local, "running") as launch, \
+                patch.object(local, "cpu_options", return_value=(3, None)), patch.object(bp, "ThreadPoolExecutor") as pool_cls:
+            for raw in (False, True):
+                for mode in ("reuse", "recompute"):
+                    args = argparse.Namespace(model=name, slots=1, ctx=2048, weights="mapped", raw=raw,
+                                              steps=16, threads=3, mask=None)
+                    client = Mock(think=False)
+                    launch.return_value.__enter__.return_value = client
+                    replies = pool(model)
+                    for i, ids in enumerate(prompts):
+                        if not raw:
+                            replies.append(dict(prompt=f"chat {i}"))
+                        replies.extend([dict(tokens=ids), answer(len(ids), expected[i] if mode=="reuse" else 0, 4+i)])
+                    client.json.side_effect = replies
+                    output = list(bp.run(args, lines, prefix_mode=mode))
+                    self.assertEqual(launch.call_args.kwargs["independent_prefix"], name)
+                    self.assertEqual(launch.call_args.kwargs["independent_slots"], 1)
+                    self.assertTrue(launch.call_args.kwargs["one_shot"])
+                    self.assertEqual(output, [dict(id=str(i), response="answer", stop="eos",
+                                                   prompt_tokens=len(ids), generated_tokens=2)
+                                              for i, ids in enumerate(prompts)])
+                    tokens = [c.args[1] for c in client.json.call_args_list if c.args[0] == "/tokenize"]
+                    calls = [c.args[1] for c in client.json.call_args_list if c.args[0] == "/completion"]
+                    self.assertEqual([c["prompt"] for c in calls], prompts)
+                    for i, (t, c) in enumerate(zip(tokens, calls, strict=True)):
+                        self.assertEqual(t["content"], f"task {i}" if raw else f"chat {i}")
+                        self.assertEqual(c["id_slot"], 0)
+                        self.assertIs(c["cache_prompt"], mode=="reuse" and i>0)
+                        self.assertFalse(c["ignore_eos"])
+            pool_cls.assert_not_called()
+
+    def test_require_server_support(self):
+        model = Path(local.MODEL_FILES["granite-moe"])
+        for marker in (None, 0, 128, 256.0, "256"):
+            props, rows = pool(model)
+            if marker is None:
+                del rows[0]["llmcpu_prefix_block"]
+            else:
+                rows[0]["llmcpu_prefix_block"] = marker
+            client = Mock()
+            client.json.side_effect = [props, rows]
+            with self.subTest(marker=marker), self.assertRaisesRegex(RuntimeError, "prefix blocks"):
+                bp.verify_pool(client, 1, 2048, model, prefix=True)
+
+    def test_reject_unverified_reuse(self):
+        item = bp.Request(5, "a", "question", 4)
+        client = Mock()
+        for n, cached, processed in ((513,0,769), (513,256,513), (513,513,256), (513,512,258),
+                                     (513,512.0,257), (513,512,257.0), (512,512,257), (256,256,513),
+                                     (0,256,513), (0,None,769)):
+            result = answer(769, 0)
+            result["timings"]["prompt_n"] = processed
+            if cached is None:
+                del result["timings"]["cache_n"]
+            else:
+                result["timings"]["cache_n"] = cached
+            client.json.return_value = result
+            with self.subTest(n=n, cache=cached), self.assertRaisesRegex(RuntimeError, "line 5"):
+                bp.complete_ids(client, item, 0, [1]*769, [1]*n)
+
+    def test_isolated_launcher(self):
+        with patch.object(local, "runtime", return_value=Path(__file__)), \
+                patch.object(local, "tuned_host", return_value=False), \
+                patch.object(local.socket, "socket") as sock, patch.object(local.subprocess, "Popen") as process, \
+                patch.object(local.Client, "request", side_effect=lambda *a, **kw: io.StringIO('{"status":"ok"}')), \
+                patch.dict(os.environ, LLMCPU_PREFIX_BLOCKS="1", LLMCPU_SLOT_POLICY="exact", LLMCPU_TEST_IDS="1",
+                           LLMCPU_SLOT_DENSE="qwen3-4b", LLMCPU_GROUPED_KV="1", LLAMA_ARG_CACHE_PROMPT="1",
+                           GGML_SCHED_COPIES="4", LLMCPU_AVX512="256"):
+            sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
+            process.return_value.poll.return_value = None
+            for name in ("granite-moe", "qwen3-0.6b"):
+                model = Path(local.MODEL_FILES[name])
+                for policy, ctx, ubatch in ((name,2048,256), (None,512,512)):
+                    os.environ["LLMCPU_PREFIX_BLOCKS"] = "0" if policy else "1"
+                    with local.running(model, "cpu", 3, ctx, weights="mapped", one_shot=True,
+                                       independent_slots=1, independent_prefix=policy):
+                        pass
+                    cmd = process.call_args.args[0]
+                    env = process.call_args.kwargs["env"]
+                    for key, value in (("-c",ctx), ("--parallel",1), ("--batch-size",ctx), ("--ubatch-size",ubatch),
+                                       ("-t",3), ("-tb",3), ("-ngl",0), ("--cache-ram",0), ("--ctx-checkpoints",0)):
+                        self.assertEqual(cmd.count(key), 1)
+                        self.assertEqual(cmd[cmd.index(key)+1], str(value))
+                    for flag in ("--no-cache-prompt", "--no-repack", "--no-kv-unified", "--slots", "--no-context-shift"):
+                        self.assertIn(flag, cmd)
+                    self.assertEqual(env.get("LLMCPU_PREFIX_BLOCKS"), "1" if policy else None)
+                    self.assertEqual(env["LLMCPU_AVX512"], "256")
+                    for k in ("LLMCPU_TEST_IDS", "LLMCPU_SLOT_DENSE", "LLMCPU_SLOT_POLICY", "LLMCPU_GROUPED_KV",
+                              "LLAMA_ARG_CACHE_PROMPT", "GGML_SCHED_COPIES"):
+                        self.assertNotIn(k, env)
+
+    def test_bad_launch(self):
+        options = dict(model=Path(local.MODEL_FILES["granite-moe"]), backend="cpu", threads=3, ctx=2048,
+                       weights="mapped", independent_slots=1, one_shot=True, independent_prefix="granite-moe")
+        invalid = [dict(model=Path("other.gguf")), dict(independent_prefix="qwen3-0.6b"),
+                   dict(independent_slots=None), dict(independent_slots=2), dict(ctx=512), dict(weights="repack"),
+                   dict(ubatch_size=256), dict(one_shot=False), dict(backend="stock"), dict(draft="schema"),
+                   dict(grammar_scan=True), dict(screen_vocab=True), dict(fast_prefill=True), dict(tuned_ops=True),
+                   dict(prefix_dir=Path(".")), dict(server="other"), dict(extra=("--cache-prompt",))]
+        for name in ("qwen2.5-1.5b", "qwen3-4b"):
+            invalid.append(dict(model=Path(local.MODEL_FILES[name]), independent_prefix=name))
+        with patch.object(local.subprocess, "Popen") as process:
+            for bad in invalid:
+                with self.subTest(bad=bad), self.assertRaises(ValueError), local.running(**{**options, **bad}):
+                    pass
+            process.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

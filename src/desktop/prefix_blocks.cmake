@@ -1,0 +1,79 @@
+# b13171 CPU text completions with fixed-size, complete prompt chunks.
+function(llmcpu_prefix_blocks)
+    string(PREPEND SERVER_TEXT "#include \"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/prefix_blocks.hpp\"\n")
+    replace_once(SERVER_TEXT "struct server_slot {" [=[struct server_slot {
+    bool llmcpu_blocks = false;
+    int llmcpu_prefilled = 0;
+    bool llmcpu_plain() const {
+        return task && task->type == SERVER_TASK_TYPE_COMPLETION && !task->is_parent() &&
+            !task->is_child() && !task->n_tokens_shared && !task->params.n_cache_reuse &&
+            task->params.n_cmpl == 1 && task->params.sampling.temp == 0 &&
+            !task->params.sampling.backend_sampling && lora.empty() && alora_invocation_start < 0 &&
+            inp_embd.empty() && !audio_stream && !rt && !prompt.tokens.has_mtmd;
+    }]=])
+    replace_once(SERVER_TEXT "    void prompt_clear() {" [=[    void prompt_clear() {
+        llmcpu_prefilled = 0;]=])
+    replace_once(SERVER_TEXT "            callback_on_reset(*this);" [=[
+            if (llmcpu_blocks) {
+                // Track only prompt tokens. Reject partial or truncated work.
+                llmcpu_prefilled = llmcpu_plain() && !truncated && stats.n_gen > 0 &&
+                    task->n_tokens() > 0 && stats.n_prompt_processed + stats.n_prompt_cached ==
+                        uint64_t(task->n_tokens())
+                    ? task->n_tokens() : 0;
+            }
+            callback_on_reset(*this);
+]=])
+    replace_once(SERVER_TEXT "            slot.n_ctx   = n_ctx_slot();" [=[
+            slot.n_ctx   = n_ctx_slot();
+            if (llmcpu_slots::option("LLMCPU_PREFIX_BLOCKS","1") &&
+                llmcpu_slots::option("LLMCPU_STOCK","0") && ctx_tgt &&
+                llmcpu_slots::option("LLMCPU_DEMAND","1") && !std::getenv("LLMCPU_PREFETCH") &&
+                !std::getenv("LLMCPU_PACK_DIR") && params_base.slot_save_path.empty() &&
+                params_base.n_parallel == 1 && params_base.n_gpu_layers == 0 &&
+                slot.n_ctx == 2048 && !params_base.kv_unified && !params_base.ctx_shift && !params_base.cache_prompt &&
+                !params_base.n_cache_reuse && !params_base.n_ctx_checkpoints &&
+                !params_base.cache_ram_mib && !mctx && !spec && !ctx_dft &&
+                llama_n_seq_max(ctx_tgt) == 1 &&
+                llama_n_ubatch(ctx_tgt) == llmcpu_prefix::block &&
+                llama_n_batch(ctx_tgt) >= uint32_t(slot.n_ctx)) {
+                const auto * m = llama_get_model(ctx_tgt);
+                char arch[32]{};
+                const auto n = llama_model_meta_val_str(m, "general.architecture", arch, sizeof arch);
+                const bool qwen = !std::strcmp(arch,"qwen3") && llama_model_n_layer(m) == 28 &&
+                    llama_vocab_n_tokens(llama_model_get_vocab(m)) == 151936;
+                const bool granite = !std::strcmp(arch,"granitemoe") && llama_model_n_layer(m) == 24 &&
+                    llama_vocab_n_tokens(llama_model_get_vocab(m)) == 49155;
+                slot.llmcpu_blocks = n > 0 && size_t(n) < sizeof arch && llama_get_memory(ctx_tgt) &&
+                    !llama_model_has_encoder(m) && !llama_model_is_hybrid(m) && !llama_model_is_recurrent(m) &&
+                    !llama_model_n_swa(m) && llama_model_n_embd(m) == 1024 && (qwen || granite);
+            }
+]=])
+    replace_once(SERVER_TEXT "        const auto & ptask = task ? task : task_prev;" [=[
+        if (llmcpu_blocks) res["llmcpu_prefix_block"] = llmcpu_prefix::block;
+        const auto & ptask = task ? task : task_prev;
+]=])
+    replace_once(SERVER_TEXT "                                n_past = slot.prompt.tokens.get_common_prefix(input_tokens);" [=[
+                                n_past = slot.prompt.tokens.get_common_prefix(input_tokens);
+                                if (slot.llmcpu_blocks) {
+                                    const int common = n_past;
+                                    const int prior = slot.llmcpu_prefilled;
+                                    n_past = slot.llmcpu_plain() && n_decision_first < 0
+                                        ? llmcpu_prefix::reusable(common, prior, slot.task->n_tokens()) : 0;
+                                    if (llmcpu_slots::option("LLMCPU_TRACE","1"))
+                                        std::fprintf(stderr, "llmcpu prefix blocks %d %d %d %d\n",
+                                            common, prior, slot.task->n_tokens(), n_past);
+                                }
+]=])
+    replace_once(SERVER_TEXT "const auto n_cache_reuse = slot.task->params.n_cache_reuse;"
+        "const auto n_cache_reuse = slot.llmcpu_blocks ? 0 : slot.task->params.n_cache_reuse;")
+    # Do not retry a prefix with a smaller batch. The normal error path
+    # clears the slot, including its prior prompt length.
+    replace_once(SERVER_TEXT "                if (n_batch == 1 && ret == 1) {" [=[
+                if (slots.size() == 1 && slots.front().llmcpu_blocks) {
+                    err = "Unable to evaluate complete prompt blocks.";
+                }
+
+                if (n_batch == 1 && ret == 1) {
+]=])
+    set(SERVER_TEXT "${SERVER_TEXT}" PARENT_SCOPE)
+endfunction()

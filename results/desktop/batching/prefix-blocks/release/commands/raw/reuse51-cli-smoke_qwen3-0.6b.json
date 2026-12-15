@@ -1,0 +1,139 @@
+{
+  "meta": {
+    "model": "qwen3-0.6b",
+    "raw": false,
+    "smoke": true,
+    "weights": "mapped",
+    "model_file": "Qwen3-0.6B-Q8_0.gguf",
+    "model_bytes": 639446688,
+    "model_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+    "server_sha256": "4036aa5673063e219f3009078734743bbe1311316bf909912eb20150900e815b",
+    "profile": "reuse51",
+    "source_sha256": {
+      "results/desktop/document-alignment/staff.csv": "b67edd9570c129e62f84cdf768481b226336f989af3480b6260e1a86e4b8552c",
+      "results/desktop/batching/prefix-blocks/scenarios.py": "29f33e969ec37e6ca35f8dab5a6fa0327bd6f78f0cc42af766a6283e49a90d77",
+      "scripts/cpu_cache.py": "8e6174a2281fa8db74a1c603a30014f1837f193cf65d0f8edfad22e7b66c81e2",
+      "scripts/fetch_desktop.py": "92872b9b06cd8556046de4f1c460f2d6c325c421e41387b6bb5664cf1b0d3034",
+      "scripts/prefix_cache.py": "d89acbd3b9c8121a1fb27af67a48c93b0fa0f7c0651ab4783050b54d143de423",
+      "scripts/prepare_dense.py": "341e9f8d2a5c1bdae0496e96bbbdcd0960bd8121b70d35b51e8cde56b19fd9ee",
+      "scripts/prepare_palette.py": "6faed31ced6fcec6cc2953891a37f1f9b3d234ee6935f7dd259b84280b3a51ac",
+      "scripts/prepare_projection.py": "da5f9ce843936682e76774821ceafdd3f2f1aa2b20781da1aebc90d26fbe661b",
+      "scripts/prepare_screen.py": "8425d294d936715ab0f3d1813a86cfeb089ac7117efad5e978e0e2ec8241e770",
+      "scripts/weight_cache.py": "7c52c2ccf9629338d40dfe12a11418dc0d33ade3ef4bf64611b64aac5bef55d6",
+      "scripts/batch_prompts.py": "4e60ae6060c8387d88383401314d800800dc498f138e526e9c4d3b2cfe400547",
+      "scripts/local.py": "ffa6aaf842d2774392fdbf267393be9fa824583ea8a8e2f9375b466716fbd59a"
+    },
+    "documents_sha256": "1f4bc508e665562b76ffb846bd01e96c4963776513a11502e9800c1acb46eda3",
+    "stdin_bytes": 7017,
+    "stdin_sha256": "905eea63e696e4830322029860702631f8ba7645d69eac4c6cf4d9af52e11d7b",
+    "workers": [
+      0,
+      2,
+      4
+    ],
+    "threads": 3,
+    "mask": "0x15",
+    "context": 2048,
+    "slots": 1,
+    "block": 256,
+    "steps": 8,
+    "clock": "disabled"
+  },
+  "answers": [
+    {
+      "id": "Amina",
+      "response": "Amina East;Paris",
+      "stop": "eos",
+      "prompt_tokens": 1101,
+      "generated_tokens": 6
+    },
+    {
+      "id": "Clara",
+      "response": "R124",
+      "stop": "eos",
+      "prompt_tokens": 1100,
+      "generated_tokens": 5
+    },
+    {
+      "id": "short",
+      "response": "2 plus 2 equals 4.",
+      "stop": "limit",
+      "prompt_tokens": 25,
+      "generated_tokens": 8
+    },
+    {
+      "id": "repeat",
+      "response": "Amina East;Paris",
+      "stop": "eos",
+      "prompt_tokens": 1101,
+      "generated_tokens": 6
+    }
+  ],
+  "launches": [
+    {
+      "pair": 1,
+      "argv": [
+        "-BS",
+        "-X",
+        "utf8",
+        "scripts/batch_prompts.py",
+        "qwen3-0.6b",
+        "--threads",
+        "3",
+        "--mask",
+        "0x15",
+        "--steps",
+        "8",
+        "--slots",
+        "1",
+        "--ctx",
+        "2048",
+        "--weights",
+        "mapped",
+        "--recompute-prefix"
+      ],
+      "stdout_sha256": "5ab89b543ba0601c7bc963c77f7c1a01d88acd0838b5d9f36370afe786544853",
+      "stdout_bytes": 427,
+      "elapsed_ns": null,
+      "status": 0,
+      "stderr_bytes": 0
+    },
+    {
+      "pair": 1,
+      "argv": [
+        "-BS",
+        "-X",
+        "utf8",
+        "scripts/batch_prompts.py",
+        "qwen3-0.6b",
+        "--threads",
+        "3",
+        "--mask",
+        "0x15",
+        "--steps",
+        "8",
+        "--slots",
+        "1",
+        "--ctx",
+        "2048",
+        "--weights",
+        "mapped",
+        "--reuse-prefix"
+      ],
+      "stdout_sha256": "5ab89b543ba0601c7bc963c77f7c1a01d88acd0838b5d9f36370afe786544853",
+      "stdout_bytes": 427,
+      "elapsed_ns": null,
+      "status": 0,
+      "stderr_bytes": 0
+    }
+  ],
+  "summary": {
+    "prompt_tokens": 3327,
+    "generated_tokens": 25,
+    "stops": {
+      "eos": 3,
+      "word": 0,
+      "limit": 1
+    }
+  }
+}

@@ -1169,6 +1169,8 @@ replace_once(SERVER_TEXT "// check for partial draft acceptance" [=[
 ]=])
 include(slots.cmake)
 llmcpu_slots_server()
+include(prefix_blocks.cmake)
+llmcpu_prefix_blocks()
 set(PRIVATE_SERVER "${CMAKE_CURRENT_BINARY_DIR}/desktop-server.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_SERVER}" CONTENT "#include <cstdlib>\n#include <cstring>\n@SERVER_TEXT@" @ONLY)
 set_source_files_properties("${SERVER_SOURCE}" TARGET_DIRECTORY server-context PROPERTIES HEADER_FILE_ONLY TRUE)

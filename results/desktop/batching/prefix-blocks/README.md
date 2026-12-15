@@ -1,5 +1,7 @@
 # Complete prompt blocks on a single CPU slot
 
+For the released `--reuse-prefix` option, see [the user guide](../../../../DESKTOP.md#shared-documents), [production measurements](release/summary.md), [command checks](release/commands/README.md) and [Linux rebuild checks](release/rebuild/README.md). This page preserves the first Qwen3 pilot and its separate executable.
+
 [The Qwen3 0.6B directory proof](q3-directory.md) compares eight sequential requests to one server per policy. A cache hit must comprise a whole number of 256-token chunks and stop before the final token of each prompt. This leaves the original last-layer output selection intact. Sampling a response does not turn it into verified prompt state.
 
 The Qwen3 proof covers 64 output steps with 151,936 FP32 scores per step. Blocks matched all 64 full-row hashes, 64 output IDs and eight text digests. It reused 7,168 of the 7,619 later prompt tokens. Ordinary automatic caching reused 7,574 and changed 56 score hashes. All generated IDs and text digests still matched. A hash mismatch does not quantify the size of a numerical difference. These score runs give no timing estimate.

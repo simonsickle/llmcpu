@@ -112,6 +112,21 @@ Each output line contains `id`, `response`, `stop`, `prompt_tokens` and `generat
 
 The [eight-request tests](results/desktop/batching/README.md) used three CPU workers. Four slots improved median paired queue throughput by 24% on Granite and 49% on Qwen3 0.6B. The first token took longer. On [Qwen2.5 1.5B](results/desktop/batching/qwen25/README.md), the warm queue ran 54% faster. For a separate eight-request chat queue including startup and shutdown, four slots reduced median command time from 5.35 to 4.28 seconds with repacked weights and from 7.04 to 4.93 seconds with mapped weights. For a single interactive conversation use `scripts/local.py`.
 
+### Shared documents
+
+Use `--reuse-prefix` for a series of independent questions that start with the same long document or instructions. Put the changing question at the end. The client processes one JSON Lines request at a time and can answer a live producer without waiting for the next line. It uses one 2,048-token slot and mapped weights. The supported models are `qwen3-0.6b` and `granite-moe`. Rebuild the bundled CPU server before using these options.
+
+```sh
+python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --reuse-prefix --steps 16
+python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --recompute-prefix --steps 16
+```
+
+The second command runs the same prompt layout from scratch. Both accept `--raw` for unformatted text. Leave two positions free after the prompt and output budget, including chat formatting. Each invocation starts with an empty cache. The client checks the exact number of prompt tokens reused by the server.
+
+Only complete 256-token blocks shared with the preceding **prompt** can be reused. The final token of each prompt stays outside the saved blocks. For example, two identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. A match shorter than 256 tokens saves no work. Earlier generated answers never count toward the prefix.
+
+In [four paired runs per model](results/desktop/batching/prefix-blocks/release/README.md), eight raw questions about the same directory took a median 38.23 seconds with recomputation and 9.56 seconds with reuse on Qwen3 0.6B. Granite took 25.38 and 8.74 seconds. The Linux test used three workers, eight forced output tokens per request and a running server. The first question was uncached. The remaining seven reused 1,024 tokens each. The [command checks](results/desktop/batching/prefix-blocks/release/commands/README.md) also cover the chat template, unrelated input and natural end-of-sequence stops.
+
 ## Fast paths
 
 **Switch between models in RAM.** This desktop has room for three CPU servers. When all three have prepared weights and no draft is enabled, the servers start in parallel. The launcher handles conversation turns one at a time. Type `/model inkling2`, `/model qwen38` or `/model qwen4` to switch. Each has its own conversation and live prefix cache. `/clear` applies to the current conversation. The OS can evict mapped pages if available RAM drops.

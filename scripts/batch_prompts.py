@@ -39,7 +39,7 @@ def requests(lines, steps, ctx):
         yield Request(line, key, prompt, count)
 
 
-def verify_pool(client, slots, ctx, model):
+def verify_pool(client, slots, ctx, model, *, prefix=False):
     props = client.json("/props")
     rows = client.json("/slots")
     if (Path(props.get("model_path", "")).resolve() != model.resolve() or props.get("total_slots") != slots or
@@ -51,9 +51,13 @@ def verify_pool(client, slots, ctx, model):
         raise RuntimeError("Unexpected CPU slot count, state or context size.")
     if slots > 1 and any(s.get("llmcpu_slot_policy") != "exact" for s in rows):
         raise RuntimeError("Missing independent CPU slots. Rebuild the bundled desktop server or use --slots 1.")
+    if prefix:
+        block = rows[0].get("llmcpu_prefix_block")
+        if slots != 1 or type(block) is not int or block != local.PREFIX_BLOCK:
+            raise RuntimeError("Missing 256-token prefix blocks. Rebuild the bundled desktop server.")
 
 
-def complete(client, item, slot, ctx, raw):
+def prompt_ids(client, item, ctx, raw):
     text = item.prompt
     if not raw:
         messages = local.user_turn([], text)
@@ -62,18 +66,49 @@ def complete(client, item, slot, ctx, raw):
     if not ids or len(ids) + item.steps + 2 > ctx:
         raise ValueError(f"Line {item.line} has {len(ids)} prompt tokens. "
                          f"Reserve {item.steps} output tokens and two spare positions within --ctx {ctx}.")
+    return ids
+
+
+def reusable(previous, current):
+    # Keep the final token of each prompt outside the saved blocks. This
+    # also prevents credit for any matching tokens in an earlier answer.
+    limit = min(len(previous), len(current)) - 1
+    common = 0
+    while common < limit and previous[common] == current[common]:
+        common += 1
+    return common // local.PREFIX_BLOCK * local.PREFIX_BLOCK
+
+
+def complete_ids(client, item, slot, ids, previous=None):
+    expected = reusable(previous, ids) if previous else 0
     result = client.json("/completion", dict(id_slot=slot, prompt=ids, n_predict=item.steps, seed=1,
-                         temperature=0, cache_prompt=False, ignore_eos=False))
+                         temperature=0, cache_prompt=bool(previous), ignore_eos=False))
     n, reason = result["tokens_predicted"], result["stop_type"]
     t, settings = result["timings"], result["generation_settings"]
+    cached = t.get("cache_n", 0 if previous is None else None)
     if (result["id_slot"] != slot or result["index"] != 0 or not result["stop"] or result["truncated"] or
             reason not in ("eos", "limit", "word") or not 1 <= n <= item.steps or
             (reason == "limit" and n != item.steps) or not isinstance(result["content"], str) or
-            t.get("cache_n", 0) or t.get("draft_n", 0) or t["prompt_n"] != len(ids) or t["predicted_n"] != n or
+            type(cached) is not int or cached != expected or type(t.get("prompt_n")) is not int or
+            cached + t["prompt_n"] != len(ids) or t.get("draft_n", 0) or t["predicted_n"] != n or
             settings["temperature"] != 0 or settings["n_predict"] != item.steps or settings["ignore_eos"] or
             settings["backend_sampling"]):
         raise RuntimeError(f"Unexpected completion or slot assignment for line {item.line}.")
     return dict(id=item.key, response=result["content"], stop=reason, prompt_tokens=len(ids), generated_tokens=n)
+
+
+def complete(client, item, slot, ctx, raw):
+    return complete_ids(client, item, slot, prompt_ids(client, item, ctx, raw))
+
+
+def prefix_queue(client, items, ctx, raw, reuse):
+    # A single slot always compares against the immediately preceding prompt.
+    previous = []
+    for item in items:
+        ids = prompt_ids(client, item, ctx, raw)
+        yield complete_ids(client, item, 0, ids, previous)
+        if reuse:
+            previous = ids
 
 
 def process(client, items, slots, ctx, raw):
@@ -107,7 +142,9 @@ def process(client, items, slots, ctx, raw):
                 first += 1
 
 
-def run(args, lines):
+def run(args, lines, *, prefix_mode=None):
+    if prefix_mode not in (None, "reuse", "recompute"):
+        raise ValueError("Unknown prefix mode.")
     rows = requests(lines, args.steps, args.ctx)
     first = next(rows, None)
     if first is None:
@@ -118,27 +155,47 @@ def run(args, lines):
         raise ValueError("Granite's 32-row router needs at least two rows per worker. "
                          "Use --threads 16 or fewer, or --slots 1.")
     dense = args.model if args.slots > 1 and args.model in local.DENSE_SLOT_WORKERS else None
+    prefix = prefix_mode is not None
     with local.running(model, "cpu", threads, args.ctx, weights=args.weights, mask=mask,
-                       one_shot=True, independent_slots=args.slots, independent_alias=dense) as client:
-        verify_pool(client, args.slots, args.ctx, model)
+                       one_shot=True, independent_slots=args.slots, independent_alias=dense,
+                       independent_prefix=args.model if prefix else None) as client:
+        verify_pool(client, args.slots, args.ctx, model, prefix=prefix)
         items = itertools.chain((first,), rows)
-        yield from process(client, items, args.slots, args.ctx, args.raw)
+        if prefix:
+            yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse")
+        else:
+            yield from process(client, items, args.slots, args.ctx, args.raw)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, epilog=(
         'Each nonblank line takes a JSON object such as {"id":1,"prompt":"Name two planets."}. '
-        'Outputs are JSON objects in the same order. Each prompt starts with an empty context.'))
+        'Outputs are JSON objects in the same order. Prefix modes use one mapped 2048-token slot '
+        'on granite-moe or qwen3-0.6b. Other queues default to four 512-token slots and repacked weights.'))
     p.add_argument("model", choices=("granite-moe", "qwen3-0.6b", *local.DENSE_SLOT_WORKERS))
     p.add_argument("input", nargs="?", default="-", help="UTF-8 JSON Lines input file, or - for stdin")
-    p.add_argument("--slots", type=int, choices=(1, 2, 4), default=4, help="Concurrent requests sharing the CPU pool")
-    p.add_argument("--ctx", type=int, choices=(256, 512), default=512, help="Context tokens per request")
+    p.add_argument("--slots", type=int, choices=(1, 2, 4), help="Concurrent requests sharing the CPU pool")
+    p.add_argument("--ctx", type=int, choices=(256, 512, local.PREFIX_CTX), help="Context tokens per request")
     p.add_argument("--steps", type=int, default=64, help="Maximum generated tokens, overridable per line")
-    p.add_argument("--weights", choices=("repack", "mapped"), default="repack")
+    p.add_argument("--weights", choices=("repack", "mapped"))
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--reuse-prefix", dest="prefix_mode", action="store_const", const="reuse",
+                       help="Reuse complete 256-token blocks shared with the preceding prompt.")
+    modes.add_argument("--recompute-prefix", dest="prefix_mode", action="store_const", const="recompute",
+                       help="Recompute every prompt using the same 256-token blocks.")
     p.add_argument("--raw", action="store_true", help="Complete plain text without applying the chat template")
     p.add_argument("--threads", type=int, help="Shared workers, up to 16 for parallel Granite and 64 for parallel Qwen2.5")
     p.add_argument("--mask", help="Hex CPU affinity mask")
     args = p.parse_args()
+    prefix = args.prefix_mode is not None
+    args.slots = args.slots or (1 if prefix else 4)
+    args.ctx = args.ctx or (local.PREFIX_CTX if prefix else 512)
+    args.weights = args.weights or ("mapped" if prefix else "repack")
+    if prefix and (args.model not in local.PREFIX_MODELS or args.slots != 1 or
+                   args.ctx != local.PREFIX_CTX or args.weights != "mapped"):
+        p.error("Prefix modes require granite-moe or qwen3-0.6b with --slots 1 --ctx 2048 --weights mapped.")
+    if not prefix and args.ctx == local.PREFIX_CTX:
+        p.error("Use --reuse-prefix or --recompute-prefix with --ctx 2048.")
     if not 1 <= args.steps <= args.ctx - 3 or args.threads is not None and not 1 <= args.threads <= 256:
         p.error("Use a positive output limit that fits the context and 1–256 CPU workers.")
     try:
@@ -149,7 +206,7 @@ def main():
             args.mask = hex(value)
 
         def emit(lines):
-            for result in run(args, lines):
+            for result in run(args, lines, prefix_mode=args.prefix_mode):
                 print(json.dumps(result, allow_nan=False), flush=True)
 
         if args.input == "-":
