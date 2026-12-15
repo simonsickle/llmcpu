@@ -612,12 +612,25 @@ finish llmcpu_recent_pages,0
 .Lrecent_step:  .fill 8,4,1
 #endif
 
+// Unbiasing equal FP32 values gives -0 under round-down, while
+// converting the integer zero gives +0. Narrow vectors lack embedded
+// rounding. Decline this preparation using the same nonzero return as
+// for -128. The first word of the disposable panel is scratch here.
+.macro check_unbias target
+    vstmxcsr [rdx]
+    mov eax,[rdx]
+    and eax,0x6000
+    cmp eax,0x2000
+    je \target
+.endm
+
 // Q4_0x8 stores two signed nibbles per byte. Flip both sign bits to
 // obtain unsigned codes in [0,15]. All eight outputs then share the
 // same correction -8 * sum(x). An activation of -128 requires the
 // original signed-byte behavior. Report it before writing any logits.
 // (positive block count, 40-byte records, original Q8_0 activation)
 vnni_entry llmcpu_prepare_q40,0,0
+    check_unbias .Lq40_end
     vpxor ymm5,ymm5,ymm5
     mov eax,0x08080808
     vmovd xmm4,eax
@@ -647,6 +660,7 @@ vnni_entry llmcpu_prepare_q40,0,0
     dec ecx
     jne .Lq40_input
     vpmovmskb eax,ymm5
+.Lq40_end:
 finish llmcpu_prepare_q40,0
 
 // (positive block count, scores, Q4_0x8 weights, prepared input, tiles)
@@ -1865,6 +1879,9 @@ row32 llmcpu_q8,8,34,0
 // negation wraps on that input, so the old path must handle it verbatim.
 .macro prepare32 name,mantissa
 vnni_entry \name,0,0
+    .if \mantissa
+        check_unbias .Lprepare_end\@
+    .endif
     vmovd xmm4,r9d
     vpbroadcastb ymm4,xmm4
     vpxor ymm3,ymm3,ymm3
@@ -1891,6 +1908,7 @@ vnni_entry \name,0,0
     dec ecx
     jne .Lprepare\@
     vpmovmskb eax,ymm3
+.Lprepare_end\@:
 finish \name,0
 .endm
 prepare32 llmcpu_prepare32,0
@@ -1901,6 +1919,9 @@ prepare32 llmcpu_prepare32_mantissa,1
 // (blocks, workspace, llmcpu_row vectors[count], unsigned weight offset)
 .macro prepare_tokens name,count,mantissa=0
 vnni_entry \name,0,0
+    .if \mantissa
+        check_unbias .Ltokens_end\@
+    .endif
     vmovd xmm4,r9d
     vpbroadcastb ymm4,xmm4
     vpxor ymm3,ymm3,ymm3
@@ -1938,6 +1959,7 @@ vnni_entry \name,0,0
     dec r9d
     jne .Lprepare_row\@
     vpmovmskb eax,ymm3
+.Ltokens_end\@:
 finish \name,0
 .endm
 prepare_tokens llmcpu_prepare2_mantissa,2,1
@@ -5041,6 +5063,9 @@ four_tokens llmcpu_q8_four,8,34
 // (blocks, aligned workspace, token descriptors)
 .macro transpose_inputs name,tokens,integer=0
 vnni_entry \name,0
+    .if !\integer
+        check_unbias .Ltranspose_end\@
+    .endif
     vmovdqa ymm12,[rip+.Lflip]
     .if \integer
         vpxor ymm14,ymm14,ymm14
@@ -5100,6 +5125,7 @@ vnni_entry \name,0
     dec ecx
     jne .Lprepare_transpose\@
     vpmovmskb eax,ymm15
+.Ltranspose_end\@:
 finish \name
 .endm
 transpose_inputs llmcpu_prepare_q8_transpose2,2
@@ -5437,6 +5463,7 @@ twin_rows llmcpu_q8_integer_ahead,1,1
 // (blocks, aligned workspace, two or four input/output descriptors)
 .macro dual_prepare name,pairs
 vnni_entry \name,0,2
+    check_unbias .Ldual_end\@
     vmovdqa ymm14,[rip+.Lflip]
     vmovdqa ymm15,[rip+.Lmantissa_base]
     vpxor ymm13,ymm13,ymm13
@@ -5486,10 +5513,12 @@ vnni_entry \name,0,2
         jne .Ldual_next\@
     .endif
     vpmovmskb eax,ymm13
+.Ldual_end\@:
 finish \name,2
 .endm
 dual_prepare llmcpu_prepare_q8_dual2,1
 dual_prepare llmcpu_prepare_q8_dual4,2
+.purgem check_unbias
 
 // Broadcast one weight half to both tokens. The product of the two
 // binary16 scales is reused by the low and high halves. For two tokens,

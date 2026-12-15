@@ -1,0 +1,64 @@
+# Sixteen Q8_0 prompt tokens at a time
+
+Qwen3 0.6B uses Q8_0 for most of its matrices. The earlier [operator profile](avx512.md#where-the-cpu-spends-time) put 88% of prompt operator time in these dense products. The [new kernel](../../src/desktop/q8tile_512.inc) computes three output rows for 16 positions at once on a CPU with AVX-512 VNNI. There is no pack file to prepare. The default path keeps the model in its original format and uses the existing 144 KiB of scratch per worker.
+
+## Throughput
+
+The new kernel achieved **1.28× the prompt throughput of the prior AVX-512 build** in the median of 15 round pairs. It won 13 of those pairs. Against native llama.cpp it won 15 of 15, with a paired median of **1.42×**. The three prompt lengths received equal weight. The 16-token tile never runs on single-token generation. The paired generation ratio against the previous version ranged from 0.82× to 1.62× with a median of 1.10×. We see no consistent improvement in generation.
+
+The first column is the prompt length. All rates are tokens/s. Generation is a separate 16-token run from an empty context, repeated as a control for every prompt length. The last two columns give median paired speedups of the new 512-bit path and its wins in five rounds. Each record contains the raw times, file hashes and CPU dispatch evidence.
+
+| Prompt size | Workload | Stock AVX2 | Native | 256-bit VNNI | Prior 512 | New 512 | vs prior 512 | vs native |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| [64](q8-prompts/qwen3-0.6b-p64.json) | Prompt | 169.44 | 198.72 | 156.09 | 192.86 | 282.88 | 1.483× (5/5) | 1.423× (5/5) |
+|  | Decode | 38.36 | 36.03 | 34.12 | 39.43 | 43.18 | 1.099× (3/5) | 1.178× (4/5) |
+| [256](q8-prompts/qwen3-0.6b-p256.json) | Prompt | 164.91 | 217.56 | 177.28 | 268.13 | 348.60 | 1.300× (4/5) | 1.484× (5/5) |
+|  | Decode | 38.37 | 40.66 | 43.94 | 43.82 | 44.08 | 0.924× (2/5) | 1.045× (4/5) |
+| [509](q8-prompts/qwen3-0.6b-p509.json) | Prompt | 125.62 | 182.03 | 165.26 | 209.95 | 254.08 | 1.193× (4/5) | 1.301× (5/5) |
+|  | Decode | 39.07 | 36.98 | 38.24 | 37.26 | 48.28 | 1.138× (5/5) | 1.441× (4/5) |
+
+We used one Linux VM with an AMD EPYC 9V74, 16 GiB of memory and a four-CPU quota. Three workers ran on logical CPUs 0, 2 and 4. The [prior build](https://github.com/simonsickle/llmcpu/commit/2bf855c12950d822c3c833d98b81179ffbb70712fc43b41ecf44c96e2477b2f5) and the candidate came from separate source snapshots with the same Release configuration. The 256-bit path used EVEX with AVX-512VL. Native is the unmodified [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa) compiled with native CPU features, used only for timing. All measurements used the same GGUF, zero GPU layers and disabled repacking.
+
+Each round rotated the starting implementation. Each invocation warmed up, then ran three measured repetitions of both workloads. The rates above are medians of the within-round median rates. Speeds varied across rounds on this shared machine, so dividing those rates can give a different number from the median paired speedup. The timer measures synthetic token processing in `llama-bench`. It excludes startup, sampling, tokenization and client work.
+
+## What the kernel changes
+
+Each AVX-512 register holds the same four-product subtotal for 16 tokens. The [driver](../../src/desktop/q8tile_512.hpp) transposes the activations and adds 128 to each signed byte. It decodes three rows of weights once and subtracts `128 × sum(weights)` for each group of four products. When the input is narrow enough, up to four groups of 16 positions reuse that work. The 24 FP32 accumulation chains keep the original scale multiplication, FMA and horizontal reduction order. A late −128 activation declines the entire tile before any output is written. This preserves GGML's signed-byte negation behavior. Remaining positions use the existing row kernels.
+
+We also found a signed-zero difference in the older row path under round-toward-negative-infinity. If a quartet cancels exactly, converting its integer sum yields +0. Subtracting identical FP32 values in that mode yields −0. The wide kernel uses embedded round-to-nearest for the exact integer conversion alone. Narrow VNNI panels using this subtraction fall back in downward rounding mode. The caller's rounding controls stay in effect for the remaining arithmetic. [Tests](../../tests/rows_512.inc) cover Q5_0 and Q8_0 with all four rounding directions and both signs of each scale. The [Q4_0 test](../../tests/q40.inc) exercises the same fallback on repacked weights.
+
+## Score checks
+
+All 69,282,816 logits from 456 fixed positions, input IDs and top choices matched bit for bit across the unchanged upstream AVX2 reference, in-build stock, 256-bit VNNI and both 512-bit builds. All three timing records run that same check. Its logit SHA-256 matches the [independent reference](avx512/independent/qwen3-0.6b.json).
+
+A [second test](q8-prompts/tail-checks.json) requested every score for a full batch of 64, 256 or 509 positions after a one-token prefix, including the final 13 positions of the odd-sized batch. All **125,954,944** scores matched the reference, the previous build and the new build with the tile disabled. These records use fixed text IDs. The three inputs overlap. To check a batch directly, compare the stream hashes printed by these commands in Bash.
+
+```sh
+set -eo pipefail
+model=models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf
+for n in 64 256 509; do
+    for dir in build/upstream/bin build/q8-before build/linux/bin; do
+        LLMCPU_CHECK_ROW_MAJOR=1 LLMCPU_TRACE=1 taskset -c 0,2,4 \
+          "$dir/check-desktop-logits" "$model" 3 3 "$n" 1 "$n" | sha256sum
+    done
+    LLMCPU_NO_Q8_TILE16=1 LLMCPU_CHECK_ROW_MAJOR=1 taskset -c 0,2,4 \
+      build/linux/bin/check-desktop-logits "$model" 3 3 "$n" 1 "$n" | sha256sum
+done
+```
+
+## Reproduce on Linux
+
+Follow the [independent and native build instructions](mxfp4.md#reproduce). Save the previous build's `llama-bench` and `check-desktop-logits` together in `build/q8-before`. Adjust the thread count and affinity to available CPUs. Keep them identical for both builds.
+
+```sh
+python3 scripts/fetch_desktop.py qwen3-0.6b
+for n in 64 256 509; do
+    taskset -c 0,2,4 python3 scripts/bench_avx512.py qwen3-0.6b \
+      --bin-dir build/linux/bin --previous-avx512-dir build/q8-before \
+      --reference-dir build/upstream/bin --native-dir build/native/bin \
+      --no-repack --threads 3 --mask 0x15 --prompt "$n" --generate 16 --repeats 3 \
+      --out "local-runs/q8-p$n.json"
+done
+```
+
+Use `LLMCPU_TRACE=1` with the CPU binary to check for `llmcpu Q8_0 16-token prompt AVX-512 VNNI`. To test the same binary with the new tile disabled, set `LLMCPU_NO_Q8_TILE16=1` on the binary directly. The benchmark runner clears inherited kernel settings when building its comparison arms.

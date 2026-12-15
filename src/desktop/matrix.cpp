@@ -1,5 +1,6 @@
 #include "ggml-cpu-impl.h"
 #include "rows.h"
+#include "cpu.hpp"
 #include "tiles.hpp"
 #include "dense_layout.hpp"
 #include <algorithm>
@@ -616,6 +617,23 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
                     (void)traced;
                 }
                 start += count;
+            }
+        }
+        // Let the existing packed and opt-in layouts run first. A
+        // declined group or trailing columns use the ordinary rows path.
+        if (end-start>=16 && type==GGML_TYPE_Q8_0 && !packed && rows>=16 && rows<=128 &&
+            k<=128 && !regroup && !llmcpu_ordered_enabled(type,false) && llmcpu_avx512()) {
+            while (end-start>=16) {
+                llmcpu_row vectors[64];
+                const int count = int(std::min<int64_t>(64,end-start));
+                for (int j=0; j<count; ++j) {
+                    vectors[j].input = static_cast<const char *>(b)+(start+j)*step;
+                    vectors[j].output = static_cast<float *>(c)+(start+j)*ldc+row;
+                }
+                const int done = llmcpu_q8_prompt512(int(k),static_cast<const char *>(a)+row*stride,
+                                                     stride,int(rows),vectors,count);
+                if (!done) break;
+                start += done;
             }
         }
         for (int64_t first = start; first < end; first += 8) {

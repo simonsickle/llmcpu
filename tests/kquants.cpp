@@ -3163,7 +3163,10 @@ int main(int argc, char ** argv) {
     check_fold6();
     if (llmcpu_vnni()) {
         check_q40(false);
+        check_row_zeros<block_q8_0>();
+        check_row_zeros<block_q5_0>();
         if (llmcpu_avx512()) {
+            check_q8_prompt512();
             check_streamed_rows<block_q8_0>();
             check_streamed_rows<block_q5_0>();
         }
@@ -3238,6 +3241,14 @@ int main(int argc, char ** argv) {
             check_matrix<block_q8_0>(68, n, 36, threads, false);
             if (n > 1) check_matrix6(68, n, 20, threads);
         }
+    if (llmcpu_avx512()) {
+        // Full 64-token groups, partial output strips, prompt tails and
+        // widths spanning one through four groups in the worker panel.
+        check_matrix<block_q8_0>(128,65,32,1,false);
+        check_matrix<block_q8_0>(128,49,90,3,false);
+        check_matrix<block_q8_0>(64,32,128,1,false);
+        check_matrix<block_q8_0>(64,16,129,1,false);
+    }
     if (argc > 1) for (int k : {36, 64, 160}) for (int n : {4, 32, 128}) {
         check_matrix<block_q5_0>(64, n, k, 1, true);
         check_matrix<block_q8_0>(64, n, k, 1, true);

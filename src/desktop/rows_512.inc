@@ -100,7 +100,9 @@ rows_prepare llmcpu_prepare_unsigned512,32
     vmovdqa64 zmm26,zmm\bias
     vpdpbusd zmm26,zmm\u,zmm\s
     vmulps zmm31,zmm\d,[r11+4*\idx]{1to16}
-    vsubps zmm26,zmm26,zmm30
+    // An exact integer zero must become +0 even under round-down.
+    // The later scale multiplication and FMA keep the caller's mode.
+    vsubps zmm26,zmm26,zmm30,{rn-sae}
     vfmadd231ps zmm\acc,zmm26,zmm31
 .endm
 .macro rows_accum pitch,idx,a,b,c=0,d=0

@@ -39,6 +39,18 @@ static void check_q40(bool bench) {
             std::fill(out.begin(),out.end(),-53.f);
             dispatch();
             compare("Q4_0 dispatch",blocks,ref,out);
+            if (test==2) {
+                // All activations are zero. Narrow VNNI cannot unbias
+                // cancellation to +0 with round-down in MXCSR.
+                const unsigned saved=_mm_getcsr();
+                _mm_setcsr((saved&~_MM_ROUND_MASK)|_MM_ROUND_DOWN);
+                if (!start()) std::exit(1);
+                stock();
+                std::fill(out.begin(),out.end(),-53.f);
+                dispatch();
+                _mm_setcsr(saved);
+                compare("Q4_0 zero under round-down",blocks,ref,out);
+            }
             tested+=tiles*8;
         }
         if (timed) {

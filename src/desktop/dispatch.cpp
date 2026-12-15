@@ -5,6 +5,7 @@
 #include "ggml-cpu.h"
 #include "rows.h"
 #include "rows_512.hpp"
+#include "q8tile_512.hpp"
 #include "q4rows_512.hpp"
 #include "mxrows_512.hpp"
 #include "routes.hpp"
@@ -731,6 +732,26 @@ extern "C" void llmcpu_q8_prepared(int blocks, const char * weights, size_t stri
             && std::getenv("LLMCPU_TRACE"))
         std::fprintf(stderr,"llmcpu Q8_0_transpose%d AVX-VNNI\n",count);
 }
+
+#ifdef LLMCPU_TEST_AVX2_ONLY
+extern "C" int llmcpu_q8_prompt512(int, const char *, size_t, int, const llmcpu_row *, int) {
+    return 0;
+}
+#else
+extern "C" int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stride, int rows,
+                                   const llmcpu_row * vectors, int count) {
+    static const bool use = llmcpu_avx512() && !std::getenv("LLMCPU_NO_Q8_TILE16") &&
+                            !std::getenv("LLMCPU_NO_OFFSETS") &&
+                            !std::getenv("LLMCPU_NO_GROUPS") && !llmcpu_transpose_enabled(8);
+    if (!use || count<16) return 0;
+    const int groups = std::min(count/16,llmcpu_q8t_cap<sizeof(row_panel)>(blocks,rows));
+    if (!llmcpu_q8t(blocks,weights,stride,rows,vectors,groups,row_panel)) return 0;
+    static const bool trace = std::getenv("LLMCPU_TRACE") &&
+        std::fprintf(stderr,"llmcpu Q8_0 16-token prompt AVX-512 VNNI\n");
+    (void)trace;
+    return 16*groups;
+}
+#endif
 
 extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
                               int64_t rows, const llmcpu_row * vectors, int count) {

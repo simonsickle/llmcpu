@@ -142,6 +142,10 @@ int llmcpu_panel_mode(void);
 bool llmcpu_ordered_enabled(enum ggml_type, bool routed);
 bool llmcpu_ordered_panel(enum ggml_type type, int64_t width, int64_t rows, int count,
                           const char * w, size_t stride, const struct llmcpu_row * vectors);
+// Compute up to 64 Q8_0 input columns, returning a multiple of 16.
+// A zero result declines the complete panel before its first store.
+int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stride, int rows,
+                        const struct llmcpu_row * vectors, int count);
 int llmcpu_raw_strip(void);
 int llmcpu_mx_strip(int64_t tokens);
 // Width in output rows. A final group of fewer than sixteen rows joins

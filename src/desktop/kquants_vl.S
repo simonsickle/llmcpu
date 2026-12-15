@@ -471,6 +471,7 @@ end_kernel llmcpu_q6k_512,0
 #include "fold6_512.inc"
 #include "fold4_512.inc"
 #include "rows_512.inc"
+#include "q8tile_512.inc"
 #include "q8k_quant_512.inc"
 #include "q4raw_512.inc"
 #include "q4rows_512.inc"

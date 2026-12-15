@@ -30,6 +30,8 @@ For repeated edits and table conversions, try `--draft splice`. In [four rounds 
 
 For a larger mixture-of-experts model, [run GPT-OSS 20B](DESKTOP.md#gpt-oss-20b) directly from an 11.28 GiB GGUF. On a 16 GiB Linux VM with three CPU workers, [AVX-512 MXFP4 and Q8_0](results/desktop/mxfp4.md) reached **44.28 prompt tokens/s and 10.46 generated tokens/s**. Median paired speedups over native llama.cpp on the same CPU were 2.66× and 1.30× across four rotations.
 
+For Qwen3 0.6B in Q8_0, [16-token AVX-512 prompt processing](results/desktop/q8-prompts.md) reached 349 tokens/s on a 256-token prompt. Across 64, 256 and 509 tokens, the median paired speedup was 1.28× over the prior AVX-512 build and 1.42× over native llama.cpp on the same CPU.
+
 ## Results at a glance
 
 On a three-worker AMD EPYC 9V74 VM, [AVX-512 VNNI tests on four GGUFs](results/desktop/avx512.md#cpu-throughput-on-real-ggufs) showed **1.45–2.62× faster prompt processing and 1.06–1.24× faster generation** than the previous llmcpu build. All 230,263,128 checked logits matched. Qwen3 4B Instruct ran at 88 prompt tokens/s and 14.9 generated tokens/s. The report includes native llama.cpp on the same CPU, measured separately.

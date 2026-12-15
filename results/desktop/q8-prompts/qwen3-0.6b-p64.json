@@ -1,0 +1,449 @@
+{
+  "shards": [
+    {
+      "bytes": 639446688,
+      "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+    }
+  ],
+  "binaries_sha256": {
+    "probe": "b3da2333117d31b97d4043b6d2cea5614f5c04944490f6f40a14a425e38a9eec",
+    "upstream_checker": "c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5",
+    "current_bench": "ce0320694071a3b62b3fb7a0ba9ec3fb524394e22e6056d2b05c42c6d8fee8a9",
+    "current_checker": "6a037e754c0c70f799f5ece5be165057d978ae8bb59d47ac0aa1a1ada0dec173",
+    "previous_avx512_bench": "228dacbf0c494d945db6d45face106e170a5b59e7bb4b98cdfadad07ecec63a7",
+    "previous_avx512_checker": "64727ea1efe1cfcc25b03e240920a85f0efc7932078f3858f8f433e5982ad48d",
+    "native_bench": "9ae9e5656a241e31b21b5162838088fd04c7dd03ef744d8b0028a6d223a0bd53"
+  },
+  "features": {
+    "AVX2": 1,
+    "AVX_VNNI": 0,
+    "VNNI_VL": 1,
+    "VNNI_512": 1
+  },
+  "threads": 3,
+  "gpu_layers": 0,
+  "repack": false,
+  "parity": {
+    "chunks": [
+      1,
+      3,
+      4,
+      7,
+      8,
+      17,
+      32,
+      128,
+      256
+    ],
+    "matching": [
+      "stock",
+      "vnni256",
+      "avx512",
+      "previous_avx512",
+      "upstream"
+    ],
+    "evidence": {
+      "stock": [
+        "llmcpu 32_value_rows stock",
+        "llmcpu Q8_0 stock"
+      ],
+      "vnni256": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q8_0 16-token prompt AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "previous_avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "upstream": [
+        "llmcpu checker upstream b13171"
+      ]
+    },
+    "positions": 456,
+    "width": 151936,
+    "logits": 69282816,
+    "input_sha256": "fa208efb7f9a2cf4d9ac613465adaa80ab10c196bd19b24c61ee7065d1e6cc45",
+    "top_sha256": "b9e4adb999b660cc23f8f88f0fee2f206280c2dedaf5e5fadd82e308afd9352a",
+    "logits_sha256": "af4ddf38dd531e745fbb830dc40dc09c69253a12927830ead256767157ca9446"
+  },
+  "checker_affinity": [
+    0,
+    2,
+    4
+  ],
+  "benchmark_mask": "0x15",
+  "warmup": true,
+  "prompt_tokens": 64,
+  "decode_tokens": 16,
+  "repeats": 3,
+  "timing_only": [
+    "native"
+  ],
+  "prompt": {
+    "median_tokens_s": {
+      "stock": 169.442,
+      "vnni256": 156.085,
+      "avx512": 282.876,
+      "previous_avx512": 192.863,
+      "native": 198.721
+    },
+    "median_paired_avx512_over": {
+      "stock": 1.6872,
+      "vnni256": 1.8105,
+      "previous_avx512": 1.4829,
+      "native": 1.4235
+    },
+    "median_paired_vnni256_over": {
+      "stock": 1.0358,
+      "avx512": 0.5523,
+      "previous_avx512": 0.7324,
+      "native": 0.6936
+    }
+  },
+  "decode": {
+    "median_tokens_s": {
+      "stock": 38.356,
+      "vnni256": 34.122,
+      "avx512": 43.185,
+      "previous_avx512": 39.428,
+      "native": 36.031
+    },
+    "median_paired_avx512_over": {
+      "stock": 1.47,
+      "vnni256": 1.1863,
+      "previous_avx512": 1.0988,
+      "native": 1.1782
+    },
+    "median_paired_vnni256_over": {
+      "stock": 1.0415,
+      "avx512": 0.843,
+      "previous_avx512": 0.8598,
+      "native": 0.9111
+    }
+  },
+  "rounds_ns": [
+    {
+      "stock": {
+        "prompt": [
+          342462949,
+          377711285,
+          404106871
+        ],
+        "decode": [
+          433105933,
+          417143299,
+          383046274
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          254157045,
+          330691117,
+          460713341
+        ],
+        "decode": [
+          328951468,
+          336615545,
+          347577285
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          208188906,
+          223874392,
+          496055386
+        ],
+        "decode": [
+          283761428,
+          277882477,
+          311241705
+        ]
+      },
+      "previous_avx512": {
+        "prompt": [
+          661229502,
+          335616051,
+          325332587
+        ],
+        "decode": [
+          460184209,
+          410587824,
+          756481960
+        ]
+      },
+      "native": {
+        "prompt": [
+          362667480,
+          349197073,
+          284720745
+        ],
+        "decode": [
+          823114261,
+          454020504,
+          497624626
+        ]
+      }
+    },
+    {
+      "vnni256": {
+        "prompt": [
+          685382755,
+          392792616,
+          313155290
+        ],
+        "decode": [
+          384132055,
+          436348704,
+          857393514
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          263741710,
+          259453136,
+          241502095
+        ],
+        "decode": [
+          755397615,
+          450294039,
+          391112155
+        ]
+      },
+      "previous_avx512": {
+        "prompt": [
+          331841015,
+          586571302,
+          274632388
+        ],
+        "decode": [
+          420555943,
+          388932577,
+          396866827
+        ]
+      },
+      "native": {
+        "prompt": [
+          247404473,
+          262344074,
+          331159656
+        ],
+        "decode": [
+          397555858,
+          499627574,
+          357460444
+        ]
+      },
+      "stock": {
+        "prompt": [
+          290925994,
+          482594354,
+          339993129
+        ],
+        "decode": [
+          414733434,
+          424972480,
+          409459776
+        ]
+      }
+    },
+    {
+      "avx512": {
+        "prompt": [
+          249729226,
+          243975151,
+          245426955
+        ],
+        "decode": [
+          384908720,
+          433946199,
+          716318080
+        ]
+      },
+      "previous_avx512": {
+        "prompt": [
+          256603905,
+          252143339,
+          232655070
+        ],
+        "decode": [
+          307437873,
+          748510292,
+          403140079
+        ]
+      },
+      "native": {
+        "prompt": [
+          308210552,
+          271618263,
+          309312519
+        ],
+        "decode": [
+          456854959,
+          435165422,
+          458329761
+        ]
+      },
+      "stock": {
+        "prompt": [
+          426348404,
+          351040566,
+          361668148
+        ],
+        "decode": [
+          410668489,
+          467860717,
+          389488760
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          356315115,
+          444338680,
+          471163970
+        ],
+        "decode": [
+          414300152,
+          468899336,
+          621384084
+        ]
+      }
+    },
+    {
+      "previous_avx512": {
+        "prompt": [
+          348235673,
+          235469459,
+          335507649
+        ],
+        "decode": [
+          407119492,
+          423296415,
+          391566270
+        ]
+      },
+      "native": {
+        "prompt": [
+          607826143,
+          318540130,
+          322059408
+        ],
+        "decode": [
+          443338259,
+          414414650,
+          436528374
+        ]
+      },
+      "stock": {
+        "prompt": [
+          503074745,
+          471718697,
+          747835526
+        ],
+        "decode": [
+          481773991,
+          1079410692,
+          660393214
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          432034189,
+          533072870,
+          485698913
+        ],
+        "decode": [
+          481927957,
+          498070350,
+          439933125
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          226247314,
+          234566055,
+          221651468
+        ],
+        "decode": [
+          370500029,
+          359565392,
+          458282630
+        ]
+      }
+    },
+    {
+      "native": {
+        "prompt": [
+          388045477,
+          403824965,
+          399530175
+        ],
+        "decode": [
+          483187752,
+          428744206,
+          444062481
+        ]
+      },
+      "stock": {
+        "prompt": [
+          457374098,
+          595657786,
+          390860767
+        ],
+        "decode": [
+          516595832,
+          735200798,
+          466115439
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          410032987,
+          555409813,
+          324807685
+        ],
+        "decode": [
+          315436855,
+          625210498,
+          496009117
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          223319903,
+          190924470,
+          178070635
+        ],
+        "decode": [
+          567446873,
+          308863358,
+          299046868
+        ]
+      },
+      "previous_avx512": {
+        "prompt": [
+          300299775,
+          318137179,
+          277420142
+        ],
+        "decode": [
+          411092325,
+          405799461,
+          401873563
+        ]
+      }
+    }
+  ]
+}
