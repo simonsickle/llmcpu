@@ -111,7 +111,7 @@ def markdown(info):
             f"executions. The {t['timed_graphs']:,} timed graphs account for {t['timed_fp32']:,} of those values. "
             "Checks repeat the same two activation sets. Each comparison is bitwise against GGML’s row dot.",
             "", "These times cover synthetic expert projection graphs. Observed cases combine two singleton "
-            "expert masks. A separate grouped decode can choose different experts. "
+            "expert masks. Ordered verification matched singleton expert counts. Ordinary grouping changed some selections. "
             "See the [method and limitations](README.md) before interpreting ratios.",
             "", "## Coverage", "",
             table(["Probe graphs","Sweep checks","Warm-ups","Timed graphs","Probe schedule calls","Probe panel prepares"],

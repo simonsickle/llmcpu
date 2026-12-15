@@ -8,6 +8,8 @@ The [full-model replay](mxfp4-tickets/model/README.md) uses the known input hist
 
 In [six additional controls](mxfp4-tickets/orders/README.md), selecting the ordered FP32 path alone restored every singleton score on this history. The GGUF's only FP32 matrix weights are its 24 routers. The general verification setting still preserves all four operation families.
 
+The ordered replay's largest tested task size, 480 rows, won 5 of 8 paired rounds at 1.049×. Its median absolute deviation was 0.087, larger than the measured advantage. The [live request study](mxfp4-tickets/requests/README.md) checks how these schedules interact with actual proposals and rejections. Neither experiment changes the default.
+
 ## Original GGUF layout
 
 With `--weights mapped` the runtime reads the tensors directly from the file. The [raw timing samples and score hashes](avx512/gpt-oss-20b-strips.json) cover four rotations on Linux with three workers pinned to logical CPUs 0, 2 and 4 on an AMD EPYC 9V74 VM. The VM exposes five logical CPUs, a four-CPU quota and 16 GiB of memory. The host supports AVX-512 VNNI and lacks AVX-VNNI. All builds use [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa).
