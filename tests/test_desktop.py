@@ -1282,6 +1282,34 @@ class ChatSession(unittest.TestCase):
 
 
 class Pools(unittest.TestCase):
+    def test_independent_rollback_probe_is_limited_to_bundled_direct_requests(self):
+        model = Path("small.gguf")
+        for backend, server, draft, uncached in [("stock", None, None, True),
+                                                  ("cuda", None, None, True),
+                                                  ("cpu", "external", None, True),
+                                                  ("cpu", None, "splice", True),
+                                                  ("cpu", None, None, False)]:
+            env = {"LLMCPU_INDEPENDENT": "1"}
+            local.rollback_probe(model, backend, server, draft, False, uncached, "mapped", env)
+            self.assertNotIn("LLMCPU_INDEPENDENT", env)
+        env = {}
+        local.rollback_probe(model, "cpu", None, None, False, True, "repack", env)
+        self.assertNotIn("LLMCPU_INDEPENDENT", env)
+        local.rollback_probe(Path(local.MODEL_FILES["qwen3-0.6b"]), "cpu", None, None, False, True, "repack", env)
+        self.assertEqual(env["LLMCPU_INDEPENDENT"], "kv")
+        local.rollback_probe(model, "cpu", None, None, False, True, "mapped", env)
+        self.assertEqual(env["LLMCPU_INDEPENDENT"], "kv")
+        env["LLMCPU_STARTUP_PROBE"] = "1"
+        local.rollback_probe(model, "cpu", None, None, False, True, "mapped", env)
+        self.assertNotIn("LLMCPU_INDEPENDENT", env)
+        for name in ("inkling2", "qwen4", "qwen38"):
+            env = {}
+            target = Path(local.MODELS[name])
+            local.rollback_probe(target, "cpu", None, None, False, True, "mapped", env)
+            self.assertEqual(env.get("LLMCPU_INDEPENDENT"), None if name == "qwen4" else "1")
+            local.rollback_probe(target, "cpu", None, None, True, False, "mapped", env)
+            self.assertEqual(env["LLMCPU_INDEPENDENT"], "1")
+
     def test_shared_cores_rejects_unavailable_sessions(self):
         # Reject early without checking a model or starting any subprocess.
         for group,backend,server in ((0,"cpu",None),(10,"cpu",None),(True,"cpu",None),

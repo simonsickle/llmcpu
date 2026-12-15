@@ -136,6 +136,20 @@ def select_operators(model, backend, server, env):
     return profile
 
 
+def rollback_probe(model, backend, server, draft, grouped, uncached, weights, env):
+    """The runtime verifies architecture and KV type before skipping a dummy graph."""
+    env.pop("LLMCPU_INDEPENDENT", None)
+    if backend != "cpu" or draft or server or env.get("LLMCPU_STARTUP_PROBE") == "1":
+        return
+    if ((grouped and model.name in MODELS.values()) or
+            (uncached and model.name in (MODELS["qwen38"], MODELS["inkling2"]))):
+        env["LLMCPU_INDEPENDENT"] = "1"
+    elif (uncached and model.name not in MODELS.values() and
+          (weights in ("mapped", "stream-gguf", *weight_cache.PREPARED) or
+           model.name == MODEL_FILES["qwen3-0.6b"] or env.get("LLMCPU_STARTUP_PROBE") == "0")):
+        env["LLMCPU_INDEPENDENT"] = "kv"
+
+
 def verification_options(model, threads, batch_threads, env):
     """Select the larger pool only above its measured crossover for this model."""
     if model.name not in MODELS.values():
@@ -638,7 +652,6 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     env["LLMCPU_TRACE"] = "1"
     env.pop("LLMCPU_SUFFIX", None)
     env.pop("LLMCPU_SUFFIX_REPLAY", None)
-    env.pop("LLMCPU_INDEPENDENT", None)
     greedy = env.pop("LLMCPU_GREEDY", "1")
     env.pop("LLMCPU_TARGET_GREEDY", None)
     if draft_scan or (draft in HEAD_DRAFTS and screen_vocab):
@@ -741,13 +754,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         cmd += ["--spec-draft-p-min", str(draft_p_min)]
     if client.checkpoints_disabled:
         cmd += ONE_SHOT_ARGS
-    # Several dummy inference graphs competing for the same cores can
-    # make concurrent startup slower than serial loading. These models
-    # use full rollback when no recurrent speculation window is requested.
-    skip_probe = (grouped and model.name in MODELS.values()) or (
-        client.checkpoints_disabled and model.name in (MODELS["qwen38"], MODELS["inkling2"]))
-    if skip_probe and backend == "cpu" and not draft and not server:
-        env["LLMCPU_INDEPENDENT"] = "1"
+    rollback_probe(model, backend, server, draft, grouped, client.checkpoints_disabled, mode, env)
     if gpu_layers is not None and (cpu or gpu_layers < 1):
         raise ValueError("A positive GPU layer limit requires the CUDA backend.")
     cmd += ["-ngl", "0", "--device", "none"] if cpu else ["-ngl", str(gpu_layers or "all")]
