@@ -55,6 +55,20 @@
       },
       "score_report": null,
       "command": "taskset -c 0,2,4 python3 -Bu \"$study/replay.py\" --binary \"$binary\" --binary-sha256 \"$server_sha\" --model \"$gguf\" --slots 4 --scenario short --steps 6 --controls exact --scores --out \"$out/oss50-quick.json\" > \"$out/oss50-quick.log\" 2>&1"
+    },
+    "swa": {
+      "report": {
+        "path": "raw/oss50-swa.json",
+        "bytes": 40117,
+        "sha256": "faa25d4dd145804368e13b40f8ff0755632217061ac9b44312fdef2d3a5f73e1"
+      },
+      "transcript": {
+        "path": "raw/oss50-swa.log",
+        "bytes": 375,
+        "sha256": "79cb543b2a118e3d685295b43a3d940468e81be9c6fb84e3527930f05b83b540"
+      },
+      "score_report": null,
+      "command": "taskset -c 0,2,4 python3 -Bu \"$study/replay.py\" --binary \"$binary\" --binary-sha256 \"$server_sha\" --model \"$gguf\" --slots 4 --scenario swa --steps 6 --controls exact --scores --out \"$out/oss50-swa.json\" > \"$out/oss50-swa.log\" 2>&1"
     }
   }
 }

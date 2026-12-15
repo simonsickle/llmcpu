@@ -4,6 +4,8 @@
 
 The first four-slot run delivered the same 76 token IDs as one slot. All 76 hashes of the 201,088-value FP32 vocabulary vectors matched, covering 15,282,688 values per arm. The ordered scheduler used 34 model calls for the eight requests, including eight separate prompts. One slot used 76. The score runs include extra work for hashing and per-layer checks. Only separate timing runs can establish throughput or latency effects.
 
+On the [sliding-window workload](summary.md), the same model matched all 76 IDs and all 15,282,688 scores using 35 calls against 76. Of the 62 generation positions processed in groups, 25 fell below position 128 and 37 reached or crossed that attention boundary. Each of the 21 groups passed 24 layer checks.
+
 ## What the comparison measures
 
 Eight unrelated prompts run through one local HTTP server at a time. The prompts use the repository's prose, JSON, merge, UTF-8, trace, order, join and sort examples. Output budgets are 6, 13, 8, 11, 7, 12, 9 and 10 tokens, respectively. Sampling is greedy on the host with seed 1 and EOS ignored. A worker gets the next waiting job as soon as its current request finishes. Each job keeps its own token history. A group combines one generation step for each of several requests. A single request cannot use this parallelism for consecutive tokens.
