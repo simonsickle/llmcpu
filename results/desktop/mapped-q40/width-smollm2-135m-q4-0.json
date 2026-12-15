@@ -1,0 +1,468 @@
+{
+  "model": "smollm2-135m-q4-0",
+  "mask": "0x15",
+  "threads": 3,
+  "prompt": 32,
+  "decode": 48,
+  "repeats": 2,
+  "sha256": {
+    "bench": "87975b6588220dca38c34d867fd4c14edf26ba40fc0ec785af0b48c8acbbaca9",
+    "checker": "1e52a2542bbeeb2f3b8bcf8f93e2d720b3a332e0161157f179f5fafb5cb51f08",
+    "model": "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03"
+  },
+  "repack": false,
+  "gpu_layers": 0,
+  "parity": {
+    "positions": 456,
+    "width": 49152,
+    "logits": 22413312,
+    "input_sha256": "77ba57f3f501eaf732887a2ff0a145b128dd6a0bc6168a13d6bb85769ad6371a",
+    "top_sha256": "a0db5d8f511b19bfa270336ffb4998b4e6511913cd2b6f103bbc1ca5886865b3",
+    "logits_sha256": "3fd00a471955db60d1f60d2fdf88053b17cbfe5c432d04da1d378891ac13c5df"
+  },
+  "evidence": {
+    "avx512": [
+      "llmcpu 32_value_groups AVX-VNNI",
+      "llmcpu 32_value_rows AVX-VNNI",
+      "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+      "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+      "llmcpu Q4_0 raw rows AVX-512 VNNI",
+      "llmcpu Q4_0_raw AVX-VNNI",
+      "llmcpu Q8_0 16-token prompt AVX-512 VNNI",
+      "llmcpu Q8_0 GEMV AVX-512 VNNI",
+      "llmcpu Q8_0 rows AVX-512 VNNI",
+      "llmcpu VNNI encoding AVX-512VL",
+      "llmcpu activation_offsets AVX-VNNI"
+    ],
+    "mix": [
+      "llmcpu 32_value_groups AVX-VNNI",
+      "llmcpu 32_value_rows AVX-VNNI",
+      "llmcpu Q4_0 raw GEMV AVX-VNNI",
+      "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+      "llmcpu Q4_0 raw rows AVX-512 VNNI",
+      "llmcpu Q4_0_raw AVX-VNNI",
+      "llmcpu Q8_0 16-token prompt AVX-512 VNNI",
+      "llmcpu Q8_0 GEMV AVX-512 VNNI",
+      "llmcpu Q8_0 rows AVX-512 VNNI",
+      "llmcpu VNNI encoding AVX-512VL",
+      "llmcpu activation_offsets AVX-VNNI"
+    ],
+    "vnni256": [
+      "llmcpu 32_value_groups AVX-VNNI",
+      "llmcpu 32_value_rows AVX-VNNI",
+      "llmcpu Q4_0 raw GEMV AVX-VNNI",
+      "llmcpu Q4_0_raw AVX-VNNI",
+      "llmcpu Q8_0 GEMV AVX-VNNI",
+      "llmcpu VNNI encoding AVX-512VL",
+      "llmcpu activation_offsets AVX-VNNI"
+    ]
+  },
+  "timing_evidence": [
+    {
+      "avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "mix": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-VNNI",
+        "llmcpu VNNI encoding AVX-512VL"
+      ]
+    },
+    {
+      "mix": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-VNNI",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ]
+    },
+    {
+      "vnni256": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-VNNI",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "mix": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ]
+    },
+    {
+      "vnni256": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-VNNI",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "mix": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ]
+    },
+    {
+      "avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-VNNI",
+        "llmcpu VNNI encoding AVX-512VL"
+      ],
+      "mix": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ]
+    },
+    {
+      "mix": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "avx512": [
+        "llmcpu 32_value_groups AVX-VNNI",
+        "llmcpu 32_value_rows AVX-VNNI",
+        "llmcpu Q4_0 raw GEMV AVX-512 VNNI",
+        "llmcpu Q4_0 raw prompt AVX-512 VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-512 VNNI",
+        "llmcpu Q8_0 rows AVX-512 VNNI",
+        "llmcpu VNNI encoding AVX-512VL",
+        "llmcpu activation_offsets AVX-VNNI"
+      ],
+      "vnni256": [
+        "llmcpu Q4_0 raw GEMV AVX-VNNI",
+        "llmcpu Q4_0_raw AVX-VNNI",
+        "llmcpu Q8_0 GEMV AVX-VNNI",
+        "llmcpu VNNI encoding AVX-512VL"
+      ]
+    }
+  ],
+  "rounds_ns": [
+    {
+      "avx512": {
+        "prompt": [
+          96853144,
+          38956529
+        ],
+        "decode": [
+          260628661,
+          267018706
+        ]
+      },
+      "mix": {
+        "prompt": [
+          38969656,
+          40405742
+        ],
+        "decode": [
+          273572748,
+          328160883
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          69497314,
+          75212270
+        ],
+        "decode": [
+          593599209,
+          225430018
+        ]
+      }
+    },
+    {
+      "mix": {
+        "prompt": [
+          50810952,
+          49418969
+        ],
+        "decode": [
+          247217977,
+          274073957
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          73858600,
+          68719045
+        ],
+        "decode": [
+          292826278,
+          581136213
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          42928005,
+          37868845
+        ],
+        "decode": [
+          215896802,
+          208005095
+        ]
+      }
+    },
+    {
+      "vnni256": {
+        "prompt": [
+          67941855,
+          70307165
+        ],
+        "decode": [
+          225990013,
+          300608810
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          43844129,
+          44643376
+        ],
+        "decode": [
+          628671624,
+          242943911
+        ]
+      },
+      "mix": {
+        "prompt": [
+          38952794,
+          38143382
+        ],
+        "decode": [
+          237021949,
+          225411037
+        ]
+      }
+    },
+    {
+      "vnni256": {
+        "prompt": [
+          79528340,
+          85864412
+        ],
+        "decode": [
+          246501366,
+          318069251
+        ]
+      },
+      "mix": {
+        "prompt": [
+          31555186,
+          32937742
+        ],
+        "decode": [
+          222095148,
+          208137113
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          37370944,
+          34312288
+        ],
+        "decode": [
+          223580821,
+          221755683
+        ]
+      }
+    },
+    {
+      "avx512": {
+        "prompt": [
+          32216630,
+          33240932
+        ],
+        "decode": [
+          213196561,
+          565654951
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          88934480,
+          86530785
+        ],
+        "decode": [
+          286690428,
+          255667433
+        ]
+      },
+      "mix": {
+        "prompt": [
+          34940810,
+          33568513
+        ],
+        "decode": [
+          221534478,
+          228999784
+        ]
+      }
+    },
+    {
+      "mix": {
+        "prompt": [
+          25415501,
+          24102914
+        ],
+        "decode": [
+          596290173,
+          248684585
+        ]
+      },
+      "avx512": {
+        "prompt": [
+          31451413,
+          36687405
+        ],
+        "decode": [
+          233892595,
+          239441982
+        ]
+      },
+      "vnni256": {
+        "prompt": [
+          73890858,
+          81258476
+        ],
+        "decode": [
+          231678277,
+          214386723
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "prompt": {
+      "medians": {
+        "avx512": 844.8366635208777,
+        "mix": 882.3889368786715,
+        "vnni256": 428.19704548081893
+      },
+      "mix_over_avx512": {
+        "paired": 1.1288819675262494,
+        "wins": 4
+      },
+      "mix_over_vnni256": {
+        "paired": 2.1912958353319416,
+        "wins": 6
+      }
+    },
+    "decode": {
+      "medians": {
+        "avx512": 192.40531540484915,
+        "mix": 196.18826447260514,
+        "vnni256": 175.20187460945806
+      },
+      "mix_over_avx512": {
+        "paired": 0.9601028956799049,
+        "wins": 3
+      },
+      "mix_over_vnni256": {
+        "paired": 1.1583987263799966,
+        "wins": 5
+      }
+    }
+  }
+}

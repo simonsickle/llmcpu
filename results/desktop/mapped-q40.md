@@ -36,6 +36,17 @@ The mixed SmolLM2 file gave a wide generation ratio of 0.90× in the pilot and 0
 
 The repeat used the same release executable and GGUF, alternating which setting ran first. It ran 96 generated tokens twice after warmup, with zero prompt tokens. To reproduce, set `LLMCPU_STOCK=0 LLMCPU_AVX512=1 LLMCPU_TRACE=1` and use `llama-bench -m FILE -t 3 -ngl 0 -o jsonl -r 2 -p 0 -n 96 --repack 0 -C 0x15 --cpu-strict 1` on the three selected CPUs. Leave both Q5_0 switches unset for one process and set `LLMCPU_RAW_Q50=0 LLMCPU_Q50_PROMPT=0` for its control.
 
+### Should generation use narrower registers?
+
+The first Qwen runs sometimes favored the 256-bit mode during generation. To isolate the cause, a separate development build changed **only the mapped Q4_0 single-token matrix-vector kernel** from 512 bits to 256 bits. It kept the wide prompt kernels and all other CPU dispatch choices. A third control restricted the entire runtime to 256 bits. Every arm matched all 456 reference score vectors for its GGUF.
+
+| Model | Wide | Mixed | All 256-bit | Mixed / wide | Mixed wins |
+|---|---:|---:|---:|---:|---:|
+| [SmolLM2 135M](mapped-q40/width-smollm2-135m-q4-0.json) | 192.41 | 196.19 | 175.20 | 0.960× | 3/6 |
+| [Qwen2.5 1.5B](mapped-q40/width-qwen2.5-1.5b-q4-0.json) | 24.81 | 24.43 | 24.42 | 1.003× | 3/6 |
+
+These are median generated tokens/s for 48 steps, two repetitions per launch, three workers and six balanced rounds. The ratio is the median within rounds. The 32-token prompt test used the same wide kernels in the first two arms, yet the paired ratio varied from 0.980× on Qwen to 1.129× on SmolLM2. The measurements give little reason to make a special width exception for generation. The all-256 control used the original GGML Q4_0 prompt path. The mixed dispatch was confined to the trial build.
+
 ## Initial trials
 
 These measurements used development binaries with the new products explicitly enabled. They have separate hashes and are kept apart from the release measurements. The initial Q4_0 runner verified the absence of the new products in its controls. The release runner also requires a positive stock marker.
