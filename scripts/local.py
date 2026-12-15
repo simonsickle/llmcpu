@@ -358,6 +358,8 @@ def apply_latency_preset(args, model):
 
 
 def proposal_limit(model, kind):
+    if kind == "simple":
+        return 15
     if kind in LOOKUP_DRAFTS:
         return SUFFIX_LIMIT
     if kind in ("mtp","hybrid") and model.name in (MODELS["qwen4"],MODELS["qwen38"]):
@@ -390,6 +392,8 @@ def proposal_budget(env, model, backend, server, draft, count, joint, enabled, b
 
 
 def default_proposals(model, kind):
+    if kind == "simple":
+        return 1
     if kind == "schema":
         return 15
     if kind in ("splice","extrapolate"):
@@ -470,6 +474,24 @@ def draft_options(model, kind, count, minimum=SUFFIX_MIN, span=None):
     if draft:
         options.extend(["--spec-draft-model", str(draft)])
     return options
+
+
+def simple_options(model, path, count, threads, mask):
+    path = Path(path).expanduser().resolve()
+    if path.suffix.lower() != ".gguf" or not path.is_file() or path.samefile(model):
+        raise ValueError("--draft-model needs a separate local .gguf file.")
+    if type(count) is not int or not 1 <= count <= proposal_limit(model, "simple"):
+        raise ValueError("Use 1-15 proposals with --draft-model.")
+    args = ["--poll", "0", "--poll-batch", "0", "--no-log-timestamps", "--no-log-prefix",
+            "--spec-type", "draft-simple", "--spec-draft-model", str(path),
+            "--spec-draft-device", "none", "--spec-draft-ngl", "0",
+            "--spec-draft-sampling", "greedy", "--no-spec-draft-backend-sampling",
+            "--spec-draft-n-max", str(count), "--spec-draft-n-min", "1", "--spec-draft-p-min", "0",
+            "--spec-draft-threads", str(threads), "--spec-draft-threads-batch", str(threads),
+            "--spec-draft-poll", "0", "--spec-draft-poll-batch", "0", "--spec-draft-n-ubatch", "512"]
+    if mask and int(mask, 16):
+        args += ["--spec-draft-cpu-mask", mask, "--spec-draft-cpu-mask-batch", mask]
+    return args
 
 
 def projection_options(env, model, backend, server, draft, options, rank, candidates, keep, recent=False):
@@ -567,16 +589,39 @@ class Client:
 
 @contextlib.contextmanager
 def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
-            draft=None, draft_tokens=2, draft_min=SUFFIX_MIN, bench=False, weights="auto", create=None, think=False,
+            draft=None, draft_tokens=None, draft_min=SUFFIX_MIN, bench=False, weights="auto", create=None, think=False,
             batch_threads=None, batch_mask=None, batch_min=None, expert_rows=None, pack_dir=None,
             prefix_dir=None, matrix_rows=None, expert_strip=None, gpu_layers=None,
             profile=False, trace_matrices=False, trace_zeros=False, one_shot=False, match_workers=False, grouped=False,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False,
-            tuned_ops=False, share_cores=None, draft_lookup_min=None):
+            tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
+    env.pop("LLMCPU_SIMPLE_REQUIRED", None)
+    if draft_tokens is None:
+        draft_tokens = default_proposals(model, "simple" if draft_model is not None else None)
+    if draft_model is not None:
+        if (backend != "cpu" or server or not (bench or one_shot) or prefix_dir is not None or
+                think or grouped or profile or share_cores is not None or tuple(extra) not in ((), ("-lv", "4")) or
+                weights not in ("auto", "repack", "mapped") or create or pack_dir or tuned_ops or fast_prefill or
+                lossless_floats or palette_experts or dense_layout or screen_vocab or check_screen or
+                grammar_scan or grammar_rows or draft is not None or draft_min != SUFFIX_MIN or
+                env.get("LLMCPU_STABLE", "15") != "15"):
+            raise ValueError("--draft-model requires one greedy prompt on the bundled CPU with repack or mapped weights and no other draft, screen or preset.")
+        if (batch_threads not in (None, threads) or batch_mask not in (None, mask) or batch_min not in (None, 2)
+                or ubatch_size not in (None, 512) or expert_rows or matrix_rows or expert_strip):
+            raise ValueError("--draft-model uses the same threads and mask for both models and a microbatch of 512.")
+        simple_args = simple_options(model, draft_model, draft_tokens, threads, mask)
+        batch_threads, batch_mask, ubatch_size = threads, mask, 512
+        if weights == "auto":
+            weights = "repack"
+        # Preserve CPU feature controls. Discard inherited draft controller
+        # settings so this single greedy path stays independent of other modes.
+        env = {k:v for k,v in env.items() if not k.startswith(("LLMCPU_DRAFT_", "LLMCPU_BLOCK_SUM"))}
+        env.update(LLMCPU_SIMPLE_REQUIRED="1", LLMCPU_SIMPLE_KV="1", LLMCPU_DRAFT_POOL="1",
+                   LLMCPU_STABLE="15", LLMCPU_STARTUP_PROBE="1", LLMCPU_TRACE_DRAFT="1", LLMCPU_GREEDY="1")
     env.pop("LLMCPU_SHARED_GROUP", None)
     if share_cores is not None:
         if os.name != "nt" or backend != "cpu" or server or type(share_cores) is not int or not 1 <= share_cores <= 9:
@@ -829,6 +874,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
                                             verify_batch=env.get("LLMCPU_VERIFY_BATCH"),
                                             private_kv=env.get("LLMCPU_PRIVATE_KV"))
     draft_args = draft_options(model, draft, draft_tokens, draft_min, draft_span)
+    if draft_model is not None:
+        draft_args = simple_args
     client.projection = projection_options(env, model, backend, server, draft, draft_args,
                                            draft_rank, draft_candidates, draft_keep, draft_recent)
     if share_cores or (neural and tuned_host()):
@@ -858,6 +905,12 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
                     time.sleep(0.02)
             else:
                 raise RuntimeError(f"Failed loading {model.name} (exit {proc.poll()})")
+            if draft_model is not None:
+                # An older server may silently drop an incompatible speculator.
+                slots = client.json("/slots")
+                if (len(slots) != 1 or slots[0].get("speculative") is not True or
+                        slots[0].get("llmcpu_simple_kv") is not True):
+                    raise RuntimeError("No verified draft-model slot. Check the pair and rebuild the bundled CPU server.")
             client.setup = time.perf_counter() - start
             client.binary = binary
             if profile:
@@ -1101,7 +1154,10 @@ def main():
     p.add_argument("--backend", choices=["cpu", "stock", "cuda"], default="cpu")
     p.add_argument("--weights", choices=weight_cache.MODES, default="auto",
                    help="Use prepared SSD weights automatically, or force a loading strategy")
-    p.add_argument("--draft", choices=[*HEAD_DRAFTS, *LOOKUP_DRAFTS], help="Optional target-verified proposals")
+    draft = p.add_mutually_exclusive_group()
+    draft.add_argument("--draft", choices=[*HEAD_DRAFTS, *LOOKUP_DRAFTS], help="Optional target-verified proposals")
+    draft.add_argument("--draft-model", type=Path, metavar="PATH",
+                       help="Smaller local Qwen2 or Qwen3 GGUF for one CPU prompt. Defaults to one proposal, up to 15.")
     p.add_argument("--draft-tokens", type=int, help=f"Proposals per pass, up to {SUFFIX_LIMIT} for lookup, 15 for Qwen MTP or 7 for Inkling DSpark")
     p.add_argument("--draft-span", type=int,
                    help="Offer up to this many lookup or numerical predictions with --draft hybrid")
@@ -1111,7 +1167,7 @@ def main():
                    help="Extend hybrid neural proposals when the recent token history agrees")
     p.add_argument("--draft-scan", action="store_true",
                    help="Use the greedy AVX2 scan only on the target during neural drafting")
-    p.add_argument("--draft-min", type=int, default=SUFFIX_MIN, help="Minimum exact match before the optional shorter consensus search")
+    p.add_argument("--draft-min", type=int, help="Minimum exact match before the optional shorter consensus search")
     p.add_argument("--draft-p-min", type=float, help="Minimum proposal confidence for MTP or DSpark")
     p.add_argument("--share-cores", metavar="GROUP", type=int, choices=range(1,10),
                    help="Take turns on overlapping CPU cores with other Windows sessions in group 1-9")
@@ -1212,6 +1268,11 @@ def main():
     p.add_argument("--bench", type=int, metavar="TRIALS", help="Benchmark raw completion with the given prompt")
     args = p.parse_args()
     model = resolve_model(args.model)
+    if args.draft_model and (not args.prompt or args.schema or args.think or args.answer_only or args.keep_models or
+                             args.cache_document or args.low_latency or args.exact_pack or args.draft_min is not None):
+        p.error("Use --draft-model with one plain CPU prompt or --bench, without a preset or other draft settings.")
+    if args.draft_min is None:
+        args.draft_min = SUFFIX_MIN
     if args.low_latency:
         apply_latency_preset(args,model)
     if args.exact_pack and (args.backend != "cpu" or args.server or args.lossless_floats or
@@ -1249,10 +1310,11 @@ def main():
     if args.bench is not None and (args.bench < 1 or not args.prompt):
         p.error("Benchmarks require a prompt and at least one trial.")
     args.draft_budget = args.draft_budget or args.draft_block or args.draft_trim
+    kind = "simple" if args.draft_model else args.draft
     if args.draft_tokens is None:
-        args.draft_tokens = 7 if args.draft_budget else default_proposals(model, args.draft)
-    if not 1 <= args.draft_tokens <= proposal_limit(model,args.draft):
-        p.error(f"Use 1-{proposal_limit(model,args.draft)} draft tokens with this configuration.")
+        args.draft_tokens = 7 if args.draft_budget else default_proposals(model, kind)
+    if not 1 <= args.draft_tokens <= proposal_limit(model, kind):
+        p.error(f"Use 1-{proposal_limit(model, kind)} draft tokens with this configuration.")
     if not 1 <= args.draft_min <= 32:
         p.error("Use 1-32 matching tokens for suffix proposals.")
     if args.batch_threads is not None and not 1 <= args.batch_threads <= 256:
@@ -1276,7 +1338,8 @@ def main():
             return running(
                 path, args.backend, threads, args.ctx, args.server, mask=mask,
                 extra=("-lv", "4") if report_command else (),
-                draft=args.draft, draft_tokens=args.draft_tokens, draft_min=args.draft_min, bench=bool(args.bench),
+                draft=args.draft, draft_model=args.draft_model, draft_tokens=args.draft_tokens,
+                draft_min=args.draft_min, bench=bool(args.bench),
                 weights=args.weights, think=args.think, batch_threads=args.batch_threads,
                 ubatch_size=args.ubatch_size, draft_p_min=args.draft_p_min, draft_joint=args.draft_joint,
                 draft_rank=args.draft_rank, draft_candidates=args.draft_candidates, draft_keep=args.draft_keep,
@@ -1307,8 +1370,10 @@ def main():
                       f"dense table {instance.dense_layout or 'off'}", file=sys.stderr)
         if args.bench:
             result = benchmark(client, args.prompt, args.steps, args.bench)
+            if args.draft_model:
+                result["draft_model"] = args.draft_model.name
             print(json.dumps(dict(model=model.name, backend=args.backend, threads=args.threads,
-                                  mask=args.mask, batch=client.batch, draft=args.draft, draft_tokens=args.draft_tokens,
+                                  mask=args.mask, batch=client.batch, draft=kind, draft_tokens=args.draft_tokens,
                                   draft_min=args.draft_min if args.draft in (*LOOKUP_DRAFTS, "hybrid") else None,
                                   draft_p_min=args.draft_p_min, draft_joint=args.draft_joint, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                                   projection=client.projection, ubatch_size=client.ubatch_size, draft_lookup_min=args.draft_lookup_min,
@@ -1321,6 +1386,10 @@ def main():
             elapsed = time.perf_counter() - client.started
             reply = chat(client, user_turn([], args.prompt, document), args.steps,
                          cache=args.cache_document, answer_only=args.answer_only, schema=schema)
+            if args.draft_model:
+                stats = reply["timings"] or {}
+                print(f"{args.draft_model.name} proposed {stats.get('draft_n', 0)} tokens, "
+                      f"target accepted {stats.get('draft_n_accepted', 0)}.", file=sys.stderr)
             print(f"From launch to visible text {elapsed+reply['visible_s']:.2f}s, "
                   f"to completed answer {time.perf_counter()-client.started:.2f}s "
                   f"({client.setup:.2f}s loading, {client.weights})", file=sys.stderr)

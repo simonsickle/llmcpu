@@ -2426,6 +2426,7 @@ static void check_splice() {
 #include "consensus.inc"
 #include "proposals.inc"
 #include "lookup_budget.inc"
+#include "simple_kv.inc"
 #include "expert_reads.inc"
 #include "read_router.inc"
 #include "raw_demand.inc"
@@ -3098,6 +3099,7 @@ int main(int argc, char ** argv) {
     check_splice();
     check_proposals();
     check_lookup_budget();
+    check_simple_kv();
     check_expert_reads();
     check_read_router();
     check_series();

@@ -1001,6 +1001,7 @@ target_sources(llama-common PRIVATE "${PRIVATE_SAMPLER}")
 set(SERVER_SOURCE "${LLAMA}/tools/server/server-context.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SERVER_SOURCE}")
 file(READ "${SERVER_SOURCE}" SERVER_TEXT)
+include(simple_kv.cmake)
 replace_once(SERVER_TEXT "if (incomplete) {" [=[
         if (incomplete) {
             // The text must wait for a complete UTF-8 character. The ID

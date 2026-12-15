@@ -673,6 +673,28 @@ python3 scripts/local.py qwen3-4b "Explain CPU caches in two sentences." --steps
 
 Running a model also requires memory for the runtime, working buffers and KV cache. Reduce `--ctx` for short requests on machines with limited RAM.
 
+### Use a smaller local model for proposals
+
+For one greedy CPU request, `--draft-model PATH` lets a smaller Qwen3 propose the next token. The target checks every proposal and supplies its own token on a miss. Matching Qwen2 pairs can also use this experimental path. The server checks both tokenizers and requires two models in the same family. Loading a second model and processing the prompt twice can outweigh savings on short answers.
+
+Use an existing compatible GGUF, or prepare a smaller draft separately. This example assumes the two Qwen3 files above are already local and the Linux build is configured. Requantization is lossy and can reduce draft acceptance. Choose a fresh output filename and keep the original target unchanged.
+
+```sh
+cmake --build build/linux --target llama-quantize
+build/linux/bin/llama-quantize --allow-requantize models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf models/qwen3-0.6b/draft-Q4_K_M.gguf Q4_K_M 3
+python3 scripts/local.py qwen3-4b "Write a Python merge of two sorted iterators." --draft-model models/qwen3-0.6b/draft-Q4_K_M.gguf
+```
+
+The launcher never downloads or converts weights. Both models use the same `--threads` and `--mask`. This mode defaults to `--weights repack` and `--draft-tokens 1`. Try `--weights mapped` or a cap of 1–15. To compare with direct generation, use `--bench 3` on both commands with identical prompts, threads, context and weight mode. Check each trial's output IDs, wall time and `timings.draft_n_accepted` against `timings.draft_n`. Omit `--draft-model` for the direct run.
+
+The [paired benchmark](scripts/bench_draft_model.py) rotates launch order, checks the delivered IDs against direct generation and verifies how much of the draft cache survived each rejection. It repeats a short request at the end to check that unrelated prompts left no stale draft decisions. Reported request times exclude model loading.
+
+```sh
+python3 scripts/bench_draft_model.py qwen3-4b \
+    --draft-model models/qwen3-0.6b/draft-Q4_K_M.gguf --rounds 6 --steps 64 \
+    --out local-runs/qwen3-draft.json
+```
+
 ### GPT-OSS 20B
 
 The [GPT-OSS 20B GGUF](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF) is a single **11.28 GiB** download. Use the original MXFP4 file directly for lower startup memory use. This example ran on a 16 GiB Linux VM using three CPU workers.
