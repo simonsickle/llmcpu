@@ -114,7 +114,7 @@ The [eight-request tests](results/desktop/batching/README.md) used three CPU wor
 
 ### Shared documents
 
-Use `--reuse-prefix` for a series of independent questions that start with the same long document or instructions. Put the changing question at the end. The client processes one JSON Lines request at a time and can answer a live producer without waiting for the next line. It uses one 2,048-token slot and mapped weights. The supported models are `qwen3-0.6b` and `granite-moe`. Rebuild the bundled CPU server before using these options.
+Use `--reuse-prefix` for a series of independent questions that start with the same long document or instructions. Put the changing question at the end. By default the client processes one JSON Lines request at a time and can answer a live producer without waiting for the next line. It uses one 2,048-token slot and mapped weights. The supported models are `qwen3-0.6b` and `granite-moe`. Rebuild the bundled CPU server before using these options.
 
 ```sh
 python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --reuse-prefix --steps 16
@@ -126,6 +126,29 @@ The second command runs the same prompt layout from scratch. Both accept `--raw`
 Only complete 256-token blocks shared with the preceding **prompt** can be reused. The final token of each prompt stays outside the saved blocks. For example, two identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. A match shorter than 256 tokens saves no work. Earlier generated answers never count toward the prefix.
 
 In [four paired runs per model](results/desktop/batching/prefix-blocks/release/README.md), eight raw questions about the same directory took a median 38.23 seconds with recomputation and 9.56 seconds with reuse on Qwen3 0.6B. Granite took 25.38 and 8.74 seconds. The Linux test used three workers, eight forced output tokens per request and a running server. The first question was uncached. The remaining seven reused 1,024 tokens each. The [command checks](results/desktop/batching/prefix-blocks/release/commands/README.md) also cover the chat template, unrelated input and natural end-of-sequence stops.
+
+#### Interleaved documents
+
+When a file alternates between several documents, add `--prefix-window 8` to group questions that can reuse the same prompt blocks. Each input line must still include its full document and question.
+
+```sh
+python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --reuse-prefix --prefix-window 8 --steps 16
+```
+
+Choose 4 to 64 requests per window. The client sends the first answer immediately, then reads the rest of that window or until the input ends. It can process the middle requests in a different order and buffers completed answers to preserve the original JSON Lines order. The last request stays in place so that the next window starts with the same prefix available. This uses a single KV cache.
+
+**Leave off `--prefix-window` for an interactive pipe.** If the producer waits for an answer before sending the next line, both ends can end up waiting. A file or a producer that sends the entire queue works well. Prefer input order if early answers matter more than finishing the whole file.
+
+In [four paired command runs per model](results/desktop/batching/prefix-blocks/window/commands/summary.md), an eight-request window cut median time for three interleaved documents from 35.08 to 18.77 seconds on Qwen3 and from 25.64 to 14.46 seconds on Granite. These plain-text runs used `--raw --steps 8` with three CPU workers and included server startup. The second answer arrived later, at 17.11 versus 8.85 seconds on Qwen3. Every command returned identical output bytes within each model. In the [separate score checks](results/desktop/batching/prefix-blocks/window/scores/summary.md), both models reused 5,120 prompt tokens instead of 768 and matched fresh computation at every output position.
+
+To try the [same eight questions](results/desktop/batching/prefix-blocks/window/commands/README.md) after downloading Qwen3, run this from the repository root on Linux. Omit `--prefix-window 8` for the input-order comparison.
+
+```sh
+python3 results/desktop/batching/prefix-blocks/window/commands/archive.py --stdin | \
+    python3 scripts/batch_prompts.py qwen3-0.6b --raw --steps 8 --threads 3 --reuse-prefix --prefix-window 8
+```
+
+The [release checks](results/desktop/batching/prefix-blocks/window/rebuild/README.md) repeated the three cache policies on AVX-512 VNNI and AVX2. Each CPU build matched the original scores, output IDs and response text on both models. Keep the same model file, weight layout and worker settings when comparing your own runs.
 
 ## Fast paths
 

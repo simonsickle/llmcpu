@@ -73,10 +73,36 @@ def reusable(previous, current):
     # Keep the final token of each prompt outside the saved blocks. This
     # also prevents credit for any matching tokens in an earlier answer.
     limit = min(len(previous), len(current)) - 1
+    block = local.PREFIX_BLOCK
     common = 0
-    while common < limit and previous[common] == current[common]:
-        common += 1
-    return common // local.PREFIX_BLOCK * local.PREFIX_BLOCK
+    while common + block <= limit and previous[common:common+block] == current[common:common+block]:
+        common += block
+    return common
+
+
+def prefix_order(prompts):
+    """Maximize complete blocks reused inside a window with fixed endpoints."""
+    original = list(range(len(prompts)))
+    if len(prompts) < 4:
+        return original
+    # Each block prefix earns a hit for each consecutive pair in its group.
+    # Finish the current group before leaving it, and enter the last row's
+    # group as late as possible. A group containing both ends may need two
+    # runs. The difference below enforces these rules at every depth.
+    remaining = original[1:-1]
+    final = [reusable(p, prompts[-1]) for p in prompts]
+    order = [0]
+    while remaining:
+        current = prompts[order[-1]]
+        best = max(remaining, key=lambda i: reusable(current, prompts[i]) - final[i])
+        order.append(best)
+        remaining.remove(best)
+    order.append(original[-1])
+
+    def hits(indices):
+        return sum(reusable(prompts[i], prompts[j]) for i, j in itertools.pairwise(indices))
+
+    return order if hits(order) > hits(original) else original
 
 
 def complete_ids(client, item, slot, ids, previous=None):
@@ -101,14 +127,28 @@ def complete(client, item, slot, ctx, raw):
     return complete_ids(client, item, slot, prompt_ids(client, item, ctx, raw))
 
 
-def prefix_queue(client, items, ctx, raw, reuse):
-    # A single slot always compares against the immediately preceding prompt.
+def prefix_queue(client, items, ctx, raw, reuse, window=1):
+    # Submit the first row immediately. Keeping the last row fixed as well
+    # preserves the number of cached blocks across window boundaries.
+    stream = iter(items)
     previous = []
-    for item in items:
+    for item in stream:
         ids = prompt_ids(client, item, ctx, raw)
         yield complete_ids(client, item, 0, ids, previous)
         if reuse:
             previous = ids
+        if window == 1:
+            continue
+        rows = [item, *itertools.islice(stream, window - 1)]
+        prompts = [ids] + [prompt_ids(client, row, ctx, raw) for row in rows[1:]]
+        ready = {}
+        first = 1
+        for i in prefix_order(prompts)[1:]:
+            ready[i] = complete_ids(client, rows[i], 0, prompts[i], previous)
+            previous = prompts[i]
+            while first in ready:
+                yield ready.pop(first)
+                first += 1
 
 
 def process(client, items, slots, ctx, raw):
@@ -142,9 +182,12 @@ def process(client, items, slots, ctx, raw):
                 first += 1
 
 
-def run(args, lines, *, prefix_mode=None):
+def run(args, lines, *, prefix_mode=None, prefix_window=1):
     if prefix_mode not in (None, "reuse", "recompute"):
         raise ValueError("Unknown prefix mode.")
+    if type(prefix_window) is not int or (prefix_window != 1 and
+            (prefix_mode != "reuse" or not 4 <= prefix_window <= 64)):
+        raise ValueError("Grouping needs --reuse-prefix and a window of 4 to 64 rows.")
     rows = requests(lines, args.steps, args.ctx)
     first = next(rows, None)
     if first is None:
@@ -162,7 +205,7 @@ def run(args, lines, *, prefix_mode=None):
         verify_pool(client, args.slots, args.ctx, model, prefix=prefix)
         items = itertools.chain((first,), rows)
         if prefix:
-            yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse")
+            yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse", prefix_window)
         else:
             yield from process(client, items, args.slots, args.ctx, args.raw)
 
@@ -183,6 +226,9 @@ def main():
                        help="Reuse complete 256-token blocks shared with the preceding prompt.")
     modes.add_argument("--recompute-prefix", dest="prefix_mode", action="store_const", const="recompute",
                        help="Recompute every prompt using the same 256-token blocks.")
+    p.add_argument("--prefix-window", type=int, metavar="N",
+                   help="Group shared prompts within 4 to 64 input rows using --reuse-prefix. "
+                        "Output stays in order. Later rows can wait for the window to fill.")
     p.add_argument("--raw", action="store_true", help="Complete plain text without applying the chat template")
     p.add_argument("--threads", type=int, help="Shared workers, up to 16 for parallel Granite and 64 for parallel Qwen2.5")
     p.add_argument("--mask", help="Hex CPU affinity mask")
@@ -196,6 +242,8 @@ def main():
         p.error("Prefix modes require granite-moe or qwen3-0.6b with --slots 1 --ctx 2048 --weights mapped.")
     if not prefix and args.ctx == local.PREFIX_CTX:
         p.error("Use --reuse-prefix or --recompute-prefix with --ctx 2048.")
+    if args.prefix_window is not None and (args.prefix_mode != "reuse" or not 4 <= args.prefix_window <= 64):
+        p.error("--prefix-window requires --reuse-prefix and a value from 4 to 64.")
     if not 1 <= args.steps <= args.ctx - 3 or args.threads is not None and not 1 <= args.threads <= 256:
         p.error("Use a positive output limit that fits the context and 1–256 CPU workers.")
     try:
@@ -206,7 +254,7 @@ def main():
             args.mask = hex(value)
 
         def emit(lines):
-            for result in run(args, lines, prefix_mode=args.prefix_mode):
+            for result in run(args, lines, prefix_mode=args.prefix_mode, prefix_window=args.prefix_window or 1):
                 print(json.dumps(result, allow_nan=False), flush=True)
 
         if args.input == "-":
