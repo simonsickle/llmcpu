@@ -17,6 +17,16 @@ CUDA = {
 }
 QWEN = ("ggml-org/Qwen4-35B-A3B-GGUF", "3491e7cd686ae33d406931faf76db98fc6cb9c06")
 PACKAGES = {
+    "smollm2-135m": ("bartowski/SmolLM2-135M-Instruct-GGUF",
+                     "09816acd5d99df7be770d85ea30822623dab342c", {
+        "SmolLM2-135M-Instruct-Q4_K_M.gguf":
+            "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+    }),
+    "danube3-0.5b": ("h2oai/h2o-danube3-500m-chat-GGUF",
+                     "73d306884d4f4ed09fa6d146fe3260e3b739dc74", {
+        "h2o-danube3-500m-chat-Q4_K_M.gguf":
+            "021f78849c5670ecb2aa4cd7c5972eee0a3c9e41e33e5902c408a2ab989f0b43",
+    }),
     "qwen3-0.6b": ("Qwen/Qwen3-0.6B-GGUF",
                    "23749fefcc72300e3a2ad315e1317431b06b590a", {
         "Qwen3-0.6B-Q8_0.gguf":
@@ -81,6 +91,8 @@ PACKAGES = {
 
 # These single-file models use local.py's ordinary GGUF path, with no preset.
 SINGLE_FILE_BYTES = {
+    "smollm2-135m": 105_454_432,
+    "danube3-0.5b": 317_877_408,
     "qwen3-0.6b": 639_446_688,
     "granite-moe": 821_845_024,
     "qwen2.5-1.5b": 1_117_320_736,
