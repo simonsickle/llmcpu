@@ -22,6 +22,15 @@ Each time is the median of 36 requests. Each speedup is the median of six paired
 
 Parking helped in every round with alternating servers. Disabling polling entirely was also competitive. With three workers, the Qwen3 solo control slowed down by 10% in this run. Solo times varied even though the models used the same kernels. Recheck the timing on your own host, especially if your workload rarely switches.
 
+### Release build
+
+We repeated the three-worker comparisons on the [released code](https://github.com/simonsickle/llmcpu/commit/54db744) used by the switching check. The inputs and delivered output IDs matched the earlier measurements. Idle parking won all twelve alternating rounds, and leaving polling off throughout also performed well. The solo results support leaving the default for one chat unchanged.
+
+| Model | Workers | Weights | Output IDs | Default ms | Idle ms | Off ms | Idle speedup | Off speedup | Idle speedup, solo |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| [SmolLM2](idle/release/three.json) | 3/3 | mapped | 4 | 311.7 | 40.1 | 33.2 | 6.46× (6/6) | 7.96× (6/6) | 0.96× (3/6) |
+| [Qwen3](idle/release/q8three.json) | 3/3 | mapped | 4 | 465.9 | 142.7 | 128.4 | 3.27× (6/6) | 3.49× (6/6) | 0.90× (2/6) |
+
 ## CPU time between requests
 
 We sampled each process's user and system ticks during a 250 ms pause after warm-up. Three-worker SmolLM2 used 370 ms of CPU time with default polling, summed across threads. The idle policy reduced that to below the 10 ms tick resolution. During the alternating requests, the inactive server averaged 272 ms of CPU time per request with default polling and less than one tick with the idle policy. For Qwen3 the corresponding averages were 380 ms and less than one tick. These are CPU measurements. Energy use was not measured.
