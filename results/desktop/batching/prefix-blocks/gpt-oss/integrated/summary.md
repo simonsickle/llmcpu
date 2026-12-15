@@ -9,5 +9,6 @@ Each score check compares the same server with its guard disabled, enabled with 
 | edges | 8 | 21 | 0 | 4,222,848 | 0, 0, 0, 0, 256, 256, 256, 0 | Pass | [JSON](raw/ossblocks58-edges.json) · [console](raw/ossblocks58-edges.txt) |
 | recovery | 4 | 16 | 0 | 3,217,408 | 0, 0, 768, 768 | Pass | [JSON](raw/ossblocks58-recovery.json) · [console](raw/ossblocks58-recovery.txt) |
 | directory | 5 | 40 | 0 | 8,043,520 | 0, 512, 512, 512, 512 | Pass | [JSON](raw/ossblocks58-directory.json) · [console](raw/ossblocks58-directory.txt) |
+| chat | 3 | 54 | 3 | 10,858,752 | 0, 256, 256 | Pass | [JSON](raw/ossblocks58-chat.json) · [console](raw/ossblocks58-chat.txt) |
 
 This subset contains correctness evidence only.
