@@ -27,53 +27,91 @@ inline void swiglu(int n,float *y,const float *x,const float *up) {
     }
 }
 
-template<int W>
+// Preserve the scalar online softmax, including each rescale and the
+// reference's per-worker split. Separating scores, expf and value FMAs
+// avoids spilling live query and value vectors on every exponential.
+// Adjacent heads share every FP16 conversion.
+template<int W,int H>
 inline void online_attention(float *out,const float *query,const uint16_t *k,
-                             const uint16_t *v,int pos,int self,float scale,bool split) {
-    __m512 q[W/16];
-    for(int j=0;j<W/16;j++) q[j]=_mm512_loadu_ps(query+j*16);
-    // The reference partitions padded KV columns into one chunk per worker
-    // starting at 512 columns. Masked columns cannot affect the sum.
-    int padded=(pos/256+1)*256;
-    int step=split && padded>=512?(padded+omp_get_num_threads()-1)/omp_get_num_threads():padded;
-    float peak=-INFINITY,total=0;
-    __m512 sum[W/16];
-    for(auto &s:sum) s=_mm512_setzero_ps();
+                             const uint16_t *v,int pos,int self,float scale,int workers) {
+    constexpr int block=64;
+    const int padded=(pos/256+1)*256;
+    const int step=padded>=512?(padded+workers-1)/workers:padded;
+    float peak[H],total[H]{};
+    std::fill_n(peak,H,-INFINITY);
+    __m512 sum[H][W/16]{};
     for(int begin=0;begin<=pos;begin+=step) {
-        float local=-INFINITY,z=0;
-        __m512 acc[W/16];
-        for(auto &s:acc) s=_mm512_setzero_ps();
-        for(int t=begin;t<std::min(begin+step,pos+1);t++) {
-            int idx=(t==pos?self:t)*W;
-            // Current ggml widens FP16 keys and keeps queries in FP32.
-            __m512 p[4];
-            for(auto &u:p) u=_mm512_setzero_ps();
-            for(int j=0;j<W/16;j++) {
-                auto key=_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)(k+idx+16*j)));
-                p[j%4]=_mm512_fmadd_ps(key,q[j],p[j%4]);
+        const int end=std::min(begin+step,pos+1);
+        float local[H],z[H]{};
+        std::fill_n(local,H,-INFINITY);
+        __m512 acc[H][W/16]{};
+        for(int first=begin;first<end;first+=block) {
+            const int n=std::min(block,end-first);
+            alignas(64) float score[H][block],shrink[H][block];
+            // An alternate leaf sees the main prefix but only its own
+            // last entry. Never read rejected positions to pad a tile.
+            for(int t=0;t<n;t++) {
+                const auto key=k+(first+t==pos?self:first+t)*W;
+                __m512 keys[W/16];
+                for(int j=0;j<W/16;j++)
+                    keys[j]=_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)(key+16*j)));
+                for(int h=0;h<H;h++) {
+                    __m512 p[4]{};
+                    for(int j=0;j<W/16;j++) {
+                        auto q=_mm512_loadu_ps(query+h*W+16*j);
+                        p[j%4]=_mm512_fmadd_ps(keys[j],q,p[j%4]);
+                    }
+                    auto dot=_mm512_add_ps(_mm512_add_ps(p[0],p[1]),_mm512_add_ps(p[2],p[3]));
+                    score[h][t]=_mm512_reduce_add_ps(dot)*scale;
+                }
             }
-            auto dot=_mm512_add_ps(_mm512_add_ps(p[0],p[1]),_mm512_add_ps(p[2],p[3]));
-            float score=_mm512_reduce_add_ps(dot)*scale;
-            float shrink=1,add=1;
-            if(score>local){
-                shrink=std::exp(local-score);
-                local=score;
-                for(auto &s:acc) s=_mm512_mul_ps(s,_mm512_set1_ps(shrink));
-            } else add=std::exp(score-local);
-            for(int j=0;j<W/16;j++){
-                auto a=_mm256_loadu_si256((const __m256i *)(v+idx+16*j));
-                acc[j]=_mm512_fmadd_ps(_mm512_cvtph_ps(a),_mm512_set1_ps(add),acc[j]);
+            // Replace scores in place with their original add weights.
+            // A running maximum rarely changes deep in the context.
+            uint64_t rescale=0;
+            for(int h=0;h<H;h++) {
+                float high=local[h],denom=z[h];
+                for(int t=0;t<n;t++) {
+                    const float s=score[h][t];
+                    if(s>high) {
+                        float ratio=std::exp(high-s);
+                        rescale|=uint64_t(1)<<t;
+                        high=s;
+                        score[h][t]=1.f;
+                        shrink[h][t]=ratio;
+                        denom=std::fma(denom,ratio,1.f);
+                    } else {
+                        score[h][t]=std::exp(s-high);
+                        shrink[h][t]=1.f;
+                        denom+=score[h][t];
+                    }
+                }
+                local[h]=high;
+                z[h]=denom;
             }
-            z=std::fma(z,shrink,add);
+            for(int t=0;t<n;t++) {
+                const auto value=v+(first+t==pos?self:first+t)*W;
+                if((rescale>>t)&1) {
+                    for(int h=0;h<H;h++) for(auto &a:acc[h])
+                        a=_mm512_mul_ps(a,_mm512_set1_ps(shrink[h][t]));
+                }
+                for(int j=0;j<W/16;j++) {
+                    auto x=_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)(value+16*j)));
+                    for(int h=0;h<H;h++)
+                        acc[h][j]=_mm512_fmadd_ps(x,_mm512_set1_ps(score[h][t]),acc[h][j]);
+                }
+            }
         }
-        float next=std::max(peak,local),a=std::exp(peak-next),b=std::exp(local-next);
-        for(int j=0;j<W/16;j++)
-            sum[j]=_mm512_fmadd_ps(sum[j],_mm512_set1_ps(a),_mm512_mul_ps(acc[j],_mm512_set1_ps(b)));
-        total=total*a+z*b;
-        peak=next;
+        for(int h=0;h<H;h++) {
+            float next=std::max(peak[h],local[h]),a=std::exp(peak[h]-next),b=std::exp(local[h]-next);
+            for(int j=0;j<W/16;j++)
+                sum[h][j]=_mm512_fmadd_ps(sum[h][j],_mm512_set1_ps(a),
+                                          _mm512_mul_ps(acc[h][j],_mm512_set1_ps(b)));
+            total[h]=total[h]*a+z[h]*b;
+            peak[h]=next;
+        }
     }
-    for(int j=0;j<W/16;j++)
-        _mm512_storeu_ps(out+16*j,_mm512_mul_ps(sum[j],_mm512_set1_ps(1.f/total)));
+    for(int h=0;h<H;h++) for(int j=0;j<W/16;j++)
+        _mm512_storeu_ps(out+h*W+16*j,_mm512_mul_ps(sum[h][j],_mm512_set1_ps(1.f/total[h])));
 }
 
 // For a native prompt group of at least 64 positions, the comparison CPU

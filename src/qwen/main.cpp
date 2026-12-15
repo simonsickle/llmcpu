@@ -35,6 +35,7 @@ struct Options {
     string model,input,dump,draft;
     int speculate=3,branches=0,shortlist=0;
     float margin=0,confidence=0;
+    bool separate_draft_kv=false;
     int threads=available_threads(),steps=64,repeat=1,lookup=0,streams=1,group=24;
     bool single_math=false,batch_math=false,raw=false,huge=true,profile=false,stop=false,score=false,warm=true,serial=false;
     static float decimal(const string &v) {
@@ -45,13 +46,15 @@ struct Options {
     }
     Options(int argc,char **argv) {
         require(argc>=2,"Usage: qwen MODEL.gguf [--input token_ids.txt] [--steps N] "
-                "[--threads N] [--lookup 0..47] [--repeat N] [--profile] [--stop]");
+                "[--threads N] [--draft PATH [--separate-draft-kv]] [--lookup 0..47] "
+                "[--repeat N] [--profile] [--stop]");
         model=argv[1];
         for(int i=2;i<argc;i++) {
             string key=argv[i];
             auto value=[&]() {require(i+1<argc,"Missing option value");return string(argv[++i]);};
             if(key=="--input") input=value();
             else if(key=="--draft") draft=value();
+            else if(key=="--separate-draft-kv") separate_draft_kv=true;
             else if(key=="--speculate") speculate=number(value());
             else if(key=="--branches") branches=number(value());
             else if(key=="--margin") margin=decimal(value());
@@ -80,6 +83,7 @@ struct Options {
                 "Shortlists require a draft. A confidence in (0,1] also needs alternate branches");
         require(branches>=0 && branches<=3 && (!branches || (!draft.empty() && margin>0)),
                 "--branches requires a draft and a positive margin");
+        require(!separate_draft_kv || !draft.empty(),"--separate-draft-kv requires a draft");
         require(draft.empty() || (streams==1 && !score && speculate>=1 && speculate<lanes),
                 "Drafting uses one stream and 1-5 proposals");
         require(threads>=1 && threads<=256 && steps>=1 && steps<=32768 && repeat>=1 &&
@@ -171,7 +175,10 @@ static int suggest(Engine &draft,const vector<int>& ids,Request *r,int max_new,
                    int &cursor,float margin,int branches,int &side_count,float cutoff) {
     if(!max_new) return 0;
     const int n=int(ids.size());
-    cursor=std::min(cursor,n-1);
+    // The verifier has committed exactly [0,n-1). A shared draft writes
+    // only the unsampled tail. The next target pass regenerates every one
+    // of these KV rows before attention, including any rejected guesses.
+    cursor=draft.shared_prefix?n-1:std::min(cursor,n-1);
     Request fill[max_batch];
     while(n-cursor>max_batch){
         for(int i=0;i<max_batch;i++) fill[i]={ids[cursor+i],cursor+i,0};
@@ -399,7 +406,12 @@ int main(int argc,char **argv) try {
 #endif
     std::unique_ptr<Engine> draft;
     if (!o.draft.empty()){
-        draft=std::make_unique<Engine>(o.draft.c_str(),cap,1,false,o.huge,true);
+        const Engine *verifier=nullptr;
+#if !defined(WITH_LLAMA) && !defined(CHECK_BATCH_VERIFIER)
+        if(!o.separate_draft_kv) verifier=&e;
+#endif
+        draft=std::make_unique<Engine>(o.draft.c_str(),cap,1,false,o.huge,true,verifier);
+        if(o.profile) std::fprintf(stderr,"draft_kv=%s\n",draft->shared_prefix?"verified-prefix":"separate");
         require(draft->vocab==e.vocab,"Expected identical token vocabularies");
     }
     require(e.vocab==151936 || e.vocab==32000,"Unexpected vocabulary size");

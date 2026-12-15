@@ -32,7 +32,8 @@ def test(directory):
     control, _ = run(*base,'--threads',4,'--group',1,'--raw')
     draft = ['--draft',MODEL,'--speculate',5,'--branches',2,'--margin',2]
     for threads,options in [(1,['--no-huge','--group',7]),(2,['--group',48,'--lookup',16]),
-                            (3,draft),(4,[*draft,'--confidence',0.35,'--shortlist',32768]),
+                            (3,[*draft,'--separate-draft-kv']),
+                            (4,[*draft,'--confidence',0.35,'--shortlist',32768]),
                             (4,[*draft,'--lookup',5,'--confidence',0.2,'--repeat',2])]:
         rows, log = run(*base,'--threads',threads,'--profile',*options)
         assert 'initial_worker_cpus' in log and f'threads={threads} ' in log
@@ -41,8 +42,26 @@ def test(directory):
             assert r['passes']+r['accepted']+r['hits']==r['generated']==24
             assert r['accepted']<=r['drafts'] and r['hits']<=r['leaves']
         if '--draft' in options:
+            mode='separate' if '--separate-draft-kv' in options else 'verified-prefix'
+            assert f'draft_kv={mode}' in log
+            assert sum(r['drafts']-r['accepted'] for r in rows)>0
             assert sum(r['leaves'] for r in rows)>0
             assert sum(r['accepted'] for r in rows)>0
+    # A short prompt after a longer, unrelated request must not see
+    # previous KV rows, either in proposals or the verified response.
+    mixed=directory/'mixed.ids'
+    context=' '.join(Path('tests/qwen/validation.ids').read_text().split()[:257])
+    mixed.write_text('785\n'+context+'\n785\n')
+    short=['--input',mixed,'--steps',8,'--threads',3,'--profile']
+    direct,_=run(*short)
+    shared,log=run(*short,*draft)
+    assert 'draft_kv=verified-prefix' in log and outputs(shared)==outputs(direct)
+    for field in ('passes','drafts','accepted','leaves','hits','outputs'):
+        assert shared[0][field]==shared[2][field]
+    # Only identical path strings can reuse a mapping. Even another
+    # spelling of this same file must select the independent draft path.
+    alias,log=run(*short,'--draft','./'+MODEL)
+    assert 'draft_kv=separate' in log and outputs(alias)==outputs(direct)
     # An earlier leaf must never expose the later, rejected part of the path.
     rows,_ = run('--input',DEV,'--steps',48,*draft,'--confidence',0.25)
     assert sum(r['hits'] for r in rows)>0
@@ -79,7 +98,7 @@ def test(directory):
     _,log = run('--steps',1,env=dict(os.environ,OMP_NUM_THREADS='1'))
     assert 'threads=1 ' in log
     for flags in [('--threads',0),('--steps',-1),('--streams',49),('--group',49),
-                  ('--lookup',48),('--score','--lookup',2),('--branches',2),
+                  ('--separate-draft-kv',),('--lookup',48),('--score','--lookup',2),('--branches',2),
                   ('--margin','nan'),('--draft',MODEL,'--speculate',6),
                   ('--streams',2,'--stop'),('--dump',directory/'x'),('--input',directory/'missing')]:
         run(*flags,ok=False)

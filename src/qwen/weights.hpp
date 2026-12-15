@@ -231,7 +231,11 @@ struct Matrix {
             data.alloc(bytes,huge);
             size_t offset=0;
             for(auto [w,n]:parts) {
+#ifdef QW_AVX2
                 draft_pack_bf16(data.p+offset,w,n,k);
+#else
+                pack_draft_512(data.p+offset,w,n,k);
+#endif
                 offset+=size_t(n/64)*(k/32)*1152;
             }
             return;

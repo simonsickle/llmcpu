@@ -1,6 +1,7 @@
 #pragma once
 #include "weights.hpp"
 #include <cstdio>
+#include <memory>
 #ifdef QW_AVX2
 #include "compat_avx2.hpp"
 #else
@@ -61,8 +62,19 @@ inline void interleave(const float *x,int width,int n,uint32_t *pairs,int step) 
 #endif
 }
 
+// A same-checkpoint Q4 draft can use the verifier's KV prefix. Both
+// networks then pack from the very same mapping, never a file reopened
+// by name. The context is local to this single request stream.
+struct Context {
+    const string path;
+    const ModelFile file;
+    vector<uint16_t> keys,values;
+    explicit Context(const char *name):path(name),file(name) {}
+};
+
 struct Engine {
-    ModelFile f;
+    std::shared_ptr<Context> context;
+    bool shared_prefix=false;
     int d,h,layers,heads,kv_heads,kv,hs,vocab,capacity,streams;
     float eps,inv_sqrt;
     const uint16_t *embedding;
@@ -71,7 +83,6 @@ struct Engine {
     Matrix classifier;
     vector<float> sine,cosine,x,norm,qkv,attn,tmp,gu,hidden,logits;
     vector<uint32_t> pairs;
-    vector<uint16_t> keys,values;
     size_t body_bytes=0;
     Profile profile;
     bool timing=false, draft, interleaved, prompt=false;
@@ -94,8 +105,15 @@ struct Engine {
         else interleave(v,width,n,pairs.data(),prompt?prompt_lanes:lanes);
     }
 
-    Engine(const char *path,int ctx,int streams_,bool compress,bool huge=true,bool is_draft=false):
-            f(path),capacity(ctx),streams(streams_),draft(is_draft) {
+    Engine(const char *path,int ctx,int streams_,bool compress,bool huge=true,bool is_draft=false,
+           const Engine *verifier=nullptr):capacity(ctx),streams(streams_),draft(is_draft) {
+        if(verifier && verifier->context->path==path) {
+            require(draft && !verifier->draft && streams==1 && verifier->streams==1 &&
+                    ctx==verifier->capacity,"Incompatible shared draft context");
+            context=verifier->context;
+            shared_prefix=true;
+        } else context=std::make_shared<Context>(path);
+        const auto &f=context->file;
         const string arch=f.architecture+".";
         interleaved=f.architecture=="llama";
         d=f.ints.at(arch+"embedding_length");
@@ -157,8 +175,10 @@ struct Engine {
                 phase*=ratio;
             }
         }
-        keys.resize(size_t(ctx+lanes)*kv*layers*streams);
-        values.resize(keys.size());
+        if(!shared_prefix) {
+            context->keys.resize(size_t(ctx+lanes)*kv*layers*streams);
+            context->values.resize(context->keys.size());
+        }
         x.resize(d*max_batch); norm.resize(x.size()); attn.resize(x.size()); tmp.resize(x.size());
         gu.resize(2*h*max_batch); hidden.resize(h*max_batch);
         qkv.resize((d+2*kv)*max_batch); logits.resize(vocab*(draft?1:max_batch));
@@ -185,8 +205,8 @@ struct Engine {
         for (int i=0;i<layers;i++) for (int a=0;a<kv_heads;a++) {
             size_t dest=cache_index(i,r.stream,a,r.pos);
             size_t src=cache_index(i,r.stream,a,capacity+r.side);
-            std::memcpy(keys.data()+dest,keys.data()+src,hs*sizeof(uint16_t));
-            std::memcpy(values.data()+dest,values.data()+src,hs*sizeof(uint16_t));
+            std::memcpy(context->keys.data()+dest,context->keys.data()+src,hs*sizeof(uint16_t));
+            std::memcpy(context->values.data()+dest,context->values.data()+src,hs*sizeof(uint16_t));
         }
     }
 
@@ -229,33 +249,45 @@ struct Engine {
             for(int j=0;j<hs;j+=8) {
                 auto k=_mm256_loadu_ps(v+d+a*hs+j);
                 auto value=_mm256_loadu_ps(v+d+kv+a*hs+j);
-                _mm_storeu_si128((__m128i *)(keys.data()+offset+j),_mm256_cvtps_ph(k,0));
-                _mm_storeu_si128((__m128i *)(values.data()+offset+j),_mm256_cvtps_ph(value,0));
+                _mm_storeu_si128((__m128i *)(context->keys.data()+offset+j),_mm256_cvtps_ph(k,0));
+                _mm_storeu_si128((__m128i *)(context->values.data()+offset+j),_mm256_cvtps_ph(value,0));
             }
 #else
             for(int j=0;j<hs;j+=16) {
                 auto k=_mm512_loadu_ps(v+d+a*hs+j);
                 auto value=_mm512_loadu_ps(v+d+kv+a*hs+j);
-                _mm256_storeu_si256((__m256i *)(keys.data()+offset+j),_mm512_cvtps_ph(k,0));
-                _mm256_storeu_si256((__m256i *)(values.data()+offset+j),_mm512_cvtps_ph(value,0));
+                _mm256_storeu_si256((__m256i *)(context->keys.data()+offset+j),_mm512_cvtps_ph(k,0));
+                _mm256_storeu_si256((__m256i *)(context->values.data()+offset+j),_mm512_cvtps_ph(value,0));
             }
 #endif
         }
     }
 
-    template<int width> void attention(int l,int head,int b,const Request &r) {
+    template<int width> void attention(int l,int head,int b,const Request &r,int count) {
         const size_t offset=cache_index(l,r.stream,head/(heads/kv_heads),0);
         const int self=r.side<0?r.pos:capacity+r.side;
-        const uint16_t *k=keys.data()+offset,*v=values.data()+offset;
+        const uint16_t *k=context->keys.data()+offset,*v=context->values.data()+offset;
         const float *query=qkv.data()+b*(d+2*kv)+head*width;
-        online_attention<width>(attn.data()+b*d+head*width,query,k,v,r.pos,self,inv_sqrt,!prompt);
+        float *out=attn.data()+b*d+head*width;
+#ifdef QW_AVX2
+        for(int h=0;h<count;h++)
+            online_attention<width>(out+h*width,query+h*width,k,v,r.pos,self,inv_sqrt,!prompt);
+#else
+        const int workers=prompt?1:omp_get_num_threads();
+        switch(count) {
+            case 1: online_attention<width,1>(out,query,k,v,r.pos,self,inv_sqrt,workers); break;
+            case 2: online_attention<width,2>(out,query,k,v,r.pos,self,inv_sqrt,workers); break;
+            case 3: online_attention<width,3>(out,query,k,v,r.pos,self,inv_sqrt,workers); break;
+            case 4: online_attention<width,4>(out,query,k,v,r.pos,self,inv_sqrt,workers); break;
+        }
+#endif
     }
 
     template<int width>
     void prefill_head(int i,int head,const Request *r,int n) {
         auto offset=cache_index(i,r[0].stream,head/(heads/kv_heads),0);
         prompt_attention<width>(attn.data()+head*width,d,qkv.data()+head*width,d+2*kv,
-                                keys.data()+offset,values.data()+offset,r[0].pos,n,inv_sqrt);
+                                context->keys.data()+offset,context->values.data()+offset,r[0].pos,n,inv_sqrt);
     }
 
     // A batch contains adjacent positions or independent sequences. A rejected
@@ -293,12 +325,19 @@ struct Engine {
                         else prefill_head<128>(i,a,r,n);
                     }
                 } else {
-                    #pragma omp for schedule(static)
-                    for(int j=0;j<n*heads;j++) {
+                    // Split heads evenly first, then group only queries for
+                    // one token sharing a KV head inside each worker's range.
+                    const int workers=omp_get_num_threads(),id=omp_get_thread_num();
+                    const int end=n*heads*(id+1)/workers, shared=heads/kv_heads;
+                    for(int j=n*heads*id/workers;j<end;) {
                         int b=j/heads, head=j%heads;
-                        if (hs==64) attention<64>(i,head,b,r[b]);
-                        else attention<128>(i,head,b,r[b]);
+                        int count=std::min(end-j,shared-head%shared);
+                        if(count>4) count=std::min(4,(count+1)/2); // balance the final two groups
+                        if(hs==64) attention<64>(i,head,b,r[b],count);
+                        else attention<128>(i,head,b,r[b],count);
+                        j+=count;
                     }
+                    #pragma omp barrier
                 }
                 lap(profile.attention);
                 #pragma omp single
