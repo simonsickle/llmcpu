@@ -74,6 +74,8 @@ if mode == "1":
 if mapped and mode in ("avx2", "256", "1"):
     isa = {"avx2":"AVX2", "256":"AVX-VNNI", "1":"AVX-512 VNNI"}[mode]
     print(f"llmcpu Q4_K raw GEMV {isa}\nllmcpu Q4_K tiled {isa} 128x256 fma tail 2", file=sys.stderr)
+    if env.get("LLMCPU_FOLD6") != "0":
+        print(f"llmcpu folded Q6_K tiled prompt {isa} 96x256 fma tail 2", file=sys.stderr)
 if tool == "check-desktop-logits":
     assert mode != "native" and args[2:] == ["3","3"]
     if env.get("LLMCPU_CHECK_ROW_MAJOR") == "1" and "OLD_CHECKER" not in env:
@@ -242,6 +244,32 @@ class Benchmark(unittest.TestCase):
                     bench.evidence(mode, incomplete, no_repack=True, require_q4=True)
             bench.evidence(mode, dot, no_repack=True, require_q4=True, prompt=7)
             bench.evidence(mode, dot+b"\n"+tile, no_repack=True, require_q4=True, prompt=8)
+
+    def test_folded_q6_evidence_is_distinct_from_q4(self):
+        gemv = b"llmcpu Q4_K raw GEMV AVX2\n"
+        q4 = b"llmcpu Q4_K tiled AVX2\n"
+        for event in (b"llmcpu folded Q6_K tiled prompt AVX2 96x256 fma tail 2",
+                      b"llmcpu Q6_K routed tiled AVX2"):
+            self.assertIn(event.decode(), bench.evidence("avx2", gemv + q4 + event, no_repack=True))
+            with self.assertRaises(ValueError):
+                bench.evidence("stock", b"llmcpu Q6_K stock\n" + event)
+            with self.assertRaisesRegex(ValueError, "tiled prompts"):
+                bench.evidence("avx2", gemv + event, no_repack=True)
+
+    def test_q6_comparison_checks_controls_too(self):
+        self.invoke("--no-repack", "--include-avx2", "--compare-fold6", "--rounds", "1")
+        data = json.loads(self.out.read_text())
+        for mode, isa in bench.Q4_ISA.items():
+            control = mode + "_no_fold6"
+            traces = data["parity"]["evidence"]
+            marker = f"llmcpu folded Q6_K tiled prompt {isa} 96x256 fma tail 2"
+            self.assertIn(marker, traces[mode])
+            self.assertNotIn(marker, traces[control])
+            self.assertIn(control, data["prompt"][f"median_paired_{mode}_over"])
+            with self.assertRaisesRegex(ValueError, "Unexpected Q6_K tiles"):
+                bench.evidence(control, "\n".join(traces[mode]).encode(), no_repack=True, compare_fold6=True)
+            with self.assertRaisesRegex(ValueError, "Q6_K prompt tiles"):
+                bench.evidence(mode, "\n".join(traces[control]).encode(), no_repack=True, compare_fold6=True)
 
     def test_bad_dispatch(self):
         narrow = b"llmcpu Q4_K AVX-VNNI\nllmcpu VNNI encoding AVX-512VL"

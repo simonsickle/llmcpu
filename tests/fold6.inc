@@ -83,7 +83,7 @@ static void check_fold6() {
         // Reconstruct a noncontiguous selection in the order the
         // assembly emits it. Match the compiled reference epilogue.
         std::vector<llmcpu::Slab8> slabs(b);
-        for (int j=0; j+8<=n; j+=8) {
+        for (int j=0; llmcpu_vnni() && j+8<=n; j+=8) {
             for (int k=0; k<b; ++k) for (int t=0; t<8; ++t)
                 slabs[k].put(t,x[(j+t)*b+k]);
             for (int i=0; i<m; ++i) {
@@ -156,5 +156,6 @@ static void check_fold6() {
         }
         ggml_free(ctx);
     }
-    std::puts("Folded Q6_K matches all 16,384 code/scale pairs and compiled tiled FP32 outputs, including eight-column slabs and padded tails.");
+    std::puts("Folded Q6_K matches all 16,384 code/scale pairs and tiled dense and routed outputs, including padded tails.");
+    if (llmcpu_vnni()) std::puts("Q6_K eight-column slabs also match.");
 }

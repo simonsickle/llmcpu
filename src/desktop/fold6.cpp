@@ -22,7 +22,9 @@ static constexpr bool tiled_fma = false;
 
 extern "C" {
 void llmcpu_fold6_eight(int, void *, const void *, void *);
-void llmcpu_fold6_inputs(int, void *, const void *, size_t);
+void llmcpu_fold6_inputs(int, void *, const char * const *, size_t);
+void llmcpu_fold6_tile_avx2(int, float *, const void *, const void *, int);
+void llmcpu_fold6_fma_avx2(int, float *, const void *, const void *, int);
 void llmcpu_fold6_tile(int, float *, const void *, const void *, int);
 void llmcpu_fold6_fma(int, float *, const void *, const void *, int);
 #ifndef LLMCPU_TEST_AVX2_ONLY
@@ -74,18 +76,21 @@ int setting(const char * name, int default_value, int limit, int unit) {
 // once, amortizing its expansion across the whole group of input tokens.
 // The fixed 24 x 4 kernel writes only within padded private storage.
 void product(Workspace & panel, int blocks, int rows, int tokens, const char * weights, const char * input,
-             float * dst, size_t pitch) {
+             float * dst, size_t pitch, const llmcpu_row * vectors = nullptr) {
     const int groups = (tokens+3)/4;
     const int stride = (rows+23)/24*24;
     const int row_bytes = blocks*weight_bytes;
     const int token_bytes = blocks*input_bytes;
-    const auto kernel = tiled_fma ? llmcpu_fold6_fma : llmcpu_fold6_tile;
+    const auto kernel = llmcpu_vnni() ? (tiled_fma ? llmcpu_fold6_fma : llmcpu_fold6_tile)
+                                      : (tiled_fma ? llmcpu_fold6_fma_avx2 : llmcpu_fold6_tile_avx2);
+    const char * src[max_tokens];
+    for (int j=0; j<tokens; ++j)
+        src[j] = vectors ? vectors[j].input : input+size_t(j)*token_bytes;
     std::fill_n(panel.sums, stride*groups*4, 0.f);
     if (tokens%4) std::memset(&panel.x[groups-1], 0, sizeof(Inputs));
     for (int k=0; k<blocks; ++k) {
         for (int j=0; j<tokens; j+=4) {
-            const char * x = input+size_t(j)*token_bytes+size_t(k)*input_bytes;
-            llmcpu_fold6_inputs(std::min(4,tokens-j), &panel.x[j/4], x, token_bytes);
+            llmcpu_fold6_inputs(std::min(4,tokens-j), &panel.x[j/4], src+j, size_t(k)*input_bytes);
         }
         for (int i=0; i<rows; i+=24) {
             const int count = std::min(24, rows-i);
@@ -99,7 +104,8 @@ void product(Workspace & panel, int blocks, int rows, int tokens, const char * w
         }
     }
     for (int j=0; j<tokens; ++j)
-        std::memcpy(dst+size_t(j)*pitch, panel.sums+j*stride, sizeof(float)*rows);
+        std::memcpy(vectors ? vectors[j].output+pitch : dst+size_t(j)*pitch,
+                    panel.sums+j*stride, sizeof(float)*rows);
 }
 
 #ifndef LLMCPU_TEST_AVX2_ONLY
@@ -232,7 +238,8 @@ extern "C" bool llmcpu_tiled6(const ggml_compute_params * p, ggml_tensor * dst, 
     static const bool traced = [] {
         if (std::getenv("LLMCPU_TRACE")) {
             if (llmcpu_avx512()) std::fprintf(stderr, "llmcpu Q6_K tiled AVX-512 VNNI\n");
-            std::fprintf(stderr, "llmcpu folded Q6_K tiled prompt AVX-VNNI %dx%d %s tail %d\n",
+            std::fprintf(stderr, "llmcpu folded Q6_K tiled prompt %s %dx%d %s tail %d\n",
+                         llmcpu_avx512() ? "AVX-512 VNNI" : llmcpu_vnni() ? "AVX-VNNI" : "AVX2",
                          rows, tokens, tiled_fma ? "fma" : "separate", tail);
         }
         return true;
@@ -241,17 +248,25 @@ extern "C" bool llmcpu_tiled6(const ggml_compute_params * p, ggml_tensor * dst, 
     return true;
 }
 
-#ifdef LLMCPU_TEST_AVX2_ONLY
-extern "C" bool llmcpu_fold6_routed(int, const char *, size_t, int64_t, const llmcpu_row *,
-                                   int, void *, size_t) { return false; }
-#else
 extern "C" bool llmcpu_fold6_routed(int blocks, const char * weights, size_t stride, int64_t rows,
                                     const llmcpu_row * vectors, int count, void * workspace, size_t capacity) {
-    if (!llmcpu::folded_routes<weight_bytes>(blocks,weights,stride,rows,vectors,count,workspace,capacity,accumulate))
-        return false;
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    if (llmcpu_avx512()) {
+        if (!llmcpu::folded_routes<weight_bytes>(blocks,weights,stride,rows,vectors,count,workspace,capacity,accumulate))
+            return false;
+    } else
+#endif
+    {
+        if (!workspace || capacity<sizeof(Workspace) || uintptr_t(workspace)%alignof(Workspace) ||
+            !weights || !vectors || rows<8 || rows>1048576 || rows%8 || count<8 || count>max_tokens ||
+            blocks<1 || blocks>4096 || stride!=size_t(blocks)*weight_bytes) return false;
+        auto * panel = ::new (workspace) Workspace;
+        for (int i=0; i<rows; i+=max_rows)
+            product(*panel,blocks,std::min(max_rows,int(rows)-i),count,weights+i*stride,nullptr,nullptr,i,vectors);
+    }
     static const bool trace = std::getenv("LLMCPU_TRACE") &&
-        std::fprintf(stderr,"llmcpu Q6_K routed tiled AVX-512 VNNI\n");
+        std::fprintf(stderr,"llmcpu Q6_K routed tiled %s\n",
+                     llmcpu_avx512() ? "AVX-512 VNNI" : llmcpu_vnni() ? "AVX-VNNI" : "AVX2");
     (void)trace;
     return true;
 }
-#endif

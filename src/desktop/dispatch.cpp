@@ -205,7 +205,7 @@ static bool enabled(const char * kernel, bool needs_vnni = true) {
 extern "C" bool llmcpu_use_fold6() {
     static const bool use = [] {
         const auto * env = std::getenv("LLMCPU_FOLD6");
-        return (env ? std::atoi(env) == 1 : llmcpu_avx512()) && enabled("Q6_K_folded");
+        return (!env || std::atoi(env) == 1) && enabled("Q6_K_folded",llmcpu_vnni());
     }();
     return use;
 }

@@ -1670,15 +1670,17 @@ finish llmcpu_fold6_eight
 
 // Preserve the lane-local order of the weight unpacks: 0..7,16..23,
 // 8..15,24..31. Sign-extend to 16 bits, without an activation bias.
-// (1..4 inputs, output record, first Q8_K block, source stride)
+// (1..4 inputs, output record, input row pointers, K block offset)
 entry llmcpu_fold6_inputs,0,0
     lea r10,[rdx+2048]
     vpxor ymm0,ymm0,ymm0
 .Lfold6_x:
-    vmovss xmm1,[r8]
+    mov rax,[r8]
+    add rax,r9
+    vmovss xmm1,[rax]
     vmovss [r10],xmm1
     .irp j,0,1,2,3,4,5,6,7
-        vmovdqu ymm1,[r8+4+32*\j]
+        vmovdqu ymm1,[rax+4+32*\j]
         vpcmpgtb ymm2,ymm0,ymm1
         vpunpcklbw ymm3,ymm1,ymm2
         vpunpckhbw ymm4,ymm1,ymm2
@@ -1686,7 +1688,7 @@ entry llmcpu_fold6_inputs,0,0
         vmovdqa [rdx+64*\j+32],ymm4
     .endr
     add r10,4
-    add r8,r9
+    add r8,8
     add rdx,512
     dec ecx
     jne .Lfold6_x
@@ -1714,14 +1716,29 @@ finish llmcpu_fold6_inputs,0
     fold6_update \c,14,64,\fused
     add rdx,r10
 .endm
-.macro fold6_dot token,a,b,c,off
+.macro fold6_dot token,a,b,c,off,vnni
     vpbroadcastd ymm15,[r9+512*\token+\off]
-    {vex} vpdpwssd ymm\a,ymm12,ymm15
-    {vex} vpdpwssd ymm\b,ymm13,ymm15
-    {vex} vpdpwssd ymm\c,ymm14,ymm15
+    .if \vnni
+        {vex} vpdpwssd ymm\a,ymm12,ymm15
+        {vex} vpdpwssd ymm\b,ymm13,ymm15
+        {vex} vpdpwssd ymm\c,ymm14,ymm15
+    .else
+        // AVX2 needs a temporary. Keep two weight vectors live
+        // and read the third as an operand, with no spills.
+        vpmaddwd ymm14,ymm12,ymm15
+        vpaddd ymm\a,ymm\a,ymm14
+        vpmaddwd ymm14,ymm13,ymm15
+        vpaddd ymm\b,ymm\b,ymm14
+        vpmaddwd ymm14,ymm15,[r8+24*\off+64]
+        vpaddd ymm\c,ymm\c,ymm14
+    .endif
 .endm
-.macro fold6_kernel name,fused
-vnni_entry \name,1
+.macro fold6_kernel name,fused,vnni
+    .if \vnni
+        vnni_entry \name,1
+    .else
+        kernel \name,1
+    .endif
     mov eax,ecx
 .Lfold6_groups\@:
     .irp i,0,1,2,3,4,5,6,7,8,9,10,11
@@ -1733,11 +1750,13 @@ vnni_entry \name,1
     .irp j,0,1,2,3
         vmovdqa ymm12,[r8+96*\j]
         vmovdqa ymm13,[r8+96*\j+32]
-        vmovdqa ymm14,[r8+96*\j+64]
-        fold6_dot 0,0,1,2,4*\j
-        fold6_dot 1,3,4,5,4*\j
-        fold6_dot 2,6,7,8,4*\j
-        fold6_dot 3,9,10,11,4*\j
+        .if \vnni
+            vmovdqa ymm14,[r8+96*\j+64]
+        .endif
+        fold6_dot 0,0,1,2,4*\j,\vnni
+        fold6_dot 1,3,4,5,4*\j,\vnni
+        fold6_dot 2,6,7,8,4*\j,\vnni
+        fold6_dot 3,9,10,11,4*\j,\vnni
     .endr
     add r8,384
     add r9,16
@@ -1754,10 +1773,18 @@ vnni_entry \name,1
     add r9,1568
     dec eax
     jne .Lfold6_groups\@
-finish \name
+    .if \vnni
+        finish \name
+    .else
+        end_kernel \name
+    .endif
 .endm
-fold6_kernel llmcpu_fold6_tile,0
-fold6_kernel llmcpu_fold6_fma,1
+fold6_kernel llmcpu_fold6_tile,0,1
+fold6_kernel llmcpu_fold6_fma,1,1
+#ifndef LLMCPU_VL
+fold6_kernel llmcpu_fold6_tile_avx2,0,0
+fold6_kernel llmcpu_fold6_fma_avx2,1,0
+#endif
 
 // Inkling's expert down projections use Q5_0 and Q8_0. Both have one
 // binary16 scale per 32 elements. Use ggml's preinitialized conversion table.

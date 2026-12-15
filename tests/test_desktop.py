@@ -871,6 +871,12 @@ class Evidence(unittest.TestCase):
         sample = dict(base,plan="96x256x2",ms=[.5,.8,.3],
                       evidence=["llmcpu folded Q6_K tiled prompt AVX-VNNI 96x256 separate tail 2"])
         self.assertEqual(bench_tiles.compare([base,sample])[0][-1],2.0)
+        for isa in ("AVX2", "AVX-512 VNNI"):
+            trace = [sample["evidence"][0].replace("AVX-VNNI", isa)]
+            bench_tiles.validate(dict(sample, evidence=trace))
+            check_lossless.fold_evidence("cpu-fold6", trace)
+            with self.assertRaises(ValueError):
+                check_lossless.fold_evidence("cpu", trace)
         for bad in (dict(ms=[float("nan")]), dict(hash="a"*16), dict(plan="96x256x0"),
                     dict(evidence=[]),dict(workers=16),dict(m=5000)):
             with self.assertRaises(ValueError):
@@ -1607,6 +1613,7 @@ class Pools(unittest.TestCase):
         for marker in ("llmcpu Q4_K AVX2-FMA", "llmcpu Q4_K routed AVX2-FMA", "llmcpu Q4_K raw stock",
                        "llmcpu Q4_K raw GEMV AVX2", "llmcpu Q4_K raw dot AVX2", "llmcpu Q8_K quantize AVX2",
                        "llmcpu Q4_K tiled AVX2 128x256 fma tail 2", "llmcpu Q4_K routed tiled AVX2",
+                       "llmcpu folded Q6_K tiled prompt AVX2 96x256 fma tail 2", "llmcpu Q6_K routed tiled AVX2",
                        "llmcpu MXFP4 stock"):
             self.assertEqual(check_desktop_avx2.dispatch([marker]), [marker])
         for trace in ([], ["llmcpu F32 AVX2-FMA"], ["llmcpu F32 stock"],

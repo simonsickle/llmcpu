@@ -316,7 +316,8 @@ def layout_dispatch(kind, lines, tiles=None, panels=None, prompt=None):
 
 
 def fold_evidence(kind, lines, tiles=None):
-    used = any(re.fullmatch(r"llmcpu folded Q6_K tiled prompt AVX-VNNI \d+x\d+ (fma|separate)( tail \d+)?", line)
+    used = any(re.fullmatch(r"llmcpu folded Q6_K tiled prompt (?:AVX2|AVX-VNNI|AVX-512 VNNI)"
+                            r" \d+x\d+ (fma|separate)( tail \d+)?", line)
                for line in lines)
     if used != bool(tiles or kind == "cpu-fold6"):
         raise ValueError(f"Unexpected folded Q6_K prompt dispatch for {kind}")

@@ -64,7 +64,7 @@ static void check_folded_graphs(ggml_type type, int m, int n, int b, const Block
 template<class Block, class Kernel>
 static void check_folded_routes(Kernel kernel, int m, int n, int b, const Block * weights,
                                 const block_q8_K * inputs, const tiled_ws & ref, unsigned char * ws) {
-    if (n<8 || (sizeof(Block)!=sizeof(block_q4_K) && !llmcpu_avx512())) return;
+    if (n<8) return;
     const int pitch=m+5;
     std::vector<block_q8_K> scattered(n*b);
     std::vector<float> out(pitch*n,-73.5f);

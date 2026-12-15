@@ -2933,6 +2933,11 @@ int main(int argc, char ** argv) {
         check_fold4();
         return 0;
     }
+    if (argc == 2 && !std::strcmp(argv[1], "--fold6")) {
+        ggml_cpu_init();
+        check_fold6();
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--mxgraph")) {
         ggml_cpu_init();
         check_mxgraph();
@@ -3155,13 +3160,13 @@ int main(int argc, char ** argv) {
     check_upper(argc == 2);
     check_dense_layout(argc == 2, true);
     check_fold4();
+    check_fold6();
     if (llmcpu_vnni()) {
         check_q40(false);
         if (llmcpu_avx512()) {
             check_streamed_rows<block_q8_0>();
             check_streamed_rows<block_q5_0>();
         }
-        check_fold6();
         check_dense_layout(argc == 2, false);
         check_dense_layout(argc == 2, false, true);
         check_palette(argc == 2,false);

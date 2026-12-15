@@ -51,8 +51,7 @@ def probe(binary, kind, k, n, plan, repeats, mask):
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLMCPU_")}
     env.update(LLMCPU_STOCK="0", LLMCPU_SYNC="3", LLMCPU_TRACE="1")
     if kind == "q6":
-        # The AVX-512 build enables its tiled kernel by default. Keep the
-        # reference arm on ggml's original schedule on every processor.
+        # Keep the reference arm on ggml's original schedule on every processor.
         env["LLMCPU_FOLD6"] = "0"
     if kind == "q8":
         env.update(LLMCPU_ORDERED="15",LLMCPU_DIAGONAL="3",LLMCPU_BATCH_MIN="192",LLMCPU_MATRIX_ROWS="64")
@@ -102,7 +101,7 @@ def validate(row):
         if matches != wanted or row["n"] not in (1,8) or row["workers"] != 8:
             raise ValueError("Unexpected single-token expert dispatch")
         return
-    pattern = (r"llmcpu folded Q6_K tiled prompt AVX-VNNI (\d+)x(\d+) (?:fma|separate) tail (\d+)"
+    pattern = (r"llmcpu folded Q6_K tiled prompt (?:AVX2|AVX-VNNI|AVX-512 VNNI) (\d+)x(\d+) (?:fma|separate) tail (\d+)"
                if kind == "q6" else r"llmcpu 2D Q4_K AVX-VNNI (\d+)x(\d+) tail (\d+)")
     if kind == "q8":
         pattern = r"llmcpu 2D Q8_0 AVX-VNNI (\d+)x(\d+) tail (\d+)"
