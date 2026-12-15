@@ -21,6 +21,31 @@ We used one Linux VM with an AMD EPYC 9V74, 16 GiB of memory and a four-CPU quot
 
 Each round rotated the starting implementation. Each invocation warmed up, then ran three measured repetitions of both workloads. The rates above are medians of the within-round median rates. Speeds varied across rounds on this shared machine, so dividing those rates can give a different number from the median paired speedup. The timer measures synthetic token processing in `llama-bench`. It excludes startup, sampling, tokenization and client work.
 
+## Warm server requests
+
+We also sent uncached text through the CPU server. Each completion used 16 generated tokens. Times are milliseconds from sending the request. The client includes tokenization and streaming, excluding server startup. **Prior** is the earlier AVX-512 build. **Off** uses the new executable with `LLMCPU_NO_Q8_TILE16=1`. **On** uses its defaults. Gains are medians of paired times with the number of faster rounds in parentheses.
+
+| Prompt tokens | First token prior | Off | On | On vs prior | Completion prior | Off | On | On vs prior |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 64 | 315 | 326 | 258 | 1.22× (4/6) | 797 | 776 | 668 | 1.15× (4/6) |
+| 256 | 1,260 | 1,221 | 899 | 1.58× (5/6) | 1,778 | 1,718 | 1,279 | 1.42× (6/6) |
+| 509 | 2,725 | 2,819 | 1,933 | 1.50× (6/6) | 3,343 | 3,348 | 2,444 | 1.42× (6/6) |
+| 2,048 | 15,098 | 14,050 | 12,160 | 1.25× (6/6) | 15,932 | 14,789 | 12,950 | 1.23× (6/6) |
+| Code, 19 | 106 | 108 | 116 | 0.69× (1/6) | 589 | 538 | 593 | 0.87× (2/6) |
+
+Against **Off**, first-token speedups for 256, 509 and 2,048 inputs were 1.30×, 1.42× and 1.12×. Completion speedups were 1.31×, 1.33× and 1.10×. Each improved in six of six rounds. At 64 inputs, **On** won only half the rounds against **Off**. The short Python completion slowed down. Its first-token times varied widely, including one 287 ms sample.
+
+The [raw data](q8-prompts/server.json) includes all 90 timed requests from 18 server launches. Each launch began with a 32-token warm-up. We varied the server and request order and used a 4,096-token context. All matching prompts produced identical input IDs, output IDs and completion text across builds. The kernel markers describe the entire process, including warm-up. They do not identify the exact matrices reached by each request.
+
+To repeat the three-way test, preserve the earlier server and current server in separate directories as below. The [runner](../../scripts/bench_kernel_requests.py) also works with just the current build if you omit `--previous`.
+
+```sh
+taskset -c 0,2,4 python3 scripts/bench_kernel_requests.py --model qwen3-0.6b \
+  --current build/q8-final --previous build/q8-before --rounds 6 \
+  --threads 3 --mask 0x15 --steps 16 --inputs 64 256 509 2048 code \
+  --out local-runs/q8-server.json
+```
+
 ## What the kernel changes
 
 Each AVX-512 register holds the same four-product subtotal for 16 tokens. The [driver](../../src/desktop/q8tile_512.hpp) transposes the activations and adds 128 to each signed byte. It decodes three rows of weights once and subtracts `128 × sum(weights)` for each group of four products. When the input is narrow enough, up to four groups of 16 positions reuse that work. The 24 FP32 accumulation chains keep the original scale multiplication, FMA and horizontal reduction order. A late −128 activation declines the entire tile before any output is written. This preserves GGML's signed-byte negation behavior. Remaining positions use the existing row kernels.

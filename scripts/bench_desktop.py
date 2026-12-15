@@ -339,14 +339,27 @@ def workload(client, size):
     size = int(size)
     records = "".join(f"Query {i} read {17*i+9} rows from shard {i % 11} in {3+i*i % 997} ms.\n"
                       for i in range(1, size // 8 + 3))
-    source = tokenize(records + ENDING)
-    if len(source) < size:
+    document = records + ENDING
+    source = tokenize(document)
+    if size < 1 or len(source) < size:
         raise ValueError("Insufficient source tokens")
     ids = source[-size:]
     text = client.json("/detokenize", dict(tokens=ids))["content"]
-    if tokenize(text) != ids:
-        raise ValueError(f"Tokenization did not round-trip for {size} tokens")
-    return text, ids
+    if tokenize(text) == ids:
+        return text, ids
+    # A SentencePiece suffix can start inside a word. Tokenizing it
+    # independently can insert a space or change the first piece.
+    # Try nearby text boundaries, keeping the same end of the prompt.
+    start = len(document) - len(text)
+    tail = min(8, size)
+    for shift in [0, *(j for i in range(1, 17) for j in (i, -i))]:
+        if not 0 <= start + shift < len(document):
+            continue
+        candidate = document[start + shift:]
+        actual = tokenize(candidate)
+        if len(actual) == size and actual[-tail:] == ids[-tail:]:
+            return candidate, actual
+    raise ValueError(f"Could not construct an exact {size}-token text prompt")
 
 
 def summary(trials):

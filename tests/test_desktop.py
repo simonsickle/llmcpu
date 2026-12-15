@@ -174,6 +174,31 @@ class Streaming(unittest.TestCase):
             self.assertEqual(text, "".join(map(chr, ids)))
             self.assertTrue(text.endswith("A practical guide"))
 
+    def test_suffix_with_automatic_leading_piece(self):
+        class Tokenizer:
+            @staticmethod
+            def json(route, data):
+                if route == "/tokenize":
+                    return {"tokens": [0] + list(map(ord, data["content"]))}
+                return {"content": "".join(map(chr, data["tokens"]))}
+
+        for length in (32, 64, 256, 509):
+            text, ids = bench.workload(Tokenizer(), length)
+            self.assertEqual(len(ids), length)
+            self.assertEqual(ids, [0] + list(map(ord, text)))
+            self.assertTrue(text.endswith("A practical guide"))
+
+    def test_impossible_prompt_length_fails(self):
+        class Pairs:
+            @staticmethod
+            def json(route, data):
+                if route == "/tokenize":
+                    return {"tokens": [1, 2] * len(data["content"])}
+                return {"content": "x" * len(data["tokens"])}
+
+        with self.assertRaisesRegex(ValueError, "exact 33-token"):
+            bench.workload(Pairs(), 33)
+
 
 class ConstrainedAnswers(unittest.TestCase):
     def test_record_hidden_only_at_output_limit(self):
