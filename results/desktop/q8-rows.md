@@ -32,6 +32,8 @@ In a [four-way experiment on single-token generation](q8-rows/activation-reuse/s
 
 In four rounds with eight steps per trial, reuse alone gave a median paired speed ratio of 1.000× on Qwen3 and 0.991× on GPT-OSS. Assigning vocabulary rows in groups of about 512 instead of 128 won three of four comparisons on each model, with ratios of 1.012× and 1.019×. The effect varied with launch order. Changing both settings together gave 0.880× on GPT-OSS. The default scheduler remains unchanged.
 
+The [24-step vocabulary experiment](q8-rows/head-queue/README.md) isolates the choice of 128 or 512 output rows per ticket. The larger group cut tickets from 1,188 to 297 on Qwen3 and 1,572 to 393 on GPT-OSS. The [upstream checks](q8-rows/head-queue/summary.md) matched all 3,646,464 and 4,826,112 singleton scores, respectively. The [Linux replay](q8-rows/head-queue/rebuild/README.md) accepts new executable hashes while comparing every position with the original records.
+
 ## Earlier AVX2 prompt experiment
 
 Before adding the queue, we varied two switches independently. These earlier binaries used fixed row assignments. The table measures the AVX2 prompt kernel against the same binary with that kernel disabled, holding the generation switch fixed. Each pair of columns comes from ten rotations with two repetitions per invocation.

@@ -19,6 +19,10 @@ On the follow-up build, [six rotations through all launch orders](release/summar
 
 These queues forced each answer to its token limit. Individual requests waited longer for an answer. The evidence supports an optional setting for throughput on this workload. The regular client defaults to four slots.
 
+### Four slots with gaps
+
+The [four-slot extension](gaps/four/README.md) also groups active requests when an intervening slot becomes free. In the [repacked checks](gaps/four/study/summary.md) with 512 positions per slot, Qwen3 used 220 calls instead of 267 and Granite used 217 instead of 273. Both models matched the one-slot output scores at both cache sizes. The check covers all 15 nonempty subsets of four slots. At position 256 the server returned to single-row execution to preserve the original reduction order.
+
 ## Controls
 
 | Name | Slots | Maximum rows | Purpose |
