@@ -48,11 +48,14 @@ class DesktopFetch(unittest.TestCase):
                 self.assertEqual(local.resolve_model(str(path)), path.resolve())
 
     def test_cli_download_then_verify_offline(self):
-        packages = ("smollm2-135m", "danube3-0.5b", "danube3-0.5b-q5", "qwen3-0.6b", "granite-moe",
-                    "qwen2.5-1.5b", "qwen2.5-1.5b-q5", "qwen3-4b", "gpt-oss-20b")
-        self.assertEqual([fetch.SINGLE_FILE_BYTES[p] for p in packages],
-                         [105454432, 317877408, 368454816, 639446688, 821845024,
-                          1117320736, 1285494304, 2497281120, 12109566624])
+        packages = {
+            "smollm2-135m": 105454432, "smollm2-135m-q4-0": 91893088,
+            "danube3-0.5b": 317877408, "danube3-0.5b-q5": 368454816,
+            "qwen3-0.6b": 639446688, "granite-moe": 821845024,
+            "qwen2.5-1.5b": 1117320736, "qwen2.5-1.5b-q4-0": 1066227232,
+            "qwen2.5-1.5b-q5": 1285494304, "qwen3-4b": 2497281120, "gpt-oss-20b": 12109566624,
+        }
+        self.assertEqual(fetch.SINGLE_FILE_BYTES, packages)
         for package in packages:
             with self.subTest(package=package):
                 repo, revision, files = fetch.PACKAGES[package]

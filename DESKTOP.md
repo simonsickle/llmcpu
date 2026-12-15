@@ -675,22 +675,26 @@ After building the desktop runtime, try one of these models. The [fetcher](scrip
 | Name | Model | GGUF size | Weight format |
 |---|---|---:|---|
 | `smollm2-135m` | [SmolLM2 135M Instruct](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) | 101 MiB | Q4_K_M |
+| `smollm2-135m-q4-0` | [SmolLM2 135M Instruct](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) | 88 MiB | Q4_0 |
 | `danube3-0.5b` | [H2O Danube3 500M Chat](https://huggingface.co/h2oai/h2o-danube3-500m-chat-GGUF) | 303 MiB | Q4_K_M |
 | `danube3-0.5b-q5` | [H2O Danube3 500M Chat](https://huggingface.co/h2oai/h2o-danube3-500m-chat-GGUF) | 351 MiB | Q5_K_M |
 | `qwen3-0.6b` | [Qwen3 0.6B](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF) | 610 MiB | Q8_0 |
 | `granite-moe` | [Granite 3.0 1B A400M Instruct](https://huggingface.co/bartowski/granite-3.0-1b-a400m-instruct-GGUF) | 784 MiB | Q4_K_M |
 | `qwen2.5-1.5b` | [Qwen2.5 1.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) | 1,066 MiB | Q4_K_M |
+| `qwen2.5-1.5b-q4-0` | [Qwen2.5 1.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) | 1,017 MiB | Q4_0 |
 | `qwen2.5-1.5b-q5` | [Qwen2.5 1.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) | 1,226 MiB | Q5_K_M |
 | `qwen3-4b` | [Qwen3 4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) | 2,382 MiB | Q4_K_M |
 
-SmolLM2 and Danube3 use the Llama architecture. The SmolLM2 download is a community quantization with 166 Q5_0 matrices and a hidden width of 576. Both Danube3 files contain 17 Q6_K matrices. The other 97 matrices use Q4_K or Q5_K according to the selected file. For a short chat on a machine with limited RAM, try loading the GGUF directly.
+SmolLM2 and Danube3 use the Llama architecture. The SmolLM2 downloads are community quantizations with a hidden width of 576. The Q4_K_M file contains 166 Q5_0 matrices. Both Danube3 files contain 17 Q6_K matrices. The other 97 matrices use Q4_K or Q5_K according to the selected file. For a short chat on a machine with limited RAM, try loading the GGUF directly.
 
 ```sh
 python3 scripts/fetch_desktop.py danube3-0.5b
 python3 scripts/local.py danube3-0.5b "What is the capital of France?" --ctx 1024 --steps 32 --weights mapped
 ```
 
-Both Qwen2.5 aliases use files from the publisher. The `qwen2.5-1.5b-q5` file contains 169 Q5_K and 29 Q6_K matrices. The optional grammar shortcuts for Qwen2.5 use `qwen2.5-1.5b`. Earlier [AVX-512 tests](results/desktop/avx512.md) used a locally quantized 1.5B file with shared embedding and output weights. Check the file digest when reproducing a result.
+The Qwen2.5 aliases use files from the publisher. The `qwen2.5-1.5b-q5` file contains 169 Q5_K and 29 Q6_K matrices. The optional grammar shortcuts for Qwen2.5 use `qwen2.5-1.5b`. Earlier [AVX-512 tests](results/desktop/avx512.md) used a locally quantized 1.5B file with shared embedding and output weights. Check the file digest when reproducing a result.
+
+The smaller Q4_0 files use different output layers. [SmolLM2](results/desktop/mapped-q40/initial-smollm2-135m-q4-0.json) contains 207 Q4_0, three Q4_1 and one Q8_0 matrix. [Qwen2.5](results/desktop/mapped-q40/initial-qwen2.5-1.5b-q4-0.json) contains 197 Q4_0 matrices and a Q6_K output matrix. Each link includes a mapped score baseline against llama.cpp b13171 for that specific file. Different quantizations can give different answers.
 
 We checked every vocabulary score at 456 positions against an independent llama.cpp b13171 build. The initial checks cover Danube3 Q5_K_M with [mapped](results/desktop/mapped-q5/initial-danube3-0.5b-q5.json) and [repacked](results/desktop/mapped-q5/initial-repack-danube3-0.5b-q5.json) settings and Qwen2.5 Q5_K_M with [mapped](results/desktop/mapped-q5/initial-qwen2.5-1.5b-q5.json) and [repacked](results/desktop/mapped-q5/initial-repack-qwen2.5-1.5b-q5.json) settings. Enabling repacking only affects tensor types supported by the CPU repacker.
 

@@ -15,14 +15,18 @@ CUDA = {
     "cudart-llama-bin-win-cuda-13.5-x64.zip":
         "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
 }
+SMOLLM2 = ("bartowski/SmolLM2-135M-Instruct-GGUF", "09816acd5d99df7be770d85ea30822623dab342c")
 DANUBE3 = ("h2oai/h2o-danube3-500m-chat-GGUF", "73d306884d4f4ed09fa6d146fe3260e3b739dc74")
 QWEN25 = ("Qwen/Qwen2.5-1.5B-Instruct-GGUF", "91cad51170dc346986eccefdc2dd33a9da36ead9")
 QWEN = ("ggml-org/Qwen4-35B-A3B-GGUF", "3491e7cd686ae33d406931faf76db98fc6cb9c06")
 PACKAGES = {
-    "smollm2-135m": ("bartowski/SmolLM2-135M-Instruct-GGUF",
-                     "09816acd5d99df7be770d85ea30822623dab342c", {
+    "smollm2-135m": (*SMOLLM2, {
         "SmolLM2-135M-Instruct-Q4_K_M.gguf":
             "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+    }),
+    "smollm2-135m-q4-0": (*SMOLLM2, {
+        "SmolLM2-135M-Instruct-Q4_0.gguf":
+            "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03",
     }),
     "danube3-0.5b": (*DANUBE3, {
         "h2o-danube3-500m-chat-Q4_K_M.gguf":
@@ -45,6 +49,10 @@ PACKAGES = {
     "qwen2.5-1.5b": (*QWEN25, {
         "qwen2.5-1.5b-instruct-q4_k_m.gguf":
             "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+    }),
+    "qwen2.5-1.5b-q4-0": (*QWEN25, {
+        "qwen2.5-1.5b-instruct-q4_0.gguf":
+            "dcd819ff094852c38faba6873d8ff0c9d51eadb2844539e52042ae5d647bbfdb",
     }),
     "qwen2.5-1.5b-q5": (*QWEN25, {
         "qwen2.5-1.5b-instruct-q5_k_m.gguf":
@@ -100,11 +108,13 @@ PACKAGES = {
 # These single-file models use local.py's ordinary GGUF path, with no preset.
 SINGLE_FILE_BYTES = {
     "smollm2-135m": 105_454_432,
+    "smollm2-135m-q4-0": 91_893_088,
     "danube3-0.5b": 317_877_408,
     "danube3-0.5b-q5": 368_454_816,
     "qwen3-0.6b": 639_446_688,
     "granite-moe": 821_845_024,
     "qwen2.5-1.5b": 1_117_320_736,
+    "qwen2.5-1.5b-q4-0": 1_066_227_232,
     "qwen2.5-1.5b-q5": 1_285_494_304,
     "qwen3-4b": 2_497_281_120,
     "gpt-oss-20b": 12_109_566_624,
