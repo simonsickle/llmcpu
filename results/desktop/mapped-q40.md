@@ -59,6 +59,8 @@ Every model was checked at 456 positions against an independent, unmodified llam
 
 The total is **114,109,440 scores** across the three files, counting each score once. Native llama.cpp is a timing-only control. Separate synthetic comparisons covered 312 three-worker graphs with widths 576, 1,536, 4,096 and 8,960. The direct products also passed guarded output, signed extreme, rounding and scaled graph tests. The signed-dot corner was reproduced by substituting exact signed arithmetic for one intrinsic in a private GGML test object. The host lacks native AVX-VNNI-INT8.
 
+Run `check-kquants --q8-inputs` for 36 more graphs with an explicit −128 activation. The cases combine Q4_0, Q5_0 and Q8_0 weights, contiguous and padded inputs, and 1, 2, 5, 12, 16 or 33 positions. Each checks every score against the linked matrix or vector implementation appropriate for its layout. The mixed signed test caught a Q5_0 singleton error before the fix. Both arithmetic conventions passed afterward.
+
 ## Reproduce
 
 The host was a Linux AMD EPYC 9V74 VM. Three workers used CPUs 0, 2 and 4. The 256-bit VNNI path used AVX-512VL. The [benchmark](../../scripts/bench_avx512.py) rotates eight modes through eight rounds. Each fresh `llama-bench` process performs its own warmup and times two repetitions each of a 128-token prompt and 24 generated tokens, using synthetic IDs. The test excludes loading, tokenization and network latency. Select three physical cores and adjust both masks to match your system.

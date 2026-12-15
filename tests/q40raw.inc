@@ -133,3 +133,60 @@ static void check_raw_4050() {
 
 static void check_q40raw() { check_raw_4050<block_q4_0>(); }
 static void check_q50raw() { check_raw_4050<block_q5_0>(); }
+
+// A prequantized singleton or padded matrix goes to vec_dot. Contiguous
+// prompts can instead use b13171 SGEMM, whose PSIGNB always wraps -128.
+// On a native AVX-VNNI-INT8 build those two references differ.
+template<class Block>
+static void check_q8_input(ggml_type type, ggml_vec_dot_t dot) {
+    constexpr int m=20, k=5, width=32*k;
+    for (int n : {1,2,5,12,16,33}) for (int pad : {0,1}) {
+        auto * ctx=ggml_init({1u<<20,nullptr,false});
+        if (!ctx) std::exit(2);
+        auto * a=ggml_new_tensor_2d(ctx,type,width,m);
+        auto * b=ggml_new_tensor_2d(ctx,GGML_TYPE_Q8_0,width+32*pad,n);
+        auto * x=pad ? ggml_view_2d(ctx,b,width,n,b->nb[1],0) : b;
+        std::memset(a->data,0,ggml_nbytes(a));
+        std::memset(b->data,0,ggml_nbytes(b));
+        auto * w=static_cast<Block *>(a->data);
+        auto * q=static_cast<block_q8_0 *>(b->data);
+        // Zero codes already mean -8 for Q4_0 and -16 for Q5_0.
+        for (int i=0; i<m; ++i) {
+            auto & last=w[i*k+k-1];
+            last.d=uint16_t(i%2 ? 0xbc00 : 0x3c00);
+            if constexpr (sizeof(Block)==sizeof(block_q8_0)) last.qs[31]=-128;
+        }
+        for (int j=0; j<n; ++j) {
+            auto & last=q[j*(k+pad)+k-1];
+            last.d=0x3c00;
+            last.qs[31]=int8_t(j==n-1 ? -128 : j+1);
+        }
+        std::vector<float> ref(m*n);
+#ifdef LLMCPU_SGEMM
+        if (n>1 && !pad) {
+            ggml_compute_params params{};
+            params.nth=1;
+            if (!llamafile_sgemm(&params,m,n,k,w,k,q,k,ref.data(),m,type,GGML_TYPE_Q8_0,GGML_TYPE_F32))
+                std::exit(2);
+        } else
+#endif
+        for (int j=0; j<n; ++j) for (int i=0; i<m; ++i)
+            dot(width,&ref[j*m+i],0,w+i*k,0,q+j*(k+pad),0,1);
+        auto * y=ggml_mul_mat(ctx,a,x);
+        auto * graph=ggml_new_graph_custom(ctx,8,false);
+        ggml_build_forward_expand(graph,y);
+        if (ggml_graph_compute_with_ctx(ctx,graph,1)!=GGML_STATUS_SUCCESS ||
+                std::memcmp(y->data,ref.data(),ref.size()*sizeof(float))) {
+            std::fprintf(stderr,"Wrong prequantized %s graph, tokens %d, padding %d\n",ggml_type_name(type),n,pad);
+            std::exit(2);
+        }
+        ggml_free(ctx);
+    }
+}
+
+static void check_q8_inputs() {
+    check_q8_input<block_q4_0>(GGML_TYPE_Q4_0,ggml_get_type_traits_cpu(GGML_TYPE_Q4_0)->vec_dot);
+    check_q8_input<block_q5_0>(GGML_TYPE_Q5_0,stock_q5);
+    check_q8_input<block_q8_0>(GGML_TYPE_Q8_0,stock_q8);
+    std::puts("Contiguous and padded Q8_0 inputs match the original vector and matrix kernels.");
+}
