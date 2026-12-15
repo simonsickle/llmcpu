@@ -8,7 +8,11 @@ The benchmark uses ordinary b13171 CPU_REPACK Q4_Kx8 storage. [Mapped Q4_K](../m
 
 On [qwen2.5-1.5b](scores-qwen2.5-1.5b.json), both repacked arms agreed with the independent checker on **69,282,816 scores** in the fixed fixture and **2,430,976 scores** in the separate single-step exercise. Both tests also matched the input and maximum token IDs.
 
+The [matched generation runs](timing-qwen2.5-1.5b.json) used 32 generated IDs. Median throughput was 27.99 tokens/s with the previous kernel and 29.58 with two streams. The median paired ratio was **1.113×**, with 7/8 faster pairs. The ratio was 1.108× in control-first pairs and 1.117× in candidate-first pairs. The four-process block ratio was 1.074× (3/4 faster blocks).
+
 On [qwen3-4b](scores-qwen3-4b.json), both repacked arms agreed with the independent checker on **69,282,816 scores** in the fixed fixture and **2,430,976 scores** in the separate single-step exercise. Both tests also matched the input and maximum token IDs.
+
+The [matched generation runs](timing-qwen3-4b.json) used 32 generated IDs. Median throughput was 14.00 tokens/s with the previous kernel and 14.23 with two streams. The median paired ratio was **0.997×**, with 3/8 faster pairs. The ratio was 0.997× in control-first pairs and 0.989× in candidate-first pairs. The four-process block ratio was 1.004× (2/4 faster blocks).
 
 These checks apply to the recorded files, software and host. Throughput appears only for completed timing records.
 

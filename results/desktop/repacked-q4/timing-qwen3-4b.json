@@ -1,0 +1,421 @@
+{
+  "kind": "timing",
+  "identity": {
+    "model": "qwen3-4b",
+    "bytes": 2497281120,
+    "gguf_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "binaries": {
+      "bench": "1c8afe0785cf66f6190152791038e282dfc346bdb7440edf7d9524462b12ebd6",
+      "checker": "8b71fe983561e3fb92f4516ea5152b74c2eb130570402a61cac4f865f4e88be3",
+      "probe": "7455700eba3bb4b37ca73c38f0659e1de3a9ebb3c7ba128cc69b64b183096ab8",
+      "upstream": "c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5"
+    },
+    "cpus": [
+      0,
+      2,
+      4
+    ],
+    "features": {
+      "AVX2": 1,
+      "AVX_VNNI": 0,
+      "AVX512F": 1,
+      "AVX512_VNNI": 1,
+      "VNNI_VL": 1,
+      "VNNI_512": 1,
+      "AMX_TILE": 0,
+      "AMX_INT8": 0,
+      "AMX_BF16": 0
+    },
+    "weights": "repack"
+  },
+  "proof_sha256": "a1cc9f62a62a0ca3ec7c038e7f04da4050c56fe53436d61d4f915e5493584c1c",
+  "steps": 32,
+  "repeats": 3,
+  "rounds": [
+    {
+      "prior": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI"
+        ],
+        "discarded_ns": 2651004233,
+        "ns": [
+          2577081027,
+          2165538017,
+          2381337118
+        ]
+      },
+      "dual": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI"
+        ],
+        "discarded_ns": 2153753605,
+        "ns": [
+          2298998792,
+          2128896489,
+          2440104099
+        ]
+      }
+    },
+    {
+      "dual": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI"
+        ],
+        "discarded_ns": 2625014184,
+        "ns": [
+          2348536610,
+          2151860713,
+          2238186931
+        ]
+      },
+      "prior": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI"
+        ],
+        "discarded_ns": 2401613330,
+        "ns": [
+          2373854909,
+          2218325460,
+          2312492714
+        ]
+      }
+    },
+    {
+      "dual": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI"
+        ],
+        "discarded_ns": 2375037587,
+        "ns": [
+          2733087751,
+          2504872513,
+          2606906865
+        ]
+      },
+      "prior": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI"
+        ],
+        "discarded_ns": 2005823738,
+        "ns": [
+          1897626148,
+          2372056913,
+          2260573436
+        ]
+      }
+    },
+    {
+      "prior": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI"
+        ],
+        "discarded_ns": 2661358043,
+        "ns": [
+          2165219455,
+          2152801006,
+          2300573361
+        ]
+      },
+      "dual": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI"
+        ],
+        "discarded_ns": 2449639110,
+        "ns": [
+          1923773651,
+          2182933660,
+          2596255487
+        ]
+      }
+    },
+    {
+      "prior": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI"
+        ],
+        "discarded_ns": 2709423563,
+        "ns": [
+          2787939634,
+          1730932393,
+          1744414200
+        ]
+      },
+      "dual": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI"
+        ],
+        "discarded_ns": 1611750613,
+        "ns": [
+          1753441834,
+          1727325263,
+          1768742886
+        ]
+      }
+    },
+    {
+      "dual": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI"
+        ],
+        "discarded_ns": 2248281600,
+        "ns": [
+          1627410271,
+          1940092179,
+          2020839917
+        ]
+      },
+      "prior": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI"
+        ],
+        "discarded_ns": 2474779521,
+        "ns": [
+          2470459675,
+          2824929333,
+          2539669797
+        ]
+      }
+    },
+    {
+      "dual": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI"
+        ],
+        "discarded_ns": 2530722808,
+        "ns": [
+          2468769721,
+          2259680198,
+          1986955872
+        ]
+      },
+      "prior": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI"
+        ],
+        "discarded_ns": 2209417695,
+        "ns": [
+          1868179539,
+          2224222640,
+          2135569084
+        ]
+      }
+    },
+    {
+      "prior": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI"
+        ],
+        "discarded_ns": 2296289513,
+        "ns": [
+          1849770842,
+          2491303283,
+          2636811032
+        ]
+      },
+      "dual": {
+        "events": [
+          "llmcpu Q4_K AVX-VNNI",
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI",
+          "llmcpu Q6_K AVX-VNNI",
+          "llmcpu Q6_K dot AVX-512 VNNI",
+          "llmcpu Q8_K quantize AVX-512 VNNI",
+          "llmcpu VNNI encoding AVX-512VL"
+        ],
+        "warmup": [
+          "llmcpu Q4_K GEMV AVX-512 VNNI",
+          "llmcpu Q4_K packed x16 AVX-512 VNNI"
+        ],
+        "discarded_ns": 2446519815,
+        "ns": [
+          2615003390,
+          2311337709,
+          2493800529
+        ]
+      }
+    }
+  ],
+  "settings": {
+    "n_batch": 2048,
+    "n_ubatch": 512,
+    "type_k": "f16",
+    "type_v": "f16",
+    "flash_attn": -1,
+    "poll": 50,
+    "embeddings": false,
+    "n_cpu_moe": 0,
+    "main_gpu": 0,
+    "split_mode": "layer",
+    "tensor_buft_overrides": "none",
+    "fit_target": 0,
+    "fit_min_ctx": 0,
+    "no_kv_offload": false,
+    "no_op_offload": 0,
+    "no_host": false,
+    "load_mode": "auto",
+    "lazy_mode": "auto",
+    "repack": true,
+    "n_prompt": 0,
+    "n_gen": 32,
+    "n_depth": 0,
+    "n_gpu_layers": 0,
+    "backends": "CPU",
+    "n_threads": 3,
+    "cpu_mask": "0x15",
+    "cpu_strict": true,
+    "devices": "auto"
+  },
+  "summary": {
+    "tokens_s": {
+      "prior": 13.996790853811298,
+      "dual": 14.229291263211575
+    },
+    "paired": 0.9969250481522722,
+    "wins": 3,
+    "mad": 0.03758193122699993,
+    "prior_first": 0.9969250481522722,
+    "dual_first": 0.9891374509528096,
+    "blocks": [
+      1.0345245089276236,
+      0.9239958758334652,
+      1.1598875174619923,
+      0.9733651260473491
+    ],
+    "block_median": 1.0039448174874863,
+    "block_wins": 2
+  }
+}
