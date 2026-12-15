@@ -6,7 +6,8 @@ from pathlib import Path
 import time
 
 from bench_desktop import digest, workload
-from local import ROOT, cpu_options, measure, resolve_model, running
+from local import MODEL_FILES, ROOT, cpu_options, measure, resolve_model, running
+import weight_cache
 
 
 class WorkingSet:
@@ -209,10 +210,13 @@ def summarize(lines):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("models", nargs="+", choices=["inkling2", "qwen4", "qwen38"])
+    p.add_argument("models", nargs="+", choices=list(MODEL_FILES))
     p.add_argument("--inputs", type=int, default=256)
     p.add_argument("--outputs", type=int, default=24)
     p.add_argument("--engine", choices=["cpu", "stock"], default="cpu")
+    p.add_argument("--threads", type=int)
+    p.add_argument("--mask")
+    p.add_argument("--weights", choices=weight_cache.MODES, default="auto")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--matrices", action="store_true", help="Estimate weight reuse and break down matrix shapes")
     mode.add_argument("--zeros", action="store_true", help="Count empty 4, 8 and 32-value stripes in quantized decode")
@@ -220,15 +224,21 @@ def main():
     args = p.parse_args()
     if args.inputs < 2 or args.outputs < 2 or args.inputs + args.outputs > 4096:
         p.error("Choose at least two inputs and outputs, up to 4096 tokens combined.")
+    if args.threads is not None and not 1 <= args.threads <= 256:
+        p.error("Choose 1 to 256 CPU threads.")
+    warmup = min(args.outputs, 3)
     args.out.mkdir(parents=True, exist_ok=True)
     for name in args.models:
+        path = args.out / f"{name}-{args.engine}.json"
+        if path.exists():
+            raise FileExistsError(path)
         model = resolve_model(name)
-        threads, mask = cpu_options(model, None, None)
-        with running(model, args.engine, threads, 4096, mask=mask, profile=True,
+        threads, mask = cpu_options(model, args.threads, args.mask)
+        with running(model, args.engine, threads, 4096, mask=mask, profile=True, weights=args.weights,
                      trace_matrices=args.matrices, trace_zeros=args.zeros, bench=True) as c:
             prompt, ids = workload(c, str(args.inputs))
             # Fault in the weights reached by this prompt before profiling.
-            measure(c, prompt, 3, expected=len(ids))
+            measure(c, prompt, warmup, expected=len(ids))
             c.reset_profile()
             measured = measure(c, prompt, args.outputs, expected=len(ids))
         result = summarize(c.evidence)
@@ -244,11 +254,10 @@ def main():
             for key, counts in counters.items():
                 print(f"{name} {key} " + " ".join(f"{k} {counts[k]/counts['products']:.3%}"
                                                     for k in ZERO_FIELDS[1:]), flush=True)
-        path = args.out / f"{name}-{args.engine}.json"
         with path.open("x", encoding="utf-8") as f:
             json.dump(dict(model=model.name, engine=args.engine, threads=threads, mask=mask, batch=c.batch,
                            checkpoints_disabled=c.checkpoints_disabled, weights=c.weights,
-                           input_tokens=args.inputs, output_tokens=args.outputs, warmup_tokens=3,
+                           input_tokens=args.inputs, output_tokens=args.outputs, warmup_tokens=warmup,
                            input_sha256=digest(ids), output_sha256=digest(measured["tokens"]),
                            phases=result), f, indent=2)
             f.write("\n")

@@ -655,7 +655,22 @@ python3 scripts/fetch_desktop.py granite-moe
 python3 scripts/local.py granite-moe "Explain CPU caches." --ctx 2048 --steps 96
 ```
 
-The normal build includes AVX2, AVX-VNNI and AVX-512 paths with runtime selection. It runs the kernel suite and stock dispatch checks. To rebuild with existing files, run `scripts/build_desktop.sh --offline`. Set `JOBS=2` before the command to limit parallel compilation on a low-memory host. Use `--test-avx2` to build and exercise the isolated fallback in `build/desktop-avx2`.
+The normal build includes AVX2, AVX-VNNI and AVX-512 paths with runtime selection. It runs the kernel suite and stock dispatch checks. With GNU binutils installed, it also checks the generated instruction encodings. To rebuild with existing files, run `scripts/build_desktop.sh --offline`. Set `JOBS=2` before the command to limit parallel compilation on a low-memory host.
+
+To test the AVX2 fallback even on a VNNI-capable CPU, build the normal version first and then run the commands below. The isolated build in `build/desktop-avx2` omits the EVEX object and replaces the VNNI instructions in the base object with traps. The comparison runs actual uncached requests and checks the output token IDs.
+
+```sh
+scripts/build_desktop.sh --offline --test-avx2
+python3 scripts/check_desktop_avx2.py granite-moe --cases 32 code --weights repack
+```
+
+To find the most expensive operators on your machine, add the optional profiler. This builds both the ordinary server and a separate instrumented executable. The matrix trace includes logical bytes selected by the router and estimates of weight reuse. Profiling adds overhead. Use the ordinary server for latency measurements.
+
+```sh
+scripts/build_desktop.sh --offline --with-profile
+python3 scripts/profile_desktop.py granite-moe --inputs 128 --outputs 33 --matrices
+python3 scripts/profile_desktop.py gpt-oss-20b --inputs 128 --outputs 33 --matrices --weights mapped
+```
 
 For manual setup with GCC, Ninja and CMake, use the following commands. In a Windows checkout shared with WSL, keep the build trees distinct.
 

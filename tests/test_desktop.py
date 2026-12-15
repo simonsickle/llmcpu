@@ -1506,7 +1506,11 @@ class Pools(unittest.TestCase):
     def test_avx2_check_requires_fallback_dispatch(self):
         fallback = ["llmcpu Q4_K stock", "llmcpu Q8_0 stock"]
         self.assertEqual(check_desktop_avx2.dispatch(fallback * 2), fallback)
+        for marker in ("llmcpu Q4_K AVX2-FMA", "llmcpu Q4_K routed AVX2-FMA", "llmcpu MXFP4 stock"):
+            self.assertEqual(check_desktop_avx2.dispatch([marker]), [marker])
         for trace in ([], ["llmcpu F32 AVX2-FMA"], ["llmcpu F32 stock"],
+                      fallback + ["llmcpu VNNI encoding AVX-512VL"],
+                      fallback + ["llmcpu Q8_0 rows AVX-512 VNNI"],
                       fallback + ["llmcpu Q6_K AVX-VNNI"]):
             with self.assertRaises(ValueError):
                 check_desktop_avx2.dispatch(trace)

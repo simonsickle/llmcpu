@@ -1,0 +1,191 @@
+{
+  "model": "gpt-oss-20b-MXFP4.gguf",
+  "engine": "cpu",
+  "threads": 3,
+  "mask": "0x15",
+  "batch": {
+    "threads": 3,
+    "mask": "0x15",
+    "strict": false,
+    "min_tokens": 2,
+    "expert_rows": 0,
+    "expert_strip": 0,
+    "matrix_rows": 0
+  },
+  "checkpoints_disabled": true,
+  "weights": "repack",
+  "input_tokens": 128,
+  "output_tokens": 33,
+  "warmup_tokens": 3,
+  "input_sha256": "780fee7114d6ae0eebba67c1404ebd40be26eb5566afb0d528d073a568eefb07",
+  "output_sha256": "8a2dcfd16542638c93b2738367c42c723876f22d9d4ff9ce8983d00279216481",
+  "phases": {
+    "prompt": {
+      "graphs": 1,
+      "total_us": 2962188,
+      "by_operator_us": {
+        "MUL_MAT_ID/mxfp4": 2035972,
+        "MUL_MAT/q8_0": 711257,
+        "FLASH_ATTN_EXT": 72592,
+        "GLU": 69393,
+        "MUL": 25745,
+        "ADD": 14388,
+        "ADD_ID": 13849,
+        "RMS_NORM": 7702,
+        "ROPE": 4935,
+        "MUL_MAT/f32": 3955,
+        "SET_ROWS": 948,
+        "ARGSORT": 935,
+        "GET_ROWS": 280,
+        "SOFT_MAX": 237
+      },
+      "matrices": {
+        "shape_us": {
+          "mxfp4 2880 x 2880 x 32 experts": 2035972,
+          "q8_0 2880 x 4096": 316148,
+          "q8_0 4096 x 2880": 291034,
+          "q8_0 2880 x 512": 83282,
+          "q8_0 2880 x 201088": 20793,
+          "f32 2880 x 32": 3955
+        },
+        "logical_bytes": 244056499200,
+        "bytes_once_per_selected_projection_per_call": 9906698880,
+        "distinct_bytes": 9906698880,
+        "routed_logical_bytes": 155722176000,
+        "routed_bytes_once_per_selected_projection_per_call": 8605699200,
+        "simulated_weight_hit_bytes_by_mib": {
+          "36": 0,
+          "256": 0,
+          "1024": 0,
+          "2048": 0,
+          "4096": 0,
+          "8192": 0,
+          "16384": 0,
+          "32768": 0
+        }
+      }
+    },
+    "decode": {
+      "graphs": 32,
+      "total_us": 3365246,
+      "by_operator_us": {
+        "MUL_MAT_ID/mxfp4": 1649892,
+        "MUL_MAT/q8_0": 1399002,
+        "FLASH_ATTN_EXT": 123149,
+        "ADD_ID": 69577,
+        "GLU": 30519,
+        "ADD": 24195,
+        "GET_ROWS": 15812,
+        "MUL_MAT/f32": 15391,
+        "RMS_NORM": 13892,
+        "MUL": 10768,
+        "ROPE": 5947,
+        "SET_ROWS": 4319,
+        "ARGSORT": 1628,
+        "SOFT_MAX": 1155
+      },
+      "logical_matmul_weight_bytes_per_token": 2570042880.0,
+      "matrices": {
+        "shape_us": {
+          "mxfp4 2880 x 2880 x 32 experts": 1649892,
+          "q8_0 2880 x 201088": 600167,
+          "q8_0 2880 x 4096": 379673,
+          "q8_0 4096 x 2880": 323014,
+          "q8_0 2880 x 512": 96148,
+          "f32 2880 x 32": 15391
+        },
+        "logical_bytes": 82241372160,
+        "bytes_once_per_selected_projection_per_call": 82241372160,
+        "distinct_bytes": 7514023680,
+        "routed_logical_bytes": 40609382400,
+        "routed_bytes_once_per_selected_projection_per_call": 40609382400,
+        "simulated_weight_hit_bytes_by_mib": {
+          "36": 0,
+          "256": 0,
+          "1024": 0,
+          "2048": 0,
+          "4096": 73429868160,
+          "8192": 79906268160,
+          "16384": 81858015360,
+          "32768": 81858015360
+        },
+        "adjacent_routed_bytes": 39340339200,
+        "repeated_adjacent_routed_bytes": 28222992000,
+        "verification_windows": {
+          "2": {
+            "windows": 31,
+            "direct": 159342658560,
+            "grouped": 90788676480,
+            "routed_direct": 78680678400,
+            "routed_grouped": 50457686400
+          },
+          "4": {
+            "windows": 29,
+            "direct": 298124974080,
+            "grouped": 100533409920,
+            "routed_direct": 147209011200,
+            "routed_grouped": 62804419200
+          },
+          "8": {
+            "windows": 25,
+            "direct": 514008576000,
+            "grouped": 106922649600,
+            "routed_direct": 253808640000,
+            "routed_grouped": 74397657600
+          },
+          "16": {
+            "windows": 17,
+            "direct": 699051663360,
+            "grouped": 91676424960,
+            "routed_direct": 345179750400,
+            "routed_grouped": 69559430400
+          },
+          "32": {
+            "windows": 1,
+            "direct": 82241372160,
+            "grouped": 7514023680,
+            "routed_direct": 40609382400,
+            "routed_grouped": 6213024000
+          }
+        },
+        "verification_blocks": {
+          "2": {
+            "windows": 16,
+            "direct": 82241372160,
+            "grouped": 47175079680,
+            "routed_direct": 40609382400,
+            "routed_grouped": 26359084800
+          },
+          "4": {
+            "windows": 8,
+            "direct": 82241372160,
+            "grouped": 27883779840,
+            "routed_direct": 40609382400,
+            "routed_grouped": 17475782400
+          },
+          "8": {
+            "windows": 4,
+            "direct": 82241372160,
+            "grouped": 17405320320,
+            "routed_direct": 40609382400,
+            "routed_grouped": 12201321600
+          },
+          "16": {
+            "windows": 2,
+            "direct": 82241372160,
+            "grouped": 10705368960,
+            "routed_direct": 40609382400,
+            "routed_grouped": 8103369600
+          },
+          "32": {
+            "windows": 1,
+            "direct": 82241372160,
+            "grouped": 7514023680,
+            "routed_direct": 40609382400,
+            "routed_grouped": 6213024000
+          }
+        }
+      }
+    }
+  }
+}

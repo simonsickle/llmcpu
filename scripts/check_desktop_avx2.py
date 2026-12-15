@@ -1,4 +1,4 @@
-"""Check generic Windows CPU generation using the AVX2-only test build."""
+"""Compare generated token IDs with the isolated AVX2-only CPU build."""
 import argparse
 import json
 from pathlib import Path
@@ -8,26 +8,27 @@ from unittest.mock import patch
 
 import bench_desktop as bench
 import local
+import weight_cache
 
 
 CASES = {"32": 64, "code": 96, "copy": 48, "edit": 112}
 
 
 def dispatch(lines):
-    if any("AVX-VNNI" in line for line in lines):
+    if any("AVX-VNNI" in line or "AVX-512" in line for line in lines):
         raise ValueError("Unexpected VNNI dispatch in the fallback build")
     selected = sorted(set(line for line in lines if re.fullmatch(
-        r"llmcpu Q(?:4_K|4_0|5_0|6_K|8_0) stock", line)))
+        r"llmcpu (?:(?:Q(?:4_K|4_0|5_0|6_K|8_0)|MXFP4) stock|Q4_K(?: routed|_batch)? AVX2-FMA)", line)))
     if not selected:
         raise ValueError("No fallback quantized kernels were observed")
     return selected
 
 
-def run(name, cases):
+def run(name, cases, weights="auto"):
     model = local.resolve_model(name)
     fallback = local.ROOT / "build" / "desktop-avx2" / "bin" / local.EXE
     if not fallback.is_file():
-        raise FileNotFoundError("Build the isolated fallback with scripts/build_desktop.ps1 -TestAvx2")
+        raise FileNotFoundError("Run scripts/build_desktop.sh --test-avx2 or scripts/build_desktop.ps1 -TestAvx2")
     result = dict(model=model.name, runs=[])
     reference = {}
     # Exercise the defaults for machines without the i9's exact topology.
@@ -35,7 +36,10 @@ def run(name, cases):
     with patch.object(local, "tuned_host", return_value=False):
         threads, mask = local.cpu_options(model, None, None)
         result.update(threads=threads, mask=mask)
-        for mode in ("native", "avx2", "avx2-low-latency"):
+        modes = ["native", "avx2"]
+        if name in local.MODELS and weights == "auto":
+            modes.append("avx2-low-latency")
+        for mode in modes:
             binary = local.runtime("cpu", None, {}) if mode == "native" else fallback
             options = {}
             if mode == "avx2-low-latency":
@@ -44,7 +48,7 @@ def run(name, cases):
                                dense_layout=dense, screen_vocab=screen, **local.low_latency_draft(model, 64))
             record = dict(mode=mode, options=options, cases={})
             with patch.object(local, "runtime", return_value=binary), local.running(
-                    model, "cpu", threads, 4096, mask=mask, bench=True, **options) as client:
+                    model, "cpu", threads, 4096, mask=mask, bench=True, weights=weights, **options) as client:
                 record.update(weights=client.weights, batch=client.batch)
                 if client.batch["mask"] or client.batch["threads"] != threads:
                     raise ValueError("Unexpected processor placement on the generic path")
@@ -62,14 +66,15 @@ def run(name, cases):
             if mode != "native":
                 record["dispatch"] = dispatch(client.evidence)
             else:
-                record["vnni"] = any("AVX-VNNI" in line for line in client.evidence)
+                record["vnni"] = any("AVX-VNNI" in line or "AVX-512 VNNI" in line for line in client.evidence)
             result["runs"].append(record)
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("models", nargs="+", choices=list(local.MODELS))
+    parser.add_argument("models", nargs="+", choices=list(local.MODEL_FILES))
+    parser.add_argument("--weights", choices=weight_cache.MODES, default="auto")
     parser.add_argument("--cases", nargs="+", choices=list(CASES), default=list(CASES))
     parser.add_argument("--out", type=Path, default=local.ROOT / "local-runs" /
                         time.strftime("avx2-%Y%m%d-%H%M%S"))
@@ -79,7 +84,7 @@ if __name__ == "__main__":
         path = args.out / (model + ".json")
         if path.exists():
             raise FileExistsError(path)
-        data = run(model, args.cases)
+        data = run(model, args.cases, args.weights)
         with path.open("x", encoding="utf-8") as output:
             json.dump(data, output, indent=2)
             output.write("\n")

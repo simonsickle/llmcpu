@@ -1,0 +1,177 @@
+{
+  "model": "Qwen3-0.6B-Q8_0.gguf",
+  "engine": "cpu",
+  "threads": 3,
+  "mask": "0x15",
+  "batch": {
+    "threads": 3,
+    "mask": "0x15",
+    "strict": false,
+    "min_tokens": 2,
+    "expert_rows": 0,
+    "expert_strip": 0,
+    "matrix_rows": 0
+  },
+  "checkpoints_disabled": true,
+  "weights": "repack",
+  "input_tokens": 128,
+  "output_tokens": 33,
+  "warmup_tokens": 3,
+  "input_sha256": "af7cae14f7864254da2d53214edd798317b9143f1de2a44f85bf011925ed89bf",
+  "output_sha256": "0d3e9f7d9b905ca052c7a8ba85872b82f516b3e69498feff9be577da766adf8c",
+  "phases": {
+    "prompt": {
+      "graphs": 1,
+      "total_us": 659741,
+      "by_operator_us": {
+        "MUL_MAT/q8_0": 581454,
+        "FLASH_ATTN_EXT": 52925,
+        "RMS_NORM": 10543,
+        "ROPE": 6214,
+        "GLU": 4996,
+        "ADD": 2645,
+        "SET_ROWS": 903,
+        "GET_ROWS": 61
+      },
+      "matrices": {
+        "shape_us": {
+          "q8_0 1024 x 3072": 230308,
+          "q8_0 3072 x 1024": 107573,
+          "q8_0 1024 x 1024": 80241,
+          "q8_0 1024 x 2048": 80018,
+          "q8_0 2048 x 1024": 78225,
+          "q8_0 1024 x 151936": 5089
+        },
+        "logical_bytes": 58786537472,
+        "bytes_once_per_selected_projection_per_call": 633233408,
+        "distinct_bytes": 633233408,
+        "routed_logical_bytes": 0,
+        "routed_bytes_once_per_selected_projection_per_call": 0,
+        "simulated_weight_hit_bytes_by_mib": {
+          "36": 0,
+          "256": 0,
+          "1024": 0,
+          "2048": 0,
+          "4096": 0,
+          "8192": 0,
+          "16384": 0,
+          "32768": 0
+        }
+      }
+    },
+    "decode": {
+      "graphs": 32,
+      "total_us": 983995,
+      "by_operator_us": {
+        "MUL_MAT/q8_0": 823400,
+        "FLASH_ATTN_EXT": 113192,
+        "RMS_NORM": 14660,
+        "ADD": 9742,
+        "ROPE": 7644,
+        "GLU": 7573,
+        "SET_ROWS": 6323,
+        "GET_ROWS": 1461
+      },
+      "logical_matmul_weight_bytes_per_token": 633233408.0,
+      "matrices": {
+        "shape_us": {
+          "q8_0 1024 x 3072": 259965,
+          "q8_0 1024 x 151936": 197993,
+          "q8_0 3072 x 1024": 110148,
+          "q8_0 1024 x 2048": 90746,
+          "q8_0 2048 x 1024": 87010,
+          "q8_0 1024 x 1024": 77538
+        },
+        "logical_bytes": 20263469056,
+        "bytes_once_per_selected_projection_per_call": 20263469056,
+        "distinct_bytes": 633233408,
+        "routed_logical_bytes": 0,
+        "routed_bytes_once_per_selected_projection_per_call": 0,
+        "simulated_weight_hit_bytes_by_mib": {
+          "36": 0,
+          "256": 0,
+          "1024": 20263469056,
+          "2048": 20263469056,
+          "4096": 20263469056,
+          "8192": 20263469056,
+          "16384": 20263469056,
+          "32768": 20263469056
+        },
+        "verification_windows": {
+          "2": {
+            "windows": 31,
+            "direct": 39260471296,
+            "grouped": 19630235648,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "4": {
+            "windows": 29,
+            "direct": 73455075328,
+            "grouped": 18363768832,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "8": {
+            "windows": 25,
+            "direct": 126646681600,
+            "grouped": 15830835200,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "16": {
+            "windows": 17,
+            "direct": 172239486976,
+            "grouped": 10764967936,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "32": {
+            "windows": 1,
+            "direct": 20263469056,
+            "grouped": 633233408,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          }
+        },
+        "verification_blocks": {
+          "2": {
+            "windows": 16,
+            "direct": 20263469056,
+            "grouped": 10131734528,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "4": {
+            "windows": 8,
+            "direct": 20263469056,
+            "grouped": 5065867264,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "8": {
+            "windows": 4,
+            "direct": 20263469056,
+            "grouped": 2532933632,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "16": {
+            "windows": 2,
+            "direct": 20263469056,
+            "grouped": 1266466816,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          },
+          "32": {
+            "windows": 1,
+            "direct": 20263469056,
+            "grouped": 633233408,
+            "routed_direct": 0,
+            "routed_grouped": 0
+          }
+        }
+      }
+    }
+  }
+}

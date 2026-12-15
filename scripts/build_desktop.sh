@@ -6,20 +6,27 @@ cd "$(dirname "$0")/.."
 offline=0
 probe=0
 trap_build=OFF
+profile=0
 for arg in "$@"; do
     case "$arg" in
         --offline) offline=1 ;;
         --check-cpu) probe=1 ;;
         --test-avx2) trap_build=ON ;;
+        --with-profile) profile=1 ;;
         --help|-h)
-            echo "Usage: [JOBS=4] scripts/build_desktop.sh [--offline] [--check-cpu] [--test-avx2]"
+            echo "Usage: [JOBS=4] scripts/build_desktop.sh [--offline] [--check-cpu] [--test-avx2 | --with-profile]"
             echo "  --check-cpu  Report supported instructions and exit before setup"
             echo "  --offline    Use the existing dependency checkout and build tools"
-            echo "  --test-avx2  Build and run only the isolated fallback kernel tests"
+            echo "  --test-avx2  Build the isolated fallback server and run its kernel tests"
+            echo "  --with-profile  Also build the instrumented server for profile_desktop.py"
             exit 0 ;;
         *) echo "Unknown argument $arg. See --help." >&2; exit 2 ;;
     esac
 done
+if [[ $trap_build == ON && $profile == 1 ]]; then
+    echo "--test-avx2 uses a separate build tree. Run --with-profile in a separate invocation." >&2
+    exit 2
+fi
 if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
     echo "This build script targets Linux x86-64." >&2
     exit 1
@@ -69,10 +76,56 @@ if [[ -x build/desktop/bin/llama-server ]]; then dir=build/desktop; fi
 targets=(check-kquants check-desktop-logits pack-palette fit-screen llama-server llama-bench)
 if [[ $trap_build == ON ]]; then
     dir=build/desktop-avx2
-    targets=(check-kquants)
+    targets=(check-kquants check-desktop-logits llama-server)
 fi
-cmake -S src/desktop -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLMCPU_TEST_AVX2_ONLY="$trap_build"
+configure_desktop() {
+    cmake -S src/desktop -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DLLMCPU_TEST_AVX2_ONLY="$trap_build" -DLLMCPU_REFERENCE_ONLY=OFF -DLLMCPU_PROFILE="$1"
+}
+# Both servers can share the pinned build tree. Only the CPU graph
+# translation unit and dependent links change between the two modes.
+if (( profile )); then
+    configure_desktop ON
+    cmake --build "$dir" --parallel "$jobs" --target llama-server
+fi
+configure_desktop OFF
 cmake --build "$dir" --parallel "$jobs" --target "${targets[@]}"
+
+# Verify the actual instruction encodings. Even a 256-bit operation
+# can require AVX-512VL if assembled with an EVEX prefix.
+check_desktop_object() {
+    local object
+    object=$(find "$dir" -name "$1.S.o" -print -quit)
+    if [[ -z "$object" ]]; then
+        echo "Missing assembly object for $1" >&2
+        return 1
+    fi
+    LC_ALL=C objdump -d -w -Mintel "$object" | awk -F '\t' -v name="$1" '
+        /^[[:space:]]*[0-9a-f]+:/ {
+            if ($2 ~ /^62 /) evex++
+            # Binutils may write "{vex}" before a dot mnemonic.
+            if ($3 ~ /(^|[[:space:]])vpdp/) { dots++; if ($2 !~ /^62 /) vex++ }
+            if ($3 ~ /(^|[[:space:]])vpdpbusd.*zmm/) wide++
+            if ($3 ~ /^ud2/) traps++
+        }
+        END {
+            if (name=="kquants" && !evex && vex) exit 0
+            if (name=="kquants_vl" && wide && !vex) exit 0
+            if (name=="avx2-only" && !evex && !dots && traps) exit 0
+            print "Unexpected SIMD encoding in " name > "/dev/stderr"
+            exit 1
+        }'
+}
+if command -v objdump >/dev/null && objdump --version | grep -F "GNU objdump" >/dev/null; then
+    if [[ $trap_build == ON ]]; then
+        check_desktop_object avx2-only
+    else
+        check_desktop_object kquants
+        check_desktop_object kquants_vl
+    fi
+else
+    echo "Skipping static instruction checks. Install GNU binutils to enable them." >&2
+fi
 LLMCPU_STOCK=0 "$dir/bin/check-kquants"
 LLMCPU_STOCK=1 "$dir/bin/check-kquants" --stock
 "$dir/bin/check-kquants" --features
