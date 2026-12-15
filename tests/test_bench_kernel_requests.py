@@ -27,6 +27,12 @@ class RequestBenchmark(unittest.TestCase):
                     bench.dispatch(kernel, mode, bad)
         with self.assertRaises(ValueError):
             bench.dispatch("q8-avx2", "new", [bench.Q8_ONE, bench.Q8_PROMPT, bench.TILE])
+        for stray in ("raw dot AVX-512 VNNI", "raw GEMV AVX2", "routed tiled AVX2",
+                      "tiled AVX-VNNI 128x256 fma tail 2"):
+            with self.subTest(stray=stray), self.assertRaises(ValueError):
+                bench.dispatch("q5", "off", [bench.Q5_STOCK, "llmcpu Q5_K " + stray])
+        with self.assertRaises(ValueError):
+            bench.dispatch("q5", "new", [bench.Q5_ROW, "llmcpu Q5_K tiled AVX2 128x256 fma tail 2"])
 
     def test_isolated_settings(self):
         with patch.dict(os.environ, LLMCPU_STOCK="1", LLMCPU_VNNI="0", GGML_CPU_TILED_MM="0"):
@@ -43,7 +49,7 @@ class RequestBenchmark(unittest.TestCase):
             model = root / "sample.gguf"
             model.write_bytes(b"abc")
             options = argparse.Namespace(kernel="q8-tile16", model=model, mask=5, threads=2, inputs=["64", "code"],
-                                         steps=8, rounds=2, current=root, previous=None)
+                                         warmup="32", steps=8, rounds=2, current=root, previous=None)
 
             @contextmanager
             def running(*args, **kwargs):
@@ -57,7 +63,7 @@ class RequestBenchmark(unittest.TestCase):
                     model.write_bytes(b"longer")
 
             def measure(client, text, count, expected):
-                self.assertEqual(expected, 3)
+                self.assertIn(expected, (3, 32, 64))
                 answer = dict(wall_s=2. if client.active else 3., ttft_s=1., visible_s=1., itl_p95_ms=0.,
                               itl_max_ms=0., timings=dict(prompt_ms=900., predicted_per_second=2.),
                               text="same", tokens=list(range(count)))
@@ -67,7 +73,9 @@ class RequestBenchmark(unittest.TestCase):
 
             with (patch.object(bench.local, "running", running),
                   patch.object(bench.local, "measure", measure),
-                  patch.object(bench, "workload", return_value=("query", [3, 2, 1])),
+                  patch.object(bench, "workload", side_effect=lambda _, case: (
+                      "query", [3, 2, 1] if case == "code" or (case == "64" and change == "short")
+                      else list(range(int(case))))),
                   redirect_stdout(io.StringIO())):
                 return bench.run(options)
 
@@ -76,6 +84,13 @@ class RequestBenchmark(unittest.TestCase):
         self.assertEqual([list(r) for r in report["rounds"]], [["off", "new"], ["new", "off"]])
         self.assertEqual(report["summary"]["64"]["wall_s"]["paired_vs"]["off"], 1.5)
         self.assertEqual(report["answers"]["32"]["outputs"], 4)
+        self.assertEqual(report["prompt_eligible"], ["64"])
+        self.assertEqual(report["prompt_min_tokens"], 16)
+        self.assertEqual(report["evidence_scope"], "server including warm-up")
+
+    def test_warmup_cannot_be_the_only_eligible_prompt(self):
+        with self.assertRaisesRegex(ValueError, "timed prompt"):
+            self.drive("short")
 
     def test_changes_abort(self):
         for change in ("model", "text", "tokens"):

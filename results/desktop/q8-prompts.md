@@ -46,6 +46,27 @@ taskset -c 0,2,4 python3 scripts/bench_kernel_requests.py --model qwen3-0.6b \
   --out local-runs/q8-server.json
 ```
 
+### Short requests
+
+A [follow-up run](q8-prompts/short.json) used eight generated tokens and rotated ten inputs across ten pairs of launches. The table compares **Off** and **On** on the same Qwen3 file, workers and binaries as above. Times are medians in milliseconds. The last column in each group gives the paired speedup and wins.
+
+| Input tokens | First token off | On | Speedup | Completion off | On | Speedup |
+|---|---:|---:|---:|---:|---:|---:|
+| 16 | 86.8 | 101.1 | 0.84× (1/10) | 285.6 | 326.5 | 0.84× (2/10) |
+| 19 | 107.2 | 106.5 | 0.97× (4/10) | 309.0 | 326.9 | 0.91× (2/10) |
+| Code, 19 | 109.2 | 102.6 | 1.08× (8/10) | 305.0 | 309.1 | 0.94× (2/10) |
+| 23 | 120.5 | 122.2 | 1.01× (5/10) | 343.2 | 328.2 | 1.01× (5/10) |
+| 24 | 123.5 | 136.9 | 0.97× (4/10) | 326.3 | 359.5 | 0.92× (4/10) |
+| 28 | 148.0 | 153.7 | 0.96× (4/10) | 363.2 | 360.4 | 0.98× (3/10) |
+| 31 | 172.9 | 169.3 | 1.00× (5/10) | 384.7 | 386.4 | 0.91× (4/10) |
+| 33 | 191.3 | 148.4 | 1.31× (10/10) | 407.4 | 369.6 | 1.11× (8/10) |
+| 48 | 234.0 | 201.3 | 1.14× (7/10) | 464.5 | 414.5 | 1.19× (7/10) |
+| 64 | 358.6 | 259.6 | 1.40× (8/10) | 573.8 | 462.5 | 1.25× (7/10) |
+
+Only the 33-, 48- and 64-token inputs improved median completion time by more than 2%. At 16 inputs, **Off** was faster in eight of ten completions. The two 19-token inputs differed in first-token behavior and both lost completion time. These results support testing a different minimum length on this CPU. The exact crossover can depend on the model and machine.
+
+To repeat, use the previous command without `--previous`, with `--inputs 16 19 code 23 24 28 31 33 48 64 --rounds 10 --steps 8` and a fresh output file. To time 32 tokens, pick a different warm-up length with `--warmup 64`.
+
 ## What the kernel changes
 
 Each AVX-512 register holds the same four-product subtotal for 16 tokens. The [driver](../../src/desktop/q8tile_512.hpp) transposes the activations and adds 128 to each signed byte. It decodes three rows of weights once and subtracts `128 × sum(weights)` for each group of four products. When the input is narrow enough, up to four groups of 16 positions reuse that work. The 24 FP32 accumulation chains keep the original scale multiplication, FMA and horizontal reduction order. A late −128 activation declines the entire tile before any output is written. This preserves GGML's signed-byte negation behavior. Remaining positions use the existing row kernels.

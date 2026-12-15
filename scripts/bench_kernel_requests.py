@@ -23,6 +23,7 @@ Q5_ROW = "llmcpu Q5_K raw GEMV AVX-512 VNNI"
 Q5_STOCK = "llmcpu Q5_K raw stock"
 Q8_ONE = "llmcpu Q8_0 GEMV AVX2-FMA"
 Q8_PROMPT = "llmcpu Q8_0 prompt AVX2-FMA"
+MIN_PROMPT = {"q8-tile16": 16, "q8-avx2": 4, "q5": 8}
 
 
 def settings(kernel, mode):
@@ -52,9 +53,11 @@ def dispatch(kernel, mode, lines):
     elif kernel == "q5":
         # Use the actual product traces. The feature probe alone can
         # succeed even when the matrix shape requires a fallback.
-        events = {s for s in seen if s in (Q5_ROW, Q5_STOCK)
-                  or s.startswith("llmcpu Q5_K tiled AVX-512 VNNI ")}
-        valid = (Q5_ROW in events and any(" tiled " in s for s in events)) if active else events == {Q5_STOCK}
+        events = {s for s in seen if s == Q5_STOCK or s.startswith((
+            "llmcpu Q5_K raw GEMV ", "llmcpu Q5_K raw dot ", "llmcpu Q5_K tiled ",
+            "llmcpu Q5_K routed tiled "))}
+        valid = (Q5_ROW in events and any(s.startswith("llmcpu Q5_K tiled AVX-512 VNNI ")
+                                         for s in events)) if active else events == {Q5_STOCK}
     else:
         events = seen & {TILE, ROWS}
         valid = (TILE in events) == active and ROWS in events
@@ -63,9 +66,8 @@ def dispatch(kernel, mode, lines):
     return sorted(events)
 
 
-def request(client, case, steps, answers):
+def request(client, case, count, answers):
     text, ids = workload(client, case)
-    count = 4 if case == WARM else steps
     if len(ids) + count > CTX:
         raise ValueError("Prompt and generation exceed the test context")
     result = local.measure(client, text, count, expected=len(ids))
@@ -108,6 +110,7 @@ def run(args):
     hashes = {k: weight_cache.sha256(v) for k, v in files.items()}
     answers, evidence, trials = {}, {}, []
     mask = hex(args.mask)
+    minimum = MIN_PROMPT[args.kernel]
     for i in range(args.rounds):
         sample = {}
         for mode in order(list(binaries), i):
@@ -119,9 +122,14 @@ def run(args):
                                 batch_mask=mask, weights="mapped", bench=True) as client):
                 if client.weights != "mapped" or not client.checkpoints_disabled:
                     raise ValueError("Expected original GGUF weights and no checkpoints")
-                request(client, WARM, args.steps, answers)
+                request(client, args.warmup, 4, answers)
                 for case in (order(args.inputs, i) if len(args.inputs) > 1 else args.inputs):
                     times[case] = request(client, case, args.steps, answers)
+            # One-shot kernel markers can come from warm-up. Establish
+            # prompt eligibility separately for the actual measured cases.
+            eligible = [k for k in args.inputs if answers[k]["inputs"] >= minimum]
+            if not eligible and args.kernel == "q8-tile16":
+                raise ValueError(f"Include a timed prompt of at least {minimum} tokens for {args.kernel}")
             events = dispatch(args.kernel, mode, client.evidence)
             if evidence.setdefault(mode, events) != events:
                 raise ValueError(f"Dispatch changed for {mode}")
@@ -131,7 +139,8 @@ def run(args):
     if any(before[k] != weight_cache.identity(v) for k, v in files.items()):
         raise ValueError("Model or executable changed during measurement")
     return dict(kernel=args.kernel, threads=args.threads, mask=mask, weights="mapped", gpu_layers=0,
-                sha256=hashes, ctx=CTX, steps=args.steps, cases=args.inputs, warmup=WARM, answers=answers,
+                sha256=hashes, ctx=CTX, steps=args.steps, cases=args.inputs, warmup=args.warmup, answers=answers,
+                evidence_scope="server including warm-up", prompt_min_tokens=minimum, prompt_eligible=eligible,
                 evidence=evidence, summary=summarize(trials, args.inputs), rounds=trials)
 
 
@@ -142,6 +151,7 @@ def main():
     p.add_argument("--current", type=Path, default=local.ROOT / "build/linux/bin")
     p.add_argument("--previous", type=Path, help="Optional earlier Q8_0 server directory without 16-token tiles")
     p.add_argument("--inputs", nargs="+", default=["64", "256", "509", "2048", "code"])
+    p.add_argument("--warmup", default=WARM, help="Token count for a separate untimed request")
     p.add_argument("--threads", type=int, default=3)
     p.add_argument("--mask", type=parse_mask, default=0x15)
     p.add_argument("--steps", type=int, default=16)
@@ -149,8 +159,10 @@ def main():
     p.add_argument("--out", required=True, type=Path)
     args = p.parse_args()
     if (args.out.exists() or args.rounds < 1 or not 2 <= args.steps < CTX or args.mask.bit_count() != args.threads
-            or args.threads < 1 or WARM in args.inputs or len(set(args.inputs)) != len(args.inputs)):
-        p.error("Use a fresh file, distinct inputs excluding warm-up 32, and one CPU per worker")
+            or args.threads < 1 or args.warmup in args.inputs or len(set(args.inputs)) != len(args.inputs)):
+        p.error("Use a fresh file, distinct inputs excluding the warm-up, and one CPU per worker")
+    if not args.warmup.isdecimal() or not 1 <= int(args.warmup) <= CTX-4:
+        p.error("Use a positive warm-up length with room for four generated tokens")
     if any(k not in ("code", "copy", "edit", "series") and
            (not k.isdecimal() or not 1 <= int(k) <= CTX-args.steps) for k in args.inputs):
         p.error("Use prompt lengths within the context or code, copy, edit or series")
