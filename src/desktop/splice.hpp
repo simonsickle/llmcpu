@@ -31,6 +31,15 @@ struct Splice {
 
     bool needs_refit() const { return !instruction.empty() || !rows.empty() || learned_at; }
 
+    // A list can continue past a fixed JSON delimiter. Only replace
+    // the grammar's guess with an extension of the exact token prefix.
+    static bool extend_literal(Tokens & literal, Tokens proposed) {
+        if (proposed.size()<=literal.size() ||
+            !std::equal(literal.begin(),literal.end(),proposed.begin())) return false;
+        literal=std::move(proposed);
+        return true;
+    }
+
     static bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
     static bool word(char c) {
         return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||

@@ -3,6 +3,13 @@
 static void check_proposals() {
     using llmcpu::RowForecast;
     using Plan=llmcpu::Splice;
+    Plan::Tokens literal{12,7};
+    if (Plan::extend_literal(literal,{12}) || Plan::extend_literal(literal,{12,7}) ||
+        Plan::extend_literal(literal,{12,8,3}) || literal!=Plan::Tokens{12,7} ||
+        !Plan::extend_literal(literal,{12,7,3}) || literal!=Plan::Tokens{12,7,3}) std::exit(1);
+    literal.clear();
+    if (Plan::extend_literal(literal,{}) || !Plan::extend_literal(literal,{5,4}) ||
+        literal!=Plan::Tokens{5,4}) std::exit(1);
     const auto names=RowForecast::parse("oak\nash\nbirch\nmaple\ncedar");
     if (names.probe("[\"oak\",\"ash")!="\",\"birch" ||
         names.probe("def get_oak(x):\r\n\treturn x['oak']\r\n\r\ndef get_ash")!=

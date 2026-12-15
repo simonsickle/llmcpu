@@ -47,6 +47,35 @@ MODEL_FILES = {**MODELS, **{key: next(iter(fetch_desktop.PACKAGES[key][2]))
                             for key in fetch_desktop.SINGLE_FILE_BYTES}}
 
 
+# Only opt-in grammar shortcuts use these names. q15 is the locally
+# quantized Qwen2.5 1.5B used by the desktop AVX-512 comparison.
+QWEN_GRAMMAR = {name: MODEL_FILES[name] for name in ("qwen2.5-1.5b", "qwen3-0.6b", "qwen3-4b")}
+QWEN_GRAMMAR["q15"] = "q4_k_m.gguf"
+GRAMMAR_MODELS = {**MODELS, **QWEN_GRAMMAR}
+
+
+def grammar_request(env, model, rows, scan, draft):
+    env.pop("LLMCPU_QWEN_GRAMMAR", None)
+    if rows or scan or draft == "schema":
+        for name, filename in QWEN_GRAMMAR.items():
+            if model.name == filename:
+                # The bundled loader must match this preset against the
+                # actual architecture, layers, vocabulary and output tensor.
+                env["LLMCPU_QWEN_GRAMMAR"] = name
+                if draft == "schema":
+                    env.setdefault("LLMCPU_SCHEMA_SOURCE", "1")
+                return
+
+
+def grammar_fallbacks(lines, rows, scan, draft):
+    if rows and not any(line.startswith("llmcpu grammar rows ") for line in lines):
+        yield "--grammar-rows used the full output projection on every step."
+    if scan and not any(line.startswith("llmcpu legal scan timed ") and line.endswith(" 1") for line in lines):
+        yield "--grammar-scan used the full sampler on every step."
+    if draft == "schema" and not any(line.startswith("llmcpu schema draft ") for line in lines):
+        yield "--draft schema found no literal to propose."
+
+
 def resolve_model(name):
     if name not in MODEL_FILES:
         path = Path(name).expanduser()
@@ -583,6 +612,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if not draft or not screen_vocab:
             raise ValueError("A custom screening batch requires verification with a vocabulary screen.")
         screen_limit=str(screen_batch)
+    grammar_request(env, model, grammar_rows, grammar_scan, draft)
     env.pop("LLMCPU_GRAMMAR_ROWS", None)
     env.pop("LLMCPU_GRAMMAR_SCAN", None)
     env.pop("LLMCPU_TEST_IDS", None)
@@ -591,11 +621,12 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             raise ValueError("Token delivery traces require a bundled test run.")
         env["LLMCPU_TEST_IDS"] = "1"
     if draft=="schema" and (backend!="cpu" or server or screen_vocab or check_screen or create or
-            env.get("LLMCPU_STABLE","15")!="15" or model.name not in MODELS.values()):
+            tuple(extra) not in ((), ("-lv", "4")) or
+            env.get("LLMCPU_STABLE","15")!="15" or model.name not in GRAMMAR_MODELS.values()):
         raise ValueError("Schema drafts require the bundled CPU and ordered verification without vocabulary screening.")
     if grammar_rows or grammar_scan:
-        if (backend != "cpu" or server or draft not in (None,"schema") or model.name not in MODELS.values() or screen_vocab or
-                check_screen or create or any(a not in ("-lv", "4") for a in extra) or
+        if (backend != "cpu" or server or draft not in (None,"schema") or model.name not in GRAMMAR_MODELS.values() or screen_vocab or
+                check_screen or create or tuple(extra) not in ((), ("-lv", "4")) or
                 grammar_rows not in (False, True, "check") or grammar_scan not in (False, True, "check")):
             raise ValueError("Grammar row selection requires a supported single-slot CPU model with direct or schema decoding.")
         if grammar_rows:
@@ -1298,6 +1329,11 @@ def main():
             for name, (_, session) in sessions.items():
                 print(f"{name} ready in {session.setup:.2f}s ({args.backend}, {session.weights}).", file=sys.stderr)
             interactive(sessions, args.model, args, document, schema)
+
+    if args.grammar_rows or args.grammar_scan or args.draft == "schema":
+        for name, instance in clients.items():
+            for reason in grammar_fallbacks(instance.evidence, args.grammar_rows, args.grammar_scan, args.draft):
+                print(f"{name} {reason}", file=sys.stderr)
 
     if report_command:
         record = dict(setup_s=client.setup, weights=client.weights, batch=client.batch,

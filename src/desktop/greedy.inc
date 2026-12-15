@@ -96,8 +96,10 @@ void llmcpu_bind_schema_rows(const common_sampler * s, llama_token anchor, const
 // The queue can move work between threads. Make and consume the guess
 // inside the same callback, using the live sampler after any rollback.
 thread_local std::vector<llama_token> llmcpu_schema_guess;
+thread_local bool llmcpu_schema_active = false;
 void llmcpu_prepare_schema(const common_sampler * s, llama_token last, int limit, int generated) {
     llmcpu_schema_guess.clear();
+    llmcpu_schema_active = false;
     if (!s || !s->grmr || !llmcpu_plain_greedy(s,true)) return;
     if (s->rbudget) {
         const auto state = common_reasoning_budget_get_state(s->rbudget);
@@ -115,7 +117,9 @@ void llmcpu_prepare_schema(const common_sampler * s, llama_token last, int limit
         recent.reserve(count);
         for (int i=count; i>0; --i) recent.push_back(s->prev.rat(i-1));
     }
-    llmcpu_schema_guess = llmcpu_literal_draft(llmcpu_grammar_state(s->grmr), last, limit, recent);
+    const auto * grammar = llmcpu_grammar_state(s->grmr);
+    llmcpu_schema_active = limit>0 && s->params.logit_bias.empty() && llmcpu_schema_ready(grammar,last);
+    llmcpu_schema_guess = llmcpu_literal_draft(grammar, last, limit, recent);
 }
 
 // Only the server's target sampler can authorize a screened projection.

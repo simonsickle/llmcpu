@@ -61,6 +61,17 @@ static int check_grammar(const char * path) {
         GGML_ASSERT(!comma.empty());
         const auto * g = llmcpu_grammar_state(sampler.get());
         GGML_ASSERT(g);
+        GGML_ASSERT(llmcpu_schema_ready(g,comma.back()));
+        GGML_ASSERT(!llmcpu_schema_ready(g,LLAMA_TOKEN_NULL));
+        auto suspended=*g;
+        suspended.awaiting_trigger=true;
+        GGML_ASSERT(!llmcpu_schema_ready(&suspended,comma.back()));
+        suspended.awaiting_trigger=false;
+        suspended.partial_utf8.n_remain=1;
+        GGML_ASSERT(!llmcpu_schema_ready(&suspended,comma.back()));
+        suspended.partial_utf8.n_remain=0;
+        suspended.stacks.clear();
+        GGML_ASSERT(!llmcpu_schema_ready(&suspended,comma.back()));
         const auto ids = llmcpu_literal_draft(g,comma.back(),32);
         GGML_ASSERT(ids==vocab->tokenize(next,false,false));
         GGML_ASSERT(llmcpu_literal_draft(g,comma.back(),32)==ids);

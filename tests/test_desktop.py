@@ -203,6 +203,40 @@ class ConstrainedAnswers(unittest.TestCase):
         self.assertEqual(len(base),1)
         self.assertEqual(local.chat_template(SimpleNamespace(),base,True)["messages"][-1]["content"]," ")
 
+    def test_qwen_grammar_opt_ins_require_a_checked_head(self):
+        with patch.object(local, "runtime", return_value=Path("server")), \
+                patch.object(cache, "options", side_effect=RuntimeError("preflight")) as load, \
+                patch.dict(os.environ, {"LLMCPU_QWEN_GRAMMAR":"invalid", "LLMCPU_STABLE":"15"}):
+            for name in ("q15", "qwen2.5-1.5b", "qwen3-0.6b", "qwen3-4b"):
+                model = Path(local.GRAMMAR_MODELS[name])
+                self.assertNotIn(model.name, local.MODELS.values())
+                for options in ({}, dict(grammar_rows=True), dict(grammar_scan=True),
+                                dict(draft="schema"), dict(draft="schema",grammar_rows="check")):
+                    with self.assertRaisesRegex(RuntimeError,"preflight"):
+                        with local.running(model,"cpu",3,2048,**options):
+                            self.fail("Unexpected server launch")
+                    env = load.call_args.args[3]
+                    self.assertEqual(env.get("LLMCPU_QWEN_GRAMMAR"), name if options else None)
+                    if options.get("draft"):
+                        self.assertEqual(env["LLMCPU_SCHEMA_SOURCE"], "1")
+                        control = {"LLMCPU_SCHEMA_SOURCE":"0"}
+                        local.grammar_request(control,model,False,False,"schema")
+                        self.assertEqual(control["LLMCPU_SCHEMA_SOURCE"], "0")
+                        env.update(LLMCPU_SUFFIX="schema",LLMCPU_STOCK="0")
+                        del env["LLMCPU_STABLE"]
+                        local.verification_options(model,3,3,env)
+                        self.assertEqual(env["LLMCPU_STABLE"],"15")
+            for filename in ("other.gguf",local.MODEL_FILES["granite-moe"],local.MODEL_FILES["gpt-oss-20b"]):
+                with self.assertRaisesRegex(ValueError,"Grammar row selection"):
+                    with local.running(Path(filename),"cpu",3,2048,grammar_rows=True):
+                        self.fail("Unsupported head")
+
+    def test_grammar_shortcuts_report_inactive_paths(self):
+        lines = ["llmcpu legal scan timed 2 0"]
+        self.assertEqual(len(list(local.grammar_fallbacks(lines,True,True,"schema"))),3)
+        lines += ["llmcpu legal scan timed 3 1", "llmcpu grammar rows 151936 1", "llmcpu schema draft 2"]
+        self.assertEqual(list(local.grammar_fallbacks(lines,True,True,"schema")),[])
+
     def test_invalid_grammar_requests_fail_before_start(self):
         with patch.object(local,"runtime",return_value=Path("server")):
             for kw in (dict(draft="edit"),dict(screen_vocab=True),dict(server="other"),dict(create=True),
@@ -265,7 +299,8 @@ class ConstrainedAnswers(unittest.TestCase):
         self.assertEqual(local.default_proposals(model,"schema"),15)
         self.assertEqual(local.draft_options(model,"schema",15)[1],"ngram-simple")
         with patch.object(local,"runtime",return_value=Path("server")):
-            for kw in (dict(screen_vocab="fit"),dict(server="other"),dict(create=True)):
+            for kw in (dict(screen_vocab="fit"),dict(server="other"),dict(create=True),
+                       dict(extra=["--spec-synth-len","3"]),dict(extra=["4","-lv"])):
                 with self.assertRaisesRegex(ValueError,"Schema drafts"):
                     with local.running(model,"cpu",8,4096,draft="schema",**kw):
                         self.fail("Invalid grammar drafter")
@@ -280,6 +315,56 @@ class ConstrainedAnswers(unittest.TestCase):
         for edit in (lines[:-1],lines+[lines[0]],lines[:-1]+["llmcpu delivered -1"]):
             with self.assertRaises(ValueError):
                 bench_grammar.delivered(records,edit,1)
+
+    def test_qwen_source_requires_one_matching_target_batch_per_draft(self):
+        source = "llmcpu schema source 5"
+        draft = "llmcpu schema draft 5"
+        grouped = "llmcpu schema rows timed 6 0"
+        verified = "llmcpu verified batch 6"
+        literal = ["llmcpu schema draft 1", "llmcpu verified batch 2"]
+        full = [source, draft, grouped, verified]
+
+        def trial(case, offered, accepted, **extra):
+            return dict(case=case, timings=dict(predicted_n=10, draft_n=offered, draft_n_accepted=accepted), **extra)
+
+        def check(events, trials, mode="schema-rows", steps=32):
+            bench_grammar.check_qwen_batches(dict(evidence=events, trials=trials), mode, True, steps)
+
+        row = trial("list", 5, 3, verified_batches=[6])
+        obj = trial("object", 1, 0)
+        plain = trial("plain", 0, 0, verified_batches=[])
+        check(literal+full, [obj, row, plain])
+        check(literal, [trial("list", 1, 0)], "schema-literal")
+        # The last target pass can have fewer slots than the guess.
+        clipped = [source, draft, "llmcpu verified batch 3"]
+        check(clipped, [trial("list", 2, 2)], "schema", steps=10)
+        for events in ([draft, verified], [source, draft], [source, draft, verified, verified],
+                       [source, "llmcpu schema draft 4", verified], [source, draft, verified+"0"],
+                       [source, draft, grouped.replace("6", "5"), verified], [source, draft, verified+" extra"],
+                       [source, draft, "llmcpu verified batch 1"], [verified, draft, source]):
+            with self.subTest(events=events), self.assertRaises(ValueError):
+                check(events, [row])
+        for bad in (trial("list", 4, 1), trial("list", 5, 6), trial("list", 5, -1),
+                    trial("list", 5, 2, verified_batches=[3, 4]), trial("object", 5, 2), trial("plain", 5, 0)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check(full, [bad])
+        for mode in ("schema-literal", "cpu", "rows", "check", "scan"):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                check([source, draft, verified], [row], mode)
+        with self.assertRaisesRegex(ValueError, "list trial"):
+            check(full+literal, [row, trial("list", 1, 0)])
+        with self.assertRaisesRegex(ValueError, "width"):
+            check(clipped, [trial("list", 2, 2)])
+        # Swapping requests preserves totals but breaks delivery boundaries.
+        trials = [obj, row, plain]
+        raw = ["llmcpu delivered 1"] * 10
+        for events in (literal, full, []):
+            raw += ["llmcpu delivered 2", *events] + ["llmcpu delivered 3"] * 9
+        bench_rewrite.capture_widths(trials, raw, 10)
+        check(literal+full, trials)
+        obj["verified_batches"], row["verified_batches"] = row["verified_batches"], obj["verified_batches"]
+        with self.assertRaisesRegex(ValueError, "request"):
+            check(literal+full, trials)
 
     def test_grammar_output_and_prompt_validation(self):
         key,prompt,schema,answer = next(bench_grammar.tasks())
@@ -296,6 +381,19 @@ class ConstrainedAnswers(unittest.TestCase):
         data = dict(model="qwen4",gguf=local.MODELS["qwen4"],steps=128,rounds=1,
                     cases=[key],records=records,answer_only=False)
         bench_grammar.validate(data)
+        small = dict(data, model="q15", gguf=local.GRAMMAR_MODELS["q15"], records={})
+        for mode, value in records.items():
+            lines = [line.replace("248320","151936") for line in value["evidence"]]
+            if mode != "cpu":
+                lines.append("llmcpu checked grammar head q15")
+            small["records"][mode] = dict(value,evidence=lines,trials=[dict(reply,output_sha256="a"*64)])
+        bench_grammar.validate(small)
+        small["records"]["rows"]["trials"][0]["output_sha256"] = "b"*64
+        with self.assertRaisesRegex(ValueError,"token IDs changed"):
+            bench_grammar.validate(small)
+        small["records"]["rows"]["evidence"].pop()
+        with self.assertRaisesRegex(ValueError,"grammar head"):
+            bench_grammar.validate(small)
         for edit in (dict(text="[1,16,49]"),dict(passed=False),dict(case="plain"),dict(input_sha256="bad"),
                      dict(visible_s=None),dict(visible_s=.01),dict(finish="length")):
             records["rows"]["trials"] = [dict(reply,**edit)]

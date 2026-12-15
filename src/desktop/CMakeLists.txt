@@ -502,6 +502,7 @@ replace_once(DRAFT_TEXT "    common_ngram_simple_config config;" [=[
     common_ngram_simple_config config;
     llama_context * splice_ctx = nullptr;
     llmcpu::Splice splice;
+    bool schema_source = false;
     llmcpu::LookupBudget lookup;
     bool cost_lookup = false;
 ]=])
@@ -512,7 +513,11 @@ replace_once(DRAFT_TEXT "        , params(params.ngram_simple)
         , config(config)
     {
         const char * mode = std::getenv("LLMCPU_SUFFIX");
-        if (n_seq == 1 && mode && (!std::strcmp(mode,"splice") || !std::strcmp(mode,"extrapolate"))) splice_ctx = params.draft.ctx_tgt;
+        const char * source = std::getenv("LLMCPU_SCHEMA_SOURCE");
+        schema_source = mode && !std::strcmp(mode,"schema") && source && !std::strcmp(source,"1") &&
+                        std::getenv("LLMCPU_QWEN_GRAMMAR");
+        if (n_seq == 1 && mode && (schema_source || !std::strcmp(mode,"splice") || !std::strcmp(mode,"extrapolate")))
+            splice_ctx = params.draft.ctx_tgt;
         const char * cost = std::getenv("LLMCPU_LOOKUP_BUDGET");
         const char * stock = std::getenv("LLMCPU_STOCK");
         const char * stable = std::getenv("LLMCPU_STABLE");
@@ -521,7 +526,7 @@ replace_once(DRAFT_TEXT "        , params(params.ngram_simple)
         const bool only_lookup = std::all_of(params.types.begin(),params.types.end(),[](auto type) {
             return type==COMMON_SPECULATIVE_TYPE_NONE || type==COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE;
         });
-        cost_lookup = splice_ctx && only_lookup &&
+        cost_lookup = splice_ctx && !schema_source && only_lookup &&
                       cost && !std::strcmp(cost,"1") && stock && !std::strcmp(stock,"0") &&
                       stable && !std::strcmp(stable,"15");
         if (cost_lookup && std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu lookup budget\n");
@@ -540,6 +545,21 @@ replace_once(DRAFT_TEXT [=[                this->params.size_n, this->params.siz
     }]=])
 replace_once(DRAFT_TEXT "*dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);" [=[
             if (splice_ctx && dp.temp == 0 && !dp.result_q) {
+                if (schema_source) {
+                    // The sampler builds and consumes this queue on the
+                    // drafting thread. Only the target can accept a token.
+                    extern thread_local bool llmcpu_schema_active;
+                    extern thread_local llama_tokens llmcpu_schema_guess;
+                    if (llmcpu_schema_active && splice.needs_refit()) {
+                        splice.refit(splice_ctx,*dp.prompt,dp.id_last);
+                        if (splice.extend_literal(llmcpu_schema_guess,
+                                splice.propose(*dp.prompt,dp.id_last,config.size_ngram,std::min<size_t>(15,config.size_mgram))) &&
+                                std::getenv("LLMCPU_TRACE"))
+                            std::fprintf(stderr,"llmcpu schema source %zu\n",llmcpu_schema_guess.size());
+                    }
+                    *dp.result=common_ngram_simple_draft(config,*dp.prompt,dp.id_last);
+                    continue;
+                }
                 using Clock = llmcpu::LookupBudget::Clock;
                 const auto now = cost_lookup ? Clock::now() : Clock::time_point{};
                 if (splice.needs_refit()) splice.refit(splice_ctx,*dp.prompt,dp.id_last);
@@ -1032,7 +1052,9 @@ replace_once(SERVER_TEXT "spec.reset(common_speculative_init(params_base.specula
                 // Supply the target tokenizer to the opt-in text drafter.
                 // No other server configuration needs this context pointer.
                 const auto * mode = std::getenv("LLMCPU_SUFFIX");
-                if (params_base.n_parallel == 1 && mode && (!std::strcmp(mode,"splice") || !std::strcmp(mode,"extrapolate")))
+                if (params_base.n_parallel == 1 && mode && (!std::strcmp(mode,"splice") ||
+                        !std::strcmp(mode,"extrapolate") ||
+                        (!std::strcmp(mode,"schema") && std::getenv("LLMCPU_QWEN_GRAMMAR"))))
                     params_base.speculative.draft.ctx_tgt = ctx_tgt;
                 spec.reset(common_speculative_init(params_base.speculative, params_base.n_parallel));
 ]=])
@@ -1133,6 +1155,22 @@ replace_once(MODEL_TEXT "struct llama_model::impl {"
     "#include \"${CMAKE_CURRENT_SOURCE_DIR}/upper.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/palette_model.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/dense_model.hpp\"\nstruct llama_model::impl {\n    llmcpu::UpperBank llmcpu_upper;\n    llmcpu::PaletteBank llmcpu_palettes;\n    llmcpu::DenseBank llmcpu_dense;")
 replace_once(MODEL_TEXT "    load_tensors_hadamard();"
     [=[    load_tensors_hadamard();
+    // A local file name cannot establish the output layout. Validate the
+    // loaded Qwen model itself, including a duplicated token embedding.
+    if (const char * preset = std::getenv("LLMCPU_QWEN_GRAMMAR")) {
+        const auto width = hparams.n_embd;
+        const auto layers = hparams.n_layer();
+        const bool match =
+            ((!std::strcmp(preset,"q15") || !std::strcmp(preset,"qwen2.5-1.5b")) &&
+             arch == LLM_ARCH_QWEN2 && width == 1536 && layers == 28) ||
+            (!std::strcmp(preset,"qwen3-0.6b") && arch == LLM_ARCH_QWEN3 && width == 1024 && layers == 28) ||
+            (!std::strcmp(preset,"qwen3-4b") && arch == LLM_ARCH_QWEN3 && width == 2560 && layers == 36);
+        if (!match || !output || output_b || vocab.n_tokens() != 151936 ||
+            output->ne[0] != width || output->ne[1] != vocab.n_tokens() ||
+            (output->type != GGML_TYPE_Q6_K && output->type != GGML_TYPE_Q8_0))
+            throw std::runtime_error("Unsupported Qwen grammar head. Use --schema without CPU grammar shortcuts.");
+        if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu checked grammar head %s\n",preset);
+    }
     extern void llmcpu_prepare_readers(const decltype(tensors_by_name) &);
     llmcpu_prepare_readers(tensors_by_name);
     pimpl->llmcpu_upper.prepare(tensors_by_name);

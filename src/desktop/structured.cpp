@@ -264,6 +264,14 @@ int literal_space(std::string_view before, int next) {
 }
 } // namespace
 
+// A source prediction can be useful inside an open string, even if no
+// literal is forced. Distinguish that case from a suspended grammar.
+bool llmcpu_schema_ready(const llama_grammar * g, llama_token last) {
+    return g && g->vocab && !g->awaiting_trigger && !g->partial_utf8.n_remain &&
+           !g->stacks.empty() && last>=0 && uint32_t(last)<g->vocab->n_tokens() &&
+           !g->vocab->is_eog(last);
+}
+
 // An object key often has just one possible next printable character.
 // There may still be many legal tokens, since the tokenizer can cut the
 // literal in different places. Walk a copy of the character automaton,
@@ -274,12 +282,10 @@ std::vector<llama_token> llmcpu_literal_draft(const llama_grammar * g, llama_tok
                                               const std::vector<llama_token> & recent) {
     // A template can reserve opaque control tokens in distant branches.
     // Reject such IDs locally, while still predicting ordinary ASCII keys.
-    if (!g || !g->vocab || g->awaiting_trigger || g->partial_utf8.n_remain ||
-        limit < 1 || last < 0 || uint32_t(last)>=g->vocab->n_tokens())
-        return {};
+    if (limit < 1 || !llmcpu_schema_ready(g,last)) return {};
     const auto & vocab = *g->vocab;
     const auto & piece = vocab.token_to_piece(last);
-    if (piece.empty() || vocab.is_eog(last)) return {};
+    if (piece.empty()) return {};
     auto shadow = *g; // the immutable rule storage is shared
     std::string text;
     if (!recent.empty() && recent.back()==last) {

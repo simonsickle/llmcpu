@@ -64,11 +64,12 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
         instruction=trimmed.substr(0,pos);
     } else {
         // Explicit substitutions are useful even when no table fits.
-        text=edit(request);
+        const bool schema=kind && !std::strcmp(kind,"schema");
+        if (!schema) text=edit(request);
         const char * flag=std::getenv("LLMCPU_SOURCE");
         if (text.empty() && (!flag || std::strcmp(flag,"0"))) {
             const auto [command,source]=sections(request,true);
-            if (source.size()>=32 && copy_request(command)) {
+            if (!schema && source.size()>=32 && copy_request(command)) {
                 text=source;
                 const char * rejoin=std::getenv("LLMCPU_COPY_REJOIN");
                 copy.enabled=!rejoin || !std::strcmp(rejoin,"1");

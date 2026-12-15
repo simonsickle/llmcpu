@@ -391,7 +391,27 @@ The `--ubatch-size` option sets the maximum prompt microbatch between 1 and 2,04
 
 **Check the best scores first.** Add `--grammar-scan` to `--schema` on the bundled CPU runtime to test up to 287 leading scores with the original grammar. A unique legal maximum wins. Ambiguous or unsupported cases take the full path. This can run alone, with `--grammar-rows` or with `--draft schema`. See the [three-model scan results](results/desktop/grammar-scan.md). Compare the two direct modes and their combination with `scripts\bench_grammar.py qwen4 --grammar-scan --cases object readings order plain --rounds 4`. A separate check compares successful shortcuts against the normal sampler. All timed CPU paths must emit the same token IDs.
 
-**Propose a JSON field name.** With `--schema .\answer.json --draft schema`, a private copy of the grammar follows a run of unambiguous printable characters. It uses up to 64 generated tokens from this answer to guess whitespace, including line breaks and indentation before a JSON key. `LLMCPU_SCHEMA_INDENT=0` restores the inline spacing guesses. The target evaluates up to 15 proposed tokens together by default and checks them individually. A disagreement ends the block. Values with several possible next characters return to ordinary decoding. The default uses the full vocabulary. Add `--grammar-rows` to check which tokens are legal separately at every position. The combined mode falls back to full projection on a mismatched, split or replayed draft. Compare the modes with `scripts\bench_grammar.py qwen4 --schema-rows --cases object readings order plain --rounds 4`. The test hashes every delivered CPU token, including reasoning, and compares the result against direct generation.
+**Propose a JSON field name.** With `--schema .\answer.json --draft schema`, a private copy of the grammar follows a run of unambiguous printable characters. It uses up to 64 generated tokens from this answer to guess whitespace, including line breaks and indentation before a JSON key. `LLMCPU_SCHEMA_INDENT=0` restores the inline spacing guesses. The target evaluates up to 15 proposed tokens together by default and checks them individually. A disagreement ends the block. When several characters are legal, literal prediction stops. The small Qwen presets can also try source rows as described below. The default uses the full vocabulary. Add `--grammar-rows` to check which tokens are legal separately at every position. The combined mode falls back to full projection on a mismatched, split or replayed draft. Compare the modes with `scripts\bench_grammar.py qwen4 --schema-rows --cases object readings order plain --rounds 4`. The test hashes every delivered CPU token, including reasoning, and compares the result against direct generation.
+
+**Convert a list to JSON.** On the bundled CPU runtime, `--draft schema` can learn the formatting of a list from the first items the target writes. It then proposes further items from separate lines in the request. A proposal must preserve every token already predicted by the grammar. Each target step can accept it or pick something else. The [example schema](tests/qwen/string-list.json) specifies only an array of strings.
+
+```sh
+python3 scripts/fetch_desktop.py qwen3-0.6b
+python3 scripts/local.py qwen3-0.6b 'Return these names as a JSON array, one string per line.
+
+Amina
+Bruno
+Clara
+Daniel
+Elena
+Fatima
+Gabriel
+Hugo' --schema tests/qwen/string-list.json --draft schema --ctx 1024 --steps 96
+```
+
+The bundled loader checks the architecture, dimensions and output matrix for `qwen3-0.6b`, `qwen3-4b`, `qwen2.5-1.5b` and the [local Q4_K_M conversion](results/desktop/avx512.md#reproduce-on-linux) at `models/q15/q4_k_m.gguf`. These models also support `--grammar-rows` and `--grammar-scan`. Unsupported shortcuts fall back to the full operation. A mismatched model under a preset name fails the loader check. Set `LLMCPU_SCHEMA_SOURCE=0` for literal predictions alone. For an ordinary constrained request, pass just `--schema`.
+
+[Five rounds on two small Qwen models](results/desktop/grammar-qwen.md) showed faster list conversion with these predictions. Open-ended values and short answers may have little to reuse.
 
 ## Comparing individual CPU changes
 

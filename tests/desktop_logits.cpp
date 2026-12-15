@@ -5,6 +5,7 @@
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
 #ifndef LLMCPU_REFERENCE_ONLY
+#include "llama-grammar.h"
 #include "../src/desktop/structured.hpp"
 #include "../src/desktop/rows.h"
 #endif

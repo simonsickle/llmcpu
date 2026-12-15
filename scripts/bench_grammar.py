@@ -3,14 +3,17 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from statistics import median
 import time
+from unittest.mock import patch
 
 from bench_answers import examples, normalized
 from bench_desktop import QUESTION, delivered, evidence
-from local import MODELS, ROOT, chat, cpu_options, resolve_model, running
+from local import GRAMMAR_MODELS, QWEN_GRAMMAR, ROOT, chat, cpu_options, resolve_model, running
+import weight_cache
 
 
 def tasks():
@@ -40,6 +43,10 @@ def tasks():
            dict(type="array",items=fields(dict(productCode="string",quantityOrdered="integer",priceInCents="integer"))),
            [dict(productCode="R3",quantityOrdered=18,priceInCents=425),
             dict(productCode="K8",quantityOrdered=9,priceInCents=750)])
+    # Repeat the unconstrained list-to-JSON prompt under a schema that
+    # specifies the element type only. A Markdown fence must fail grading.
+    from bench_rows import CASES, NAMES
+    yield "list", CASES["list"], dict(type="array", items=dict(type="string")), NAMES
     # Exercise cleanup in the same process after a constrained response.
     yield "plain", QUESTION, None, "Paris"
 
@@ -126,14 +133,73 @@ def identity(reply):
     return (reply["text"],reply["finish"],reply["timings"]["prompt_n"],reply["timings"]["predicted_n"])
 
 
+def check_qwen_batches(record, engine, compare_source, steps, ctx=None):
+    """Dense Qwen2/3 supports partial KV rollback. Every draft has one target batch."""
+    source, draft = "llmcpu schema source ", "llmcpu schema draft "
+    rows, batch = "llmcpu schema rows ", "llmcpu verified batch "
+    events = iter(s for s in record["evidence"] if s.startswith((source, draft, rows, batch)))
+    for trial in record["trials"]:
+        t = trial["timings"]
+        offered = t.get("draft_n", 0)
+        accepted = t.get("draft_n_accepted", 0 if not offered else None)
+        if (type(offered) is not int or type(accepted) is not int or not 0 <= accepted <= min(offered, t["predicted_n"]) or
+                (offered and (trial["case"] == "plain" or not engine.startswith("schema")))):
+            raise ValueError("Invalid grammar proposal counts")
+        limit = min(steps, ctx-t["prompt_n"]) if ctx is not None else steps
+        widths = []
+        checked = 0
+        used_source = False
+        while checked < offered:
+            event = next(events, "")
+            if event.startswith(source):
+                if trial["case"] != "list" or engine == "schema-literal":
+                    raise ValueError("Unexpected source proposal")
+                used_source = True
+                expected = draft + event[len(source):]
+                event = next(events, "")
+                if event != expected:
+                    raise ValueError("Source and draft lengths disagree")
+            guess = re.fullmatch(draft + r"([1-9]|1[0-5])", event)
+            event = next(events, "")
+            grouped = re.fullmatch(rows + r"(?:timed|verified) (\d+) [01]", event)
+            if grouped:
+                event = next(events, "")
+            target = re.fullmatch(batch + r"(\d+)", event)
+            if not guess or not target:
+                raise ValueError("Missing schema draft or ordered target batch")
+            # The draft logs its original length before the server clips
+            # to the remaining budget. The target also evaluates the anchor.
+            width, maximum = int(target[1]), 1+int(guess[1])
+            if (not 2 <= width <= maximum or (grouped and int(grouped[1]) != width) or
+                    width < min(maximum, limit-t["predicted_n"]+1)):
+                raise ValueError("Incorrect grammar verification width")
+            checked += width-1
+            widths.append(width)
+        # Older records have only ordered events and per-request totals.
+        # New runs also record independent boundaries from delivered IDs.
+        if checked != offered or trial.get("verified_batches", widths) != widths:
+            raise ValueError("Target batches disagree with the request")
+        if (compare_source and engine in ("schema","schema-rows","schema-check") and
+                trial["case"] == "list" and not used_source):
+            raise ValueError("Missing source proposal for a list trial")
+    if next(events, None) is not None:
+        raise ValueError("Unexpected trailing grammar event")
+
+
 def run(name, args):
-    model = resolve_model(name)
+    model = resolve_model(str(ROOT / "models" / "q15" / GRAMMAR_MODELS[name]) if name == "q15" else name)
+    source = weight_cache.sources(model)
     threads, mask = cpu_options(model,None,None)
     cases = [t for t in tasks() if t[0] in args.cases]
+    # All variants keep their servers warm. Share the original GGUF pages
+    # on 4B instead of allocating a separate repacked copy per server.
+    weights = args.weights or ("mapped" if name == "qwen3-4b" and not args.cuda else "auto")
     records = {}
     timed = ["cpu","rows"] + (["schema"] if args.schema_draft else [])
+    if args.compare_source:
+        timed.append("schema-literal")
     checks = ["check"]
-    record_ids = args.schema_draft or args.grammar_scan
+    record_ids = args.schema_draft or args.grammar_scan or name in QWEN_GRAMMAR
     if args.grammar_scan:
         timed.extend(["scan","rows-scan"])
         checks.append("scan-check")
@@ -149,11 +215,15 @@ def run(name, args):
             mode = {"check":"check","rows":True,"schema-check":"check","schema-rows":True,
                     "rows-scan":True}.get(engine,False)
             scan = {"scan-check":"check","scan":True,"rows-scan":True}.get(engine,False)
-            c = stack.enter_context(running(model,"cuda" if cuda else "cpu",8 if cuda else threads,
-                                             args.ctx,mask=None if cuda else mask,bench=True,extra=["-lv","4"],
-                                             grouped=not cuda,grammar_rows=mode,grammar_scan=scan,
-                                             draft="schema" if engine.startswith("schema") else None, draft_tokens=15,
-                                             record_ids=record_ids and not cuda))
+            options = {}
+            if args.compare_source and engine.startswith("schema"):
+                options = {"LLMCPU_SOURCE": "1", "LLMCPU_SCHEMA_SOURCE": "0" if engine=="schema-literal" else "1"}
+            with patch.dict(os.environ, options):
+                c = stack.enter_context(running(model,"cuda" if cuda else "cpu",8 if cuda else threads,
+                                                 args.ctx,mask=None if cuda else mask,bench=True,extra=["-lv","4"],
+                                                 weights=weights,grouped=not cuda,grammar_rows=mode,grammar_scan=scan,
+                                                 draft="schema" if engine.startswith("schema") else None, draft_tokens=15,
+                                                 record_ids=record_ids and not cuda))
             clients[engine] = c
             records[engine] = dict(weights=c.weights,batch=c.batch,trials=[])
             warm = chat(c,[dict(role="user",content=QUESTION)],512,cache=False,display=False)
@@ -181,24 +251,37 @@ def run(name, args):
                     print(f"{name} {engine} {key} {i+1} first {r['ttft_s']:.3f}s "
                           f"end {r['wall_s']:.3f}s {r['finish']} {'pass' if r['passed'] else 'FAIL'}",flush=True)
     for kind,c in clients.items():
+        if name in QWEN_GRAMMAR and kind.startswith("schema"):
+            from bench_rewrite import capture_widths
+            capture_widths(records[kind]["trials"], c.evidence, warm_tokens[kind])
         records[kind]["evidence"] = (delivered(records[kind], c.evidence, warm_tokens[kind])
                                      if record_ids and kind!="cuda" else c.evidence)
+    hashes = {}
+    if name in QWEN_GRAMMAR:
+        hashes.update(model_sha256=weight_cache.sha256(model),
+                      server_sha256=weight_cache.sha256(clients["cpu"].binary))
+    if weight_cache.sources(model) != source:
+        raise ValueError("Model changed during grammar benchmark")
     return dict(model=name,gguf=model.name,ctx=args.ctx,steps=args.steps,rounds=args.rounds,schema_draft=args.schema_draft,
+                compare_source=args.compare_source,**hashes,
                 schema_rows=args.schema_rows,grammar_scan=args.grammar_scan,
                 answer_only=args.answer_only,threads=threads,mask=mask,cases=[t[0] for t in cases],records=records)
 
 
 def validate(data):
     records = data["records"]
-    if (data["gguf"] != MODELS[data["model"]] or data["rounds"]<1 or
+    if (data["gguf"] != GRAMMAR_MODELS.get(data["model"]) or data["rounds"]<1 or
             (data["answer_only"] and data["model"]!="inkling2") or
             ("schema" in records)!=data.get("schema_draft",False) or
+            ("schema-literal" in records)!=data.get("compare_source",False) or
+            ("schema-literal" in records and ("schema" not in records or data["model"] not in QWEN_GRAMMAR or
+                                             "list" not in data["cases"])) or
             set(records)&{"schema-rows","schema-check"} != (
                 {"schema-rows","schema-check"} if data.get("schema_rows") else set()) or
             (data.get("schema_rows") and not data.get("schema_draft")) or
             set(records)&{"scan","rows-scan","scan-check"} != (
                 {"scan","rows-scan","scan-check"} if data.get("grammar_scan") else set()) or
-            set(records)-{"cpu","check","rows","schema","schema-rows","schema-check","cuda",
+            set(records)-{"cpu","check","rows","schema","schema-literal","schema-rows","schema-check","cuda",
                           "scan","rows-scan","scan-check"} or
             not {"cpu","check","rows"} <= set(records)):
         raise ValueError("Missing grammar control or incorrect model")
@@ -210,13 +293,21 @@ def validate(data):
     expected = {(name,i+1):t for name in cases for i,t in enumerate(
                     [r for r in reference["trials"] if r["case"]==name])}
     for kind,d in records.items():
-        trace(d["evidence"],kind)
+        counts = trace(d["evidence"],kind)
+        if data["model"] in QWEN_GRAMMAR and kind not in ("cpu","cuda"):
+            if (f"llmcpu checked grammar head {data['model']}" not in d["evidence"] or
+                    any(rows != 151936 for group in counts.values() for rows, _ in group)):
+                raise ValueError("Missing Qwen grammar head check")
         if kind!="cuda" and (d["weights"]!=reference["weights"] or d["batch"]!=reference["batch"]):
             raise ValueError("CPU settings changed")
         if kind.startswith("schema"):
             widths=[int(line.split()[-1]) for line in d["evidence"] if line.startswith("llmcpu schema draft ")]
             if not widths or min(widths)<1 or max(widths)>15 or "llmcpu verification order 15" not in d["evidence"]:
                 raise ValueError("No evidence of target-verified grammar proposals")
+        if data["model"] in QWEN_GRAMMAR:
+            check_qwen_batches(d, kind, data.get("compare_source"), data["steps"], data.get("ctx"))
+        elif any(line.startswith("llmcpu schema source ") for line in d["evidence"]):
+            raise ValueError("Unexpected source proposal on this model")
         if kind in ("scan","scan-check","rows-scan"):
             if len(legal_scans(d["evidence"],kind))>sum(t["timings"]["predicted_n"] for t in d["trials"]):
                 raise ValueError("More scans than generated tokens")
@@ -235,7 +326,7 @@ def validate(data):
                     not 1 <= tm["predicted_n"] <= data["steps"] or t["input_sha256"]!=digest(prompt,schema)):
                 raise ValueError("Invalid grammar trial")
             control = expected[t["case"],t["round"]]
-            if kind!="cuda" and (data.get("schema_draft") or data.get("grammar_scan")) and (
+            if kind!="cuda" and (data.get("schema_draft") or data.get("grammar_scan") or data["model"] in QWEN_GRAMMAR) and (
                     not re.fullmatch("[0-9a-f]{64}",t.get("output_sha256","")) or
                     t["output_sha256"]!=control.get("output_sha256")):
                 raise ValueError("The delivered CPU token IDs changed")
@@ -249,7 +340,7 @@ def render(files):
              "the model's full grammar to the remaining token pieces. An ordinary matrix product "
              "handles unrestricted positions. The checker independently filters the complete vocabulary "
              "and compares every retained dot product bit for bit with the full matrix. The timed runs "
-             "exclude this extra check. The plain question follows the structured requests in the same process.", "",
+             "exclude this extra check. When requested, the plain question follows the structured requests in the same process.", "",
              "All requests start after warm-up with prompt reuse disabled. The timed CPU engines rotate order. "
              "Times include failed answers. Pass compares parsed JSON values or the normalized city name. "
              "Each selected CPU response matched the direct CPU text, finish reason and token counts. "
@@ -268,8 +359,10 @@ def render(files):
             proposed = records["schema"]["trials"]
             attempts = sum(v["timings"].get("draft_n",0) for v in proposed)
             accepted = sum(v["timings"].get("draft_n_accepted",0) for v in proposed)
-            template += (" The schema drafter predicts runs of literal characters from a private copy "
-                         "of the active grammar. The target checks each proposed token with the full vocabulary. "
+            template += " The schema drafter predicts literal characters from a private copy of the active grammar."
+            if any(s.startswith("llmcpu schema source ") for s in records["schema"]["evidence"]):
+                template += " It also proposed list values from the request."
+            template += (" The target checks each proposed token with the full vocabulary. "
                          f"It accepted {accepted:,} of {attempts:,} proposals. The delivered token ID hashes "
                          "matched direct CPU decoding on every request, including reasoning and end tokens.")
         if "scan-check" in records:
@@ -292,7 +385,7 @@ def render(files):
                       "| Task | Engine | Pass | Tokens in → out | TTFT ms | Visible ms | Tokens/s | End s | Paired savings |",
                       "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
         for key in data["cases"]:
-            for engine in ("cpu","rows","scan","rows-scan","schema","schema-rows","cuda"):
+            for engine in ("cpu","rows","scan","rows-scan","schema-literal","schema","schema-rows","cuda"):
                 if engine not in records:
                     continue
                 values = [r for r in records[engine]["trials"] if r["case"]==key]
@@ -314,11 +407,14 @@ def render(files):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("models",nargs="+",choices=list(MODELS))
+    parser.add_argument("models",nargs="+",choices=list(GRAMMAR_MODELS))
     keys = [name for name,*_ in tasks()]
     parser.add_argument("--cases",nargs="+",choices=keys,default=keys)
     parser.add_argument("--cuda",action="store_true")
+    parser.add_argument("--weights", choices=("auto","mapped"),
+                        help="Share GGUF pages with mapped, the default on Qwen3 4B CPU runs. Otherwise auto.")
     parser.add_argument("--schema-draft",action="store_true",help="Check delivered CPU token IDs with target-verified literal drafts")
+    parser.add_argument("--compare-source",action="store_true",help="Compare literal and list predictions on small Qwen models")
     parser.add_argument("--grammar-scan",action="store_true",help="Check exact legal winners on a short score list")
     parser.add_argument("--schema-rows",action="store_true",help="Also check legal rows at each verified draft position")
     parser.add_argument("--answer-only",action="store_true")
@@ -328,6 +424,12 @@ def main():
     parser.add_argument("--out",type=Path,default=ROOT/"local-runs"/time.strftime("grammar-%Y%m%d-%H%M%S"))
     parser.add_argument("--report",type=Path)
     args = parser.parse_args()
+    if args.cuda and args.weights == "mapped":
+        parser.error("--weights mapped requires a CPU-only run.")
+    if args.compare_source:
+        if set(args.models)-QWEN_GRAMMAR.keys() or "list" not in args.cases:
+            parser.error("--compare-source requires small Qwen models and the list case")
+        args.schema_draft = True
     if args.schema_rows:
         args.schema_draft = True
     if args.report:
