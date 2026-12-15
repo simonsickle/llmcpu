@@ -96,6 +96,7 @@ Separate experiments measured [Inkling's depth, convolution, normalization and c
 
 ## More measurements
 
+* [AVX-512 grouped attention](kv-wide/README.md) shared cached values between query heads on Qwen3 0.6B. At a 3,584-token prompt, the median paired generation speedup over the default CPU path was 1.156×, with seven wins in eight pairs. The [score and timing checks](kv-wide/summary.md) use three workers and exclude prompt processing and sampling.
 * [Regular CPU, stock and CUDA](latency.md) and [4,096 → 512 on all three models](long.md) include the dense Qwen3.8 27B control.
 * [Dense and expert matrix layouts](layouts.md), [combined packing](layouts-combined.md), [prompt tiling](layouts-threshold.md) and [eight-row records](layouts-records.md) compare alternatives at matched sizes.
 * [Three-bit search](screen.md), [weighted fitting](screen-fit.md), [mixed two- and three-bit codes](screen-mixed.md) and [a shared direction](screen-axis.md) report the work remaining after screening.

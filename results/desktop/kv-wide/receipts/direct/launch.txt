@@ -1,0 +1,8 @@
+  kvdirect65-*)
+    u=${job#kvdirect65-}
+    kind=${u%%-*}
+    m=${u#*-}
+    flags=()
+    if [[ "$kind" = time ]];then flags=(--proof "$d/kvdirect65-check-$m.json");fi
+    test ! -e "$d/$job.log" && test ! -e "$d/$job.json" || exit 1
+    trial "$job" taskset -c 0,2,4 python3 -BuS local-runs/kvbench65/direct/control.py "$kind" "$m" --work build/kvdirect65 --primary "$d/kvbench65-check-$m.json" "${flags[@]}" --out "$d/$job.json";;

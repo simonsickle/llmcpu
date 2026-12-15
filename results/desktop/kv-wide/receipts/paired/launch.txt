@@ -1,0 +1,8 @@
+  kvbench65-*)
+    v=${job#kvbench65-}
+    kind=${v%%-*}
+    m=${v#*-}
+    flags=()
+    if [[ "$kind" = time ]];then flags=(--proof "$d/kvbench65-check-$m.json");fi
+    test ! -e "$d/$job.log" && test ! -e "$d/$job.json" || exit 1
+    trial "$job" taskset -c 0,2,4 python3 -BuS local-runs/kvbench65/run.py "$kind" "$m" --work build/kvbench65 "${flags[@]}" --out "$d/$job.json";;

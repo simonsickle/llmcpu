@@ -1,0 +1,39 @@
+{
+  "inputs": {
+    "sources.json": "f9e9e3922f358bd491ec29f502f1475b48e12cdd21d3a9eb21c334431906222f",
+    "README.md": "595897521801d8d34887f6e7cd052dcf22850ff2c78c9a141aeba3083c017288",
+    "archive.py": "7eb70473b10adc17f757c11ed7772d44b6c85dca4f98d580246221ec0e1d431b",
+    "test_archive.py": "7c94a99c201f3097f232e16f6331f2e7defff412418cb0dbe39bef3175ca6a95",
+    "fresh.py": "f5de6a716a081dca9a370f9ead1edffbc8adc6e23e266e7d8f6f877f55faae98"
+  },
+  "reports": {
+    "kvbench65-check-qwen3-0.6b": {
+      "bytes": 62918,
+      "sha256": "0a7c143a997344ff32afe79f6686564a22663a774e3ab1f751f673058d352faf",
+      "gzip_sha256": "594f4bcdf89586719a3f3e7936908b461ae77f8f5fa2ea6ee6c2532b96e2935e",
+      "log_sha256": "b1574d052b12032ea35080ef83206cf995c2b7ac0e3650f2a33b5eb935d60f03",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$fresh/probe/run.py\" check qwen3-0.6b --work \"$work/paired\" --out \"$out/kvbench65-check-qwen3-0.6b.json\" > \"$out/kvbench65-check-qwen3-0.6b.log\" 2>&1"
+    },
+    "kvdirect65-check-qwen3-0.6b": {
+      "bytes": 43485,
+      "sha256": "ea7e9b86e1bee82d15fd87b5de02a0981433712201494a6d69b84af814a0a03f",
+      "gzip_sha256": "ee9adfd6e5ca286c2b690a039900d783daa5f7e2236e39f48b66016ed8798af4",
+      "log_sha256": "db4cc480994bdbac184b92744f9a506f1fe19bf623c4a894123086f97dc21ae6",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$fresh/probe/direct/control.py\" check qwen3-0.6b --work \"$work/direct\" --primary \"$out/kvbench65-check-qwen3-0.6b.json\" --out \"$out/kvdirect65-check-qwen3-0.6b.json\" > \"$out/kvdirect65-check-qwen3-0.6b.log\" 2>&1"
+    },
+    "kvbench65-time-qwen3-0.6b": {
+      "bytes": 50102,
+      "sha256": "afc513b21ba4ee09382bf1e07cb99137cd5a94990138acf6ba468ba24f8ad218",
+      "gzip_sha256": "5f36e1af954f02851188b348b20009c9d664cef8041bb78fd2555cdf42acfd22",
+      "log_sha256": "5814b0d63f42ffde85d784bf64fccac6db09b43151c09012f66b32e5120fee44",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$fresh/probe/run.py\" time qwen3-0.6b --work \"$work/paired\" --proof \"$out/kvbench65-check-qwen3-0.6b.json\" --out \"$out/kvbench65-time-qwen3-0.6b.json\" > \"$out/kvbench65-time-qwen3-0.6b.log\" 2>&1"
+    },
+    "kvdirect65-time-qwen3-0.6b": {
+      "bytes": 72308,
+      "sha256": "2d200f0380139d4b2f6db93ae5ab5507526c34adfbb1e14e8cb0799beb33ed73",
+      "gzip_sha256": "9d7691b18907997a203d5336e2f8f37879cf9547d3e8854e9b5537bfe85185df",
+      "log_sha256": "33ea16402005f56ac0a62811a6bcd25db85019992b8f183a3633ec3d6c683290",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$fresh/probe/direct/control.py\" time qwen3-0.6b --work \"$work/direct\" --primary \"$out/kvbench65-check-qwen3-0.6b.json\" --proof \"$out/kvdirect65-check-qwen3-0.6b.json\" --out \"$out/kvdirect65-time-qwen3-0.6b.json\" > \"$out/kvdirect65-time-qwen3-0.6b.log\" 2>&1"
+    }
+  }
+}
