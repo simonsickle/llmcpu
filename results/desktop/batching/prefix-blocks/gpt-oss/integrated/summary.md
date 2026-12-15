@@ -11,4 +11,19 @@ Each score check compares the same server with its guard disabled, enabled with 
 | directory | 5 | 40 | 0 | 8,043,520 | 0, 512, 512, 512, 512 | Pass | [JSON](raw/ossblocks58-directory.json) · [console](raw/ossblocks58-directory.txt) |
 | chat | 3 | 54 | 3 | 10,858,752 | 0, 256, 256 | Pass | [JSON](raw/ossblocks58-chat.json) · [console](raw/ossblocks58-chat.txt) |
 
-This subset contains correctness evidence only.
+## directory paired timings
+
+[JSON](raw/ossblocks58-time-directory.json) · [console](raw/ossblocks58-time-directory.txt)
+
+Four independent pairs, alternating recompute first, reuse first, reuse first, recompute first. Time columns give separate medians in seconds. Ratios give the median of the four recompute times divided by their paired reuse times. MAD is the median absolute deviation of these ratios.
+
+| Phase | Recompute s | Reuse s | Ratio | Wins | MAD | Recompute first | Reuse first |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sequence | 65.672 | 21.922 | 2.984× | 4/4 | 0.091 | 2.984× | 2.988× |
+| Setup plus sequence | 66.010 | 22.401 | 2.943× | 4/4 | 0.078 | 2.943× | 2.934× |
+| Later | 53.731 | 8.586 | 6.259× | 4/4 | 0.204 | 6.259× | 6.147× |
+| Later first | 50.878 | 5.902 | 8.605× | 4/4 | 0.284 | 8.605× | 8.729× |
+| Later prompts | 50.869 | 5.895 | 8.614× | 4/4 | 0.275 | 8.614× | 8.750× |
+| Later generation | 2.722 | 2.865 | 0.988× | 2/4 | 0.097 | 1.107× | 0.892× |
+| First request | 12.513 | 13.335 | 0.902× | 1/4 | 0.068 | 0.878× | 0.944× |
+| Setup | 0.346 | 0.479 | 0.847× | 1/4 | 0.237 | 1.079× | 0.737× |
