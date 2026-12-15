@@ -102,6 +102,23 @@ On the code prompt, median process reads fell from 10.77 GiB with ordinary mappi
 
 In a [separate warm launch test](read-ahead/oss-warm-short.json), all nine servers started with 2,956,438 GGUF pages resident. The short question finished in 1.970 s with mapping, 1.878 s with per-projection hints and 1.971 s with per-layer hints. These are medians from three rounds. All 18 outputs matched.
 
+### Predicting the next layer during a disk stall
+
+An experimental Linux build tried the idea from [STBLarge §4.3](https://github.com/joyzhang14-14/STBLarge/blob/7fc28365981307c0c9ae716ea33bf13e3e97b058/docs/STBLarge-technical-report.pdf) on the mapped GPT-OSS 20B file. When the current layer still had cold expert pages, one worker estimated the next layer's expert scores from the current normalized input. It adjusted the scale for the next normalization weights and included the learned router bias. The forecast only selected ranges for disk advice. The model still ran its own attention, router and expert computations.
+
+Each forecast window was 2 MiB. The reader first requested the current layer's real selection, then spent at most a quarter of that hint volume on the next layer. At the next routing decision it checked both the selected expert and whether all pages were already resident, before asking for the next layer's actual weights.
+
+| Cold replay | Proposed windows | Actually needed | Fully resident when needed | Advice issued |
+|---|---:|---:|---:|---:|
+| [Observe only](read-ahead/forecast-decode.json) | 105 | 101 | 0 | 0 |
+| [Issue early advice](read-ahead/forecast-active.json) | 100 | 98 | 96 | 100 |
+
+These were separate cold starts on three workers. The numbers of opportunities differ because the decision depends on how many pages remain cold. The second run issued 200 MiB of predictive advice. Ordinary layer advice fell from 6,113,457,088 to 5,918,524,544 bytes. This measures page readiness and requests made to Linux. It does not establish an end-to-end speedup or physical SSD traffic.
+
+There is a first-token limitation. In both cold score runs, all 18 first-graph opportunities lacked at least one resident routing or normalization tensor. The [short server check](read-ahead/forecast-short.json) also missed all six first-graph opportunities. Only two windows were proposed later in that request and its repeat. Both were selected. One server pair is insufficient to estimate latency.
+
+All 3,217,408 vocabulary scores in each cold replay matched the published mapped control. The [456-position comparison](read-ahead/forecast-full.json) matched all 91,696,128 scores across mapping, ordinary layer advice, observation and prediction. With the file already resident, the predictor sent no requests. These diagnostics used a development binary and its SHA-256 is included in each report.
+
 ### Checking the reader
 
 All **91,696,128 vocabulary scores** on the [456-position input](read-ahead/oss-full.json) matched the [independent unmodified backend](avx512/gpt-oss-20b-layouts.json) on its original GGUF layout. The file was warm. A [cold check](read-ahead/oss-active.json) matched all **3,217,408 scores** after a one-token prefix over 16 singleton steps. The layer reader submitted 5.69 GiB of hints during that check. Both tests compare input and top-token hashes as well as the complete FP32 stream. The timings used an earlier development binary. Each record includes its executable digest.
