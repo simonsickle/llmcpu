@@ -14,6 +14,8 @@ With repacked weights, the full sequence ran 1.072× as fast with seven wins. Ge
 
 The [opposite-order check](balanced/summary.md) matches pairs from the first and second halves by request order. All four combined five-request comparisons improved on each layout. Those are the same samples grouped differently. The [user guide](../../../../../DESKTOP.md#granite-on-two-avx-512-workers) explains how to try this schedule.
 
+The [local confirmation tool](../../confirm/summary.md) tested a different workload. It allowed both CPUs for each worker and used three warm requests, each with a 32-token reply. The overall ratios there were just 1.014× mapped and 1.019× repacked. Neither met the tool's threshold. Both workload and placement changed between studies, so the difference cannot be attributed to either alone.
+
 ## Controls and coverage
 
 The [standard Linux build](rebuild/README.md) repeated the score and placement checks independently from the timed build.

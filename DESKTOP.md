@@ -789,6 +789,18 @@ python3 scripts/local.py qwen3-4b "Explain CPU caches in two sentences." --steps
 
 Running a model also requires memory for the runtime, working buffers and KV cache. Reduce `--ctx` for short requests on machines with limited RAM.
 
+### Check Granite on your CPU
+
+For `granite-moe` with two, three or four workers, [compare the two schedules](results/desktop/granite-routing/confirm/README.md) on an idle machine. Build the current bundled server and download the GGUF first. Use the worker count and weight layout you plan to run.
+
+```sh
+python3 scripts/confirm_granite.py --threads 3 --weights mapped --out local-runs/granite-check.json
+```
+
+The check verifies that the server used the expected AVX-512 VNNI kernels and that all delivered IDs and text matched. It starts six pairs of servers by default. Each pair measures warm requests with 32, 128 and 509 input tokens and 32 output tokens. Use `--steps 64` for longer replies or `--rounds 1` for a compatibility check. For repacked weights, use `--weights repack` and a fresh output file. On Windows use `python` in place of `python3`.
+
+The script prints launch commands only when the benefit exceeds run-to-run variation, both launch orders improve and no measured phase or prompt crosses the [slowdown threshold](results/desktop/granite-routing/confirm/README.md#what-counts). Startup is excluded. The optional JSON file contains hashes and measurements. The check leaves the default schedule unchanged.
+
 ### Granite on two AVX-512 workers
 
 If you have two workers to spare, try assigning four of Granite's eight selected experts to each worker. On an AVX-512 VNNI CPU the bundled runtime can do this for one generated token at a time. Compare the same prompt, worker count and weight layout with and without `LLMCPU_GRANITE_ROWS=1`.
