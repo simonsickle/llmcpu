@@ -3,6 +3,9 @@
 #include "cpu.hpp"
 #include "tiles.hpp"
 #include "dense_layout.hpp"
+#if defined(GGML_USE_LLAMAFILE) && GGML_USE_LLAMAFILE
+#include "llamafile/sgemm.h"
+#endif
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
@@ -516,15 +519,38 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     const int block = k_quant ? 256 : 32;
     const auto input_type = k_quant ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;
     static const bool disabled = std::getenv("LLMCPU_NO_SGEMM") != nullptr;
-    if (disabled || (!k_quant && type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0 && type != GGML_TYPE_MXFP4) ||
-        btype != input_type ||
-        ctype != GGML_TYPE_F32 || k < 1 || k > INT32_MAX/block || m < params->nth*4 || m%4 ||
-        !llmcpu_use_pairs(type, k*block, lda*ggml_type_size(type), m, n)) {
+    const bool q40 = type == GGML_TYPE_Q4_0;
+    if (disabled || (!k_quant && !q40 && type != GGML_TYPE_Q8_0 && type != GGML_TYPE_Q5_0 && type != GGML_TYPE_MXFP4) ||
+        btype != input_type || ctype != GGML_TYPE_F32 || k < 1 || k > INT32_MAX/block ||
+        m < params->nth*4 || m%4) return false;
+    if (q40) {
+        // Only dense, unmodified GGUF weights after the stock Q8_0 conversion.
+        // Do not enable expert panels, Q4_0x8 repacking or singleton decoding.
+#ifndef __FMA__
+        return false;
+#else
+        static const bool use = llmcpu_use_q40raw() && llmcpu_avx512() &&
+                                !std::getenv("LLMCPU_NO_OFFSETS") && !std::getenv("LLMCPU_NO_GROUPS");
+        if (!use || packed || n<2 || n>65536 || k>512 || m<16*params->nth || m>INT32_MAX ||
+            lda<k || lda>INT32_MAX/18 || ldb<k || ldb>INT32_MAX/34 || ldc<m || ldc>INT32_MAX/4)
+            return false;
+#endif
+    } else if (!llmcpu_use_pairs(type, k*block, lda*ggml_type_size(type), m, n)) {
         return false;
     }
 
     const size_t stride = lda*ggml_type_size(type);
     const size_t step = ldb*ggml_type_size(input_type);
+#if defined(GGML_USE_LLAMAFILE) && GGML_USE_LLAMAFILE
+    // In b13171 SGEMM always uses PSIGNB, even if the vector dot was
+    // compiled with AVX-VNNI-INT8. All workers inspect the same immutable
+    // matrix before claiming jobs. The regular build never scans inputs.
+    if (n>1 && (q40 || type==GGML_TYPE_Q5_0 || type==GGML_TYPE_Q8_0) &&
+            llmcpu_signed_q8_exception(int(k),b,step,n))
+        return llamafile_sgemm(params,m,n,k,a,lda,b,ldb,c,ldc,atype,btype,ctype);
+#endif
+    const bool q50 = type==GGML_TYPE_Q5_0 && n>=5 && !packed &&
+                     !llmcpu_ordered_enabled(type,false) && llmcpu_use_q50_prompt();
     const bool use_tiles = packed && type == GGML_TYPE_Q8_0 && n > 1 && n <= 65536 &&
         m%8 == 0 && k <= max_panel_blocks && k%2 == 0 && lda == k && ldb == k &&
         ldc >= m && ldc <= INT32_MAX/4 && !(llmcpu_panel_mode() & 1);
@@ -621,17 +647,20 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
         }
         // Let the existing packed and opt-in layouts run first. A
         // declined group or trailing columns use the ordinary rows path.
-        if (end-start>=16 && type==GGML_TYPE_Q8_0 && !packed && rows>=16 && rows<=128 &&
-            k<=128 && !regroup && !llmcpu_ordered_enabled(type,false) && llmcpu_avx512()) {
-            while (end-start>=16) {
+        const int prompt_min=q50 ? 5 : 16;
+        if (end-start>=prompt_min && rows>=16 && rows<=128 && k<=(q50 ? 512 : 128) &&
+            (q40 || q50 || (type==GGML_TYPE_Q8_0 && !packed && !regroup &&
+                     !llmcpu_ordered_enabled(type,false) && llmcpu_avx512()))) {
+            const auto prompt = q40 ? llmcpu_q40_prompt512 : q50 ? llmcpu_q50_prompt512 : llmcpu_q8_prompt512;
+            while (end-start>=prompt_min) {
                 llmcpu_row vectors[64];
-                const int count = int(std::min<int64_t>(64,end-start));
+                const int count = int(std::min<int64_t>(k>128 ? 8 : 64,end-start));
                 for (int j=0; j<count; ++j) {
                     vectors[j].input = static_cast<const char *>(b)+(start+j)*step;
                     vectors[j].output = static_cast<float *>(c)+(start+j)*ldc+row;
                 }
-                const int done = llmcpu_q8_prompt512(int(k),static_cast<const char *>(a)+row*stride,
-                                                     stride,int(rows),vectors,count);
+                const int done = prompt(int(k),static_cast<const char *>(a)+row*stride,
+                                        stride,int(rows),vectors,count);
                 if (!done) break;
                 start += done;
             }

@@ -24,6 +24,8 @@ On Linux, `python3 scripts/prepare_weights.py granite-moe` can prepare a 577 MiB
 
 For a smaller download, try `smollm2-135m` (101 MiB) or `danube3-0.5b` (303 MiB) in both commands above. [Reading the original GGUF](results/desktop/mapped-q4.md) with `--weights mapped` avoids a separate weight pack. SmolLM2 reached 949 prompt tokens/s and 206 generated tokens/s with three CPU workers on the AVX-512 test machine. These are throughput tests on a 135M model. Larger models have different memory requirements and speeds.
 
+For an 88 MiB download, try `smollm2-135m-q4-0` with `--weights mapped`. The [Q4_0 and Q5_0 tests](results/desktop/mapped-q40.md) reached 965 prompt tokens/s and 205 generated tokens/s on this model. That was 1.55× and 1.59× native llama.cpp on the same three CPU workers. Repacking can change the generated answer, so use the same layout when comparing results.
+
 For five-bit weights, use `danube3-0.5b-q5` or `qwen2.5-1.5b-q5`. In the [Q5_K_M comparison](results/desktop/mapped-q5.md), AVX-512 processed prompts 1.90× and 1.79× as fast as the same build with the Q5_K kernels disabled. AVX2 also improved prompt throughput on both models. Generation gains were smaller.
 
 For turning a list into JSON, try `--schema tests/qwen/string-list.json --draft schema` on `qwen3-0.6b` or `qwen2.5-1.5b`. In [five rounds with 24 names](results/desktop/grammar-qwen.md) the target verified every proposal and completed the list 2.28× and 1.91× faster than direct constrained generation, respectively.

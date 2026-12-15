@@ -867,6 +867,31 @@ static void exercise(int blocks, int tiles, int pattern, bool bench) {
     }
 }
 
+static int weight_code(const block_q8_0 &, int);
+static int weight_code(const block_q5_0 &, int);
+
+// These bare assembly primitives implement the PSIGNB convention of
+// b13171 SGEMM. Native vector dots can instead use signed products.
+// Keep testing -128 on both the primitives and the public dispatcher.
+template<class T>
+static float wrapping_dot32(int blocks,const T * w,const block_q8_0 * x) {
+    float sums[8]{};
+    for (int b=0; b<blocks; ++b) {
+        const float scale=ggml_fp16_to_fp32(w[b].d)*ggml_fp16_to_fp32(x[b].d);
+        for (int i=0; i<8; ++i) {
+            int dot=0;
+            for (int j=4*i; j<4*i+4; ++j) {
+                const int code=weight_code(w[b],j);
+                const int q=x[b].qs[j];
+                dot+=code*(code<0 && q==-128 ? 128 : q);
+            }
+            sums[i]=std::fma(scale,float(dot),sums[i]);
+        }
+    }
+    for (int n=4; n; n/=2) for (int i=0; i<n; ++i) sums[i]+=sums[i+n];
+    return sums[0];
+}
+
 template<class T> static void check32(const char * name, int blocks, int pattern, bool bench,
                                       decltype(stock_q5) * stock, decltype(llmcpu_q5) * fast) {
     std::vector<T> w(blocks);
@@ -885,6 +910,8 @@ template<class T> static void check32(const char * name, int blocks, int pattern
     auto old = [&] { stock(blocks * 32, ref.data()+1, 0, w.data(), 0, a.data(), 0, 1); };
     auto run = [&] { fast(blocks, test.data()+1, w.data(), a.data()); };
     old();
+    if (llmcpu_signed_q8_exception(blocks,a.data(),0,1))
+        ref[1]=wrapping_dot32(blocks,w.data(),a.data());
     run();
     compare(name, blocks, ref, test);
     const bool five = sizeof(T) == sizeof(block_q5_0);
@@ -911,6 +938,9 @@ template<class T> static void check32(const char * name, int blocks, int pattern
     };
     auto two = [&] { pair(blocks, tile.data()+1, matrix.data(), a.data(), stride, b.data()); };
     serial(2);
+    if (llmcpu_signed_q8_exception(blocks,a.data(),0,1))
+        for (int j=0; j<2; ++j) for (int i=0; i<4; ++i)
+            ref4[1+4*j+i]=wrapping_dot32(blocks,matrix.data()+i*(blocks+1),j ? b.data() : a.data());
     two();
     compare("4x2", blocks, ref4, tile);
     if (bench) {
@@ -1339,9 +1369,10 @@ static void check_bf16(int m, int n, int k, int threads, bool bench) {
 }
 
 template<class T>
-static void check_matrix(int m, int n, int k, int threads, bool bench) {
+static void check_matrix(int m, int n, int k, int threads, bool bench, bool wrap=false) {
     const int lda = k+1, ldb = k+3, ldc = m+7;
-    const auto type = sizeof(T) == sizeof(block_q5_0) ? GGML_TYPE_Q5_0 : GGML_TYPE_Q8_0;
+    constexpr bool q4 = sizeof(T) == sizeof(block_q4_0);
+    const auto type = q4 ? GGML_TYPE_Q4_0 : sizeof(T) == sizeof(block_q5_0) ? GGML_TYPE_Q5_0 : GGML_TYPE_Q8_0;
     std::vector<T> w(lda*m);
     std::vector<block_q8_0> x(ldb*n);
     std::vector<float> ref(ldc*n+2, 123.f), test = ref;
@@ -1351,6 +1382,12 @@ static void check_matrix(int m, int n, int k, int threads, bool bench) {
     for (auto & b : x) {
         b.d = 0x9400 + rng()%0x1800;
         for (auto & v : b.qs) if (v == -128) v = -127;
+    }
+    if (wrap) {
+        // Last input, last block. Force a negative high nibble.
+        w[k-1].qs[15] = 0;
+        if constexpr (sizeof(T) == sizeof(block_q5_0)) w[k-1].qh[3] &= 0x7f;
+        x[(n-1)*ldb+k-1].qs[31] = -128;
     }
     auto compute = [&](decltype(llamafile_sgemm) * kernel, std::vector<float> & out) {
         ggml_compute_params params = {};
@@ -1363,7 +1400,7 @@ static void check_matrix(int m, int n, int k, int threads, bool bench) {
     };
     auto original = [&] {
         if (n != 1) return compute(llamafile_sgemm, ref);
-        auto dot = type == GGML_TYPE_Q8_0 ? stock_q8 : stock_q5;
+        auto dot = q4 ? ggml_get_type_traits_cpu(type)->vec_dot : type == GGML_TYPE_Q8_0 ? stock_q8 : stock_q5;
         for (int i=0; i<m; ++i)
             dot(k*32, ref.data()+1+i, 0, w.data()+i*lda, 0, x.data(), 0, 1);
     };
@@ -2906,6 +2943,7 @@ static void check_matrix_plans() {
 #include "cache_attention.inc"
 #include "hyper.inc"
 #include "recent.inc"
+#include "q40raw.inc"
 #include "q40.inc"
 #include "avx2q4.inc"
 #include "q4raw.inc"
@@ -2996,6 +3034,16 @@ int main(int argc, char ** argv) {
         check_consensus();
         check_series();
         check_draft_window();
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--raw-q50")) {
+        ggml_cpu_init();
+        check_q50raw();
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--raw-q40")) {
+        ggml_cpu_init();
+        check_q40raw();
         return 0;
     }
     if (argc == 2 && !std::strcmp(argv[1], "--q40")) {
@@ -3144,6 +3192,8 @@ int main(int argc, char ** argv) {
     check_scale_fields();
     ggml_cpu_init(); // populate the stock kernel's half-to-float lookup table
     check_raw_demand();
+    check_q40raw();
+    check_q50raw();
     check_raw_q4();
     check_raw_q5();
     check_q8k_quant();
@@ -3182,6 +3232,11 @@ int main(int argc, char ** argv) {
         check_row_zeros<block_q5_0>();
         if (llmcpu_avx512()) {
             check_q8_prompt512();
+            check_q8_prompt512<block_q5_0>();
+            if (llmcpu_use_q40raw() && !std::getenv("LLMCPU_NO_GROUPS") && !std::getenv("LLMCPU_NO_OFFSETS")) {
+                check_q8_prompt512<block_q4_0>();
+                check_row_zeros<block_q4_0>();
+            }
             check_streamed_rows<block_q8_0>();
             check_streamed_rows<block_q5_0>();
         }
@@ -3263,6 +3318,21 @@ int main(int argc, char ** argv) {
         check_matrix<block_q8_0>(128,49,90,3,false);
         check_matrix<block_q8_0>(64,32,128,1,false);
         check_matrix<block_q8_0>(64,16,129,1,false);
+        if (llmcpu_use_q50_prompt()) {
+            // SmolLM2 projections and larger widths spanning one to four groups.
+            for (int n : {5,6,7,8,11,12,13,14,15,16,17,28,31,32,33,60,64,65})
+                check_matrix<block_q5_0>(192,n,18,3,false);
+            for (int k : {1,3,18,48,90,128,129,280,512})
+                check_matrix<block_q5_0>(20,21,k,1,false);
+            for (int n : {8,12,16,31,60,64}) check_matrix<block_q5_0>(20,n,18,1,false,true);
+        }
+        if (llmcpu_use_q40raw() && !std::getenv("LLMCPU_NO_GROUPS") && !std::getenv("LLMCPU_NO_OFFSETS")) {
+            for (int n : {2,3,4,5,6,7,8,9,15,16,17,31,32,33,65})
+                check_matrix<block_q4_0>(68,n,32,3,false);
+            for (int k : {1,3,90,128,129,280,512})
+                check_matrix<block_q4_0>(20,19,k,1,false);
+            for (int n : {8,16,64}) check_matrix<block_q4_0>(20,n,32,1,false,true);
+        }
     }
     if (argc > 1) for (int k : {36, 64, 160}) for (int n : {4, 32, 128}) {
         check_matrix<block_q5_0>(64, n, k, 1, true);

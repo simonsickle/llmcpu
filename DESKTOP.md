@@ -503,6 +503,8 @@ Run `check-kquants` with default settings for the full suite. Some tests require
 
 **Read Q4_K directly.** Use `--weights mapped` for the original GGUF layout. The [four-model comparison](results/desktop/mapped-q4.md) covers AVX2, 256-bit VNNI and AVX-512. Repacking is still faster on some models and can change the order of floating-point operations. Choose the same layout when checking outputs. Run `check-kquants --raw-q4` for the direct products and `check-kquants --q8k-quant` to isolate activation conversion. The [benchmark runner](scripts/bench_avx512.py) accepts `--no-repack --include-avx2` to time all three paths on an AVX-512 VNNI CPU, or `--no-repack --only-avx2` on an AVX2 CPU.
 
+**Use the smaller Q4_0 downloads.** Run `python3 scripts/fetch_desktop.py qwen2.5-1.5b-q4-0`, then `python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights mapped`. Both this file and `smollm2-135m-q4-0` support direct generation on AVX2 and VNNI, plus AVX-512 prompt tiles. The [Q4_0 and Q5_0 comparison](results/desktop/mapped-q40.md) includes the mixed `smollm2-135m` file. Use `check-kquants --raw-q40` and `check-kquants --raw-q50` for the product tests. For full-model timings add `--no-repack --include-avx2` and either `--compare-q40` or `--compare-q50` to the benchmark command.
+
 **Run Q5_K_M models.** The [Q5_K comparison](results/desktop/mapped-q5.md) covers Danube3 500M and Qwen2.5 1.5B. Run `check-kquants --raw-q5` for single positions and short batches and `check-kquants --fold5` for prompt tiles. These products work with the files as downloaded. No separate cache or conversion step is needed.
 
 ```sh

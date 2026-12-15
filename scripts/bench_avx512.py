@@ -26,7 +26,8 @@ EXE = ".exe" if os.name == "nt" else ""
 KERNEL = re.compile(r"llmcpu [a-zA-Z0-9_ -]+ (stock|AVX2-FMA|AVX-VNNI|AVX-512 VNNI)\b")
 MAPPED_AVX2 = re.compile(r"llmcpu (?:Q[45]_K (?:routed )?tiled|Q6_K routed tiled|folded Q6_K tiled prompt) AVX2\b")
 AVX2_EVENTS = {"llmcpu Q8_K quantize AVX2", "llmcpu Q4_K raw dot AVX2", "llmcpu Q4_K raw GEMV AVX2",
-               "llmcpu Q5_K raw dot AVX2", "llmcpu Q5_K raw GEMV AVX2"}
+               "llmcpu Q5_K raw dot AVX2", "llmcpu Q5_K raw GEMV AVX2",
+               "llmcpu Q4_0 raw GEMV AVX2", "llmcpu Q5_0 raw GEMV AVX2"}
 TILES = re.compile(r"llmcpu (?:Q[45]_K tiled|folded Q6_K tiled prompt) (?:AVX2|AVX-VNNI|AVX-512 VNNI)"
                    r" \d+x\d+ (?:fma|separate) tail \d+")
 Q4_ISA = {"avx2": "AVX2", "vnni256": "AVX-VNNI", "avx512": "AVX-512 VNNI"}
@@ -50,12 +51,23 @@ def parse_mask(text):
     return mask
 
 
+# Product controls for the original GGUF blocks of 32 values. Q5_0
+# already has wide generation, so only change its prompt path at 512.
+BLOCK32 = {"Q4_0": "_no_q40", "Q5_0": "_no_q50"}
+
+
 def environment(mode):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LLMCPU_", "GGML_CPU_TILED_MM"))}
     env["LLMCPU_TRACE"] = "1"
     if mode.endswith("_no_fold6"):
         env["LLMCPU_FOLD6"] = "0"
         mode = mode.removesuffix("_no_fold6")
+    if mode.endswith("_no_q40"):
+        env["LLMCPU_RAW_Q40"] = "0"
+        mode = mode.removesuffix("_no_q40")
+    if mode.endswith("_no_q50"):
+        env.update(LLMCPU_RAW_Q50="0", LLMCPU_Q50_PROMPT="0")
+        mode = mode.removesuffix("_no_q50")
     if mode.endswith("_no_q5"):
         env.update(LLMCPU_RAW_Q5="0", LLMCPU_FOLD5="0")
         mode = mode.removesuffix("_no_q5")
@@ -68,9 +80,47 @@ def environment(mode):
     return env
 
 
-def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=False, compare_q5=False, prompt=256):
+def block_products(block, mode, seen, disabled, prompt, checking):
+    wide = mode == "avx512"
+    names = ("raw GEMV", "raw rows", "raw prompt", "compact rows", "16-token prompt")
+    prefixes = tuple(f"llmcpu {block} {name} " for name in names)
+    products = {s for s in seen if s.startswith(prefixes)}
+    if disabled:
+        marker = "llmcpu Q4_0 raw stock" if block == "Q4_0" else {
+            "avx2": "llmcpu Q5_0 stock",
+            "vnni256": "llmcpu 32_value_rows AVX-VNNI",
+            "avx512": "llmcpu Q5_0 rows AVX-512 VNNI",
+        }[mode]
+        if products or marker not in seen:
+            raise ValueError(f"Missing or inconsistent {block} control")
+        return
+    if block == "Q4_0" and "llmcpu Q4_0 raw stock" in seen:
+        raise ValueError("Stock Q4_0 control in an enabled run")
+    if not wide:
+        if products != {f"llmcpu {block} raw GEMV {Q4_ISA[mode]}"}:
+            raise ValueError(f"Wrong mapped {block} generation dispatch in {mode}")
+        return
+    if block == "Q4_0":
+        required = {"llmcpu Q4_0 raw GEMV AVX-512 VNNI"}
+        if checking or prompt >= 16:
+            required.add("llmcpu Q4_0 raw prompt AVX-512 VNNI")
+        if checking or 2 <= prompt < 16:
+            required.add("llmcpu Q4_0 raw rows AVX-512 VNNI")
+    else:
+        required = {"llmcpu Q5_0 16-token prompt AVX-512 VNNI"}
+        if checking:
+            required.add("llmcpu Q5_0 compact rows AVX-512 VNNI")
+    if not required <= products or any(not s.endswith(" AVX-512 VNNI") for s in products):
+        raise ValueError(f"Missing or unexpected {block} products in {mode}")
+
+
+def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=False, compare_q5=False,
+             compare_block=None, checking=False, prompt=256):
     disabled = mode.endswith("_no_fold6")
     mode = mode.removesuffix("_no_fold6")
+    stock_block = compare_block and mode.endswith(BLOCK32[compare_block])
+    if stock_block:
+        mode = mode.removesuffix(BLOCK32[compare_block])
     stock_q5 = mode.endswith("_no_q5")
     mode = mode.removesuffix("_no_q5")
     lines = stderr.decode(errors="replace").splitlines()
@@ -93,6 +143,10 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
                 tags & {"AVX-VNNI", "AVX-512 VNNI"} or
                 any(line in lines for line in ("llmcpu Q4_K stock", "llmcpu Q4_K_batch stock"))):
             raise ValueError("Expected AVX2 dispatch without VNNI")
+    elif stock_block:
+        # A purely Q4_0 model can have no other wide product.
+        if mode == "vnni256" and "AVX-512 VNNI" in tags:
+            raise ValueError(f"Unexpected wide dispatch in the 256-bit {compare_block} control")
     elif (not tags or (mode == "stock" and (tags != {"stock"} or tiled)) or
           (mode == "vnni256" and "AVX-VNNI" not in tags) or
           ("AVX-512 VNNI" in tags) != (mode in ("avx512", "previous_avx512"))):
@@ -111,11 +165,14 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
             raise ValueError(f"Missing {isa} Q6_K prompt tiles")
     # A CPU feature banner or the Q8_K conversion can run even if the
     # multiplication fell back. Check actual products on both workloads.
-    if stock_q5:
+    if compare_block and mode in Q4_ISA:
+        block_products(compare_block, mode, seen, stock_block, prompt, checking)
+    elif stock_q5:
         products = {s for s in seen if s.startswith("llmcpu Q5_K ")}
         if products != {"llmcpu Q5_K raw stock"}:
             raise ValueError(f"Expected stock Q5_K products in {mode} control")
-    elif mode in Q4_ISA and (compare_q5 or (no_repack and (mode == "avx2" or require_q4))):
+    elif (mode in Q4_ISA and not compare_fold6 and
+          (compare_q5 or (no_repack and (mode == "avx2" or require_q4)))):
         isa = Q4_ISA[mode]
         kind = "Q5_K" if compare_q5 else "Q4_K"
         if not any(f"llmcpu {kind} raw {op} {isa}" in seen for op in ("dot", "GEMV")):
@@ -126,7 +183,7 @@ def evidence(mode, stderr, *, no_repack=False, require_q4=False, compare_fold6=F
 
 
 def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False, compare_fold6=False,
-                 compare_q5=False):
+                 compare_q5=False, compare_block=None):
     cmd = [binary, model, str(threads), str(threads)]
     env = environment(mode)
     if no_repack:
@@ -146,6 +203,7 @@ def check_logits(binary, mode, model, threads, no_repack=False, require_q4=False
             layout = "row-major" if no_repack else "repacked"
             raise ValueError(f"{mode} checker did not confirm the {layout} layout")
         return values, evidence(mode, stderr, no_repack=no_repack, require_q4=require_q4,
+                                compare_block=compare_block, checking=True,
                                 compare_fold6=compare_fold6, compare_q5=compare_q5)
 
 
@@ -216,6 +274,7 @@ def measure(binary, mode, args, verified_cuda=None):
         evidence(mode, run.stderr, no_repack=not repack, prompt=args.prompt,
                  require_q4=getattr(args, "include_avx2", False),
                  compare_fold6=getattr(args, "compare_fold6", False),
+                 compare_block=getattr(args, "compare_block", None),
                  compare_q5=getattr(args, "compare_q5", False))
     rows = [json.loads(line) for line in run.stdout.splitlines()]
     if len(rows) != 2:
@@ -262,6 +321,9 @@ def benchmark(args):
     if args.compare_fold6:
         # Keep every other optimization unchanged for each ISA pair.
         modes.update({name + "_no_fold6": args.bin_dir for name in modes if name in Q4_ISA})
+    if args.compare_block:
+        suffix = BLOCK32[args.compare_block]
+        modes.update({name + suffix: args.bin_dir for name in modes if name in Q4_ISA})
     if args.compare_q5:
         modes.update({name + "_no_q5": args.bin_dir for name in modes if name in Q4_ISA})
     if args.base_dir:
@@ -305,7 +367,8 @@ def benchmark(args):
     for mode, folder in checks.items():
         values, traces[mode] = check_logits(folder / ("check-desktop-logits" + EXE), mode,
                                              args.model, args.threads, args.no_repack, args.include_avx2,
-                                             args.compare_fold6, args.compare_q5)
+                                             args.compare_fold6, args.compare_q5,
+                                             compare_block=args.compare_block)
         if mode == "stock":
             reference = values
         elif values != reference:
@@ -361,6 +424,10 @@ def main():
     comparison = p.add_mutually_exclusive_group()
     comparison.add_argument("--compare-fold6", action="store_true",
                             help="Repeat each selected ISA with only its Q6_K prompt tiles disabled")
+    for block, suffix in BLOCK32.items():
+        comparison.add_argument("--compare-" + suffix.removeprefix("_no_"), action="store_const",
+                                const=block, dest="compare_block",
+                                help=f"Check mapped {block} products and repeat with only those kernels disabled")
     comparison.add_argument("--compare-q5", action="store_true",
                             help="Check Q5_K prompt and decode kernels and repeat with only those kernels disabled")
     isa = p.add_mutually_exclusive_group()
@@ -383,6 +450,10 @@ def main():
         p.error("CUDA comparisons require the default repacking")
     if args.compare_fold6 and not args.check_only and args.prompt < 8:
         p.error("Q6_K tiles need at least eight prompt tokens")
+    if args.compare_block and not args.no_repack:
+        p.error("Q4_0 and Q5_0 product comparisons require --no-repack")
+    if args.compare_block == "Q5_0" and not args.only_avx2 and not args.check_only and args.prompt < 16:
+        p.error("Use at least 16 prompt tokens to compare Q5_0 tiles")
     if args.compare_q5 and not args.check_only and args.prompt < 8:
         p.error("Q5_K tiles need at least eight prompt tokens")
     if (not 1 <= args.threads <= 256 or min(args.prompt, args.generate, args.repeats) < 1 or

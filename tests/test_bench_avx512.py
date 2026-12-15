@@ -73,6 +73,27 @@ if mode == "1":
     print("llmcpu Q4_K GEMV AVX-512 VNNI", file=sys.stderr)
 if mapped and mode in ("avx2", "256", "1"):
     isa = {"avx2":"AVX2", "256":"AVX-VNNI", "1":"AVX-512 VNNI"}[mode]
+    if env.get("BLOCK32") == "Q4_0":
+        if env.get("LLMCPU_RAW_Q40") == "0":
+            print("llmcpu Q4_0 raw stock", file=sys.stderr)
+        else:
+            print(f"llmcpu Q4_0 raw GEMV {isa}", file=sys.stderr)
+            if mode == "1":
+                print("llmcpu Q4_0 raw rows AVX-512 VNNI", file=sys.stderr)
+                if not (env.get("NO_TILE") and tool == "llama-bench"):
+                    print("llmcpu Q4_0 raw prompt AVX-512 VNNI", file=sys.stderr)
+    if env.get("BLOCK32") == "Q5_0":
+        assert env.get("LLMCPU_RAW_Q50") == env.get("LLMCPU_Q50_PROMPT")
+        active = env.get("LLMCPU_RAW_Q50") != "0"
+        if mode == "1":
+            print("llmcpu Q5_0 rows AVX-512 VNNI", file=sys.stderr)
+            if active:
+                print("llmcpu Q5_0 compact rows AVX-512 VNNI", file=sys.stderr)
+                print("llmcpu Q5_0 16-token prompt AVX-512 VNNI", file=sys.stderr)
+        elif active:
+            print(f"llmcpu Q5_0 raw GEMV {isa}", file=sys.stderr)
+        else:
+            print("llmcpu Q5_0 stock" if avx2 else "llmcpu 32_value_rows AVX-VNNI", file=sys.stderr)
     if env.get("Q5_MODEL"):
         if env.get("LLMCPU_RAW_Q5") == "0":
             assert env["LLMCPU_FOLD5"] == "0"
@@ -282,6 +303,45 @@ class Benchmark(unittest.TestCase):
                     bench.evidence(mode, incomplete, no_repack=True, require_q4=True)
             bench.evidence(mode, dot, no_repack=True, require_q4=True, prompt=7)
             bench.evidence(mode, dot+b"\n"+tile, no_repack=True, require_q4=True, prompt=8)
+
+    def test_mapped_block_controls_cover_all_three_widths(self):
+        for block, option in (("Q4_0", "q40"), ("Q5_0", "q50")):
+            with patch.dict(os.environ, BLOCK32=block, LLMCPU_RAW_Q40="0", LLMCPU_Q50_PROMPT="0"):
+                self.invoke("--no-repack", "--include-avx2", "--compare-"+option, "--rounds", "1")
+            data = json.loads(self.out.read_text())
+            self.out = self.root / "results" / (option + ".json")
+            traces = data["parity"]["evidence"]
+            for name, isa in bench.Q4_ISA.items():
+                disabled = name + "_no_" + option
+                self.assertIn(disabled, data["rounds_ns"][0])
+                marker = (f"llmcpu {block} raw GEMV {isa}" if name != "avx512" or block == "Q4_0"
+                          else "llmcpu Q5_0 16-token prompt AVX-512 VNNI")
+                self.assertIn(marker, traces[name])
+                self.assertNotIn(marker, traces[disabled])
+                with self.assertRaisesRegex(ValueError, block):
+                    bench.evidence(disabled, "\n".join(traces[disabled]+[marker]).encode(),
+                                   no_repack=True, compare_block=block)
+
+    def test_partial_or_unrelated_block_evidence_fails(self):
+        with patch.dict(os.environ, BLOCK32="Q4_0", NO_TILE="1"), self.assertRaisesRegex(ValueError, "Q4_0"):
+            self.invoke("--no-repack", "--compare-q40", "--rounds", "1")
+        self.assertFalse(self.out.exists())
+        for block in ("Q4_0", "Q5_0"):
+            for marker in ("llmcpu Q8_K quantize AVX2", f"llmcpu {block}_raw AVX2-FMA"):
+                with self.assertRaisesRegex(ValueError, block):
+                    bench.evidence("avx2", marker.encode(), no_repack=True, compare_block=block)
+            with self.assertRaises(SystemExit):
+                self.invoke("--compare-" + block.lower().replace("_", ""), "--check-only")
+        with self.assertRaises(SystemExit):
+            self.invoke("--no-repack", "--compare-q50", "--prompt", "8")
+        with self.assertRaises(ValueError):
+            bench.evidence("stock", b"llmcpu Q4_0 stock\nllmcpu Q4_0 raw GEMV AVX2")
+
+    def test_fold6_model_without_q4_k(self):
+        trace = b"llmcpu Q5_K raw GEMV AVX2\nllmcpu folded Q6_K tiled prompt AVX2 128x256 fma tail 0"
+        bench.evidence("avx2", trace, no_repack=True, require_q4=True, compare_fold6=True)
+        with self.assertRaisesRegex(ValueError, "Q4_K"):
+            bench.evidence("avx2", trace, no_repack=True, require_q4=True)
 
     def test_q5_probe_and_q4_are_not_products(self):
         for mode, isa in bench.Q4_ISA.items():

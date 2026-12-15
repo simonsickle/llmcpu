@@ -57,6 +57,16 @@ uint32_t llmcpu_prepare_q8_dual4(int blocks, void * packed, const struct llmcpu_
 void llmcpu_q8_dual2(int blocks, float * out, const void * weights, const void * packed, int stride);
 void llmcpu_q8_dual4(int blocks, float * out, const void * weights, const void * packed, int stride);
 
+// Mapped 18-byte Q4_0 rows. Decline before writing any output.
+bool llmcpu_use_q40raw(void);
+bool llmcpu_q40raw_strip(int64_t width, const char * weights, size_t stride,
+                         const void * input, float * out, int64_t rows);
+
+// Ordinary Q5_0 uses a 32-bit high plane in each 22-byte block.
+bool llmcpu_use_q50raw(void);
+bool llmcpu_q50raw_strip(int64_t width, const char * weights, size_t stride,
+                         const void * input, float * out, int64_t rows);
+
 // Q4_0x8 GEMV. Preparation needs 40 bytes per 32 input values.
 // A nonzero return requires ggml's signed-byte fallback.
 bool llmcpu_use_q40(void);
@@ -146,6 +156,12 @@ bool llmcpu_ordered_panel(enum ggml_type type, int64_t width, int64_t rows, int 
 // A zero result declines the complete panel before its first store.
 int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stride, int rows,
                         const struct llmcpu_row * vectors, int count);
+int llmcpu_q40_prompt512(int blocks, const char * weights, size_t stride, int rows,
+                         const struct llmcpu_row * vectors, int count);
+// Q5_0 also accepts 12–15 final lanes or a short group of five to eight.
+bool llmcpu_use_q50_prompt(void);
+int llmcpu_q50_prompt512(int blocks, const char * weights, size_t stride, int rows,
+                         const struct llmcpu_row * vectors, int count);
 int llmcpu_raw_strip(void);
 int llmcpu_mx_strip(int64_t tokens);
 // Width in output rows. A final group of fewer than sixteen rows joins
@@ -193,6 +209,8 @@ static inline bool llmcpu_dense(const struct ggml_compute_params * p, int64_t m,
                                 int64_t ldc, int atype, int btype, int ctype) {
     return llmcpu_dense_packed(p, m, n, k, w, lda, x, ldb, y, ldc, atype, btype, ctype, NULL);
 }
+// Only native signed vector dots can disagree with SGEMM on -128.
+bool llmcpu_signed_q8_exception(int blocks, const void * input, size_t stride, int64_t count);
 bool llmcpu_use_pairs(enum ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count);
 void llmcpu_pairs(enum ggml_type type, int64_t width, const char * weights, size_t stride,
                   int64_t rows, const struct llmcpu_row * vectors, int count);

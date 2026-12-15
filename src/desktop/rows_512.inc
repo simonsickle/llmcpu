@@ -4,7 +4,7 @@
 
 // (blocks, 32-byte aligned workspace, llmcpu_row array, count, zero point)
 // A 32-byte scale record per block follows the input records.
-// For 5-8 Q8 inputs shift the activation to unsigned instead of the
+// The compact panels shift the activation to unsigned instead of the
 // weights. This removes the eight per-input corrections from the panel.
 // Check for -128 on the original signed bytes in both layouts.
 .macro rows_prepare name,pitch
@@ -61,31 +61,45 @@ rows_prepare llmcpu_prepare_rows512,64
 rows_prepare llmcpu_prepare_unsigned512,32
 .purgem rows_prepare
 
-// One 32-byte code vector per row. Q5_0 has two 16-byte nibble planes
-// and a 32-bit high plane, already in the order of a mask register.
+// One 32-byte code vector per row. Q4_0 and Q5_0 share the same
+// low and high nibbles. Q5_0 adds one 32-bit high plane in mask order.
 // With unsigned Q8 activations the weights stay signed. Compute the
 // -128*sum(weight) correction once per four products for all tokens.
 .macro rows_weights bits,addr,w,scale,pitch=64,bias=0
-    .if \bits == 5
-        vbroadcasti32x4 ymm\w,[\addr+6]
-        vbroadcasti32x4 ymm24,[\addr+r10+6]
+    .if \bits < 8
+        vbroadcasti32x4 ymm\w,[\addr+4*\bits-14]
+        vbroadcasti32x4 ymm24,[\addr+r10+4*\bits-14]
         vinserti64x4 zmm\w,zmm\w,ymm24,1
         vpsrlvw zmm\w,zmm\w,zmm27
-        vpandd zmm\w,zmm\w,zmm28
-        kmovd k1,[\addr+2]
-        kmovd k2,[\addr+r10+2]
-        kunpckdq k1,k2,k1
-        vpaddb zmm\w{k1},zmm\w,zmm29
+        .if \bits == 5
+            kmovd k1,[\addr+2]
+            kmovd k2,[\addr+r10+2]
+            kunpckdq k1,k2,k1
+            .if \pitch == 32
+                // Signed code: low nibble plus 0xf0 if bit 4 is clear.
+                vpmovm2b zmm24,k1
+                vpternlogd zmm\w,zmm28,zmm24,0xd1
+            .else
+                vpandd zmm\w,zmm\w,zmm28
+                vpaddb zmm\w{k1},zmm\w,zmm29
+            .endif
+        .else
+            vpandd zmm\w,zmm\w,zmm28
+            .if \pitch == 32
+                vpsubb zmm\w,zmm\w,zmm22
+            .endif
+        .endif
     .else
         vmovdqu8 ymm\w,[\addr+2]
         vinserti64x4 zmm\w,zmm\w,[\addr+r10+2],1
-        .if \pitch == 32
-            vpxord zmm\bias,zmm\bias,zmm\bias
-            vpdpbusd zmm\bias,zmm29,zmm\w
-            vpsubd zmm\bias,zmm30,zmm\bias
-        .else
+        .if \pitch == 64
             vpxord zmm\w,zmm\w,zmm29
         .endif
+    .endif
+    .if \pitch == 32
+        vpxord zmm\bias,zmm\bias,zmm\bias
+        vpdpbusd zmm\bias,zmm29,zmm\w
+        vpsubd zmm\bias,zmm30,zmm\bias
     .endif
     vpbroadcastw xmm24,[\addr]
     vpbroadcastw xmm25,[\addr+r10]
@@ -147,12 +161,18 @@ kernel \name,-1
     .endr
 
     vpbroadcastd zmm30,[rip+.LR_base]
-    .if \bits == 5
+    .if \bits == 5 && \pitch == 64
         vpbroadcastd zmm29,[rip+.LR_bit4]
+    .elseif \bits == 8 || \pitch == 32
+        vpbroadcastd zmm29,[rip+.LR_sign]
+    .endif
+    .if \bits < 8
         vpbroadcastd zmm28,[rip+.LR_mask]
         vmovdqa64 zmm27,[rip+.LR_shift]
-    .else
-        vpbroadcastd zmm29,[rip+.LR_sign]
+        .if \bits == 4 && \pitch == 32
+            // Compact panels process four rows, leaving zmm22 free.
+            vpbroadcastd zmm22,[rip+.LR_eight]
+        .endif
     .endif
     imul eax,ecx,\pitch*\count
     lea r11,[r9+rax]
@@ -223,10 +243,13 @@ end_kernel \name
 .irp n,1,2,3,4
     rows_tile llmcpu_rows8_\n,8,\n,8
     rows_tile llmcpu_rows5_\n,5,\n,8
+    rows_tile llmcpu_rows4_\n,4,\n,8
 .endr
 .irp n,5,6,7,8
     rows_tile llmcpu_rows8_\n,8,\n,4,32
     rows_tile llmcpu_rows5_\n,5,\n,4
+    rows_tile llmcpu_rows5c_\n,5,\n,4,32
+    rows_tile llmcpu_rows4_\n,4,\n,4,32
 .endr
 .purgem rows_weights
 .purgem rows_dot
@@ -250,4 +273,5 @@ end_kernel \name
 .LR_sign: .fill 32,1,128
 .LR_bit4: .fill 4,1,16
 .LR_mask: .fill 4,1,15
+.LR_eight: .fill 4,1,8
 .LR_base: .long 0x4b400000

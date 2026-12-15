@@ -473,6 +473,7 @@ end_kernel llmcpu_q6k_512,0
 #include "rows_512.inc"
 #include "q8tile_512.inc"
 #include "q8k_quant_512.inc"
+#include "q40raw_512.inc"
 #include "q4raw_512.inc"
 #include "q4rows_512.inc"
 #include "read_router_512.inc"

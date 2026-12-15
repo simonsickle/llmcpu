@@ -137,6 +137,7 @@ if(WIN32)
             "${CMAKE_CURRENT_SOURCE_DIR}/rows_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/q8tile_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/q8k_quant_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/q40raw_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/q4raw_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/q4rows_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/read_router_512.inc"
@@ -367,6 +368,16 @@ target_sources(ggml-cpu PRIVATE "${PRIVATE_REPACK}")
 set(MATMUL "${CPU}/ggml-cpu.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MATMUL}")
 file(READ "${MATMUL}" MATMUL_TEXT)
+replace_once(MATMUL_TEXT "    const int64_t nr0_split = (ir0_end - ir0_start) / num_rows_per_vec_dot;" [=[
+    // Keep ordinary singleton GGML tickets and the original output scale pass.
+    if (!params->use_ref && type==GGML_TYPE_Q4_0 && vec_dot_type==GGML_TYPE_Q8_0 &&
+        !src0->extra && num_rows_per_vec_dot==1 && dst->type==GGML_TYPE_F32 &&
+        ne11==1 && ne12==1 && ne13==1 && ne02==1 && ne03==1 &&
+        ir1_start==0 && ir1_end==1 &&
+        llmcpu_q40raw_strip(ne00,(const char *)src0->data+ir0_start*nb01,nb01,
+                            wdata,(float *)dst->data+ir0_start,ir0_end-ir0_start)) return;
+
+    const int64_t nr0_split = (ir0_end - ir0_start) / num_rows_per_vec_dot;]=])
 # The generic Q6_K tiled kernel takes over at eight inputs and changes
 # the sum order. Keep normal tiling for prompts, but let verification
 # share the same row-major integer dot products as one-token decoding.

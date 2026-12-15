@@ -7,7 +7,9 @@ static int matrix_probe(int argc, char ** argv) {
     const bool four = !std::strcmp(argv[2],"q4");
     const bool five = expert && !std::strcmp(argv[2],"q5");
     const bool eight = !std::strcmp(argv[2],"q8");
-    if (!four && !five && !eight && (expert || std::strcmp(argv[2],"q6"))) return 2;
+    const bool q40 = !expert && !std::strcmp(argv[2],"q4_0");
+    const bool q50 = !expert && !std::strcmp(argv[2],"q5_0");
+    if (!four && !five && !eight && !q40 && !q50 && (expert || std::strcmp(argv[2],"q6"))) return 2;
     const int k=std::atoi(argv[3]), n=std::atoi(argv[4]), repeat=std::atoi(argv[5]);
     const uint64_t mask=std::strtoull(argv[6],nullptr,0);
     if (n<1 || n>1024 || repeat<1 || repeat>100 || !mask) return 2;
@@ -16,13 +18,15 @@ static int matrix_probe(int argc, char ** argv) {
     // input for each. Keep the rotating set larger than the shared L3.
     const int m=expert ? (four ? (k==2048 ? 512 : k==512 ? 2048 : k==2304 ? 2304 : 0)
                                : k==1152 ? 2304 : 0) :
+                q40 || q50 ? (k==576 ? 1536 : k==1536 ? 576 : k==4096 ? 1536 : k==8960 ? 1536 : 0) :
                 eight ? (k==256 ? 8192 : k==512 ? 2048 : k==2048 ? 12288 :
                          k==4096 ? 2048 : k==8192 ? 260 : 0) :
                          k==5120 ? 10240 : k==17408 ? 5120 : 0;
     if (!m || (expert ? n!=1 && n!=8 : eight && n<8)) return 2;
     const int experts = expert ? (four && k!=2304 ? 128 : 32) : 1;
     const int outputs = expert ? 8 : n;
-    const auto type=four ? GGML_TYPE_Q4_K : five ? GGML_TYPE_Q5_0 : eight ? GGML_TYPE_Q8_0 : GGML_TYPE_Q6_K;
+    const auto type=four ? GGML_TYPE_Q4_K : q40 ? GGML_TYPE_Q4_0 : (q50 || five) ? GGML_TYPE_Q5_0 :
+                    eight ? GGML_TYPE_Q8_0 : GGML_TYPE_Q6_K;
     ggml_cpu_init();
     auto wc=ggml_init({ggml_tensor_overhead()*2,nullptr,true});
     auto * w=ggml_new_tensor_3d(wc,type,k,m,experts);
@@ -40,7 +44,7 @@ static int matrix_probe(int argc, char ** argv) {
         for (size_t i=0; i<count; ++i) {
             auto * block=bytes.data()+i*size;
             const uint16_t d=uint16_t(0x0900+g()%0x1000);
-            std::memcpy(block+((four || five || eight) ? 0 : offsetof(block_q6_K,d)),&d,2);
+            std::memcpy(block+(type==GGML_TYPE_Q6_K ? offsetof(block_q6_K,d) : 0),&d,2);
             if (four) {
                 const uint16_t dmin=uint16_t(0x1200+g()%0x800);
                 std::memcpy(block+2,&dmin,2);
@@ -105,6 +109,20 @@ static int matrix_probe(int argc, char ** argv) {
     if (expert) {
         verify(-1);
         verify(0);
+    } else if (q40 || q50) {
+        // Read the same mapped rows independently, including GGML's
+        // activation conversion. Also cover widths outside the tile limit.
+        std::vector<block_q8_0> input(k/32);
+        const auto quantize=ggml_get_type_traits_cpu(GGML_TYPE_Q8_0)->from_float;
+        const auto dot=q50 ? stock_q5 : ggml_get_type_traits_cpu(type)->vec_dot;
+        for (int j=0; j<n; ++j) {
+            quantize(static_cast<const float *>(x->data)+j*k,input.data(),k);
+            for (int r=0; r<m; ++r)
+                dot(k,expected.data()+j*m+r,0,static_cast<const char *>(w->data)+r*w->nb[1],0,input.data(),0,1);
+        }
+        run();
+        compare("Q4_0/Q5_0 dense graph",k,expected,std::vector<float>(
+                static_cast<float *>(y->data),static_cast<float *>(y->data)+elements));
     } else {
         run();
         std::memcpy(expected.data(),y->data,elements*sizeof(float));

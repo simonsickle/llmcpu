@@ -748,11 +748,86 @@ extern "C" void llmcpu_q8_prepared(int blocks, const char * weights, size_t stri
         std::fprintf(stderr,"llmcpu Q8_0_transpose%d AVX-VNNI\n",count);
 }
 
+// b13171's x86 Q4_0, Q5_0 and Q8_0 dots share mul_sum_i8_pairs_float.
+// Native AVX-VNNI-INT8 builds use a signed dot. In other builds PSIGNB
+// negates the activation first, so -16 * -128 gives -2048 instead of
+// +2048. Probe the linked C function once, after GGML's CPU initialization.
+static bool signed_dot32() {
+    static const bool direct=[] {
+        block_q5_0 w{};
+        block_q8_0 x{};
+        w.d=x.d=0x3c00;
+        x.qs[0]=-128;
+        float y=0;
+        stock_q5(32,&y,0,&w,0,&x,0,1);
+        return y==2048.f;
+    }();
+    return direct;
+}
+
+extern "C" bool llmcpu_signed_q8_exception(int blocks, const void * input, size_t stride, int64_t count) {
+    if (!signed_dot32()) return false;
+    const auto min=_mm256_set1_epi8(-128);
+    for (int64_t t=0; t<count; ++t) {
+        const char * p=static_cast<const char *>(input)+t*stride;
+        for (int i=0; i<blocks; ++i) {
+            const auto q=_mm256_loadu_si256(reinterpret_cast<const __m256i *>(p+sizeof(block_q8_0)*i+2));
+            if (_mm256_movemask_epi8(_mm256_cmpeq_epi8(q,min))) return true;
+        }
+    }
+    return false;
+}
+
+extern "C" bool llmcpu_use_q50_prompt() {
+    static const bool use=[] {
+        const char * flag=std::getenv("LLMCPU_Q50_PROMPT");
+        const char * stock=std::getenv("LLMCPU_STOCK");
+        return (!flag || !std::strcmp(flag,"1")) && llmcpu_avx512() &&
+            (!stock || std::strcmp(stock,"1")) && !std::getenv("LLMCPU_NO_PAIRS") &&
+            !std::getenv("LLMCPU_NO_GROUPS") && !std::getenv("LLMCPU_NO_OFFSETS") &&
+            !std::getenv("LLMCPU_NO_SGEMM");
+    }();
+    return use;
+}
+
 #ifdef LLMCPU_TEST_AVX2_ONLY
+extern "C" int llmcpu_q50_prompt512(int, const char *, size_t, int, const llmcpu_row *, int) {
+    return 0;
+}
+extern "C" int llmcpu_q40_prompt512(int, const char *, size_t, int, const llmcpu_row *, int) {
+    return 0;
+}
 extern "C" int llmcpu_q8_prompt512(int, const char *, size_t, int, const llmcpu_row *, int) {
     return 0;
 }
 #else
+extern "C" int llmcpu_q50_prompt512(int blocks, const char * weights, size_t stride, int rows,
+                                    const llmcpu_row * vectors, int count) {
+    if (!llmcpu_use_q50_prompt() || count<5) return 0;
+    const int groups = std::min((std::min(count,64)+4)/16,llmcpu_q8t_cap<sizeof(row_panel)>(blocks,rows));
+    if (!groups) {
+        const int n=std::min(count,8);
+        if (blocks>512 || !llmcpu_rows512(GGML_TYPE_Q5_0,blocks,weights,stride,rows,vectors,n,row_panel,true))
+            return 0;
+        return n;
+    }
+    const int done=std::min(count,16*groups);
+    if (!llmcpu_q8t<5>(blocks,weights,stride,rows,vectors,groups,row_panel,done)) return 0;
+    static const bool trace = std::getenv("LLMCPU_TRACE") &&
+        std::fprintf(stderr,"llmcpu Q5_0 16-token prompt AVX-512 VNNI\n");
+    (void)trace;
+    return done;
+}
+extern "C" int llmcpu_q40_prompt512(int blocks, const char * weights, size_t stride, int rows,
+                                    const llmcpu_row * vectors, int count) {
+    if (!llmcpu_use_q40raw() || count<16) return 0;
+    const int groups = std::min(count/16,llmcpu_q8t_cap<sizeof(row_panel)>(blocks,rows));
+    if (!llmcpu_q8t<4>(blocks,weights,stride,rows,vectors,groups,row_panel)) return 0;
+    static const bool trace = std::getenv("LLMCPU_TRACE") &&
+        std::fprintf(stderr,"llmcpu Q4_0 raw prompt AVX-512 VNNI\n");
+    (void)trace;
+    return 16*groups;
+}
 extern "C" int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stride, int rows,
                                    const llmcpu_row * vectors, int count) {
     static const bool use = llmcpu_avx512() && !std::getenv("LLMCPU_NO_Q8_TILE16") &&
@@ -770,6 +845,17 @@ extern "C" int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stri
 
 extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
                               int64_t rows, const llmcpu_row * vectors, int count) {
+    if (type==GGML_TYPE_Q4_0) {
+#ifndef LLMCPU_TEST_AVX2_ONLY
+        if (llmcpu_use_q40raw() && llmcpu_rows512(type,int(width/32),weights,stride,rows,vectors,count,row_panel))
+            return;
+#endif
+        // A signed-byte activation of -128 needs GGML's wrapping negation.
+        const auto dot=ggml_get_type_traits_cpu(type)->vec_dot;
+        for (int j=0; j<count; ++j) for (int64_t i=0; i<rows; ++i)
+            dot(int(width),vectors[j].output+i,0,weights+i*stride,0,vectors[j].input,0,1);
+        return;
+    }
     if (type==GGML_TYPE_Q5_K) {
         if (raw_q5_rows(width,weights,stride,rows,vectors,count)) return;
         for (int j=0; j<count; ++j) for (int64_t i=0; i<rows; ++i)
@@ -879,6 +965,17 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
             dot(int(width),vectors[j].output+i,0,weights+i*stride,0,vectors[j].input,0,1);
         return;
     }
+    // Ordinary rows and MoE use the linked single-vector convention.
+    // Dense prefill has already handled any conflicting SGEMM case.
+    if (signed_dot32()) {
+        for (int j=0; j<count; ++j) {
+            if (!llmcpu_signed_q8_exception(blocks,vectors[j].input,0,1)) continue;
+            const auto dot=q8 ? stock_q8 : stock_q5;
+            for (int t=0; t<count; ++t) for (int64_t i=0; i<rows; ++i)
+                dot(int(width),vectors[t].output+i,0,weights+i*stride,0,vectors[t].input,0,1);
+            return;
+        }
+    }
     static const bool use_offsets = !std::getenv("LLMCPU_NO_OFFSETS") && enabled("activation_offsets");
     static const bool grouped = !std::getenv("LLMCPU_NO_GROUPS") && enabled("32_value_groups");
     // Only full, successive GGUF rows qualify. Check both panels for
@@ -950,7 +1047,7 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
         }
     }
 #ifndef LLMCPU_TEST_AVX2_ONLY
-    if (grouped && use_offsets && llmcpu_rows512(q8, blocks, weights, stride, rows, vectors, count, packed))
+    if (grouped && use_offsets && llmcpu_rows512(type, blocks, weights, stride, rows, vectors, count, packed))
         return;
 #endif
     // At wider K a two-row four-token kernel uses less input scratch
@@ -1058,6 +1155,8 @@ extern "C" void ggml_gemv_mxfp4_8x8_q8_0(int n, float * s, size_t bs, const void
 #endif
     stock_mxfp4(n,s,bs,w,a,nr,nc);
 }
+
+#include "q40raw.inc"
 
 extern "C" bool llmcpu_use_q40() {
     static const bool use = [] {
@@ -1322,7 +1421,7 @@ extern "C" void ggml_vec_dot_q6_K_q8_K(int n, float * s, size_t bs, const void *
 
 extern "C" void ggml_vec_dot_q5_0_q8_0(int n, float * s, size_t bs, const void * w, size_t bx,
                                        const void * a, size_t by, int nrc) {
-    static const bool use = enabled("Q5_0");
+    static const bool use = enabled("Q5_0") && !signed_dot32();
     if (use && nrc == 1 && n > 0 && !(n % QK5_0)) {
         llmcpu_q5(n / QK5_0, s, w, a);
     } else {
@@ -1332,7 +1431,7 @@ extern "C" void ggml_vec_dot_q5_0_q8_0(int n, float * s, size_t bs, const void *
 
 extern "C" void ggml_vec_dot_q8_0_q8_0(int n, float * s, size_t bs, const void * w, size_t bx,
                                        const void * a, size_t by, int nrc) {
-    static const bool use = enabled("Q8_0");
+    static const bool use = enabled("Q8_0") && !signed_dot32();
     if (use && nrc == 1 && n > 0 && !(n % QK8_0)) {
         llmcpu_q8(n / QK8_0, s, w, a);
     } else {

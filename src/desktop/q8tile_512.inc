@@ -55,15 +55,53 @@ end_kernel llmcpu_q8t_x16
 // 0x4b400000 represents 12582912 with unit spacing. Signed four-code
 // dots stay within +/-65024 so the final subtraction recovers them
 // exactly. The shifted X and signed W operands fit VPDPBUSD directly.
-kernel llmcpu_q8t_w3,0,0
+.macro q8t_pack name,bits
+kernel \name,0,0
     mov eax,0x80808080
     vpbroadcastd zmm30,eax
     mov eax,0x4b400000
     vpbroadcastd zmm31,eax
-.Lq8t_pack:
-    vmovdqu8 ymm16,[r8+2]
-    vinserti64x4 zmm16,zmm16,[r8+r9+2],1
-    vmovdqu8 ymm17,[r8+2*r9+2]
+    .if \bits < 8
+        vmovdqa64 zmm27,[rip+.LR_shift]
+        vpbroadcastd zmm28,[rip+.LR_mask]
+        .if \bits == 4
+            vpbroadcastd zmm29,[rip+.LR_eight]
+        .endif
+    .endif
+.Lq8t_pack\@:
+    .if \bits < 8
+        // The low nibbles are lanes 0..15 of each signed weight vector.
+        // Q5_0 has a further 32-bit high plane before the nibble bytes.
+        vbroadcasti32x4 ymm16,[r8+4*\bits-14]
+        vbroadcasti32x4 ymm17,[r8+r9+4*\bits-14]
+        vinserti64x4 zmm16,zmm16,ymm17,1
+        vbroadcasti32x4 zmm17,[r8+2*r9+4*\bits-14]
+        .if \bits == 5
+            kmovd k1,[r8+2]
+            kmovd k2,[r8+r9+2]
+            kunpckdq k1,k2,k1
+            kmovd k2,[r8+2*r9+2]
+            vpmovm2b zmm18,k1
+            vpmovm2b zmm19,k2
+        .endif
+        vpsrlvw zmm16,zmm16,zmm27
+        vpsrlvw zmm17,zmm17,zmm27
+        .if \bits == 5
+            // (low & 15) | (~high & 0xf0) is low + 16*bit - 16,
+            // so the existing signed three-row packet works unchanged.
+            vpternlogd zmm16,zmm28,zmm18,0xd1
+            vpternlogd zmm17,zmm28,zmm19,0xd1
+        .else
+            .irp i,16,17
+                vpandd zmm\i,zmm\i,zmm28
+                vpsubb zmm\i,zmm\i,zmm29
+            .endr
+        .endif
+    .else
+        vmovdqu8 ymm16,[r8+2]
+        vinserti64x4 zmm16,zmm16,[r8+r9+2],1
+        vmovdqu8 ymm17,[r8+2*r9+2]
+    .endif
     vpxord zmm18,zmm18,zmm18
     vpxord ymm19,ymm19,ymm19
     vpdpbusd zmm18,zmm30,zmm16
@@ -79,11 +117,16 @@ kernel llmcpu_q8t_w3,0,0
     vmovdqu64 [rdx+96],zmm18
     vmovdqu64 [rdx+160],ymm19
     vmovups [rdx+192],xmm0
-    add r8,34
+    add r8,4*\bits+2
     add rdx,208
     dec ecx
-    jne .Lq8t_pack
-end_kernel llmcpu_q8t_w3,0
+    jne .Lq8t_pack\@
+end_kernel \name,0
+.endm
+q8t_pack llmcpu_q8t_w3,8
+q8t_pack llmcpu_q40t_w3,4
+q8t_pack llmcpu_q50t_w3,5
+.purgem q8t_pack
 
 .macro q8t_lane a,b,c
     vmovdqa64 zmm27,[r9+64*\a]

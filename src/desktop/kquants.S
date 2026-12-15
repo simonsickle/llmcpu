@@ -2171,6 +2171,145 @@ finish llmcpu_pick8
     vmovups [rdx+\off],xmm12
 .endm
 
+// Ordinary Q4_0 or Q5_0, two rows per YMM. Keep the four low-nibble
+// products and four high-nibble products in separate FP32 chains.
+// (positive blocks, four outputs, weights, prepared Q8_0, byte stride)
+.macro q40p_row lo,hi,addr,vnni,five
+    vmovdqu xmm9,[\addr+2+4*\five]
+    vinserti128 ymm9,ymm9,[\addr+r10+2+4*\five],1
+    vpand ymm10,ymm9,ymm13
+    vpsrld ymm9,ymm9,4
+    vpand ymm9,ymm9,ymm13
+    .if \five
+        // The two 128-bit lanes hold the headers for one row pair.
+        // Keep both scales and expand the signed high-bit planes.
+        vmovdqu xmm11,[\addr]
+        vinserti128 ymm11,ymm11,[\addr+r10],1
+        vpermq ymm15,ymm11,0x88
+        vpshufb xmm15,xmm15,[rip+.Lq50scales]
+        vcvtph2ps ymm15,xmm15
+        vmulps ymm15,ymm15,ymm8
+        vpshufb ymm12,ymm11,[rip+.Lq50lo]
+        vpshufb ymm11,ymm11,[rip+.Lq50hi]
+        vpand ymm12,ymm12,[rip+.Lbit_mask]
+        vpand ymm11,ymm11,[rip+.Lbit_mask]
+        vpcmpeqb ymm12,ymm12,[rip+.Lbit_mask]
+        vpcmpeqb ymm11,ymm11,[rip+.Lbit_mask]
+        vpand ymm12,ymm12,[rip+.Lfive]
+        vpand ymm11,ymm11,[rip+.Lfive]
+        vpor ymm10,ymm10,ymm12
+        vpor ymm9,ymm9,ymm11
+    .endif
+    .if \vnni
+        vmovdqa ymm11,ymm6
+        {vex} vpdpbusd ymm11,ymm10,ymm4
+        vmovdqa ymm10,ymm7
+        {vex} vpdpbusd ymm10,ymm9,ymm5
+    .else
+        vpmaddubsw ymm11,ymm10,ymm4
+        vpmaddubsw ymm10,ymm9,ymm5
+        vpmaddwd ymm11,ymm11,ymm14
+        vpmaddwd ymm10,ymm10,ymm14
+        vpaddd ymm11,ymm11,ymm6
+        vpaddd ymm10,ymm10,ymm7
+    .endif
+    .if \five
+        vmovaps ymm12,ymm15
+    .else
+        vpbroadcastw xmm12,[\addr]
+        vpinsrw xmm12,xmm12,WORD PTR [\addr+r10],1
+        vcvtph2ps xmm12,xmm12
+        vpermps ymm12,ymm15,ymm12
+        vmulps ymm12,ymm12,ymm8
+    .endif
+    vcvtdq2ps ymm11,ymm11
+    vcvtdq2ps ymm10,ymm10
+    vfmadd231ps ymm\lo,ymm12,ymm11
+    vfmadd231ps ymm\hi,ymm12,ymm10
+.endm
+.macro q40p_kernel name,vnni,five=0
+    .if \vnni
+        vnni_entry \name,-1
+    .else
+        kernel \name,-1
+    .endif
+    lea r11,[r8+2*r10]
+    mov eax,ecx
+    shl rax,6
+    add rax,r9
+    .irp i,0,1,2,3
+        vxorps ymm\i,ymm\i,ymm\i
+    .endr
+    vmovdqa ymm13,[rip+.Lq4d_nib]
+    .if !\five
+        vmovdqa ymm15,[rip+.Lq40pair]
+    .endif
+    .if !\vnni
+        vpcmpeqw ymm14,ymm14,ymm14
+        vpsrlw ymm14,ymm14,15
+    .endif
+.p2align 5
+.Lq40p_block\@:
+    vbroadcasti128 ymm4,[r9]
+    vbroadcasti128 ymm5,[r9+16]
+    vbroadcasti128 ymm6,[r9+32]
+    vbroadcasti128 ymm7,[r9+48]
+    vbroadcastss ymm8,[rax]
+    q40p_row 0,1,r8,\vnni,\five
+    q40p_row 2,3,r11,\vnni,\five
+    add r8,18+4*\five
+    add r11,18+4*\five
+    add r9,64
+    add rax,4
+    dec ecx
+    jne .Lq40p_block\@
+    // Combine lanes at distance four, then two, then neighbors.
+    // The horizontal add leaves rows in order 0,2,1,3.
+    vaddps ymm0,ymm1,ymm0
+    vaddps ymm2,ymm3,ymm2
+    vshufps ymm4,ymm0,ymm2,0x44
+    vshufps ymm5,ymm0,ymm2,0xee
+    vaddps ymm4,ymm4,ymm5
+    vextractf128 xmm5,ymm4,1
+    vhaddps xmm4,xmm4,xmm5
+    vpermilps xmm4,xmm4,0xd8
+    vmovups [rdx],xmm4
+    .if \vnni
+        finish \name
+    .else
+        end_kernel \name
+    .endif
+.endm
+#ifndef LLMCPU_VL
+q40p_kernel llmcpu_q40raw_avx2,0
+q40p_kernel llmcpu_q50raw_avx2,0,1
+#endif
+#ifndef LLMCPU_TEST_AVX2_ONLY
+q40p_kernel llmcpu_q40raw_vnni,1
+q40p_kernel llmcpu_q50raw_vnni,1,1
+#endif
+.purgem q40p_row
+.purgem q40p_kernel
+#ifdef _WIN32
+.section .rdata,"dr"
+#else
+.section .rodata
+#endif
+.p2align 5
+.Lq40pair: .long 0,0,0,0,1,1,1,1
+.Lq50lo:
+    .rept 2
+        .fill 8,1,2
+        .fill 8,1,3
+    .endr
+.Lq50hi:
+    .rept 2
+        .fill 8,1,4
+        .fill 8,1,5
+    .endr
+.Lq50scales: .byte 0,1,0,1,0,1,0,1,8,9,8,9,8,9,8,9
+.text
+
 // A nibble is an index, not a quantized approximation. The table for the
 // first half and the table for the second half are contiguous. One
 // vpshufb restores both halves of either a Q5_0 or Q8_0 block with 128
