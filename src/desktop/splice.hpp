@@ -1,5 +1,6 @@
 #pragma once
 #include "suffix.hpp"
+#include "row_forecast.hpp"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -19,6 +20,10 @@ struct Splice {
     size_t prefix = 0;
     std::string instruction;
     size_t retry = 0;
+    RowForecast rows;
+    size_t learned_at = 0;
+
+    bool needs_refit() const { return !instruction.empty() || !rows.empty() || learned_at; }
 
     static bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
     static bool word(char c) {
@@ -95,7 +100,7 @@ struct Splice {
         return result;
     }
 
-    static std::string edit(View request) {
+    static std::pair<View,View> sections(View request, bool allow_list=false) {
         if (request.size() > (1u<<20)) return {};
         View instruction, source;
         constexpr View open = "<document>\n", close = "\n</document>";
@@ -108,10 +113,34 @@ struct Splice {
         } else {
             const size_t lf = request.find("\n\n"), cr = request.find("\r\n\r\n");
             const size_t split = std::min(lf,cr);
+            // A short lead-in often goes straight into a list or fence.
+            // Do not change the instruction boundary for explicit edits.
+            if (allow_list) {
+                const auto head=request.substr(0,std::min<size_t>(split,4096));
+                const auto at=std::min({head.find(":\n"),head.find(":\r\n"),head.find("\n```")});
+                if (at!=View::npos)
+                    return {request.substr(0,at),request.substr(head.find('\n',at)+1)};
+            }
             if (split == View::npos) return {};
             instruction = request.substr(0,split);
             source = request.substr(split+(lf < cr ? 2 : 4));
         }
+        return {instruction,source};
+    }
+
+    static bool copy_request(View instruction) {
+        if (instruction.size()>4096) return false;
+        while (!instruction.empty()) {
+            if (take(instruction,"verbatim") || take(instruction,"copy") || take(instruction,"repeat")) return true;
+            if (word(instruction.front())) {
+                do instruction.remove_prefix(1); while (!instruction.empty() && word(instruction.front()));
+            } else instruction.remove_prefix(1);
+        }
+        return false;
+    }
+
+    static std::string edit(View request) {
+        const auto [instruction,source]=sections(request);
         const auto rules = changes(instruction);
         if (rules.empty() || source.size() < 32) return {};
         std::string result;
@@ -146,6 +175,32 @@ struct Splice {
                std::equal(ids.begin()+prefix,ids.end(),candidate.begin());
     }
 
+    // Equal text need not have identical BPE boundaries. If the model
+    // committed [",", "Mad"] where we predicted [",M", "ad"], rejoin
+    // the next field without waiting for another six-token exact suffix.
+    // Keep every ID from the model. Only future IDs are still guesses.
+    template<class Append>
+    bool realign(const Tokens & ids, int32_t last, Append append) {
+        if (!learned_at || ids.size()<prefix || ids.size()-prefix>=(1u<<18)) return false;
+        const size_t emitted=ids.size()-prefix+1;
+        const auto start=ids.begin()+prefix;
+        const auto diff=std::mismatch(start,ids.end(),candidate.begin(),candidate.end());
+        const size_t at=size_t(diff.first-start);
+        if (at<learned_at || at==candidate.size() || emitted-at>8) return false;
+        std::string actual, guess;
+        for (size_t i=at; i<emitted; ++i)
+            if (!append(i+1==emitted ? last : start[i],actual)) return false;
+        size_t next=at;
+        while (next<candidate.size() && next-at<8 && guess.size()<actual.size())
+            if (!append(candidate[next++],guess)) return false;
+        if (actual.empty() || actual!=guess || candidate.size()-next+emitted>(1u<<18)) return false;
+        if (next<emitted) candidate.insert(candidate.begin()+next,emitted-next,0);
+        if (next>emitted) candidate.erase(candidate.begin()+emitted,candidate.begin()+next);
+        std::copy(diff.first,ids.end(),candidate.begin()+at);
+        candidate[emitted-1]=last;
+        return true;
+    }
+
     // A bounded forecast can end at an explicit exception. The generic
     // suffix still sees four regular rows there and would extrapolate a
     // whole new page across the change. Use short drafts until the next
@@ -169,7 +224,9 @@ struct Splice {
         if (candidate.empty() || !limit || n < prefix || n-prefix < 1) return {};
         const size_t emitted = n-prefix+1;
         if (aligned(ids,last)) {
-            const size_t budget = emitted >= 16 ? limit : std::min<size_t>(31,limit);
+            // The first two transitions teach the row format. Confirm
+            // some predictions before expanding to the full budget.
+            const size_t budget = emitted >= learned_at+16 ? limit : std::min<size_t>(31,limit);
             const size_t count = std::min(budget,candidate.size()-emitted);
             return {candidate.begin()+emitted,candidate.begin()+emitted+count};
         }

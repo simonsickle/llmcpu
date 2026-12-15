@@ -468,10 +468,13 @@ file(READ "${DRAFT}" DRAFT_TEXT)
 # Editing a document can supply much longer candidates than a short
 # repeated suffix. Keep the guess on this speculator and discard it
 # at the next request. Only the normal target sampler accepts tokens.
+string(PREPEND DRAFT_TEXT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/lookup_budget.hpp\"\n")
 replace_once(DRAFT_TEXT "    common_ngram_simple_config config;" [=[
     common_ngram_simple_config config;
     llama_context * splice_ctx = nullptr;
     llmcpu::Splice splice;
+    llmcpu::LookupBudget lookup;
+    bool cost_lookup = false;
 ]=])
 replace_once(DRAFT_TEXT "        , params(params.ngram_simple)
         , config(config)
@@ -481,6 +484,18 @@ replace_once(DRAFT_TEXT "        , params(params.ngram_simple)
     {
         const char * mode = std::getenv("LLMCPU_SUFFIX");
         if (n_seq == 1 && mode && (!std::strcmp(mode,"splice") || !std::strcmp(mode,"extrapolate"))) splice_ctx = params.draft.ctx_tgt;
+        const char * cost = std::getenv("LLMCPU_LOOKUP_BUDGET");
+        const char * stock = std::getenv("LLMCPU_STOCK");
+        const char * stable = std::getenv("LLMCPU_STABLE");
+        // b13171 appends explicit --spec-type entries to a default NONE.
+        // No other real speculator can consume or extend these guesses.
+        const bool only_lookup = std::all_of(params.types.begin(),params.types.end(),[](auto type) {
+            return type==COMMON_SPECULATIVE_TYPE_NONE || type==COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE;
+        });
+        cost_lookup = splice_ctx && only_lookup &&
+                      cost && !std::strcmp(cost,"1") && stock && !std::strcmp(stock,"0") &&
+                      stable && !std::strcmp(stable,"15");
+        if (cost_lookup && std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu lookup budget\n");
 ]=])
 replace_once(DRAFT_TEXT [=[                this->params.size_n, this->params.size_m, this->params.min_hits);
     }
@@ -492,20 +507,31 @@ replace_once(DRAFT_TEXT [=[                this->params.size_n, this->params.siz
 
     void begin(llama_seq_id /*seq_id*/, const llama_tokens & prompt) override {
         if (splice_ctx) splice.begin(splice_ctx,prompt);
+        if (cost_lookup) lookup={};
     }]=])
 replace_once(DRAFT_TEXT "*dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);" [=[
             if (splice_ctx && dp.temp == 0 && !dp.result_q) {
-                if (!splice.instruction.empty()) splice.refit(splice_ctx,*dp.prompt,dp.id_last);
+                using Clock = llmcpu::LookupBudget::Clock;
+                const auto now = cost_lookup ? Clock::now() : Clock::time_point{};
+                if (splice.needs_refit()) splice.refit(splice_ctx,*dp.prompt,dp.id_last);
                 *dp.result = splice.propose(*dp.prompt,dp.id_last,config.size_ngram,config.size_mgram);
-                if (!dp.result->empty()) continue;
-                const auto cap=splice.fallback_limit(dp.prompt->size(),config.size_mgram);
-                if (cap<config.size_mgram) {
+                const bool plan = !dp.result->empty();
+                if (!plan) {
+                    const auto cap=splice.fallback_limit(dp.prompt->size(),config.size_mgram);
                     auto limited=config;
                     limited.size_mgram=uint16_t(cap);
-                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu bounded fallback %u\n",unsigned(cap));
+                    if (cap<config.size_mgram && std::getenv("LLMCPU_TRACE"))
+                        std::fprintf(stderr,"llmcpu bounded fallback %u\n",unsigned(cap));
                     *dp.result=common_ngram_simple_draft(limited,*dp.prompt,dp.id_last);
-                    continue;
                 }
+                if (cost_lookup) {
+                    const auto before=dp.result->size();
+                    const bool exact=plan && splice.aligned(*dp.prompt,dp.id_last);
+                    lookup.submit(*dp.prompt,dp.id_last,*dp.result,dp.n_max,plan,exact,now);
+                    if (before && std::getenv("LLMCPU_TRACE_DRAFT"))
+                        std::fprintf(stderr,"llmcpu lookup prefix %zu %zu %d %d\n",before,dp.result->size(),int(plan),int(exact));
+                }
+                continue;
             }
             *dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);
 ]=])

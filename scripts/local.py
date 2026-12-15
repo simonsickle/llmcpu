@@ -139,6 +139,10 @@ def select_operators(model, backend, server, env):
 def verification_options(model, threads, batch_threads, env):
     """Select the larger pool only above its measured crossover for this model."""
     if model.name not in MODELS.values():
+        # Explicit lookup drafts work with local GGUF paths too. Keep the
+        # single-token reduction order when the bundled CPU checks a guess.
+        if env.get("LLMCPU_SUFFIX") in LOOKUP_DRAFTS and env.get("LLMCPU_STOCK") == "0":
+            env.setdefault("LLMCPU_STABLE", "15")
         return
     env.setdefault("LLMCPU_STABLE", "15")
     if (env["LLMCPU_STABLE"] != "15" or not tuned_host() or batch_threads != 24 or
@@ -396,8 +400,10 @@ def draft_options(model, kind, count, minimum=SUFFIX_MIN, span=None):
         raise ValueError(f"Use --draft-span with hybrid and a length from the neural cap to {SUFFIX_LIMIT}.")
     if kind is None:
         return []
-    if kind in HEAD_DRAFTS and not 1 <= count <= proposal_limit(model,kind):
+    if kind in (*LOOKUP_DRAFTS, *HEAD_DRAFTS) and not 1 <= count <= proposal_limit(model,kind):
         raise ValueError(f"Use 1-{proposal_limit(model,kind)} proposals with {kind} on this model.")
+    if kind in (*LOOKUP_DRAFTS, "hybrid") and not 1 <= minimum <= 32:
+        raise ValueError("Use 1-32 matching tokens for suffix proposals.")
     if kind in LOOKUP_DRAFTS:
         return ["--spec-type", "ngram-simple", "--spec-ngram-simple-size-n", str(minimum),
                 "--spec-ngram-simple-size-m", str(count)]

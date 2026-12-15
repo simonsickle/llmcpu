@@ -1114,6 +1114,9 @@ class ChatSession(unittest.TestCase):
         self.assertEqual(local.SUFFIX_LIMIT, 511)
         for mode in local.LOOKUP_DRAFTS:
             self.assertEqual(local.draft_options(Path("model.gguf"), mode, local.SUFFIX_LIMIT)[-1], "511")
+            for count, minimum in [(0, 1), (512, 1), (1, 0), (1, 33)]:
+                with self.assertRaises(ValueError):
+                    local.draft_options(Path("model.gguf"), mode, count, minimum)
             options = local.draft_options(Path("model.gguf"), mode, 31)
             self.assertEqual(options, ["--spec-type", "ngram-simple",
                                        "--spec-ngram-simple-size-n", "6", "--spec-ngram-simple-size-m", "31"])
@@ -1428,6 +1431,14 @@ class Pools(unittest.TestCase):
         env = {}
         local.verification_options(Path("arbitrary.gguf"),8,24,env)
         self.assertEqual(env,{})
+        for draft in ("splice","edit","extrapolate","suffix"):
+            env = {"LLMCPU_SUFFIX":draft, "LLMCPU_STOCK":"0"}
+            local.verification_options(Path("arbitrary.gguf"),3,5,env)
+            self.assertEqual(env["LLMCPU_STABLE"],"15")
+            self.assertNotIn("LLMCPU_VERIFY_BATCH",env)
+            env["LLMCPU_STABLE"]="0"
+            local.verification_options(Path("arbitrary.gguf"),3,5,env)
+            self.assertEqual(env["LLMCPU_STABLE"],"0")
 
     def test_generic_cpu_preset_uses_unpinned_workers(self):
         with patch.object(local, "tuned_host", return_value=False), \

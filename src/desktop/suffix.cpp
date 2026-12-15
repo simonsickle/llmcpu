@@ -28,9 +28,7 @@ static std::vector<llama_token> splice_tokens(const llama_vocab * vocab, const s
 }
 
 void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
-    candidate.clear();
-    instruction.clear();
-    retry=0;
+    *this={};
     prefix = prompt.size();
     if (!ctx || prefix > (1u<<18)) return;
     const auto * kind=std::getenv("LLMCPU_SUFFIX");
@@ -67,6 +65,15 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
     } else {
         // Explicit substitutions are useful even when no table fits.
         text=edit(request);
+        const char * flag=std::getenv("LLMCPU_SOURCE");
+        if (text.empty() && (!flag || std::strcmp(flag,"0"))) {
+            const auto [command,source]=sections(request,true);
+            if (source.size()>=32 && copy_request(command)) text=source;
+            // "Repeat for each field" need not mean a literal copy.
+            // refit() only learns rows if the copy fails to align.
+            rows=RowForecast::parse(source);
+            retry=5;
+        }
     }
     if (text.empty()) return;
     candidate=splice_tokens(vocab,text);
@@ -79,30 +86,54 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
 }
 
 void llmcpu::Splice::refit(llama_context * ctx, const Tokens & ids, int32_t last) {
-    if (!ctx || instruction.empty() || ids.size()<prefix || aligned(ids,last)) return;
-    const size_t emitted=ids.size()-prefix+1;
-    if (emitted<retry || emitted>(1u<<18)) return;
-    retry=emitted+8; // do not parse a long failed line after every token
+    if (!ctx || !needs_refit() || ids.size()<prefix || aligned(ids,last)) return;
     const auto * vocab=llama_model_get_vocab(llama_get_model(ctx));
-    std::string text;
-    for (size_t j=emitted>1024 ? emitted-1024 : 0; j<emitted; ++j) {
-        const auto id=j+1<emitted ? ids[prefix+j] : last;
-        if (id<0 || llama_vocab_is_control(vocab,id) || llama_vocab_is_eog(vocab,id)) return;
+    auto append=[&](int32_t id,std::string & text) {
+        if (id<0 || llama_vocab_is_control(vocab,id) || llama_vocab_is_eog(vocab,id)) return false;
         char piece[1024];
         const int count=llama_token_to_piece(vocab,id,piece,sizeof piece,0,false);
-        if (count<0 || text.size()+count>16384) return;
+        if (count<=0 || text.size()+count>16384) return false;
         text.append(piece,count);
+        return true;
+    };
+    if (learned_at) {
+        if (realign(ids,last,append) && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr,"llmcpu row tokens realigned\n");
+        return;
     }
-    const auto remaining=RangeForecast::remaining(instruction,text);
+    const bool learn = !rows.empty();
+    const size_t emitted=ids.size()-prefix+1;
+    if (emitted<retry || emitted>(1u<<18)) return;
+    // Stop learning a format if the answer hasn't followed the source
+    // early on. Leave later free-form text to the ordinary suffix matcher.
+    if (learn && emitted>512) {
+        rows={};
+        return;
+    }
+    retry=emitted+(learn ? 4 : 8);
+    std::string text;
+    for (size_t j=emitted>1024 ? emitted-1024 : 0; j<emitted; ++j)
+        if (!append(j+1<emitted ? ids[prefix+j] : last,text)) return;
+    const auto remaining=learn ? rows.remaining(text) : RangeForecast::remaining(instruction,text);
     if (remaining.empty()) return;
+    // Byte-fallback tokens can end partway through a code point. Wait
+    // for the rest of it before tokenizing a standalone continuation.
+    if ((static_cast<unsigned char>(remaining.front()) & 0xc0) == 0x80) {
+        retry=emitted+1;
+        return;
+    }
     const auto fresh=splice_tokens(vocab,remaining);
     if (fresh.empty() || emitted+fresh.size()>(1u<<18)) return;
     // Keep the real, possibly noncanonical, committed tokenization.
     candidate.assign(ids.begin()+prefix,ids.end());
     candidate.push_back(last);
     candidate.insert(candidate.end(),fresh.begin(),fresh.end());
+    if (learn) {
+        rows={};
+        learned_at=emitted;
+    }
     if (std::getenv("LLMCPU_TRACE"))
-        std::fprintf(stderr,"llmcpu range update %zu candidate tokens\n",fresh.size());
+        std::fprintf(stderr,"llmcpu %s %zu candidate tokens\n",learn ? "row forecast" : "range update",fresh.size());
 }
 
 void llmcpu_prepare_series(llama_context * ctx) {
