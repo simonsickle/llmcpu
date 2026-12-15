@@ -7,8 +7,9 @@ static void check_streamed_rows() {
     const auto type = q8 ? GGML_TYPE_Q8_0 : GGML_TYPE_Q5_0;
     constexpr int order[] = {5,0,7,2,3,6,1,4};
     std::mt19937 gen(38587);
-    for (int m : {16,20,68}) for (int k : {1,3,36,256,280,544,896,1536,1537}) {
+    for (int m : {16,20,68}) for (int k : {1,3,36,90,256,280,512,513,544,896,1536,1537}) {
         // Wide K can split a group across the worker's private panel.
+        // 512 Q8 blocks fill it for eight inputs. 513 must split.
         // 1536 blocks fill it for one token, 1537 must fall back.
         if (k>256 && m!=20) continue;
         const int pitch = k+1, ldc = m+3;

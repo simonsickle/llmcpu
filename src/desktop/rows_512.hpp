@@ -11,6 +11,7 @@ extern "C" {
 void llmcpu_q8(int, float *, const void *, const void *);
 void llmcpu_q5(int, float *, const void *, const void *);
 uint32_t llmcpu_prepare_rows512(int, void *, const llmcpu_row *, int, int);
+uint32_t llmcpu_prepare_unsigned512(int, void *, const llmcpu_row *, int, int);
 using llmcpu_rows_fn = void(int, float *, const void *, const void *, size_t);
 #define LLMCPU_ROWS(n) llmcpu_rows_fn llmcpu_rows8_##n, llmcpu_rows5_##n
 LLMCPU_ROWS(1);
@@ -40,12 +41,13 @@ static bool llmcpu_rows512(bool q8, int blocks, const char * weights, size_t str
     static const bool no_three = std::getenv("LLMCPU_NO_THREE") != nullptr;
     if ((q8 && dual && (count == 2 || count == 4)) || (no_three && count == 3)) return false;
 
-    // Each block requires 64 bytes per input, plus a 32-byte scale record.
-    // Split only if needed, e.g. K=8960 fits two four-input groups. Check
-    // all later groups for -128 before the first group writes any output.
+    // Five to eight Q8 activations use 32 bytes each, otherwise 64.
+    // If the panel is too large, splitting leaves at most four inputs
+    // per group. Check all groups for -128 before the first store.
     const int zero = q8 ? 128 : 16;
     int tile = count;
-    if (size_t(blocks)*(64*count+32) > Capacity) {
+    const int pitch = q8 && count>=5 ? 32 : 64;
+    if (size_t(blocks)*(pitch*count+32) > Capacity) {
         const int limit = int((Capacity/size_t(blocks)-32)/64);
         const int groups = (count+limit-1)/limit;
         tile = (count+groups-1)/groups;
@@ -59,9 +61,10 @@ static bool llmcpu_rows512(bool q8, int blocks, const char * weights, size_t str
     static llmcpu_rows_fn * const q5_rows[] = {
         llmcpu_rows5_1, llmcpu_rows5_2, llmcpu_rows5_3, llmcpu_rows5_4,
         llmcpu_rows5_5, llmcpu_rows5_6, llmcpu_rows5_7, llmcpu_rows5_8};
+    const auto prepare = q8 && tile>=5 ? llmcpu_prepare_unsigned512 : llmcpu_prepare_rows512;
     for (int t=0; t<count; t+=tile) {
         const int n = std::min(tile,count-t);
-        if (llmcpu_prepare_rows512(blocks,scratch,vectors+t,n,zero)) return false;
+        if (prepare(blocks,scratch,vectors+t,n,zero)) return false;
         const int step = n <= 4 ? 8 : 4;
         const auto kernel = (q8 ? q8_rows : q5_rows)[n-1];
         // Advance four or eight independent streams monotonically through
