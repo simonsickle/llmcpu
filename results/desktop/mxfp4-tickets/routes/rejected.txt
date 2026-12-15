@@ -1,0 +1,17 @@
+width-two a622c0f36c944362a946a1bbffafa6f7b51874357b38638bdd133a171d62401e
+width-two mismatch after input 2, got [9800, '9ecf8c9636cd713654ae1e81d138f10c8a2af8892ad67df967d3286d4b047c5a'], expected [9800, 'f85febb937471fa5d19967d171effc9e2c2345750fde8730a7691955e19b8700']
+Traceback (most recent call last):
+  File "paired.py", line 99, in <module>
+    collect(parser.parse_args())
+  File "paired.py", line 82, in collect
+    report.update(observe(paths[2],paths[1],single))
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "paired.py", line 56, in observe
+    return dict(observed=run, swa_tokens=next(iter(windows),None), **verify.grouped_events(single,raw))
+                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "verify.py", line 42, in grouped_events
+    require(reconstruct(single,orders,lines)==audit.sha(raw),"grouped event bytes")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "verify.py", line 32, in reconstruct
+    raise ValueError(f"group {g}, layer {layer}, {op} expected {record!r}, got {lines[i]!r}")
+ValueError: group 5, layer 17, g expected b'411 blk.17.ffn_gate_exps.weight 1 2 0000000002000000010000020000000001000000000200000000000000000000\n', got b'411 blk.17.ffn_gate_exps.weight 1 2 0000000002000000010000020000010001000000000100000000000000000000\n'

@@ -2,6 +2,8 @@
 
 The [ggml-org GPT-OSS 20B GGUF](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/tree/41e8a94d15d62070b36cf4553a0250717ecf46b8) is 11.28 GiB. The experts use MXFP4 and the attention and output matrices use Q8_0. There are 32 experts per layer and the model selects four. The kernels keep every selected expert and the original four-bit weights.
 
+The [two-token replay](mxfp4-tickets/routes/README.md) checks whether grouping preserves the same greedy answers. Ordinary grouping changed two next-token choices over a fixed 64-token history in both b13171 and the optimized build. Ordered verification reproduced every singleton score and expert count. The [row scheduling study](mxfp4-tickets/README.md) uses those expert choices to test how three CPU workers divide an MXFP4 projection.
+
 ## Original GGUF layout
 
 With `--weights mapped` the runtime reads the tensors directly from the file. The [raw timing samples and score hashes](avx512/gpt-oss-20b-strips.json) cover four rotations on Linux with three workers pinned to logical CPUs 0, 2 and 4 on an AMD EPYC 9V74 VM. The VM exposes five logical CPUs, a four-CPU quota and 16 GiB of memory. The host supports AVX-512 VNNI and lacks AVX-VNNI. All builds use [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa).
