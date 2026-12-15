@@ -2903,7 +2903,32 @@ static void check_matrix_plans() {
 #include "expert_pipe.inc"
 #include "screen_rows.inc"
 
+extern "C" bool llmcpu_use_bf16();
+
 int main(int argc, char ** argv) {
+    // The main suite exercises opt-in kernels directly and expects
+    // optimized layout and model dispatch to be available.
+    const char * stock = std::getenv("LLMCPU_STOCK");
+    if (argc == 2 && !std::strcmp(argv[1], "--stock")) {
+        if (!stock || std::strcmp(stock, "1")) {
+            std::fprintf(stderr,"Set LLMCPU_STOCK=1 before using --stock.\n");
+            return 2;
+        }
+        ggml_cpu_init();
+        if (llmcpu_use_f32() || llmcpu_use_bf16() || llmcpu_use_routed() ||
+            llmcpu_use_route3() || llmcpu_use_route4() || llmcpu_use_fold6() ||
+            llmcpu_use_pairs(GGML_TYPE_Q6_K,256,210,16,4) ||
+            llmcpu_use_pairs(GGML_TYPE_Q8_0,64,68,16,4) ||
+            llmcpu_use_pairs(GGML_TYPE_Q5_0,64,44,16,4)) return 2;
+        check_avx2_q4();
+        check_controller(false);
+        std::puts("Stock dispatch and single-column replay references passed.");
+        return 0;
+    }
+    if (argc == 1 && stock && !std::strcmp(stock, "1")) {
+        std::fprintf(stderr,"Use --stock to check stock dispatch, or unset LLMCPU_STOCK for the full kernel suite.\n");
+        return 2;
+    }
     // Keep the last completed check visible when a kernel faults in CI.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc == 2 && !std::strcmp(argv[1], "--expert-pipe")) {

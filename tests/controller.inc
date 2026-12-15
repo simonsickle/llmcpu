@@ -1,3 +1,5 @@
+extern "C" bool llmcpu_use_f32();
+
 // Compare each fusion level to the pinned graph (including quantized
 // single-token replay ordering). Check the entire FP32 output, not argmax.
 static void check_controller_graph(int width, int n, int workers, bool stable, bool bench, bool indexed=false) {
@@ -40,6 +42,21 @@ static void check_controller_graph(int width, int n, int workers, bool stable, b
     baseline();
     const int reps = std::max(3,384/n);
     const double t0 = bench ? time_it(baseline,reps) : 0.;
+    // Mode 1 keeps the graph's original batched projections. Modes 2/3
+    // replay a single-column dot for every verified token, including when
+    // the stock dispatcher would select a different batched reduction.
+    auto * replay = ref;
+    if (stable && !llmcpu_use_f32()) {
+        auto * columns = ggml_reshape_3d(ctx,x,64,1,n);
+        auto project = [&](ggml_tensor * w) {
+            return ggml_reshape_2d(ctx,ggml_mul_mat(ctx,w,columns),width,n);
+        };
+        replay = ggml_add(ctx,ggml_sub(ctx,cur,ggml_mul(ctx,ggml_tanh(ctx,project(w1)),cur)),
+                          ggml_mul(ctx,ggml_tanh(ctx,project(w0)),msg));
+        auto * graph = ggml_new_graph_custom(ctx,64,false);
+        ggml_build_forward_expand(graph,replay);
+        if (ggml_graph_compute_with_ctx(ctx,graph,1)!=GGML_STATUS_SUCCESS) std::exit(2);
+    }
     llmcpu::UpperBank bank;
     for (int mode : {1,2,3}) {
         if (mode == 3 && (!bank.add(w0) || !bank.add(w1))) std::exit(2);
@@ -54,7 +71,7 @@ static void check_controller_graph(int width, int n, int workers, bool stable, b
             if (ggml_graph_compute(candidate,&p)!=GGML_STATUS_SUCCESS) std::exit(2);
         };
         optimized();
-        const float * a = static_cast<const float *>(ref->data);
+        const float * a = static_cast<const float *>((mode == 1 ? ref : replay)->data);
         const float * b = static_cast<const float *>(out->data);
         for (int i=0; i<width*n; ++i) {
             if (std::memcmp(a+i,b+i,4)) {

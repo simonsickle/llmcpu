@@ -436,6 +436,8 @@ Set these environment variables **before starting a new process**. The CPU check
 
 Run `check-kquants --features` to inspect the selection. `VNNI_512` means full-width kernels are available. `VNNI_VL` means the 256-bit kernels need EVEX. In `LLMCPU_TRACE=1` logs the historical `AVX-VNNI` operator labels are retained for report compatibility. Look for `VNNI encoding AVX-512VL` and the separate `AVX-512 VNNI` events to identify the encodings used. See the [Zen 4 checks](results/desktop/avx512.md).
 
+Run `check-kquants` with default settings for the full suite. Some tests require optimized dispatch. The separate `LLMCPU_STOCK=1 check-kquants --stock` check verifies disabled dispatch and compares the replay controller against independent single-column ggml projections. For model-level checks use `check-desktop-logits` in both modes.
+
 Use [bench_avx512.py](scripts/bench_avx512.py) with a local Q4_K_M model to compare the available kernels. It checks all logits from 456 positions before timing prompt processing and generation separately. `--include-avx2` includes the AVX2 dense Q4_K kernels in the rotation. On a machine without AVX-512 VNNI, use `--only-avx2` instead. For a full rotation, leave `--rounds` unset. Select the right binary directory for your build.
 
 ```sh
