@@ -1166,6 +1166,8 @@ replace_once(SERVER_TEXT "// check for partial draft acceptance" [=[
                 }
                 // check for partial draft acceptance
 ]=])
+include(slots.cmake)
+llmcpu_slots_server()
 set(PRIVATE_SERVER "${CMAKE_CURRENT_BINARY_DIR}/desktop-server.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_SERVER}" CONTENT "#include <cstdlib>\n#include <cstring>\n@SERVER_TEXT@" @ONLY)
 set_source_files_properties("${SERVER_SOURCE}" TARGET_DIRECTORY server-context PROPERTIES HEADER_FILE_ONLY TRUE)
@@ -1398,6 +1400,7 @@ replace_once(CONTEXT_TEXT "const auto status = graph_compute(res->get_gf(), ubat
     if (verify.flags==15 && status==GGML_STATUS_SUCCESS && std::getenv("LLMCPU_TEST_IDS"))
         std::fprintf(stderr,"llmcpu verified batch %d\n",verify.tokens);
 ]=])
+llmcpu_slots_context()
 set(PRIVATE_CONTEXT "${CMAKE_CURRENT_BINARY_DIR}/desktop-context.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_CONTEXT}" CONTENT "#include <cstdlib>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/structured.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_demand.hpp\"\n#ifdef __linux__\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_lookahead.hpp\"\n#endif\n@CONTEXT_TEXT@" @ONLY)
 set_source_files_properties("${CONTEXT}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)

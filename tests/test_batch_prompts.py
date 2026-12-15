@@ -1,0 +1,143 @@
+"""Offline independent-slot launch, ownership and JSON Lines checks."""
+import io
+import os
+from pathlib import Path
+import sys
+from threading import Event, Lock
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import batch_prompts as bp
+
+
+def answer(slot, stop="limit", n=4):
+    return dict(id_slot=slot, index=0, stop=True, stop_type=stop, truncated=False, content="東京",
+                timings=dict(prompt_n=3, predicted_n=n, cache_n=0), tokens_predicted=n,
+                generation_settings=dict(temperature=0, n_predict=4, ignore_eos=False, backend_sampling=False))
+
+
+class Prompts(unittest.TestCase):
+    def test_parse(self):
+        data = '\n{"id":"A","prompt":"qué","steps":2}\n{"prompt":"ok"}\n'
+        self.assertEqual(list(bp.requests(io.StringIO(data), 6, 256)),
+                         [bp.Request(2, "A", "qué", 2), bp.Request(3, 3, "ok", 6)])
+        for bad in ("[]", "{", "1", '{}', '{"prompt":" "}', '{"prompt":7}',
+                    '{"prompt":"a","steps":true}', '{"prompt":"a","id":false}',
+                    '{"prompt":"a","steps":0}', '{"prompt":"a","steps":254}', '{"prompt":"a","slot":1}'):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Line 2"):
+                list(bp.requests([" ", bad], 6, 256))
+
+    def test_completion(self):
+        item = bp.Request(3, "task", "A", 4)
+        client = Mock(think=False)
+        for reason, count in (("limit",4), ("eos",2)):
+            client.json.reset_mock()
+            client.json.side_effect = [{"prompt":"chat"}, {"tokens":[1, 2, 3]}, answer(1, reason, count)]
+            data = bp.complete(client, item, 1, 256, False)
+            self.assertEqual(data, dict(id="task", response="東京", prompt_tokens=3, generated_tokens=count, stop=reason))
+            self.assertEqual([c.args[0] for c in client.json.call_args_list],
+                             ["/apply-template", "/tokenize", "/completion"])
+            self.assertEqual(client.json.call_args_list[0].args[1]["messages"], [{"role":"user", "content":"A"}])
+            params = client.json.call_args_list[-1].args[1]
+            self.assertEqual(params["id_slot"], 1)
+            self.assertEqual(params["prompt"], [1, 2, 3])
+            self.assertEqual(params["temperature"], 0)
+            self.assertFalse(params["cache_prompt"] or params["ignore_eos"])
+        for change in (dict(id_slot=3), dict(truncated=True), dict(stop=False), dict(index=1), dict(stop_type="none"),
+                       dict(tokens_predicted=2), dict(timings=dict(prompt_n=3, predicted_n=4, cache_n=1))):
+            client.json.side_effect = [{"tokens":[1, 2, 3]}, {**answer(1), **change}]
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "line 3"):
+                bp.complete(client, item, 1, 256, True)
+        client.json.side_effect = [{"tokens":[8]*251}]
+        with self.assertRaisesRegex(ValueError, "251 prompt tokens"):
+            bp.complete(client, item, 1, 256, True)
+
+    def test_slot_reuse_and_order(self):
+        # The first input waits for a third request to start in the other
+        # slot. A fixed group barrier or output in completion order fails.
+        event = Event()
+        lock = Lock()
+        active = set()
+        def worker(client, item, slot, ctx, raw):
+            with lock:
+                self.assertNotIn(slot, active)
+                active.add(slot)
+            try:
+                if item == 0:
+                    self.assertTrue(event.wait(5))
+                if item == 2:
+                    self.assertEqual(slot, 1)
+                    event.set()
+                return item
+            finally:
+                with lock:
+                    active.remove(slot)
+        with patch.object(bp, "complete", worker):
+            self.assertEqual(list(bp.process(None, range(27), 2, 256, False)), list(range(27)))
+        self.assertFalse(active)
+
+    def test_verify_before_input(self):
+        client = Mock()
+        props = dict(model_path="a.gguf", total_slots=2, default_generation_settings=dict(n_ctx=256))
+        rows = [dict(id=i, is_processing=False, speculative=False, n_ctx=256, llmcpu_slot_policy="exact")
+                for i in range(2)]
+        client.json.side_effect = [props, rows]
+        bp.verify_pool(client, 2, 256, Path("a.gguf"))
+        for change in (dict(id=1), dict(speculative=True), dict(is_processing=True), dict(n_ctx=512),
+                       dict(llmcpu_slot_policy=None), dict(llmcpu_slot_policy="serial")):
+            client.json.side_effect = [props, [{**rows[0], **change}, rows[1]]]
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                bp.verify_pool(client, 2, 256, Path("a.gguf"))
+
+        client.json.side_effect = [props, rows]
+        with self.assertRaises(RuntimeError):
+            bp.verify_pool(client, 2, 256, Path("other.gguf"))
+
+    def test_granite_pool_limit(self):
+        args = Mock(model="granite-moe", threads=17, slots=2, steps=8, ctx=256, mask=None)
+        with patch.object(bp.local, "resolve_model", return_value=Path("a.gguf")), \
+                patch.object(bp.local, "cpu_options", return_value=(17, None)), \
+                patch.object(bp.local, "running") as launch:
+            with self.assertRaisesRegex(ValueError, "16 or fewer"):
+                list(bp.run(args, ['{"prompt":"OK"}']))
+            launch.assert_not_called()
+
+    def test_isolated_settings(self):
+        local = bp.local
+        model = Path("granite.gguf")
+        with patch.object(local, "runtime", return_value=Path(__file__)), \
+                patch.object(local, "tuned_host", return_value=False), \
+                patch.object(local.weight_cache, "options", return_value=("mapped", [])), \
+                patch.object(local.socket, "socket") as sock, \
+                patch.object(local.subprocess, "Popen") as process, \
+                patch.object(local.Client, "request", side_effect=lambda *a, **kw: io.StringIO('{"status":"ok"}')), \
+                patch.dict(os.environ, LLMCPU_SLOT_POLICY="serial", LLMCPU_GREEDY="0", LLMCPU_TEST_IDS="1",
+                           LLMCPU_TEST_SLOT_LOGITS="1", LLMCPU_AVX512="256", LLAMA_ARG_N_PARALLEL="7"):
+            sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
+            process.return_value.poll.return_value = None
+            for slots in (1, 2, 4):
+                with local.running(model, "cpu", 3, 512, weights="mapped", one_shot=True, independent_slots=slots):
+                    pass
+                cmd = process.call_args.args[0]
+                env = process.call_args.kwargs["env"]
+                for flag, value in (("--parallel",slots), ("-t",3), ("-tb",3), ("-c",slots*512),
+                                    ("--ubatch-size",512), ("--batch-size",slots*512), ("-ngl",0),
+                                    ("--cache-ram",0), ("--ctx-checkpoints",0)):
+                    self.assertEqual(cmd.count(flag),1)
+                    self.assertEqual(cmd[cmd.index(flag)+1],str(value))
+                for arg in ("--cont-batching","--no-kv-unified","--no-cache-prompt","--slots","--no-context-shift"):
+                    self.assertIn(arg,cmd)
+                self.assertEqual(env.get("LLMCPU_SLOT_POLICY"), "exact" if slots > 1 else None)
+                self.assertEqual(env["LLMCPU_GREEDY"],"1")
+                self.assertEqual(env["LLMCPU_AVX512"],"256")
+                for key in ("LLMCPU_TEST_IDS","LLMCPU_TEST_SLOT_LOGITS","LLAMA_ARG_N_PARALLEL"):
+                    self.assertNotIn(key,env)
+            for extra in (dict(draft="schema"),dict(batch_threads=4),dict(think=True),dict(ubatch_size=16)):
+                with self.assertRaisesRegex(ValueError, "Independent"), \
+                        local.running(model,"cpu",3,256,weights="mapped",one_shot=True,independent_slots=2,**extra):
+                    pass
+
+
+if __name__ == "__main__":
+    unittest.main()

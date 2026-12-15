@@ -1,0 +1,45 @@
+# Independent prompts on one CPU model
+
+On an AMD EPYC 9V74 Linux VM, four ordered slots finished an eight-request queue **1.24× as fast on Granite** and **1.49× as fast on Qwen3 0.6B** as submitting one prompt at a time. Both settings used the same three CPU workers and exactly the same delivered token IDs. The comparison includes all eight rotations for each model. It excludes server startup. Use the [JSON Lines client](../../../DESKTOP.md#independent-prompts) to process your own queue.
+
+| Model | IDs/s with one slot | IDs/s with four | Paired queue gain | Faster rounds | Median first token | p95 finish from queue start |
+|---|---:|---:|---:|---:|---:|---:|
+| Granite 3.0 1B A400M Q4_K_M | 38.84 | 45.07 | 1.236× | 7/8 | 104 → 246 ms | 1.978 → 1.748 s |
+| Qwen3 0.6B Q8_0 | 24.35 | 35.20 | 1.493× | 8/8 | 157 → 356 ms | 3.157 → 2.485 s |
+
+These are the [guarded runtime results](batch44/README.md). The rates are separate medians. Each paired gain is the median of the eight one-slot times divided by their matching four-slot times. Eight short requests produced 76 IDs per queue. Each launch filled a free slot as soon as it could. The workers shared the affinity mask `0x15` on guest CPUs 0, 2 and 4, with AVX-512 VNNI available. The desktop CPU server used the pinned b13171 sources, repacked weights, 256 positions per slot, greedy sampling and no GPU layers.
+
+**Interactive requests wait longer.** On Granite, median time from submission to finish rose from 237 to 717 ms. On Qwen it rose from 392 to 991 ms. Later jobs can begin sooner because they no longer have to wait behind every earlier prompt. The benchmark measures a queue with pending work. A single user waiting for a reply benefits from the single-slot client.
+
+## Why keep the rows ordered?
+
+Ordinary parallel batching can change floating-point reductions even when all requests are greedy. On Granite, the original multi-slot scheduler in the same executable changed between 9 and 33 delivered IDs in every timing round. On Qwen it kept all the short answers and beat ordered batching in five of eight rounds. However, its scores changed on 14 rows in the Qwen boundary check. Some later scores can differ simply because earlier decisions changed. The [score report](batch44/README.md#ordinary-parallel-batching) counts differences while histories were still identical separately.
+
+The [server](../../../src/desktop/slots.hpp) keeps prompts separate. A generation step can share one graph with adjacent, independent slot IDs while each position is below 256. It keeps the single-sequence reduction order and leaves later positions on individual graphs across the CPU attention boundary. This trades some throughput for matching a one-slot control. Each accelerated request uses the same weights and sampling rules as its paired control. Different weight layouts can [produce different answers](../weight-layouts.md).
+
+The score runs hash every FP32 vocabulary vector immediately before sampling. The guarded build matched **1,025 positions and 110,819,103 FP32 values** in the ordered arm, including separate AVX2 controls, natural chat-template stops, mapped weights and the 512-position boundary. These counts include repeated settings. Timed runs omit the score hashes and check delivered ID streams independently. The test compares the selected models and inputs against this build with one slot. There was no GPU run or native Windows timing.
+
+## Reproduce the controls
+
+Run from the repository root with the bundled Linux CPU server and local GGUFs. Choose allowed CPU IDs and a new output path on each machine. The [manifest](batch44/raw-map.json) gives commands, file sizes and hashes for every run. Run the score check and benchmark separately.
+
+```sh
+mkdir -p local-runs
+taskset -c 0,2,4 python3 tests/slot_replay.py granite-moe --slots 4 --weights repack --steps 6 --controls native serial exact --scores --out local-runs/slot-scores.json
+taskset -c 0,2,4 python3 tests/slot_replay.py granite-moe --slots 4 --weights repack --steps 6 --controls native serial exact --rounds 8 --out local-runs/slot-time.json
+python3 tests/slot_audit.py local-runs/slot-scores.json local-runs/slot-time.json
+```
+
+To check the stored evidence offline, run the following commands from the repository root.
+
+```sh
+python3 -BS results/desktop/batching/validate.py pilot43 batch44
+python3 -BS results/desktop/batching/test_validate.py
+python3 -B tests/slot_fixtures.py
+c++ -std=c++17 tests/slot_windows.cpp -o local-runs/slot_windows
+local-runs/slot_windows
+```
+
+The validator checks reports against their byte sizes and SHA-256 digests, recalculates rates, timings, score comparisons and tables, and compares common workloads across builds. No raw model scores are retained. A hash can check agreement with the recorded value. Reproducing the original computation requires running the model.
+
+The [earlier pilot](pilot43/README.md) used the same scheduling algorithm with fewer worker and model checks. The guarded build also verifies the expected number of experts, the thread count and the availability of the paired FP32 router on Granite. The pilot records use a different executable digest. They are kept separate throughout.

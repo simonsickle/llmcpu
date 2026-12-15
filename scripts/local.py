@@ -605,9 +605,22 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False,
-            tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False):
+            tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False, independent_slots=None):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
+    if independent_slots is not None:
+        if (type(independent_slots) is not int or independent_slots not in (1, 2, 4) or
+                ctx not in (256, 512) or backend != "cpu" or
+                server or extra or draft or draft_model or think or grouped or share_cores or prefix_dir or
+                weights not in ("mapped", "repack") or not one_shot or ubatch_size is not None or
+                batch_threads not in (None, threads) or batch_mask not in (None, mask)):
+            raise ValueError("Independent prompts need one plain CPU pool and 256 or 512 tokens per slot.")
+        # Isolate one-shot requests from inherited cache, proposal and tuning flags.
+        env = {k: v for k, v in env.items() if not k.startswith(("LLMCPU_", "GGML_", "LLAMA_")) or
+               k in ("LLMCPU_VNNI", "LLMCPU_AVX512")}
+        if independent_slots > 1:
+            env["LLMCPU_SLOT_POLICY"] = "exact"
+        batch_threads, batch_mask, ubatch_size = threads, mask, ctx
     env.pop("LLMCPU_SIMPLE_REQUIRED", None)
     if draft_tokens is None:
         draft_tokens = default_proposals(model, "simple" if draft_model is not None else None)
@@ -827,15 +840,19 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     # four tokens on recurrent models. A one-shot client cannot reuse them.
     uncached = bench or one_shot
     client.checkpoints_disabled = uncached and not server and prefix_dir is None
+    parallel = independent_slots or 1
     cmd = [str(binary), "-m", str(model), "--offline", "--no-mmproj", "--no-webui",
-           "--host", "127.0.0.1", "--port", str(port), "--parallel", "1",
-           "-c", str(ctx), "-t", str(threads), "-tb", str(batch["threads"]), "--fit", "off",
+           "--host", "127.0.0.1", "--port", str(port), "--parallel", str(parallel),
+           "-c", str(ctx * parallel), "-t", str(threads), "-tb", str(batch["threads"]), "--fit", "off",
            "--no-context-shift", "--reasoning", "on" if think else "off",
            "--no-cache-prompt" if uncached else "--cache-prompt"]
     if ubatch_size is not None:
         if not 1 <= ubatch_size <= 2048:
             raise ValueError("Use a prompt microbatch of 1-2048 tokens.")
-        cmd += ["--ubatch-size", str(ubatch_size), "--batch-size", "2048"]
+        batch_size = ctx * parallel if independent_slots else 2048
+        cmd += ["--ubatch-size", str(ubatch_size), "--batch-size", str(batch_size)]
+    if independent_slots:
+        cmd += ["--cont-batching", "--no-kv-unified", "--threads-http", str(2 * parallel), "--slots"]
     client.ubatch_size = ubatch_size
     if draft_p_min is not None:
         if draft not in HEAD_DRAFTS or not 0 <= draft_p_min <= 1:

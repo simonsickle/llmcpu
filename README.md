@@ -28,6 +28,8 @@ For an 88 MiB download, try `smollm2-135m-q4-0` with `--weights mapped`. The [Q4
 
 For five-bit weights, use `danube3-0.5b-q5` or `qwen2.5-1.5b-q5`. In the [Q5_K_M comparison](results/desktop/mapped-q5.md), AVX-512 processed prompts 1.90× and 1.79× as fast as the same build with the Q5_K kernels disabled. AVX2 also improved prompt throughput on both models. Generation gains were smaller.
 
+For a queue of short independent prompts, try [the JSON Lines client](DESKTOP.md#independent-prompts). In [eight rounds with three workers](results/desktop/batching/README.md), four slots completed the queue 1.24× as fast on Granite and 1.49× as fast on Qwen3 0.6B as one slot. All delivered IDs matched. Individual requests waited longer for their first token.
+
 For turning a list into JSON, try `--schema tests/qwen/string-list.json --draft schema` on `qwen3-0.6b` or `qwen2.5-1.5b`. In [five rounds with 24 names](results/desktop/grammar-qwen.md) the target verified every proposal and completed the list 2.28× and 1.91× faster than direct constrained generation, respectively.
 
 For repeated edits and table conversions, try `--draft splice`. In [four rounds on Qwen3 4B](results/desktop/row-forecast.md#making-the-first-prediction-earlier), CSV conversion finished 2.14× faster, generating 24 Python print statements finished 2.39× faster and verbatim copying finished 2.22× faster than direct decoding. All three outputs passed strict checks. All guesses are verified by the model. Spontaneous writing can be slower.
