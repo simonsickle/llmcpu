@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "fixtures.py", line 142, in <module>
+    main()
+  File "fixtures.py", line 79, in main
+    step,full,hist,t = score("step"),score("full"),score("history"),timing()
+                                                                    ^^^^^^^^
+  File "fixtures.py", line 72, in timing
+    diag["trace"]=a.trace([*markers("candidate",plan),a.GREEDY,a.SKIP],"candidate",plan,server_graphs=True)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "audit.py", line 126, in trace
+    check_trace(result,arm,plan,server_graphs=server_graphs)
+  File "audit.py", line 94, in check_trace
+    require(trace["markers"]==sorted(expected),f"Wrong kernels or startup mode on {arm}")
+  File "audit.py", line 44, in require
+    raise ValueError(msg)
+ValueError: Wrong kernels or startup mode on candidate

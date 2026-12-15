@@ -1,0 +1,130 @@
+diff --git a/src/desktop/CMakeLists.txt b/src/desktop/CMakeLists.txt
+index 6acf3ea..6a058af 100644
+--- a/src/desktop/CMakeLists.txt
++++ b/src/desktop/CMakeLists.txt
+@@ -405,6 +405,32 @@ replace_once(MATMUL_TEXT "void * wdata_cur = params->wdata;\n\n    if (src1->typ
+ ]=])
+ replace_once(MATMUL_TEXT "matrix_row_counts[i02] += 1;\n            }\n        }\n    }\n\n    // reset current_chunk"
+     "matrix_row_counts[i02] += 1;\n            }\n        }\n        llmcpu_hint(src0, matrix_row_counts, n_as, src1);\n    }\n\n    // reset current_chunk")
++# Prepare only inside b13171's standard raw loop. Explicit strip queues
++# have returned by this point. Each selected expert has a new handle.
++set(PANEL_COUNTER "        atomic_int * current_chunk_ctr = (atomic_int *)(atomic_current_chunk + cur_a);\n\n        while (current_chunk < nchunk0 * nchunk1) {")
++replace_once(MATMUL_TEXT "${PANEL_COUNTER}" [=[        atomic_int * current_chunk_ctr = (atomic_int *)(atomic_current_chunk + cur_a);
++
++        const void * mx_panel = NULL;
++        float * mx_output = NULL;
++        if (type==GGML_TYPE_MXFP4 && !params->use_ref && !src0->extra &&
++            vec_dot_type==GGML_TYPE_Q8_0 && (src1->type==GGML_TYPE_F32 || src1->type==vec_dot_type) &&
++            ne00==2880 && ne01==2880 && n_as==32 && ne03==1 && nb01==1530 &&
++            ne10==2880 && (ne11==1 || ne11==4) && ne12==1 && ne13==1 &&
++            n_ids==4 && ids->ne[1]==1 && ids->type==GGML_TYPE_I32 &&
++            dst->type==GGML_TYPE_F32 && !dst->src[3] && !dst->src[4] &&
++            nr1==1 && !disable_chunking && nchunk0==45 && nchunk1==1 && dr0==64 && nth<=11) {
++            const int id=MMID_MATRIX_ROW(cur_a,0).i1;
++            const size_t pitch=src1_cont || src1->type!=vec_dot_type ? row_size : nb11;
++            const char * input=(const char *)wdata+(id%ne11)*pitch;
++            mx_panel=llmcpu_mx_panel_begin(input,(int)ne11,ith);
++            mx_output=(float *)((char *)dst->data+id*nb1);
++        }
++
++        while (current_chunk < nchunk0 * nchunk1) {]=])
++set(PANEL_CHUNK "ggml_compute_forward_mul_mat_id_one_chunk(\n                dst, src0, src1, ids, cur_a,")
++replace_once(MATMUL_TEXT "${PANEL_CHUNK}"
++    "if (mx_panel) llmcpu_mx_panel_64(mx_panel,src0_cur+ir0_start*nb01,mx_output+ir0_start);\n            else ${PANEL_CHUNK}")
++
+ set(RAW_MARKER "for (int cur_a = 0; cur_a < n_as; ++cur_a) {\n        const int64_t cne1 = matrix_row_counts[cur_a];")
+ replace_once(MATMUL_TEXT "${RAW_MARKER}"
+     "#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_tasks.inc\"\n    ${RAW_MARKER}")
+@@ -534,7 +560,7 @@ endif()
+ set(MARKER "#if GGML_USE_LLAMAFILE\n    if (!params->use_ref && src1->type != vec_dot_type) {")
+ replace_once(MATMUL_TEXT "${MARKER}" "#include \"${CMAKE_CURRENT_SOURCE_DIR}/matrix.inc\"\n${MARKER}")
+ replace_once(MATMUL_TEXT "#include \"tiled/tiled.h\""
+-       "#include \"tiled/tiled.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"")
++       "#include \"tiled/tiled.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/mx_panel.h\"")
+ # Either pool can run first when small prompts bypass the batch pool. An
+ # initially active, strictly pinned batch pool otherwise leaves the main
+ # worker sharing a core with a polling worker on the first long prompt.
+diff --git a/src/desktop/dispatch.cpp b/src/desktop/dispatch.cpp
+index 6ca3a9f..1a522d8 100644
+--- a/src/desktop/dispatch.cpp
++++ b/src/desktop/dispatch.cpp
+@@ -498,6 +498,60 @@ llmcpu_mx_schedule llmcpu_mx_prefill(int64_t tokens, int64_t slots, int64_t rows
+ // expert and row-major paths are mutually exclusive.
+ alignas(64) static thread_local unsigned char row_panel[256*576];
+
++#include "mx_panel.h"
++
++// The upstream barrier has completed Q8_0 quantization. Prepare the
++// existing thread-local panel once per worker and selected expert. Do
++// not use the address of the quantizer workspace as an activation key.
++extern "C" const void * llmcpu_mx_panel_begin(const char * input, int slots, int worker) {
++#ifndef LLMCPU_TEST_AVX2_ONLY
++    static const bool use=[] {
++        const char * flag=std::getenv("LLMCPU_MX_PANEL");
++        const char * stock=std::getenv("LLMCPU_STOCK");
++        return flag && !std::strcmp(flag,"1") && stock && !std::strcmp(stock,"0") &&
++               llmcpu_use_pairs(GGML_TYPE_MXFP4,2880,1530,64,1);
++    }();
++    if (!use || !input || (slots!=1 && slots!=4)) return nullptr;
++    static_assert(45*192<=sizeof(row_panel) && 90*sizeof(block_mxfp4)==1530);
++    const llmcpu_row v{input,nullptr};
++    if (llmcpu_mxprepare512(45,row_panel,&v,1)) return nullptr;
++    static const bool trace=std::getenv("LLMCPU_TRACE")!=nullptr;
++    if (trace && worker==0) {
++        if (slots==1) {
++            static const int once=std::fprintf(stderr,"llmcpu MXFP4 raw panel AVX-512 VNNI slots=1 rows=64\n");
++            (void)once;
++        } else {
++            static const int once=std::fprintf(stderr,"llmcpu MXFP4 raw panel AVX-512 VNNI slots=4 rows=64\n");
++            (void)once;
++        }
++        static const bool audit=std::getenv("LLMCPU_TEST_MX_PANEL")!=nullptr;
++        if (audit) std::fprintf(stderr,"llmcpu MXFP4 raw activation slots=%d\n",slots);
++    }
++    return row_panel;
++#else
++    (void)input; (void)slots; (void)worker;
++    return nullptr;
++#endif
++}
++
++extern "C" void llmcpu_mx_panel_64(const void * panel,const char * weights,float * output) {
++#ifndef LLMCPU_TEST_AVX2_ONLY
++    // Same 16 groups of four rows, same order and original x86 kernel
++    // as llmcpu_mxrows512(90, ..., 1530, 64, ..., 1, row_panel).
++    for (int i=0;i<16;++i) {
++        alignas(16) float v[4];
++        llmcpu_mxrows_1(45,v,weights+i*1530,panel,16*1530);
++        output[i]=v[0];
++        output[i+16]=v[1];
++        output[i+32]=v[2];
++        output[i+48]=v[3];
++    }
++#else
++    (void)panel; (void)weights; (void)output;
++    GGML_ABORT("Unexpected MXFP4 panel dispatch");
++#endif
++}
++
+ llmcpu_route_fn * llmcpu_mx_route_kernel(int count) {
+ #ifndef LLMCPU_TEST_AVX2_ONLY
+     static const bool use=use_mxfp4() && !std::getenv("LLMCPU_NO_PAIRS");
+diff --git a/src/desktop/mx_panel.h b/src/desktop/mx_panel.h
+new file mode 100644
+index 0000000..e0aee4e
+--- /dev/null
++++ b/src/desktop/mx_panel.h
+@@ -0,0 +1,13 @@
++#pragma once
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Private to a single GGML worker and one iteration of its expert loop.
++// A null return leaves the full original raw path in charge.
++const void * llmcpu_mx_panel_begin(const char * input, int slots, int worker);
++void llmcpu_mx_panel_64(const void * panel, const char * weights, float * output);
++
++#ifdef __cplusplus
++}
++#endif

@@ -51,6 +51,10 @@ The [2,000 graph timings](avx512/mxfp4-fixed.tsv) used four synthetic 2,880 × 2
 
 The fixed split regressed both row-major cases and had little effect on packed latency. We left it out of the runtime. These are hot graph timings. A full model streams many more weights.
 
+### Reusing the same input across work items
+
+The [activation reuse experiment](mxfp4-panel/README.md) prepares each input once per worker and expert. In a three-worker projection this took 12 preparations instead of 180. The synthetic comparison split 50 wins and 46 losses, with a median paired ratio of 0.998×. Every checked score matched the original GGUF path across 456 prompt positions and 16 single-token steps. The regular build keeps the original queue and preparation policy.
+
 ## Repacked layout
 
 With repacking enabled, a [separate five-way rotation](avx512/gpt-oss-20b-repacked.json) used the same host, affinity, model, token counts and two repetitions per workload. The loader reported 9,682 MiB for CPU_REPACK. Each invocation started a fresh process. Timed rates exclude model loading and repacking.
