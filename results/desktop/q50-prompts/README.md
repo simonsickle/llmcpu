@@ -49,6 +49,8 @@ The [benchmark](../../../scripts/bench_avx512.py) warms the model and measures t
 
 Generation is a control for changes in system load. The six paired generation ratios were all below 1, ranging from 0.907× to 0.987×. The 128-token prompt tests showed about 0.93× on both paths. In the separate server tests with eligible prompts, the decode ratios ranged from 0.965× to 1.052×. The prompt optimization does not run in the single-token generation test. The full-request measurements above include the time to generate the rest of the answer.
 
+For [128 output tokens](../q50-replay/README.md), the first token still arrived 1.41× faster on AVX2 and 1.37× faster on AVX-512VL. The paired completion ratios were 1.01× and 1.21× respectively. Each server also answered the same seven-token request before and after the long prompt. The controls varied enough that the study found no consistent effect on later generation speed.
+
 ### Exactness and dispatch
 
 At each of **456 positions**, all modes matched the independent llama.cpp b13171 checker on input IDs, winning IDs and all **22,413,312 FP32 scores**. The reference score digest was `3c5d7d9ab343bb4d00be55ca32904be0bc912f029c6e19bfdc469104eb498cf0`. This count uses each position once.
