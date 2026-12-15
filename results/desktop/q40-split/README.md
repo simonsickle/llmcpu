@@ -23,6 +23,8 @@ The three separate fresh-process rotations at 31 tokens gave 1.223×. At 509 tok
 
 The [partial-panel study](partial/README.md) tries padding 12–15 remaining columns inside the AVX-512 scratch buffer. It checks the ordinary products and K=8,960 products separately. The released path still uses the ordinary row kernel for these short tails.
 
+With both kinds of padding enabled, [warm prefill](partial/summary.md) ran at 0.795× on 12 tokens and 0.846× on 15 tokens. The same option reached 1.149× on 31 tokens and 1.157× on 63 tokens. Both launch orders favored padding at those two longer lengths. A 28-token prompt gave only 1.017×. These runs compare a single in-process switch and include no generation timing.
+
 ## Check an existing report offline
 
 Use Python 3.11+ from this directory. The tests and checker require no model or compiled code.
