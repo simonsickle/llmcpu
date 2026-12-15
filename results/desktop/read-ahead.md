@@ -170,6 +170,12 @@ For the first request alone, after startup, Issue and Meta split 6/12 at 1.002×
 
 The cache-retained control illustrates that uncertainty. At most three of 2,956,438 pages were missing at launch. The layer, metadata and prediction counters all reported zero bytes advised, yet the paired launch ratio was 1.103×. That difference cannot be credited to prefetching.
 
+### Balancing all six launch orders
+
+In the four-way study, Issue ran before Layer in three of four rounds per prompt. A [follow-up with the same server](read-ahead/rotation/README.md) tested every order of Layer, Meta and Issue once per prompt. Each arm ran before each other arm in three of six rounds. All 54 servers began with zero GGUF pages resident and all 108 output ID hashes matched.
+
+Against Meta, Issue’s median paired launch-to-finish ratio was **0.924× (6/18)**. The first request alone gave **0.907× (6/18)**. Against Layer the corresponding ratios were 1.055× (10/18) and 0.995× (9/18). Issue beat Layer through completion in all six rounds on “The”, two on the short question and two on code. The combined change still depends on the prompt. This experiment leaves out Observe, so the Meta comparison includes both prediction work and the resulting advice. The controls remain opt-in. [All paired measurements](read-ahead/rotation/pairs.csv) include losses.
+
 ### Rechecking a pending expert read
 
 A [separate experiment](read-ahead/tail38/README.md) asked whether the original page check missed useful work. When its sample was mostly resident, we rechecked the last full 2 MiB window of a selected down projection that had needed a demand hint. If half or more of those pages were still missing, the reader could try the existing next-layer forecast. Both settings used the same experimental binary and the same prediction budget.
