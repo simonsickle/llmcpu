@@ -81,6 +81,10 @@ With [128 input tokens and 32 outputs](mxfp4-mapped/README.md#request-timing), t
 
 The [Win64 bridge tests](mxfp4-mapped/win64/README.md) exercised three experimental assembly entry points on Linux. The first test accidentally used an earlier header and reached only one of them. The corrected test and a fresh replay of the Windows object each reached all three and matched 309,760 FP32 values. The earlier Linux model timings used a separately linked implementation.
 
+## Can a much smaller model guess the next token?
+
+The [SmolLM2 drafting experiment](oss-assistant/README.md) translates suggestions from an 88 MiB Q4_0 model into GPT-OSS tokens. In the six-prompt screen, 47 of 63 offered tokens matched. That would reduce the target's 410 single-token decisions after prefill to 363 calls, including 63 calls that score two inputs. Drafting, translation and the wider target calls all cost time. The screen measures agreement and potential work saved.
+
 ## How the kernels work
 
 The [row-major kernel](../../src/desktop/mxrows_512.inc) reads pairs of 17-byte blocks. It decodes E2M1 codes with a lookup table and applies E8M0 exponents. It shares the weight decode across as many as eight routed inputs and preserves the x86 accumulation order for each output. The panel uses the worker's existing 144 KiB scratch space. Odd block counts, short strips and exceptional signed inputs can fall back to ggml.
