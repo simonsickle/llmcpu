@@ -2,7 +2,7 @@
 
 The [released option](../../../DESKTOP.md#granite-on-three-avx-512-workers) uses `LLMCPU_GRANITE_ROWS=1`. The [server study](model/README.md) measures full requests, including first-token latency, after separate [native guards](native/README.md). This page reports the in-process pilot. The [separate Q6_K arithmetic trial](retained/README.md) kept the original scheduler and gained less than 1% in each layout.
 
-The [four-worker extension](four/model/README.md) gives each worker two whole experts. Two sets of eight paired runs found a 1.079× and 1.090× gain after the first tokens on a fixed mixture of five mapped requests. The [repacked results](four/model/replication/summary.md) include a slowdown on the 128-token input in both series.
+The [two-worker extension](two/model/README.md) assigns four full experts per worker. Five mapped requests together ran 1.086× as fast and the intervals after their first tokens ran 1.199× as fast. The [four-worker extension](four/model/README.md) assigns two experts per worker. Its two eight-pair runs found a 1.079× and 1.090× gain after the first tokens on the same mixture of five mapped requests. The [repacked results](four/model/replication/summary.md) include a slowdown on the 128-token input in both series.
 
 In the three-worker 64-step follow-up, the mapped median paired ratio was 1.219×. Splitting by order gave 0.807× when the reference ran first and 1.394× when the new schedule ran first. Combining each pair of opposite orders gave 1.056×. For repacked weights the median was 1.053×, with 12 wins out of 16. The [table](table.md) retains both order splits.
 

@@ -1,6 +1,6 @@
+// Two workers each take four experts. Four workers each take two.
 // Three workers split the eight selected experts into 16-row groups.
-// Four workers each take two complete experts. Both schedules keep each
-// Q4_Kx8 record on one worker and write the original rank order.
+// Keep each Q4_Kx8 record on one worker and write the original rank order.
 static bool granite_rows(ggml_tensor * dst, int worker, int workers, bool repacked) {
     static const bool use = [] {
         const auto * opt = std::getenv("LLMCPU_GRANITE_ROWS");
@@ -102,6 +102,11 @@ static bool granite_rows(ggml_tensor * dst, int worker, int workers, bool repack
             llmcpu_pairs(w->type, width, weights, w->nb[1], count, &vec, 1);
         }
     };
+    if (workers == 2) {
+        const int first = 4*worker;
+        for (int i = first; i < first + 4; ++i) apply(i, 0, rows);
+        return true;
+    }
     if (workers == 4) {
         apply(2*worker, 0, rows);
         apply(2*worker + 1, 0, rows);

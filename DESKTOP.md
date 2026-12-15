@@ -789,6 +789,17 @@ python3 scripts/local.py qwen3-4b "Explain CPU caches in two sentences." --steps
 
 Running a model also requires memory for the runtime, working buffers and KV cache. Reduce `--ctx` for short requests on machines with limited RAM.
 
+### Granite on two AVX-512 workers
+
+If you have two workers to spare, try assigning four of Granite's eight selected experts to each worker. On an AVX-512 VNNI CPU the bundled runtime can do this for one generated token at a time. Compare the same prompt, worker count and weight layout with and without `LLMCPU_GRANITE_ROWS=1`.
+
+```sh
+python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 2 --ctx 2048 --steps 32 --weights mapped
+LLMCPU_GRANITE_ROWS=1 python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 2 --ctx 2048 --steps 32 --weights mapped
+```
+
+In [eight pairs of five requests](results/desktop/granite-routing/two/model/summary.md), mapped weights gave a median 1.086× speedup for all five requests together and 1.199× for the work after the first tokens. Both intervals improved in all eight pairs. The first token on a fresh server took longer, with the median rising from 133 to 148 ms. With repacked weights the five-request ratio was 1.072×, and the 128-token prompt was close to even. This is a comparison at **fixed worker count**. The [measurement protocol](results/desktop/granite-routing/two/model/README.md) covers thread placement and output checks.
+
 ### Granite on three AVX-512 workers
 
 For `granite-moe`, try dividing the eight selected experts' rows among three workers. This can speed up single-token generation on an AVX-512 VNNI CPU. Build the current bundled server and use the same weight layout for both commands. On Linux, run them from the repository root.
@@ -798,7 +809,7 @@ python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 3 --ctx 20
 LLMCPU_GRANITE_ROWS=1 python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 3 --ctx 2048 --steps 32 --weights mapped
 ```
 
-For repacked weights, change both invocations to `--weights repack`. Changing the layout itself can change the answer. The environment setting is optional. It only affects eligible single-token Q4_K and Q6_K expert products with three or four workers. The bundled CPU launcher selects the optimized backend. Other thread counts, AVX2-only machines and larger batches keep their usual schedules.
+For repacked weights, change both invocations to `--weights repack`. Changing the layout itself can change the answer. The environment setting is optional. It only affects eligible single-token Q4_K and Q6_K expert products with two, three or four workers. The bundled CPU launcher selects the optimized backend. Other thread counts, AVX2-only machines and larger batches keep their usual schedules.
 
 On the Linux test machine, [warm requests](results/desktop/granite-routing/model/summary.md) were 1.080–1.107× as fast with mapped weights and 1.040–1.057× as fast with repacked weights, using the median of eight paired ratios per workload. On mapped weights after 128 input tokens, the time to generate the 31 tokens following the first fell from a median 469 to 390 ms. That interval improved in all eight pairs. The first token of a fresh request took slightly longer in the median on both layouts. See the [method and caveats](results/desktop/granite-routing/model/README.md).
 
