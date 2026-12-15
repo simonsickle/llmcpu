@@ -139,7 +139,16 @@ Choose 4 to 64 requests per window. The client sends the first answer immediatel
 
 **Leave off `--prefix-window` for an interactive pipe.** If the producer waits for an answer before sending the next line, both ends can end up waiting. A file or a producer that sends the entire queue works well. Prefer input order if early answers matter more than finishing the whole file.
 
-In [four paired command runs per model](results/desktop/batching/prefix-blocks/window/commands/summary.md), an eight-request window cut median time for three interleaved documents from 35.08 to 18.77 seconds on Qwen3 and from 25.64 to 14.46 seconds on Granite. These plain-text runs used `--raw --steps 8` with three CPU workers and included server startup. The second answer arrived later, at 17.11 versus 8.85 seconds on Qwen3. Every command returned identical output bytes within each model. In the [separate score checks](results/desktop/batching/prefix-blocks/window/scores/summary.md), both models reused 5,120 prompt tokens instead of 768 and matched fresh computation at every output position.
+For eight questions about three interleaved documents, grouping finished faster in [all four pairs per model and mode](results/desktop/batching/prefix-blocks/window/commands/summary.md). The table shows median seconds for a complete command including server startup, with three CPU workers and `--steps 8`. Each pair returned identical output bytes.
+
+| Model | Input | Input order | Window of 8 | Second answer in input order | Second answer with window |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Qwen3 0.6B | Chat | 35.92 | 17.98 | 8.38 | 16.64 |
+| Granite | Chat | 28.44 | 15.49 | 6.80 | 13.65 |
+| Qwen3 0.6B | Plain text (`--raw`) | 35.08 | 18.77 | 8.85 | 17.11 |
+| Granite | Plain text (`--raw`) | 25.64 | 14.46 | 5.97 | 12.96 |
+
+In the [separate plain-text score checks](results/desktop/batching/prefix-blocks/window/scores/summary.md), both models reused 5,120 prompt tokens instead of 768 and matched fresh computation at every output position.
 
 To try the [same eight questions](results/desktop/batching/prefix-blocks/window/commands/README.md) after downloading Qwen3, run this from the repository root on Linux. Omit `--prefix-window 8` for the input-order comparison.
 
