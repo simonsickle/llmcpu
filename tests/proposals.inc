@@ -4,6 +4,28 @@ static void check_proposals() {
     using llmcpu::RowForecast;
     using Plan=llmcpu::Splice;
     const auto names=RowForecast::parse("oak\nash\nbirch\nmaple\ncedar");
+    if (names.probe("[\"oak\",\"ash")!="\",\"birch" ||
+        names.probe("def get_oak(x):\r\n\treturn x['oak']\r\n\r\ndef get_ash")!=
+            "(x):\r\n\treturn x['ash']\r\n\r\ndef get_birch" ||
+        RowForecast::parse("name;city\nAna;Oslo\nBob;Lyon\nJen;Bath")
+            .probe("name,city\nAna")!=",Oslo\nBob") std::exit(1);
+    for (auto text : {"", "oak and ash", "oak, then ash", "oak, as", "soak,ash", "oak,dash",
+                      "birch,oak,ash", "oak,ash!", "oak,ash,ash", "oak,ashwood"})
+        if (!names.probe(text).empty()) std::exit(1);
+    const auto tags=RowForecast::parse("birch\ncaf\xc3\xa9\nOslo\nmaple");
+    if (!tags.probe("birch\ncaf\xc3").empty() || tags.probe("birch\ncaf\xc3\xa9")!="\nOslo" ||
+        !tags.probe("birch\ncaf\xc3\xa8").empty() ||
+        !RowForecast::parse("a,a\nb,b\nc,c\nd,d").probe("a\nb").empty() ||
+        !names.probe("oak\n"+std::string(1025,'a')+"\nash").empty()) std::exit(1);
+    // A one-shot trial never becomes evidence or overwrites the full plan.
+    for (size_t limit : {0,1,7,15,31,511}) {
+        Plan t;
+        t.trial.assign(24,11);
+        t.rows=names;
+        if (t.propose({1,2},3,6,limit).size()!=std::min<size_t>(15,limit) ||
+            !t.propose({1,2,3},99,6,limit).empty() || t.learned_at || !t.candidate.empty() ||
+            !t.rows.remaining("oak,ash!birch").empty()) std::exit(1);
+    }
     const std::string code="get_oak(\"oak\")\nget_ash(\"ash\")\nget_birch(\"birch\")\nget_maple(\"maple\")\nget_cedar(\"cedar";
     for (size_t n=code.find("birch")+5; n<=code.size(); ++n) {
         if (names.remaining(code.substr(0,n))!=code.substr(n)) std::exit(1);
@@ -89,5 +111,38 @@ static void check_proposals() {
         plan.candidate!=Plan::Tokens{0,9,6} || !plan.realign({10,11,0,7},8,append) ||
         plan.candidate!=Plan::Tokens{0,7,8,6}) std::exit(1);
     if (!Plan::copy_request("Please repeat exactly.") || Plan::copy_request("a copyright notice")) std::exit(1);
+    // Local rejoining requires an earlier verified copy. An unmatched
+    // opener or an unrelated two-token suffix is insufficient.
+    Plan copy;
+    copy.prefix=2;
+    copy.copy.enabled=true;
+    for (int i=0; i<96; ++i) copy.candidate.push_back(i);
+    if (!copy.propose({99,99,111,112,113,114,13},14,6,127).empty() ||
+        copy.fallback_limit(7,127)!=127) std::exit(1);
+    Plan::Tokens past={99,99,0};
+    if (copy.propose(past,1,6,127).size()!=15) std::exit(1);
+    auto clean=copy;
+    auto exact=past;
+    for (int i=1; i<=16; ++i) exact.push_back(i);
+    if (clean.propose(exact,17,6,127).size()!=78) std::exit(1);
+    for (int i=1; i<=9; ++i) past.push_back(i);
+    for (int id : {111,112,13}) {
+        if (!copy.propose(past,id,6,127).empty() || copy.fallback_limit(past.size(),127)!=0)
+            std::exit(1);
+        past.push_back(id);
+    }
+    auto ambiguous=copy;
+    ambiguous.candidate[19]=13;
+    ambiguous.candidate[20]=14;
+    if (!ambiguous.propose(past,14,6,127).empty()) std::exit(1);
+    auto expired=copy;
+    const Plan::Tokens unrelated(40,777);
+    if (!expired.propose(unrelated,777,6,127).empty() || expired.fallback_limit(40,127)!=127)
+        std::exit(1);
+    auto narrow=copy;
+    if (narrow.propose(past,14,6,1)!=Plan::Tokens{15} ||
+        copy.propose(past,14,6,127)!=Plan::Tokens{15,16,17,18,19,20,21}) std::exit(1);
+    for (int i=14; i<=30; ++i) past.push_back(i);
+    if (copy.propose(past,31,6,127).size()<=7) std::exit(1);
     std::puts("List and table predictions, partial records, ambiguity and rejected anchors passed.");
 }

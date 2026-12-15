@@ -30,9 +30,9 @@ class RowRequests(unittest.TestCase):
         self.assertFalse(rows.correct("getters", getters.replace('["city"]', '["name"]')))
         self.assertFalse(rows.correct("getters", getters + "\nprint(1)"))
 
-    def simulate(self, fault=None, rounds=1, budget=False):
+    def simulate(self, fault=None, rounds=1, budget=False, early=False):
         args = SimpleNamespace(threads=3, mask="0x15", model=Path(__file__), steps=256, rounds=rounds,
-                               include_budget=budget)
+                               include_budget=budget, include_early=early)
 
         @contextlib.contextmanager
         def server(model, backend, threads, ctx, **options):
@@ -46,6 +46,10 @@ class RowRequests(unittest.TestCase):
             mode = "new" if source else "old" if options["draft"] else "direct"
             if os.environ.get("LLMCPU_LOOKUP_BUDGET") == "1":
                 mode = "budget"
+            self.assertEqual(os.environ["LLMCPU_ROW_PROBE"], os.environ["LLMCPU_COPY_REJOIN"])
+            if os.environ["LLMCPU_ROW_PROBE"] == "1":
+                self.assertEqual(mode, "new")
+                mode = "early"
             evidence = ["llmcpu lookup budget"] if mode == "budget" and fault != "control" else []
             yield SimpleNamespace(mode=mode, checkpoints_disabled=True, evidence=evidence)
 
@@ -53,10 +57,12 @@ class RowRequests(unittest.TestCase):
             self.assertFalse(opts["cache"] or opts["display"])
             self.assertEqual(len(messages), 1)
             prompt = messages[0]["content"]
-            source = client.mode in ("new", "budget")
+            source = client.mode in ("new", "budget", "early")
             t = dict(prompt_n=4, predicted_n=3, cache_n=int(fault == "cache"))
             lines = client.evidence
             if source and prompt == rows.CASES["list"]:
+                if (client.mode == "early" and fault != "missing") or fault == "early_leak":
+                    lines.append("llmcpu row probe 5 candidate tokens")
                 if client.mode == "budget":
                     lines.append("llmcpu lookup prefix 5 2 0 0")
                 lines.extend(["llmcpu row forecast 5 candidate tokens", "llmcpu verification order 15",
@@ -90,6 +96,15 @@ class RowRequests(unittest.TestCase):
         self.assertEqual((trial["lookup_proposed"], trial["lookup_kept"]), (5, 2))
         with self.assertRaisesRegex(ValueError, "budget"):
             self.simulate(fault="control", budget=True)
+
+    def test_early_proposals(self):
+        data = self.simulate(rounds=4, early=True)
+        self.assertEqual([next(iter(r)) for r in data["rounds"]], [*rows.MODES, "early"])
+        self.assertEqual(data["rounds"][0]["early"]["list"]["forecasts"][0],
+                         "llmcpu row probe 5 candidate tokens")
+        for fault in ("early_leak", "missing"):
+            with self.assertRaisesRegex(ValueError, "early proposal"):
+                self.simulate(fault=fault, early=True)
 
     def test_reject_missing_or_mismatched_ids_cache_reuse_and_state_leaks(self):
         for fault in ("digest", "short", "cache", "leak"):

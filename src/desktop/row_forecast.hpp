@@ -190,6 +190,42 @@ public:
         return table;
     }
 
+    // Test one more row after just one observed transition. Stop at
+    // the third anchor. Only remaining() can authorize a longer guess,
+    // and it still needs two complete spans from the actual output.
+    std::string probe(View emitted) const {
+        if (!cols || emitted.empty() || emitted.size()>2048) return {};
+        const auto & x=cells[0], & y=cells[cols], & z=cells[2*cols];
+        if (x==y || y==z || x==z || emitted.size()<y.size()) return {};
+        const size_t q=emitted.size()-y.size();
+        if (!field(emitted,q,y)) return {};
+        const auto p=find(emitted,x,0);
+        if (p==View::npos || p+x.size()>=q || q-p>1024 ||
+            find(emitted,y,0)!=q || find(emitted,z,0)!=View::npos) return {};
+        const auto span=emitted.substr(p,q-p);
+        if (span.find_first_of("\n\t,;|")==View::npos) return {};
+        const bool inline_list=span.find('\n')==View::npos;
+        std::string next;
+        size_t count=0;
+        for (size_t i=0; i<span.size();) {
+            size_t col=cols;
+            for (size_t k=0; k<cols; ++k) if (field(span,i,cells[k])) {
+                if (col!=cols) return {};
+                col=k;
+            }
+            if (col==cols) {
+                if (inline_list && word(span[i])) return {};
+                next+=span[i++];
+            } else {
+                if (++count>16) return {};
+                next+=cells[cols+col];
+                i+=cells[col].size();
+            }
+        }
+        if (next.size()<=y.size() || next.compare(0,y.size(),y)) return {};
+        return next.substr(y.size())+z;
+    }
+
     std::string remaining(View emitted) const {
         if (!cols || emitted.size()>16384) return {};
         // An optional header may be skipped. Three successive distinct

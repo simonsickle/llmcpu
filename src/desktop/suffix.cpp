@@ -68,11 +68,19 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
         const char * flag=std::getenv("LLMCPU_SOURCE");
         if (text.empty() && (!flag || std::strcmp(flag,"0"))) {
             const auto [command,source]=sections(request,true);
-            if (source.size()>=32 && copy_request(command)) text=source;
+            if (source.size()>=32 && copy_request(command)) {
+                text=source;
+                const char * rejoin=std::getenv("LLMCPU_COPY_REJOIN");
+                copy.enabled=!rejoin || !std::strcmp(rejoin,"1");
+                if (copy.enabled && std::getenv("LLMCPU_TRACE"))
+                    std::fprintf(stderr,"llmcpu copy rejoin\n");
+            }
             // "Repeat for each field" need not mean a literal copy.
             // refit() only learns rows if the copy fails to align.
             rows=RowForecast::parse(source);
             retry=5;
+            const char * probe=std::getenv("LLMCPU_ROW_PROBE");
+            try_row=(!probe || !std::strcmp(probe,"1")) && text.empty() && !rows.empty();
         }
     }
     if (text.empty()) return;
@@ -110,11 +118,27 @@ void llmcpu::Splice::refit(llama_context * ctx, const Tokens & ids, int32_t last
         rows={};
         return;
     }
-    retry=emitted+(learn ? 4 : 8);
+    if (emitted>64) try_row=false;
+    retry=emitted+(try_row ? 1 : learn ? 4 : 8);
     std::string text;
     for (size_t j=emitted>1024 ? emitted-1024 : 0; j<emitted; ++j)
         if (!append(j+1<emitted ? ids[prefix+j] : last,text)) return;
     const auto remaining=learn ? rows.remaining(text) : RangeForecast::remaining(instruction,text);
+    if (remaining.empty() && try_row) {
+        const auto guess=rows.probe(text);
+        if (guess.empty() || (static_cast<unsigned char>(guess.front())&0xc0)==0x80) return;
+        try_row=false;
+        // Leave the source and full learner intact. A tokenizer that adds
+        // spaces or normalizes the bytes cannot justify this short probe.
+        auto proposed=splice_tokens(vocab,guess);
+        if (proposed.empty()) return;
+        std::string rendered;
+        for (auto id : proposed) if (!append(id,rendered)) return;
+        if (rendered!=guess) return;
+        trial=std::move(proposed);
+        if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu row probe %zu candidate tokens\n",trial.size());
+        return;
+    }
     if (remaining.empty()) return;
     // Byte-fallback tokens can end partway through a code point. Wait
     // for the rest of it before tokenizing a standalone continuation.
@@ -130,6 +154,7 @@ void llmcpu::Splice::refit(llama_context * ctx, const Tokens & ids, int32_t last
     candidate.insert(candidate.end(),fresh.begin(),fresh.end());
     if (learn) {
         rows={};
+        copy={};
         learned_at=emitted;
     }
     if (std::getenv("LLMCPU_TRACE"))

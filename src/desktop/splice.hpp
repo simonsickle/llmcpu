@@ -22,6 +22,12 @@ struct Splice {
     size_t retry = 0;
     RowForecast rows;
     size_t learned_at = 0;
+    bool try_row=false;
+    Tokens trial;
+    struct CopyCursor {
+        bool enabled=false, waiting=false;
+        size_t emitted=0, source=0;
+    } copy;
 
     bool needs_refit() const { return !instruction.empty() || !rows.empty() || learned_at; }
 
@@ -206,6 +212,7 @@ struct Splice {
     // whole new page across the change. Use short drafts until the next
     // reliable alignment or refit. The sampled ID is not yet in committed.
     size_t fallback_limit(size_t committed, size_t limit) const {
+        if (copy.waiting) return 0;
         if (instruction.empty() || candidate.empty() || committed<prefix) return limit;
         const size_t offset=committed-prefix;
         if (offset>=candidate.size()-1) {
@@ -219,19 +226,58 @@ struct Splice {
     // Use committed output as an alignment anchor. An exact start can
     // grow quickly. After a disagreement require a unique match of at
     // least six tokens. The model may include a fence or a preamble.
-    Tokens propose(const Tokens & ids, int32_t last, size_t minimum, size_t limit) const {
+    Tokens propose(const Tokens & ids, int32_t last, size_t minimum, size_t limit) {
         const size_t n = ids.size();
+        copy.waiting=false;
+        if (!trial.empty()) {
+            auto out=std::exchange(trial,Tokens{});
+            if (n<=prefix) return {};
+            out.resize(std::min({out.size(),limit,size_t(15)}));
+            return out;
+        }
         if (candidate.empty() || !limit || n < prefix || n-prefix < 1) return {};
         const size_t emitted = n-prefix+1;
         if (aligned(ids,last)) {
             // The first two transitions teach the row format. Confirm
             // some predictions before expanding to the full budget.
-            const size_t budget = emitted >= learned_at+16 ? limit : std::min<size_t>(31,limit);
+            const size_t initial = copy.enabled ? 15 : 31;
+            const size_t budget = emitted >= learned_at+16 ? limit : std::min(initial,limit);
             const size_t count = std::min(budget,candidate.size()-emitted);
+            if (copy.enabled) copy.emitted=copy.source=emitted;
             return {candidate.begin()+emitted,candidate.begin()+emitted+count};
         }
         const size_t anchor = std::max<size_t>(6,minimum);
         if (emitted < anchor) return {};
+        // A paraphrase can depart from an otherwise literal copy. Walk
+        // the cursor only over committed IDs, never the offered length.
+        if (copy.enabled && copy.emitted && emitted>copy.emitted) {
+            while (copy.emitted<emitted-1 && copy.source<candidate.size() &&
+                   ids[prefix+copy.emitted]==candidate[copy.source]) {
+                ++copy.emitted;
+                ++copy.source;
+            }
+            if (copy.emitted>=anchor && emitted-copy.emitted<24) {
+                // Prefer a short wait for a unique local match over
+                // repeatedly verifying the suffix before the same edit.
+                copy.waiting=true;
+                const auto expected=copy.source+(emitted-copy.emitted);
+                const auto first=std::max({size_t(2),copy.source,expected>12 ? expected-12 : 0});
+                const auto end=std::min(candidate.size(),expected+12);
+                size_t best=1, pos=0;
+                for (size_t j=first; j<=end; ++j) {
+                    if (candidate[j-1]!=last) continue;
+                    size_t k=1;
+                    while (k<j && k<emitted && k<32 && candidate[j-1-k]==ids[n-k]) ++k;
+                    if (k>best) { best=k; pos=j; }
+                    else if (k==best) pos=0;
+                }
+                if (!pos || pos==candidate.size()) return {};
+                copy={true,false,emitted,pos};
+                const auto count=std::min({limit,candidate.size()-pos,best<16 ? size_t(7) : 4*best});
+                return {candidate.begin()+pos,candidate.begin()+pos+count};
+            }
+            copy.emitted=0;
+        }
         const size_t cap = std::min<size_t>(emitted,128);
         size_t end = candidate.size(), best = 0, pos = 0, seen = 0;
         bool tied = false;
@@ -248,6 +294,7 @@ struct Splice {
             end = next-1;
         }
         if (best < anchor || tied || seen > 256 || pos >= candidate.size()) return {};
+        if (copy.enabled) copy={true,false,emitted,pos};
         const size_t count = std::min({limit,candidate.size()-pos,4*best});
         return {candidate.begin()+pos,candidate.begin()+pos+count};
     }

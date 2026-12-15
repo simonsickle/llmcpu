@@ -34,6 +34,33 @@ The [three-round run](avx512/rows-q3-4b.json) uses the same prompts and limits w
 | Reverse sort | 256 | 21.833 | 20.200 | 20.774 | 0 / 0 | 1.01× | Hit token limit |
 | Python getters | 101 | 8.724 | 8.778 | 5.402 | 73 / 73 | 1.68× | Single-line functions |
 
+## Making the first prediction earlier
+
+A second experiment tested two changes to the row and copy proposals. After a single observed row transition, the planner can now try at most 15 tokens toward the start of the third row. It requires three distinct anchors and an exact round trip through the tokenizer. Long guesses still require the full two-transition check. On a literal copy the first guess is shorter. After a mismatch the planner looks near its last confirmed position for a unique matching sequence of tokens. It advances this position only from actual output.
+
+Both models ran four complete rotations with the same worker, context and output limits as above. The four methods were direct decoding, the original splice method, the two-transition predictor and the predictor with both changes. Across 192 task responses and 64 warm-up or reset checks, every method matched direct decoding on text, token digest, length and finish reason. The strict task checks were unchanged. Times are seconds per complete request, including prompt processing. Each speedup is the median of four within-round ratios.
+
+| Model | Task | Original row predictor (s) | Earlier guesses (s) | Accepted / offered | vs original row predictor | vs direct | Strict check |
+|---|---|---:|---:|---:|---:|---:|---|
+| [Qwen2.5 1.5B](avx512/rows-q15-early.json) | List to JSON | 2.309 | 2.263 | 106 / 106 | 1.01× | 2.04× | Failed |
+| [Qwen2.5 1.5B](avx512/rows-q15-early.json) | CSV | 2.808 | 2.962 | 124 / 136 | 1.00× | 1.97× | Passed |
+| [Qwen2.5 1.5B](avx512/rows-q15-early.json) | Python print statements | 1.424 | 1.423 | 62 / 62 | 0.99× | 2.01× | Failed |
+| [Qwen2.5 1.5B](avx512/rows-q15-early.json) | Copy passage | 2.936 | 2.445 | 39 / 73 | 1.25× | 1.24× | Failed |
+| [Qwen2.5 1.5B](avx512/rows-q15-early.json) | Reverse sort | 1.599 | 1.698 | 17 / 71 | 0.98× | 0.91× | Failed |
+| [Qwen2.5 1.5B](avx512/rows-q15-early.json) | Python getters | 2.492 | 2.043 | 93 / 93 | 1.20× | 2.07× | Failed |
+| [Qwen3 4B](avx512/rows-q3-4b-early.json) | List to JSON | 3.787 | 3.895 | 62 / 62 | 0.99× | 1.77× | Failed |
+| [Qwen3 4B](avx512/rows-q3-4b-early.json) | CSV | 7.247 | 6.763 | 127 / 127 | 1.05× | 2.14× | Passed |
+| [Qwen3 4B](avx512/rows-q3-4b-early.json) | Python print statements | 5.282 | 4.728 | 106 / 106 | 1.13× | 2.39× | Passed |
+| [Qwen3 4B](avx512/rows-q3-4b-early.json) | Copy passage | 3.545 | 3.382 | 73 / 73 | 1.04× | 2.22× | Passed |
+| [Qwen3 4B](avx512/rows-q3-4b-early.json) | Reverse sort | 22.599 | 23.157 | 0 / 0 | 1.00× | 0.99× | Token limit |
+| [Qwen3 4B](avx512/rows-q3-4b-early.json) | Python getters | 5.528 | 4.354 | 84 / 84 | 1.17× | 2.25× | Failed |
+
+The earlier guesses now run when using `--draft splice` or `--draft extrapolate`. Direct decoding is unchanged. The median speedup over the previous row predictor for the total time across all six requests was 1.08× on Qwen2.5 and 1.03× on Qwen3. On the three Qwen3 tasks that passed the strict checks, the median speedup of the combined time was 1.06× over the previous row predictor and 2.18× over direct decoding. Qwen2.5's only passing task, CSV, was effectively tied between predictors.
+
+The new copy strategy reduced proposals on the Qwen2.5 paraphrase from 151 to 73 while accepting 39, one more than before. The Qwen3 copy remained exact with 73 accepted guesses out of 73. Its reverse sort offered nothing and hit the 256-token cap. All answers matched the earlier benchmark on each model.
+
+Use `LLMCPU_ROW_PROBE=0` or `LLMCPU_COPY_REJOIN=0` to disable the individual changes. Set both to zero to reproduce the two-transition method alone.
+
 ## How many guesses to check
 
 The optional [lookup controller](../../src/desktop/lookup_budget.hpp) uses the expected-progress idea in [STBLarge §4.4](https://github.com/joyzhang14-14/STBLarge/blob/7fc28365981307c0c9ae716ea33bf13e3e97b058/docs/STBLarge-technical-report.pdf). The CPU estimates the extra cost of checking another position from completed passes. The chance of a longer prefix surviving comes from recent accepted runs and the first rejection. Work after a rejection is unobserved. Verified token IDs identify any replayed mismatch. A clean probe can reopen the full window.
@@ -50,5 +77,7 @@ python scripts/bench_rows.py models/q15/q4_k_m.gguf --threads 3 --mask 0x15 \
 python scripts/fetch_desktop.py qwen3-4b
 python scripts/bench_rows.py qwen3-4b --threads 3 --mask 0x15 --steps 256 --out local-runs/q3-4b-rows.json
 ```
+
+Add `--include-early --rounds 4` to both benchmark commands, omit `--include-budget` and choose fresh files to reproduce the four-method comparison.
 
 The [test prompts and strict answer checks](../../scripts/bench_rows.py) are fixed. The code check compares text without executing the model's output. The test stops if an answer changes between modes or a forecast appears on a control request.

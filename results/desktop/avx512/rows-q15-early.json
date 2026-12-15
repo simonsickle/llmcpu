@@ -1,0 +1,2397 @@
+{
+  "model_sha256": [
+    "71f3bfbdf2ff3b922bd7b9e642629274e2420af7328cdb6350530657a0ca87ec"
+  ],
+  "threads": 3,
+  "mask": "0x15",
+  "steps": 256,
+  "ctx": 2048,
+  "draft_tokens": 127,
+  "stable": 15,
+  "answers": {
+    "warm": {
+      "text": "Paris",
+      "passed": true,
+      "finish": "stop",
+      "prompt_n": 43,
+      "tokens": 2,
+      "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4"
+    },
+    "list": {
+      "text": "```json\n[\n    \"Amina\",\n    \"Bruno\",\n    \"Clara\",\n    \"Daniel\",\n    \"Elena\",\n    \"Fatima\",\n    \"Gabriel\",\n    \"Hugo\",\n    \"Ingrid\",\n    \"Jacob\",\n    \"Kira\",\n    \"Liam\",\n    \"Maya\",\n    \"Noah\",\n    \"Olivia\",\n    \"Pedro\",\n    \"Quinn\",\n    \"Rita\",\n    \"Samuel\",\n    \"Talia\",\n    \"Umar\",\n    \"Vera\",\n    \"Willem\",\n    \"Xavier\"\n]\n```",
+      "passed": false,
+      "finish": "stop",
+      "prompt_n": 123,
+      "tokens": 125,
+      "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d"
+    },
+    "csv": {
+      "text": "Name,City\nAmina,Paris\nBruno,Turin\nClara,Vancouver\nDaniel,Bogotá\nElena,Roma\nFatima,London\nGabriel,Madrid\nHugo,Glasgow\nIngrid,Dallas\nJacob,Denver\nKira,Osaka\nLiam,Tokyo\nMaya,Oakland\nNoah,Brisbane\nOlivia,Napoli\nPedro,Sydney\nQuinn,Oslo\nRita,Barcelona\nSamuel,Moscow\nTalia,Boston\nUmar,Hamburg\nVera,Auckland\nWillem,Bern\nXavier,Miami",
+      "passed": true,
+      "finish": "stop",
+      "prompt_n": 196,
+      "tokens": 136,
+      "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721"
+    },
+    "code": {
+      "text": "Amina\nBruno\nClara\nDaniel\nElena\nFatima\nGabriel\nHugo\nIngrid\nJacob\nKira\nLiam\nMaya\nNoah\nOlivia\nPedro\nQuinn\nRita\nSamuel\nTalia\nUmar\nVera\nWillem\nXavier",
+      "passed": false,
+      "finish": "stop",
+      "prompt_n": 125,
+      "tokens": 70,
+      "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860"
+    },
+    "copy": {
+      "text": "The river flows past the maple trees in September. Two men boarded the train from Quebec to Toronto, carrying a wooden cart and several glass jars filled with amber honey. They enjoyed lunch in the quiet car. A butterfly perched on the window as they crossed the old bridge. Soon, the bright blue leaves on the table turned grey under the evening light.",
+      "passed": false,
+      "finish": "stop",
+      "prompt_n": 125,
+      "tokens": 72,
+      "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643"
+    },
+    "near": {
+      "text": "Gabriel\nHugo\nIngrid\nJacob\nKira\nLiam\nBruno\nClara\nDaniel\nElena\nFatima\nAmina",
+      "passed": false,
+      "finish": "stop",
+      "prompt_n": 85,
+      "tokens": 34,
+      "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3"
+    },
+    "getters": {
+      "text": "```python\ndef read_name(obj):\n    return obj[\"name\"]\n\ndef read_city(obj):\n    return obj[\"city\"]\n\ndef read_state(obj):\n    return obj[\"state\"]\n\ndef read_country(obj):\n    return obj[\"country\"]\n\ndef read_email(obj):\n    return obj[\"email\"]\n\ndef read_phone(obj):\n    return obj[\"phone\"]\n\ndef read_office(obj):\n    return obj[\"office\"]\n\ndef read_department(obj):\n    return obj[\"department\"]\n\ndef read_role(obj):\n    return obj[\"role\"]\n\ndef read_address(obj):\n    return obj[\"address\"]\n```",
+      "passed": false,
+      "finish": "stop",
+      "prompt_n": 125,
+      "tokens": 115,
+      "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4"
+    }
+  },
+  "median_paired_new_over": {
+    "list": {
+      "direct": 2.1008,
+      "old": 2.1376
+    },
+    "csv": {
+      "direct": 1.8989,
+      "old": 2.2935
+    },
+    "code": {
+      "direct": 2.1388,
+      "old": 1.2647
+    },
+    "copy": {
+      "direct": 1.0445,
+      "old": 1.1391
+    },
+    "near": {
+      "direct": 0.9711,
+      "old": 0.9959
+    },
+    "getters": {
+      "direct": 1.7416,
+      "old": 1.7879
+    }
+  },
+  "rounds": [
+    {
+      "direct": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.3637322230006248,
+          "wall_s": 0.4036537320007483,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.7886451070007752,
+          "wall_s": 5.361635971999931,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.021294238998962,
+          "wall_s": 6.135384270999566,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.7628637180005171,
+          "wall_s": 2.917460855000172,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.6876410129989381,
+          "wall_s": 2.9028513459998067,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.386428468998929,
+          "wall_s": 1.3722826709999936,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6120923079997738,
+          "wall_s": 4.4801583959997515,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.2676557729992055,
+          "wall_s": 0.2954959050002799,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "old": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2646249529989291,
+          "wall_s": 0.29145014099958644,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.5573399669992796,
+          "wall_s": 4.89399394999964,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.1148227459998452,
+          "wall_s": 5.932497281999531,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            2,
+            13,
+            13
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 25,
+          "accepted": 2,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.7033002880016284,
+          "wall_s": 1.7580153570015682,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            54
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 76,
+          "accepted": 60,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.7178653539995139,
+          "wall_s": 3.0212390389988286,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            2,
+            6,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 126,
+          "accepted": 33,
+          "forecasts": []
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.49020795399883355,
+          "wall_s": 1.6873863059990981,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            6,
+            18,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 70,
+          "accepted": 16,
+          "forecasts": []
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6737748719988303,
+          "wall_s": 4.595386540000618,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 9,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.31154436500037264,
+          "wall_s": 0.34776161599984334,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "new": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.27895712300050945,
+          "wall_s": 0.32322688900057983,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.7719134529997973,
+          "wall_s": 2.7894995320002636,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [
+            32,
+            69
+          ],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 99,
+          "accepted": 99,
+          "forecasts": [
+            "llmcpu row forecast 100 candidate tokens"
+          ]
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.3381949189988518,
+          "wall_s": 3.5476093149991357,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            32,
+            96,
+            6
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 131,
+          "accepted": 118,
+          "forecasts": [
+            "llmcpu row forecast 122 candidate tokens",
+            "llmcpu row tokens realigned",
+            "llmcpu row tokens realigned"
+          ]
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.7376173159991595,
+          "wall_s": 1.6467310349999025,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            2,
+            6,
+            32,
+            24
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 60,
+          "accepted": 60,
+          "forecasts": [
+            "llmcpu row forecast 55 candidate tokens"
+          ]
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.7424918939996132,
+          "wall_s": 3.380846826999914,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            32,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 151,
+          "accepted": 38,
+          "forecasts": [
+            "llmcpu splice 76 candidate tokens"
+          ]
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.5140550790001726,
+          "wall_s": 1.802103595000517,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            6,
+            18,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 70,
+          "accepted": 16,
+          "forecasts": [
+            "llmcpu row forecast 17 candidate tokens"
+          ]
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.7235430340006133,
+          "wall_s": 2.6411236519998056,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            2,
+            32,
+            52
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 83,
+          "accepted": 82,
+          "forecasts": [
+            "llmcpu row forecast 83 candidate tokens"
+          ]
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.28253740400032257,
+          "wall_s": 0.31803754800057504,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "early": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2970347259997652,
+          "wall_s": 0.34310099899994384,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.7440989399983664,
+          "wall_s": 2.687606210998638,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [
+            6,
+            32,
+            71
+          ],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 106,
+          "accepted": 106,
+          "forecasts": [
+            "llmcpu row probe 5 candidate tokens",
+            "llmcpu row forecast 102 candidate tokens"
+          ]
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.1497415970006841,
+          "wall_s": 3.0197559790012747,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            6,
+            32,
+            96,
+            6
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 136,
+          "accepted": 124,
+          "forecasts": [
+            "llmcpu row probe 5 candidate tokens",
+            "llmcpu row forecast 123 candidate tokens",
+            "llmcpu row tokens realigned",
+            "llmcpu row tokens realigned"
+          ]
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.7053556609989755,
+          "wall_s": 1.5082679970000754,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            4,
+            32,
+            29
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 62,
+          "accepted": 62,
+          "forecasts": [
+            "llmcpu row probe 3 candidate tokens",
+            "llmcpu row forecast 60 candidate tokens"
+          ]
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.6863070709987369,
+          "wall_s": 2.4581621329998598,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            16,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            3
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 73,
+          "accepted": 39,
+          "forecasts": [
+            "llmcpu copy rejoin",
+            "llmcpu splice 76 candidate tokens"
+          ]
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.5374481749986444,
+          "wall_s": 1.857436835000044,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            24,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 71,
+          "accepted": 17,
+          "forecasts": [
+            "llmcpu row forecast 23 candidate tokens"
+          ]
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.9101619499997469,
+          "wall_s": 2.58442426900001,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            12,
+            32,
+            52
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 93,
+          "accepted": 93,
+          "forecasts": [
+            "llmcpu row probe 11 candidate tokens",
+            "llmcpu row forecast 83 candidate tokens"
+          ]
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.2712677680010529,
+          "wall_s": 0.3058336510002846,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      }
+    },
+    {
+      "old": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2712027589986974,
+          "wall_s": 0.31292552199920465,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.3338855269994383,
+          "wall_s": 6.657813064000948,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            2,
+            13,
+            13
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 25,
+          "accepted": 2,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.5588380910012347,
+          "wall_s": 1.68410486600078,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            54
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 76,
+          "accepted": 60,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.7244214460006333,
+          "wall_s": 3.209616423000625,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            2,
+            6,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 126,
+          "accepted": 33,
+          "forecasts": []
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.47218424000129744,
+          "wall_s": 1.6999541679997492,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            6,
+            18,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 70,
+          "accepted": 16,
+          "forecasts": []
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6676411739990726,
+          "wall_s": 4.644737870999961,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 9,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.6904213500001788,
+          "wall_s": 5.12848671500069,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.31504208099977404,
+          "wall_s": 0.3495611469988944,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "new": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.27115250499991816,
+          "wall_s": 0.30010192500049016,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.1011068890002207,
+          "wall_s": 3.0230448250003974,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            32,
+            96,
+            6
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 131,
+          "accepted": 118,
+          "forecasts": [
+            "llmcpu row forecast 122 candidate tokens",
+            "llmcpu row tokens realigned",
+            "llmcpu row tokens realigned"
+          ]
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.6824023379995197,
+          "wall_s": 1.438912612000422,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            2,
+            6,
+            32,
+            24
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 60,
+          "accepted": 60,
+          "forecasts": [
+            "llmcpu row forecast 55 candidate tokens"
+          ]
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.6531717549987661,
+          "wall_s": 2.9086423909993755,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            32,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 151,
+          "accepted": 38,
+          "forecasts": [
+            "llmcpu splice 76 candidate tokens"
+          ]
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.417112619999898,
+          "wall_s": 1.3512496690000262,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            6,
+            18,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 70,
+          "accepted": 16,
+          "forecasts": [
+            "llmcpu row forecast 17 candidate tokens"
+          ]
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6091027299989946,
+          "wall_s": 2.3217466289988806,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            2,
+            32,
+            52
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 83,
+          "accepted": 82,
+          "forecasts": [
+            "llmcpu row forecast 83 candidate tokens"
+          ]
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.6351192660004017,
+          "wall_s": 2.0193755630007217,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [
+            32,
+            69
+          ],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 99,
+          "accepted": 99,
+          "forecasts": [
+            "llmcpu row forecast 100 candidate tokens"
+          ]
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.2640854119999858,
+          "wall_s": 0.28610503299933043,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "early": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2953172159996029,
+          "wall_s": 0.33174393199988117,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.0854334680007014,
+          "wall_s": 3.0246169790007116,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            6,
+            32,
+            96,
+            6
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 136,
+          "accepted": 124,
+          "forecasts": [
+            "llmcpu row probe 5 candidate tokens",
+            "llmcpu row forecast 123 candidate tokens",
+            "llmcpu row tokens realigned",
+            "llmcpu row tokens realigned"
+          ]
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.5545553690008092,
+          "wall_s": 1.1581052849996922,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            4,
+            32,
+            29
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 62,
+          "accepted": 62,
+          "forecasts": [
+            "llmcpu row probe 3 candidate tokens",
+            "llmcpu row forecast 60 candidate tokens"
+          ]
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.5209312979986862,
+          "wall_s": 2.012063064999893,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            16,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            3
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 73,
+          "accepted": 39,
+          "forecasts": [
+            "llmcpu copy rejoin",
+            "llmcpu splice 76 candidate tokens"
+          ]
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.3861411610014329,
+          "wall_s": 1.3135865969998122,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            24,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 71,
+          "accepted": 17,
+          "forecasts": [
+            "llmcpu row forecast 23 candidate tokens"
+          ]
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.5308746419996169,
+          "wall_s": 1.9236468550006975,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            12,
+            32,
+            52
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 93,
+          "accepted": 93,
+          "forecasts": [
+            "llmcpu row probe 11 candidate tokens",
+            "llmcpu row forecast 83 candidate tokens"
+          ]
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.6426006320016313,
+          "wall_s": 2.1366432390004775,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [
+            6,
+            32,
+            71
+          ],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 106,
+          "accepted": 106,
+          "forecasts": [
+            "llmcpu row probe 5 candidate tokens",
+            "llmcpu row forecast 102 candidate tokens"
+          ]
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.28240472600009525,
+          "wall_s": 0.3086758949993964,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "direct": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2753638439990027,
+          "wall_s": 0.3160265619990241,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.0447666600011871,
+          "wall_s": 5.409834186000808,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.6837067910000769,
+          "wall_s": 3.064310347999708,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.6923773319995234,
+          "wall_s": 2.9235090980000678,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.5010051779991045,
+          "wall_s": 1.6850593750004919,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6360323689987126,
+          "wall_s": 4.148653771999307,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.667546909999146,
+          "wall_s": 4.460751258999153,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.25550080299944966,
+          "wall_s": 0.2817392100005236,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      }
+    },
+    {
+      "new": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.28847899900029006,
+          "wall_s": 0.32304796099924715,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.6432181449999916,
+          "wall_s": 1.4082399519993487,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            2,
+            6,
+            32,
+            24
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 60,
+          "accepted": 60,
+          "forecasts": [
+            "llmcpu row forecast 55 candidate tokens"
+          ]
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.5103723809988878,
+          "wall_s": 2.716647291999834,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            32,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 151,
+          "accepted": 38,
+          "forecasts": [
+            "llmcpu splice 76 candidate tokens"
+          ]
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.43577759000072547,
+          "wall_s": 1.4918955880002613,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            6,
+            18,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 70,
+          "accepted": 16,
+          "forecasts": [
+            "llmcpu row forecast 17 candidate tokens"
+          ]
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.5648445080005331,
+          "wall_s": 2.3865995360010857,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            2,
+            32,
+            52
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 83,
+          "accepted": 82,
+          "forecasts": [
+            "llmcpu row forecast 83 candidate tokens"
+          ]
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.5420157130010921,
+          "wall_s": 2.2569628460005333,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [
+            32,
+            69
+          ],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 99,
+          "accepted": 99,
+          "forecasts": [
+            "llmcpu row forecast 100 candidate tokens"
+          ]
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 0.8810108820016467,
+          "wall_s": 2.5646724000016548,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            32,
+            96,
+            6
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 131,
+          "accepted": 118,
+          "forecasts": [
+            "llmcpu row forecast 122 candidate tokens",
+            "llmcpu row tokens realigned",
+            "llmcpu row tokens realigned"
+          ]
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.22866800999872794,
+          "wall_s": 0.2538384399995266,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "early": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.3032046199987235,
+          "wall_s": 0.3397567269985302,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.8774221319999924,
+          "wall_s": 1.7167277930002456,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            4,
+            32,
+            29
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 62,
+          "accepted": 62,
+          "forecasts": [
+            "llmcpu row probe 3 candidate tokens",
+            "llmcpu row forecast 60 candidate tokens"
+          ]
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.5754923849999614,
+          "wall_s": 2.432525889000317,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            16,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            3
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 73,
+          "accepted": 39,
+          "forecasts": [
+            "llmcpu copy rejoin",
+            "llmcpu splice 76 candidate tokens"
+          ]
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.6439629019987478,
+          "wall_s": 1.6569170159982605,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            24,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 71,
+          "accepted": 17,
+          "forecasts": [
+            "llmcpu row forecast 23 candidate tokens"
+          ]
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6134378819988342,
+          "wall_s": 1.90098086999933,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            12,
+            32,
+            52
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 93,
+          "accepted": 93,
+          "forecasts": [
+            "llmcpu row probe 11 candidate tokens",
+            "llmcpu row forecast 83 candidate tokens"
+          ]
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.5683546969994495,
+          "wall_s": 2.132736906998616,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [
+            6,
+            32,
+            71
+          ],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 106,
+          "accepted": 106,
+          "forecasts": [
+            "llmcpu row probe 5 candidate tokens",
+            "llmcpu row forecast 102 candidate tokens"
+          ]
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.0527197659994272,
+          "wall_s": 2.579026157998669,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            6,
+            32,
+            96,
+            6
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 136,
+          "accepted": 124,
+          "forecasts": [
+            "llmcpu row probe 5 candidate tokens",
+            "llmcpu row forecast 123 candidate tokens",
+            "llmcpu row tokens realigned",
+            "llmcpu row tokens realigned"
+          ]
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.269672847000038,
+          "wall_s": 0.29538703100115526,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "direct": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.280706930998349,
+          "wall_s": 0.3128486719997454,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.6075241250000545,
+          "wall_s": 3.024855014999048,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.7208013849995041,
+          "wall_s": 3.1720690359998116,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.48031462199833186,
+          "wall_s": 1.6058297219988162,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6405211479996069,
+          "wall_s": 4.935697209999489,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.6177180510003382,
+          "wall_s": 5.66661104600098,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.0104649079985393,
+          "wall_s": 5.150721797999722,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.3168818169997394,
+          "wall_s": 0.34698995700091473,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "old": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2588839510008256,
+          "wall_s": 0.28898552100145025,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.6680662230010057,
+          "wall_s": 1.9138810920012475,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            54
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 76,
+          "accepted": 60,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.726215429000149,
+          "wall_s": 3.1911462799998844,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            2,
+            6,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 126,
+          "accepted": 33,
+          "forecasts": []
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.42201335100071447,
+          "wall_s": 1.4753214470001694,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            6,
+            18,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 70,
+          "accepted": 16,
+          "forecasts": []
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.5937403199986875,
+          "wall_s": 4.38166095699853,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 9,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.5666462830013188,
+          "wall_s": 4.901974522001183,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.1335348510001495,
+          "wall_s": 6.439062256999023,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            2,
+            13,
+            13
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 25,
+          "accepted": 2,
+          "forecasts": []
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.28858606700123346,
+          "wall_s": 0.3250684930007992,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      }
+    },
+    {
+      "early": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.24598940999931074,
+          "wall_s": 0.28953531600018323,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.7253652809995401,
+          "wall_s": 2.720634802000859,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            16,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            3
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 73,
+          "accepted": 39,
+          "forecasts": [
+            "llmcpu copy rejoin",
+            "llmcpu splice 76 candidate tokens"
+          ]
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.5034531679993961,
+          "wall_s": 1.7395319119987107,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            24,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 71,
+          "accepted": 17,
+          "forecasts": [
+            "llmcpu row forecast 23 candidate tokens"
+          ]
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6025154529997963,
+          "wall_s": 2.1622584619999543,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            12,
+            32,
+            52
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 93,
+          "accepted": 93,
+          "forecasts": [
+            "llmcpu row probe 11 candidate tokens",
+            "llmcpu row forecast 83 candidate tokens"
+          ]
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.5991048510004475,
+          "wall_s": 2.389245733998905,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [
+            6,
+            32,
+            71
+          ],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 106,
+          "accepted": 106,
+          "forecasts": [
+            "llmcpu row probe 5 candidate tokens",
+            "llmcpu row forecast 102 candidate tokens"
+          ]
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 0.9384018669989018,
+          "wall_s": 2.903895699999339,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            6,
+            32,
+            96,
+            6
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 136,
+          "accepted": 124,
+          "forecasts": [
+            "llmcpu row probe 5 candidate tokens",
+            "llmcpu row forecast 123 candidate tokens",
+            "llmcpu row tokens realigned",
+            "llmcpu row tokens realigned"
+          ]
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.6035011050007597,
+          "wall_s": 1.337644518000161,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            4,
+            32,
+            29
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 62,
+          "accepted": 62,
+          "forecasts": [
+            "llmcpu row probe 3 candidate tokens",
+            "llmcpu row forecast 60 candidate tokens"
+          ]
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.2639864159991703,
+          "wall_s": 0.2955771269989782,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "direct": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2787198289988737,
+          "wall_s": 0.31500342399885994,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.6064475160001166,
+          "wall_s": 3.2125874889989063,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.5106983570003649,
+          "wall_s": 1.476843878001091,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.5783227329993679,
+          "wall_s": 4.306325535999349,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.6170007110013103,
+          "wall_s": 4.704985422000391,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 0.9666533899999195,
+          "wall_s": 5.630215794999458,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.6696494919997349,
+          "wall_s": 2.779971782998473,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.4203237130004709,
+          "wall_s": 0.46454920200085326,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "old": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2994713110001612,
+          "wall_s": 0.3430761870004062,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.7384815760015044,
+          "wall_s": 3.754891098000371,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            2,
+            6,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 126,
+          "accepted": 33,
+          "forecasts": []
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.4873388949999935,
+          "wall_s": 1.7104007699999784,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            6,
+            18,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 70,
+          "accepted": 16,
+          "forecasts": []
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.7159249739997904,
+          "wall_s": 4.38324366300003,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 9,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.6586245079997752,
+          "wall_s": 4.966314945000704,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 1.100343107998924,
+          "wall_s": 6.182592878998548,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            2,
+            13,
+            13
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 25,
+          "accepted": 2,
+          "forecasts": []
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.867965200000981,
+          "wall_s": 1.9726220180000382,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            54
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 76,
+          "accepted": 60,
+          "forecasts": []
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.2666041390002647,
+          "wall_s": 0.3024336279995623,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      },
+      "new": {
+        "warm": {
+          "case": "warm",
+          "finish": "stop",
+          "ttft_s": 0.2491872800001147,
+          "wall_s": 0.2893492309995054,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        },
+        "copy": {
+          "case": "copy",
+          "finish": "stop",
+          "ttft_s": 0.6238235809996695,
+          "wall_s": 2.9639685740003188,
+          "output_sha256": "069819011e668de396f028184e0ca4a0889d65e8a6930d548e487c2adea66643",
+          "verified_batches": [
+            32,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13,
+            13
+          ],
+          "prompt_n": 125,
+          "tokens": 72,
+          "offered": 151,
+          "accepted": 38,
+          "forecasts": [
+            "llmcpu splice 76 candidate tokens"
+          ]
+        },
+        "near": {
+          "case": "near",
+          "finish": "stop",
+          "ttft_s": 0.41121197099892015,
+          "wall_s": 1.7055529699991894,
+          "output_sha256": "ae8961ff1a984783f9a945905394bd45709aac6ec6a00857dc3bfa51f1a793d3",
+          "verified_batches": [
+            2,
+            6,
+            18,
+            13,
+            2,
+            6,
+            18,
+            13
+          ],
+          "prompt_n": 85,
+          "tokens": 34,
+          "offered": 70,
+          "accepted": 16,
+          "forecasts": [
+            "llmcpu row forecast 17 candidate tokens"
+          ]
+        },
+        "getters": {
+          "case": "getters",
+          "finish": "stop",
+          "ttft_s": 0.6109292099990853,
+          "wall_s": 2.5965917249995982,
+          "output_sha256": "35244652b4bff7ce0697d4ad2c70e6727931fde8595ed3eedc286946f864d9f4",
+          "verified_batches": [
+            2,
+            32,
+            52
+          ],
+          "prompt_n": 125,
+          "tokens": 115,
+          "offered": 83,
+          "accepted": 82,
+          "forecasts": [
+            "llmcpu row forecast 83 candidate tokens"
+          ]
+        },
+        "list": {
+          "case": "list",
+          "finish": "stop",
+          "ttft_s": 0.5843344849999994,
+          "wall_s": 2.361158281999451,
+          "output_sha256": "f4fdd643391cb7610fa7f29ae4e700be9350f5d2979bf6ea4928befac9aad61d",
+          "verified_batches": [
+            32,
+            69
+          ],
+          "prompt_n": 123,
+          "tokens": 125,
+          "offered": 99,
+          "accepted": 99,
+          "forecasts": [
+            "llmcpu row forecast 100 candidate tokens"
+          ]
+        },
+        "csv": {
+          "case": "csv",
+          "finish": "stop",
+          "ttft_s": 0.9283357169988449,
+          "wall_s": 2.592615260000457,
+          "output_sha256": "f509f97d9e91d2dae1af079e5aba53070e7c75bdf1ac03b9d41bca6c5d695721",
+          "verified_batches": [
+            32,
+            96,
+            6
+          ],
+          "prompt_n": 196,
+          "tokens": 136,
+          "offered": 131,
+          "accepted": 118,
+          "forecasts": [
+            "llmcpu row forecast 122 candidate tokens",
+            "llmcpu row tokens realigned",
+            "llmcpu row tokens realigned"
+          ]
+        },
+        "code": {
+          "case": "code",
+          "finish": "stop",
+          "ttft_s": 0.5242684630011354,
+          "wall_s": 1.2011611480011197,
+          "output_sha256": "c7d0fa699754692efb9a7a7746958081342cf09222db5617dc4b63560d195860",
+          "verified_batches": [
+            2,
+            6,
+            32,
+            24
+          ],
+          "prompt_n": 125,
+          "tokens": 70,
+          "offered": 60,
+          "accepted": 60,
+          "forecasts": [
+            "llmcpu row forecast 55 candidate tokens"
+          ]
+        },
+        "reset": {
+          "case": "reset",
+          "finish": "stop",
+          "ttft_s": 0.2612857050007733,
+          "wall_s": 0.29455483700076,
+          "output_sha256": "f3a5a3570115f27e932f5119f8e03ad37009ca54bbf512f90e20caf8369221d4",
+          "verified_batches": [],
+          "prompt_n": 43,
+          "tokens": 2,
+          "offered": 0,
+          "accepted": 0,
+          "forecasts": []
+        }
+      }
+    }
+  ],
+  "median_paired_early_over_new": {
+    "list": 1.0131,
+    "csv": 0.997,
+    "code": 0.9949,
+    "copy": 1.2461,
+    "near": 0.9753,
+    "getters": 1.2039
+  }
+}

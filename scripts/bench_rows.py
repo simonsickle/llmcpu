@@ -93,6 +93,10 @@ def trace(trials, lines, mode):
                 left -= 1
                 if not left:
                     break
+            elif line.startswith(("llmcpu row probe ", "llmcpu copy rejoin")):
+                if mode != "early":
+                    raise ValueError("Unexpected early proposal in a control request")
+                forecasts.append(line)
             elif line.startswith(("llmcpu row forecast ", "llmcpu row tokens ", "llmcpu splice ")):
                 forecasts.append(line)
             elif line.startswith("llmcpu lookup prefix "):
@@ -103,7 +107,7 @@ def trace(trials, lines, mode):
                 kept += given
         if mode == "budget":
             row.update(lookup_proposed=proposed, lookup_kept=kept)
-        if forecasts and (mode not in ("new", "budget") or row["case"] not in CASES):
+        if forecasts and (mode not in ("new", "budget", "early") or row["case"] not in CASES):
             raise ValueError("Unexpected source forecast in a control request")
         row.update(prompt_n=t["prompt_n"], tokens=t["predicted_n"], offered=offered, accepted=accepted,
                    forecasts=forecasts)
@@ -111,7 +115,8 @@ def trace(trials, lines, mode):
 
 def launch(args, mode, cases):
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLMCPU_")}
-    env.update(LLMCPU_SOURCE="1" if mode in ("new","budget") else "0", LLMCPU_STABLE="15")
+    env.update(LLMCPU_SOURCE="1" if mode in ("new","budget","early") else "0", LLMCPU_STABLE="15")
+    env["LLMCPU_ROW_PROBE"] = env["LLMCPU_COPY_REJOIN"] = "1" if mode == "early" else "0"
     if mode == "budget":
         env.update(LLMCPU_LOOKUP_BUDGET="1", LLMCPU_TRACE_DRAFT="1")
     trials = []
@@ -131,12 +136,17 @@ def launch(args, mode, cases):
             trials.append(dict(case=case, text=r["text"], finish=r["finish"], timings=t,
                                ttft_s=r["ttft_s"], wall_s=r["wall_s"]))
     trace(trials, client.evidence, mode)
+    if mode == "early" and not any(s.startswith(("llmcpu row probe ", "llmcpu copy rejoin"))
+                                   for row in trials for s in row["forecasts"]):
+        raise ValueError("No early proposal evidence")
     return {r["case"]: r for r in trials}
 
 
 def run(args):
     answers, rounds = {}, []
     modes = [*MODES, "budget"] if args.include_budget else MODES
+    if args.include_early:
+        modes = [*modes, "early"]
     cases, order = list(CASES), modes
     sources = weight_cache.sources(args.model)
     for i in range(args.rounds):
@@ -169,6 +179,10 @@ def run(args):
         report["median_paired_budget_over_new"] = {
             case: round(median(r["new"][case]["wall_s"]/r["budget"][case]["wall_s"] for r in rounds), 4)
             for case in CASES}
+    if args.include_early:
+        report["median_paired_early_over_new"] = {
+            case: round(median(r["new"][case]["wall_s"]/r["early"][case]["wall_s"] for r in rounds), 4)
+            for case in CASES}
     return report
 
 
@@ -180,10 +194,11 @@ def main():
     p.add_argument("--rounds", type=int, help="One full rotation by default")
     p.add_argument("--steps", type=int, default=256)
     p.add_argument("--include-budget", action="store_true", help="Also time cost-aware lookup verification")
+    p.add_argument("--include-early", action="store_true", help="Test one-row probes and local copy recovery")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     if args.rounds is None:
-        args.rounds = len(MODES) + int(args.include_budget)
+        args.rounds = len(MODES) + int(args.include_budget) + int(args.include_early)
     args.threads, args.mask = local.cpu_options(args.model, args.threads, args.mask)
     if args.rounds < 1 or not 1 <= args.steps <= 1024 or not 1 <= args.threads <= 256 or args.out.exists():
         p.error("Choose positive rounds, 1–1024 steps, 1–256 threads and a new output file")
@@ -195,6 +210,8 @@ def main():
     print(json.dumps(data["median_paired_new_over"], indent=2))
     if args.include_budget:
         print(json.dumps(data["median_paired_budget_over_new"], indent=2))
+    if args.include_early:
+        print(json.dumps(data["median_paired_early_over_new"], indent=2))
 
 
 if __name__ == "__main__":
