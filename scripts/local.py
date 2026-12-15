@@ -605,7 +605,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False,
-            tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None):
+            tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
     env.pop("LLMCPU_SIMPLE_REQUIRED", None)
@@ -631,6 +631,10 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         env = {k:v for k,v in env.items() if not k.startswith(("LLMCPU_DRAFT_", "LLMCPU_BLOCK_SUM"))}
         env.update(LLMCPU_SIMPLE_REQUIRED="1", LLMCPU_SIMPLE_KV="1", LLMCPU_DRAFT_POOL="1",
                    LLMCPU_STABLE="15", LLMCPU_STARTUP_PROBE="1", LLMCPU_TRACE_DRAFT="1", LLMCPU_GREEDY="1")
+    # Keep polling between tokens. A different resident server may need
+    # the same workers as soon as this one finishes a reply.
+    if park_idle and sys.platform == "linux" and backend == "cpu" and not server:
+        env.setdefault("LLMCPU_IDLE_PARK", "1")
     env.pop("LLMCPU_SHARED_GROUP", None)
     if share_cores is not None:
         if os.name != "nt" or backend != "cpu" or server or type(share_cores) is not int or not 1 <= share_cores <= 9:
@@ -1276,7 +1280,7 @@ def main():
                    help="Compute legal output rows for constrained greedy CPU decoding, including schema drafts")
     p.add_argument("--cache-document", action="store_true",
                    help="Save a reusable, unencrypted local checkpoint of the reference document")
-    p.add_argument("--keep-models", nargs="+", choices=list(MODELS), default=[],
+    p.add_argument("--keep-models", nargs="+", choices=list(MODEL_FILES), default=[],
                    help="Keep additional CPU models open for interactive /model switching")
     p.add_argument("--steps", type=int, default=512)
     p.add_argument("--ctx", type=int, default=4096)
@@ -1366,7 +1370,8 @@ def main():
                 lossless_floats=upper, palette_experts=palette, dense_layout=dense,
                 batch_mask=args.batch_mask, batch_min=args.batch_min, expert_rows=args.expert_rows,
                 matrix_rows=args.matrix_rows, expert_strip=args.expert_strip,
-                prefix_dir=prefix_cache.STORE if args.cache_document else None, grouped=parallel)
+                park_idle=bool(others), grouped=parallel,
+                prefix_dir=prefix_cache.STORE if args.cache_document else None)
 
         contexts = {args.model: open_model(model, args.threads, args.mask)}
         for name, path in others.items():

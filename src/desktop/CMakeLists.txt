@@ -1064,6 +1064,21 @@ set(SERVER_SOURCE "${LLAMA}/tools/server/server-context.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SERVER_SOURCE}")
 file(READ "${SERVER_SOURCE}" SERVER_TEXT)
 include(simple_kv.cmake)
+# Hand the CPUs back once all active slots have finished. Leave the usual
+# polling in place between tokens and whenever another slot has work.
+replace_once(SERVER_TEXT "                metrics_flush_idle();" [=[
+                metrics_flush_idle();
+                static const bool idle_park = [] {
+                    const char * stock = std::getenv("LLMCPU_STOCK");
+                    const char * mode  = std::getenv("LLMCPU_IDLE_PARK");
+                    return stock && !std::strcmp(stock, "0") && mode && !std::strcmp(mode, "1");
+                }();
+                if (idle_park && ctx_tgt && !ctx_dft &&
+                        (params_base.cpuparams.poll || params_base.cpuparams_batch.poll)) {
+                    extern void llmcpu_park_idle(llama_context *);
+                    llmcpu_park_idle(ctx_tgt);
+                }
+]=])
 replace_once(SERVER_TEXT "if (incomplete) {" [=[
         if (incomplete) {
             // The text must wait for a complete UTF-8 character. The ID
@@ -1265,6 +1280,29 @@ target_sources(llama PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/projection.cpp" "${CMA
 set(CONTEXT "${LLAMA}/src/llama-context.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CONTEXT}")
 file(READ "${CONTEXT}" CONTEXT_TEXT)
+replace_once(CONTEXT_TEXT "ggml_status llama_context::graph_compute(" [=[
+void llmcpu_park_idle(llama_context * ctx) {
+    auto * sched = ctx->get_sched();
+    if (!sched || ggml_backend_sched_get_n_backends(sched) != 1 ||
+            (ctx->n_threads() < 2 && ctx->n_threads_batch() < 2)) return;
+
+    auto * backend = ggml_backend_sched_get_backend(sched, 0);
+    auto * dev = ggml_backend_get_device(backend);
+    if (!dev || ggml_backend_dev_type(dev) != GGML_BACKEND_DEVICE_TYPE_CPU) return;
+    auto * reg = ggml_backend_dev_backend_reg(dev);
+    auto * bind = (decltype(ggml_backend_cpu_set_threadpool) *)
+            ggml_backend_reg_get_proc_address(reg, "ggml_backend_cpu_set_threadpool");
+    if (!bind) return;
+
+    // b13171 pauses the old pool when switching it out. Its owner and
+    // both context handles stay intact. graph_compute below binds the
+    // appropriate pool again, and kickoff resumes its workers.
+    ggml_backend_synchronize(backend);
+    bind(backend, nullptr);
+    if (std::getenv("LLMCPU_TRACE_IDLE")) std::fprintf(stderr, "llmcpu idle handoff\n");
+}
+
+ggml_status llama_context::graph_compute(]=])
 replace_once(CONTEXT_TEXT "cparams.n_rs_seq = params.n_rs_seq;" [=[
     cparams.n_rs_seq = params.n_rs_seq;
     if (const char * value = std::getenv("LLMCPU_SUFFIX_REPLAY")) {

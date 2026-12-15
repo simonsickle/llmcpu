@@ -98,6 +98,16 @@ To measure your own prompt, use the raw completion benchmark. It warms the serve
 .\llmcpu.ps1 qwen4 --keep-models inkling2 qwen38
 ```
 
+The smaller downloads work with `--keep-models` too. Choose files that fit in RAM together. Each model keeps its own context. In the example below, type `/model danube3-0.5b-q5`, ask a question, then type `/model smollm2-135m` to return to your first chat. The `/clear` command resets only the active chat.
+
+```sh
+python3 scripts/fetch_desktop.py smollm2-135m
+python3 scripts/fetch_desktop.py danube3-0.5b-q5
+python3 scripts/local.py smollm2-135m --keep-models danube3-0.5b-q5 --weights mapped --ctx 2048
+```
+
+On Linux, the bundled CPU launcher now [parks idle workers](results/desktop/idle.md) when keeping multiple models open. It waits until all slots finish a reply, so polling stays enabled between tokens. Set `LLMCPU_IDLE_PARK=0` to retain the earlier behavior, or `LLMCPU_IDLE_PARK=1` for separate CPU chats sharing the same cores. A single active model, a separate draft context and simultaneous requests have different scheduling costs.
+
 **Start with the defaults.** The model stays at its original quantization. The launcher uses the prepared layout when available. On this Windows i9-13900K it checks the L2 sharing masks before applying the measured settings.
 
 Other processors start with up to eight unpinned workers for generation and prompt processing. The same fallback applies when Windows cannot report the processor name or cache layout. Explicit `--threads` and `--batch-threads` counts take precedence. Use your own prompt with `--bench 3` to compare worker counts on your machine.
