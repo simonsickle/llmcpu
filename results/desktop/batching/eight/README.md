@@ -2,6 +2,8 @@
 
 This experiment lets one CPU server process up to eight independent continuations in a single graph. The [pilot patch](pilot.patch) adds two opt-in policies. The normal four-slot setting stays unchanged. We tested Qwen3 0.6B Q8_0 and Granite 3.0 1B A400M Q4_K_M.
 
+The [follow-up build](release/README.md) drops the pilot's four-row cap control and keeps a single opt-in eight-slot policy. Each parallel policy matched the [solo scores](release/summary.md) across 2,192 positions, including repeated runs with AVX2. With natural stops, eight slots took fewer model calls than four on Qwen3 (59 versus 63) and more on Granite (65 versus 58). Some completed requests left gaps between active slots. The call count alone does not measure time saved.
+
 ## Controls
 
 | Name | Slots | Maximum rows | Purpose |
