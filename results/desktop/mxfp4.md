@@ -77,6 +77,8 @@ A [synthetic expert graph study](mxfp4-experts/README.md) tested eight-row stora
 
 The [full GPT-OSS 20B experiment](mxfp4-mapped/README.md) kept the mapped reduction when using eight-row expert storage. This restored all 91,696,128 reference scores across 456 positions, including the 61 top choices that ordinary repacking changed. For the 32-input, 32-output test, the warm request ratio was 0.992× and the first reply took longer in all four pairs. Peak resident memory increased from 9.9 to 13.2 GiB. We kept ordinary mapping as the recommendation for this machine. The [experimental patch and graph checks](mxfp4-mapped/graphs/README.md) are available for reproduction.
 
+With [128 input tokens and 32 outputs](mxfp4-mapped/README.md#request-timing), the eight-row path won two of four warm pairs. Its paired median speedup was 1.001×. Median time from launch to the first complete reply rose from 9.61 to 16.08 seconds. Replaying the delivered tokens reproduced all 6,233,728 checked scores after the first token.
+
 ## How the kernels work
 
 The [row-major kernel](../../src/desktop/mxrows_512.inc) reads pairs of 17-byte blocks. It decodes E2M1 codes with a lookup table and applies E8M0 exponents. It shares the weight decode across as many as eight routed inputs and preserves the x86 accumulation order for each output. The panel uses the worker's existing 144 KiB scratch space. Odd block counts, short strips and exceptional signed inputs can fall back to ggml.
