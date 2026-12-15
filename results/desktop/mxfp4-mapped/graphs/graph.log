@@ -1,0 +1,43 @@
+llmcpu MXFP4 x8 mapped fallback
+PASS mapped reference rows=309760 widths=1..16 E8M0=256
+repack: repack tensor  with mxfp4_8x8
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 x8 mapped AVX-512 VNNI decode slots=1
+llmcpu MXFP4 x8 graph tokens=1 slots=1
+llmcpu MXFP4 x8 mapped AVX-512 VNNI prefill slots=1
+llmcpu MXFP4 x8 graph tokens=5 slots=1
+llmcpu MXFP4 x8 mapped AVX-512 VNNI decode slots=4
+llmcpu MXFP4 x8 graph tokens=1 slots=4
+llmcpu MXFP4 x8 mapped AVX-512 VNNI prefill slots=4
+llmcpu MXFP4 x8 graph tokens=5 slots=4
+llmcpu MXFP4 x8 graph tokens=1 slots=1
+llmcpu MXFP4 x8 graph tokens=2 slots=1
+llmcpu MXFP4 x8 graph tokens=3 slots=1
+llmcpu MXFP4 x8 graph tokens=4 slots=1
+llmcpu MXFP4 x8 graph tokens=5 slots=1
+llmcpu MXFP4 x8 graph tokens=16 slots=1
+llmcpu MXFP4 x8 graph tokens=17 slots=1
+llmcpu MXFP4 x8 graph tokens=33 slots=1
+llmcpu MXFP4 x8 graph tokens=1 slots=4
+llmcpu MXFP4 x8 graph tokens=2 slots=4
+llmcpu MXFP4 x8 graph tokens=3 slots=4
+llmcpu MXFP4 x8 graph tokens=4 slots=4
+llmcpu MXFP4 x8 graph tokens=5 slots=4
+llmcpu MXFP4 x8 graph tokens=16 slots=4
+llmcpu MXFP4 x8 graph tokens=17 slots=4
+llmcpu MXFP4 x8 graph tokens=33 slots=4
+PASS active=1 graphs=20 FP32=2004480 mapped_vs_packed=1694106 inactive=16
+repack: repack tensor  with mxfp4_8x8
+llmcpu VNNI encoding AVX-512VL
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 GEMV AVX-512 VNNI
+llmcpu MXFP4 routed AVX-512 VNNI
+PASS active=0 graphs=8 FP32=276480 mapped_vs_packed=239242 inactive=0
+repack: repack tensor  with mxfp4_8x8
+llmcpu MXFP4 x8 mapped declined
+PASS active=0 graphs=8 FP32=276480 mapped_vs_packed=239242 inactive=0
+repack: repack tensor  with mxfp4_8x8
+llmcpu MXFP4 x8 mapped declined
+llmcpu MXFP4 stock
+PASS active=0 graphs=8 FP32=276480 mapped_vs_packed=239242 inactive=0

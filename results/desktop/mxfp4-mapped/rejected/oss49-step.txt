@@ -1,0 +1,27 @@
+Pinned model and binaries {'checker': '31721b440ebbbc6caf197f94c8216b4dd55d7ac7d104bc25ae5d42d1c217a31e', 'reference': 'c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5', 'server': '3dae19c971d4f81ecf0bd95b5e9c17e19f791ab0e5046c32015a75b3da013df1', 'model': '27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901'}
+Checking step upstream
+upstream 3217408 FP32 values deaf7722ecb13fedb374d3b4cb7668243f0c403e27877f25d37302f21c5dfbd4 trace ['llmcpu checker repack disabled', 'llmcpu checker upstream b13171']
+Checking step mapped
+mapped 3217408 FP32 values deaf7722ecb13fedb374d3b4cb7668243f0c403e27877f25d37302f21c5dfbd4 trace ['llmcpu MXFP4 AVX-VNNI', 'llmcpu MXFP4 rows AVX-512 VNNI', 'llmcpu Q8_0 rows AVX-512 VNNI', 'llmcpu checker repack disabled']
+Checking step candidate
+llmcpu MXFP4 AVX-VNNI
+llmcpu MXFP4 x8 graph tokens=1 slots=1
+llmcpu MXFP4 x8 graph tokens=1 slots=4
+llmcpu MXFP4 x8 graph tokens=32 slots=1
+llmcpu MXFP4 x8 graph tokens=32 slots=4
+llmcpu MXFP4 x8 mapped AVX-512 VNNI decode slots=1
+llmcpu MXFP4 x8 mapped AVX-512 VNNI decode slots=4
+llmcpu MXFP4 x8 mapped AVX-512 VNNI prefill slots=1
+llmcpu MXFP4 x8 mapped AVX-512 VNNI prefill slots=4
+llmcpu MXFP4_pack AVX2
+llmcpu Q8_0 16-token prompt AVX-512 VNNI
+llmcpu Q8_0 GEMV AVX-512 VNNI
+llmcpu Q8_0 GEMV queue grain 128
+llmcpu Q8_0 rows AVX-512 VNNI
+load_tensors:   CPU_Mapped model buffer size =     0.01 MiB
+load_tensors:   CPU_Mapped model buffer size =     0.35 MiB
+load_tensors:   CPU_Mapped model buffer size =     0.70 MiB
+load_tensors:   CPU_Mapped model buffer size =    27.30 MiB
+load_tensors:   CPU_Mapped model buffer size =  1200.95 MiB
+load_tensors:   CPU_REPACK model buffer size =  9682.03 MiB
+ValueError: Routed graph coverage at batch 0: Counter({(32, 1): 46, (32, 4): 23, (1, 1): 2, (1, 4): 1})

@@ -75,6 +75,8 @@ Comparing the two upstream layouts on the same 456 input tokens, all 456 score r
 
 A [synthetic expert graph study](mxfp4-experts/README.md) tested eight-row storage with the original mapped reduction. In a 24-round confirmation with rotating weights, the two-stream AVX-512 kernel ran 1.343× as fast with one shared input and 1.346× as fast with four distinct inputs as the mapped graph. Every output matched the mapped row reference. These graph measurements exclude weight packing and the rest of the model. The experiment leaves the runtime unchanged.
 
+The [full GPT-OSS 20B experiment](mxfp4-mapped/README.md) kept the mapped reduction when using eight-row expert storage. This restored all 91,696,128 reference scores across 456 positions, including the 61 top choices that ordinary repacking changed. For the 32-input, 32-output test, the warm request ratio was 0.992× and the first reply took longer in all four pairs. Peak resident memory increased from 9.9 to 13.2 GiB. We kept ordinary mapping as the recommendation for this machine. The [experimental patch and graph checks](mxfp4-mapped/graphs/README.md) are available for reproduction.
+
 ## How the kernels work
 
 The [row-major kernel](../../src/desktop/mxrows_512.inc) reads pairs of 17-byte blocks. It decodes E2M1 codes with a lookup table and applies E8M0 exponents. It shares the weight decode across as many as eight routed inputs and preserves the x86 accumulation order for each output. The panel uses the worker's existing 144 KiB scratch space. Odd block counts, short strips and exceptional signed inputs can fall back to ggml.

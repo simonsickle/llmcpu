@@ -1,0 +1,217 @@
+{
+  "base": "800ef181599e6076f84b055275e0b6ebe4d3acce5fd5228023848c9ae5fc96da",
+  "helpers": {
+    "audit.py": {
+      "bytes": 17999,
+      "sha256": "28069223878d626d54cd8811e9e60e214aed78983026944a9398599a069f67d1"
+    },
+    "fixtures.py": {
+      "bytes": 6886,
+      "sha256": "3e18e637f4685fd86fda7bc563c5e5a0cca8f3cd14a511e83122aa1d691b2076"
+    },
+    "journal.py": {
+      "bytes": 1629,
+      "sha256": "ec9e7eb091e9497eaf7fe0a0d12238d4fae0692f3ff5f5c83aabfab763702071"
+    },
+    "protocol.md": {
+      "bytes": 7974,
+      "sha256": "f9e4184b42fd9e75d92c1f0a008e9f3b15df5b7756b803fec2bbf7ce93714d9b"
+    },
+    "rejected/first-log.json": {
+      "bytes": 371,
+      "sha256": "1f52fa8c7070b0651bad524d6fcb353e870b22355e5005f45f574ec06b0a0a1d"
+    },
+    "rejected/oss49-step.rows": {
+      "bytes": 4546,
+      "sha256": "7d6125bf4340c327d20ba9436be7028f8826f0fbf89f00edb744d7cf8622995b"
+    },
+    "rejected/oss49-step.txt": {
+      "bytes": 1811,
+      "sha256": "5821d1935e8a4a25cfdd4bbe908ac4963e1aff8a30d6f63ff5fe2d91e4510fda"
+    },
+    "rejected/oss49-time-32.rows": {
+      "bytes": 100062,
+      "sha256": "849bd3a38007f0d8bf69d3d0dad5275ea898890faff21963535defef19f0e20e"
+    },
+    "rejected/v2.json": {
+      "bytes": 422,
+      "sha256": "80c52403ec7f6281c1b95386e1659aaa0738e39046c1342d63812bfb2cc3cae8"
+    },
+    "report.py": {
+      "bytes": 23803,
+      "sha256": "ef8dec74c0ebafe456d153338034d73b9f75c5665117cca025221ae63b353873"
+    },
+    "run.py": {
+      "bytes": 16555,
+      "sha256": "9fa6cc3ebfffd547e5daabc92e37166b87dbb00b2276c3eed46cf5b38b4a526c"
+    },
+    "test_runner.py": {
+      "bytes": 4818,
+      "sha256": "6fb84edad2480173c7fb77d043f08f5cde53d9d60fdf38b9588921b2acf8e6d5"
+    }
+  },
+  "readme_sha256": "a7ce478bc357ccc27aa47bc09daa46d27eae5a056401b1b0bcc30a8e1abac5d2",
+  "rejected": {
+    "oss49-step": {
+      "accepted": false,
+      "matching_control_replays": [
+        "oss49-step-v2.json"
+      ],
+      "reason": "ValueError: Routed graph coverage at batch 0: Counter({(32, 1): 46, (32, 4): 23, (1, 1): 2, (1, 4): 1})"
+    },
+    "oss49-time-32": {
+      "accepted": false,
+      "completed_pairs": 0,
+      "reason": "Expected 2304 routed graphs, got 2376",
+      "startup_tokens": 2
+    }
+  },
+  "reports": {
+    "oss49-full.json": {
+      "bytes": 212936,
+      "controls": {},
+      "journal_sha256": "6afef9ec8a9e68a646561e7f7266b2cfdec1475e48e2c741603393a8a678425a",
+      "reproduce": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-BuS",
+        "$STUDY/run.py",
+        "full",
+        "--bin-dir",
+        "$BIN",
+        "--reference-dir",
+        "$REF",
+        "--repo",
+        "$SRC",
+        "--also-packed",
+        "--out",
+        "$OUT/oss49-full.json"
+      ],
+      "sha256": "d4760124ad0aed9f710b7d35c82e564ca961b28f88dc1ed0a88571a7e03dc5d4",
+      "sha256_inputs": {
+        "checker": "31721b440ebbbc6caf197f94c8216b4dd55d7ac7d104bc25ae5d42d1c217a31e",
+        "model": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+        "reference": "c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5",
+        "server": "3dae19c971d4f81ecf0bd95b5e9c17e19f791ab0e5046c32015a75b3da013df1"
+      },
+      "stage": "full"
+    },
+    "oss49-history-32-v3.json": {
+      "bytes": 89120,
+      "controls": {
+        "full": "oss49-full.json",
+        "step": "oss49-step-v2.json",
+        "time": "oss49-time-32-v3.json"
+      },
+      "journal_sha256": "4959352059937ee444f67685e6d9a27af3cc96a9618f12fdbd7fa2561aab5368",
+      "reproduce": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-BuS",
+        "$STUDY/run.py",
+        "history",
+        "--bin-dir",
+        "$BIN",
+        "--reference-dir",
+        "$REF",
+        "--repo",
+        "$SRC",
+        "--step",
+        "$OUT/oss49-step-v2.json",
+        "--full",
+        "$OUT/oss49-full.json",
+        "--timing",
+        "$OUT/oss49-time-32-v3.json",
+        "--out",
+        "$OUT/oss49-history-32-v3.json"
+      ],
+      "sha256": "b0d7af0ce95ad7a96f753961bc505b8dc35067f14517a06cb0bf6f9aa0aee90f",
+      "sha256_inputs": {
+        "checker": "31721b440ebbbc6caf197f94c8216b4dd55d7ac7d104bc25ae5d42d1c217a31e",
+        "model": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+        "reference": "c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5",
+        "server": "3dae19c971d4f81ecf0bd95b5e9c17e19f791ab0e5046c32015a75b3da013df1"
+      },
+      "stage": "history"
+    },
+    "oss49-step-v2.json": {
+      "bytes": 49491,
+      "controls": {},
+      "journal_sha256": "a8bdc5b1e77c6239642d3292d0f85129565b19b2c7ce1a5faf8eaf82f3361bde",
+      "reproduce": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-BuS",
+        "$STUDY/run.py",
+        "step",
+        "--bin-dir",
+        "$BIN",
+        "--reference-dir",
+        "$REF",
+        "--repo",
+        "$SRC",
+        "--out",
+        "$OUT/oss49-step-v2.json"
+      ],
+      "sha256": "e5bc3737e2b138de28b00c886d761169701759f64a2798d205f1888cf73e2c5e",
+      "sha256_inputs": {
+        "checker": "31721b440ebbbc6caf197f94c8216b4dd55d7ac7d104bc25ae5d42d1c217a31e",
+        "model": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+        "reference": "c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5",
+        "server": "3dae19c971d4f81ecf0bd95b5e9c17e19f791ab0e5046c32015a75b3da013df1"
+      },
+      "stage": "step"
+    },
+    "oss49-time-32-v3.json": {
+      "bytes": 126347,
+      "controls": {
+        "full": "oss49-full.json",
+        "step": "oss49-step-v2.json"
+      },
+      "journal_sha256": "f77fefcd6011324a8a368b15172ea3fb0c596398c6943b8aa53d37b25bd2e3da",
+      "reproduce": [
+        "taskset",
+        "-c",
+        "0,2,4",
+        "python3",
+        "-BuS",
+        "$STUDY/run.py",
+        "time",
+        "--bin-dir",
+        "$BIN",
+        "--reference-dir",
+        "$REF",
+        "--repo",
+        "$SRC",
+        "--step",
+        "$OUT/oss49-step-v2.json",
+        "--full",
+        "$OUT/oss49-full.json",
+        "--prompt",
+        "32",
+        "--steps",
+        "32",
+        "--rounds",
+        "4",
+        "--repeats",
+        "2",
+        "--out",
+        "$OUT/oss49-time-32-v3.json"
+      ],
+      "sha256": "e9cbce7ddf08d25a46cead4c847d42473ba587c8de191e6ebabdfbe38569f3b7",
+      "sha256_inputs": {
+        "checker": "31721b440ebbbc6caf197f94c8216b4dd55d7ac7d104bc25ae5d42d1c217a31e",
+        "model": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+        "reference": "c55f4edd203907fb8c3a310a4764e480faac8a2702c26674c517305adb9162c5",
+        "server": "3dae19c971d4f81ecf0bd95b5e9c17e19f791ab0e5046c32015a75b3da013df1"
+      },
+      "stage": "time"
+    }
+  }
+}
