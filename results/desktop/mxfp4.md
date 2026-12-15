@@ -2,6 +2,8 @@
 
 The [ggml-org GPT-OSS 20B GGUF](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/tree/41e8a94d15d62070b36cf4553a0250717ecf46b8) is 11.28 GiB. The experts use MXFP4 and the attention and output matrices use Q8_0. There are 32 experts per layer and the model selects four. The kernels keep every selected expert and the original four-bit weights.
 
+The [MXFP4 scale study](mxfp4-scales/README.md) tests whether one 16-entry register table could serve four weight rows together. Exponents 116–131 covered all 360 scales in 2,297 of 2,304 sampled tiles across all 32 experts and 24 layers. Seven tiles needed a fallback. A separate full-file SHA-256 check matched the pinned model, and both sampling runs reproduced byte for byte. These counts establish coverage. A kernel benchmark is needed to measure speed.
+
 The [two-token replay](mxfp4-tickets/routes/README.md) checks whether grouping preserves the same greedy answers. Ordinary grouping changed two next-token choices over a fixed 64-token history in both b13171 and the optimized build. Ordered verification reproduced every singleton score and expert count. The [row scheduling study](mxfp4-tickets/README.md) uses those expert choices to test how three CPU workers divide an MXFP4 projection.
 
 The [full-model replay](mxfp4-tickets/model/README.md) uses the known input history and checks the prompt and all 64 continuation vectors independently. Each worker selected the new schedule only for ordered verification pairs, leaving prompt dispatch intact. All four schedules reproduced the single-token scores. The inputs in this replay are supplied in advance, so it measures no proposal acceptance rate.
