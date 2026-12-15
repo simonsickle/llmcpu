@@ -444,6 +444,8 @@ Use [bench_avx512.py](scripts/bench_avx512.py) with a local Q4_K_M model to comp
 python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --threads 4 --include-avx2 --out local-runs/kernels.json
 ```
 
+Use `--no-repack` to compare the original row-major weights on a model with a supported wide kernel, such as Q8_0. Every checker and timed run must confirm that layout. Compare results within a layout because repacking can change FP32 reduction order. The AVX2 Q4_K comparison requires repacking.
+
 To compare a GPU on the same host, supply a separate b13171 CUDA build with CUDA graphs enabled. The optional control checks that CUDA0 holds every repeating layer and the output layer. It requires evidence of CUDA graph execution in both workloads during a separate preflight. The timed runs use the same GGUF, context options, warmups, thread count and token counts. CPU logit equality is checked separately. The CUDA result measures throughput only. A CPU-only binary fails the CUDA preflight. Actual CUDA performance requires a run on GPU hardware.
 
 ```sh

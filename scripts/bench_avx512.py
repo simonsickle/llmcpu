@@ -75,10 +75,13 @@ def evidence(mode, stderr):
     return sorted({m[0] for m in matches} | ({VL} if VL in lines else set()))
 
 
-def check_logits(binary, mode, model, threads):
+def check_logits(binary, mode, model, threads, no_repack=False):
     cmd = [binary, model, str(threads), str(threads)]
+    env = environment(mode)
+    if no_repack:
+        env["LLMCPU_CHECK_ROW_MAJOR"] = "1"
     with tempfile.TemporaryFile() as log, subprocess.Popen(
-            cmd, env=environment(mode), stdout=subprocess.PIPE, stderr=log) as proc:
+            cmd, env=env, stdout=subprocess.PIPE, stderr=log) as proc:
         try:
             values, _ = read_stream(proc.stdout)
             if proc.wait(timeout=60):
@@ -87,7 +90,10 @@ def check_logits(binary, mode, model, threads):
             proc.kill()
             raise
         log.seek(0)
-        return values, evidence(mode, log.read())
+        stderr = log.read()
+        if no_repack and b"llmcpu checker repack disabled" not in stderr.splitlines():
+            raise ValueError(f"{mode} checker did not confirm the row-major layout")
+        return values, evidence(mode, stderr)
 
 
 def cuda_evidence(stderr, audit):
@@ -126,11 +132,14 @@ def cuda_evidence(stderr, audit):
 def measure(binary, mode, args, verified_cuda=None):
     cuda = mode == "cuda"
     compare_cuda = bool(getattr(args, "cuda_dir", None))
+    repack = not getattr(args, "no_repack", False)
     audit = cuda and verified_cuda is None
     repeats = 2 if audit else args.repeats
     env = environment(mode)
     cmd = [binary, "-m", args.model, "-t", str(args.threads), "-ngl", "999" if cuda else "0", "-o", "jsonl",
            "-r", str(repeats), "-p", str(args.prompt), "-n", str(args.generate)]
+    if not repack:
+        cmd += ["--repack", "0"]
     if compare_cuda:
         env = {k: v for k, v in env.items() if not k.startswith("GGML_")}
         cmd.append("--verbose")
@@ -160,6 +169,8 @@ def measure(binary, mode, args, verified_cuda=None):
                         model_filename=str(args.model))
         if compare_cuda:
             expected.update(CONTEXT, devices="CUDA0" if cuda else "auto")
+        if row.get("repack") is not repack:
+            raise ValueError(f"Unexpected repack setting for {mode} {name}")
         if cuda and proof["gpu"] not in str(row.get("gpu_info", "")).split(", "):
             raise ValueError("CUDA0 missing from the reported GPU list")
         if any(row.get(k) != v for k, v in expected.items()):
@@ -223,7 +234,7 @@ def benchmark(args):
         if mode in TIMING_ONLY:
             continue
         values, traces[mode] = check_logits(folder / ("check-desktop-logits" + EXE), mode,
-                                             args.model, args.threads)
+                                             args.model, args.threads, args.no_repack)
         if mode == "stock":
             reference = values
         elif values != reference:
@@ -231,7 +242,7 @@ def benchmark(args):
         print(f"{mode} checked {values['logits']:,} logits", file=sys.stderr, flush=True)
 
     cuda = measure(tools["cuda_bench"], "cuda", args) if args.cuda_dir else None
-    settings = dict(gpu_layers=0)
+    settings = dict(gpu_layers=0, repack=not args.no_repack)
     if cuda:
         settings = dict(cpu_gpu_layers=0, context=CONTEXT, cuda=dict(**cuda, requested_gpu_layers=999))
     order = list(modes)
@@ -261,6 +272,7 @@ def main():
     p.add_argument("--base-dir", type=Path, help="Pre-change llmcpu binaries for parity and timing")
     p.add_argument("--native-dir", type=Path, help="Upstream native llama-bench, timing only")
     p.add_argument("--cuda-dir", type=Path, help="b13171 CUDA llama-bench directory, timing only on CUDA0")
+    p.add_argument("--no-repack", action="store_true", help="Check and time the original row-major GGUF layout")
     isa = p.add_mutually_exclusive_group()
     isa.add_argument("--include-avx2", action="store_true", help="Also test Q4_K AVX2 with VNNI disabled")
     isa.add_argument("--only-avx2", action="store_true", help="Compare Q4_K AVX2 with stock, skipping VNNI modes")
@@ -273,6 +285,8 @@ def main():
     p.add_argument("--repeats", type=int, default=1, help="Measured repetitions per invocation after warmup")
     p.add_argument("--out", type=Path, help="Write a new JSON file instead of printing to stdout")
     args = p.parse_args()
+    if args.no_repack and (args.cuda_dir or args.only_avx2 or args.include_avx2):
+        p.error("CUDA comparisons and AVX2 Q4_K tests require the default repacking")
     if (not 1 <= args.threads <= 256 or min(args.prompt, args.generate, args.repeats) < 1 or
             (args.rounds is not None and args.rounds < 1)):
         p.error("Use 1 to 256 threads and positive token and trial counts")

@@ -116,7 +116,9 @@ int check(const char * path, int threads, int batch_threads, int verify, int pre
     model_options.n_gpu_layers = 0;
     model_options.load_mode = LLAMA_LOAD_MODE_MMAP;
     model_options.lazy_mode = LLAMA_LAZY_MODE_AUTO;
-    model_options.use_extra_bufts = true;
+    // Match --no-repack when checking the original, row-major GGUF layout.
+    model_options.use_extra_bufts = !std::getenv("LLMCPU_CHECK_ROW_MAJOR");
+    if (!model_options.use_extra_bufts) std::fprintf(stderr, "llmcpu checker repack disabled\n");
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
         llama_model_load_from_file(path, model_options), llama_model_free);
     if (!model) return 3;

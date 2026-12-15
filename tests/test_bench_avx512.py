@@ -68,6 +68,8 @@ if mode == "1":
     print("llmcpu Q4_K GEMV AVX-512 VNNI", file=sys.stderr)
 if tool == "check-desktop-logits":
     assert mode != "native" and args[2:] == ["3","3"]
+    if env.get("LLMCPU_CHECK_ROW_MAJOR") == "1" and "OLD_CHECKER" not in env:
+        print("llmcpu checker repack disabled", file=sys.stderr)
     sys.stdout.buffer.write(struct.pack("<3i", 0x4c435055, 2, 456))
     # Only the losing logit changes.
     changed = mode == "1" and "BAD_SCORE" in env
@@ -89,7 +91,7 @@ else:
     context = dict(n_batch=2048, n_ubatch=512, type_k="f16", type_v="f16", poll=50, embeddings=False,
                    flash_attn=-1, fit_target=0, fit_min_ctx=0, devices="CUDA0" if cuda else "auto",
                    no_op_offload=0, n_cpu_moe=0, main_gpu=0, no_kv_offload=False, no_host=False,
-                   split_mode="layer", load_mode="auto", lazy_mode="auto", repack=True,
+                   split_mode="layer", load_mode="auto", lazy_mode="auto", repack=opt("--repack") != "0" or "BAD_LAYOUT" in env,
                    gpu_info="NVIDIA Test GPU" if cuda else "", tensor_buft_overrides="none")
     if cuda and not audit and "BAD_CONTEXT" in env:
         context["type_k"] = "q8_0"
@@ -164,6 +166,16 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(report["cuda"]["graph_preflight"]["generation"], "CUDA Graph id 2 reused")
         self.assertEqual(report["rounds_ns"][0]["cuda"]["decode"], [500])
         self.assertEqual(report["prompt"]["median_paired_avx512_over"]["cuda"], .5)
+
+    def test_row_major_equal_layout(self):
+        self.invoke("--no-repack", "--native-dir", str(self.root/"native"), "--rounds", "1")
+        self.assertFalse(json.loads(self.out.read_text())["repack"])
+
+    def test_row_major_reject_wrong_layout(self):
+        for flag, reason in (("OLD_CHECKER", "row-major layout"), ("BAD_LAYOUT", "repack setting")):
+            with patch.dict(os.environ, {flag: "1"}), self.assertRaisesRegex(ValueError, reason):
+                self.invoke("--no-repack", "--rounds", "1")
+            self.assertFalse(self.out.exists())
 
     def test_cuda_reject_different_context(self):
         with patch.dict(os.environ, BAD_CONTEXT="1"), self.assertRaisesRegex(ValueError, "workload"):
