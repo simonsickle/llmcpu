@@ -18,6 +18,8 @@ python3 scripts/local.py granite-moe "What is a CPU cache?" --ctx 2048 --steps 9
 
 ## Results at a glance
 
+On a three-worker AMD EPYC 9V74 VM, [AVX-512 VNNI tests on four GGUFs](results/desktop/avx512.md#cpu-throughput-on-real-ggufs) showed **1.45–2.62× faster prompt processing and 1.06–1.24× faster generation** than the previous llmcpu build. All 230,263,128 checked logits matched. Qwen3 4B Instruct ran at 88 prompt tokens/s and 14.9 generated tokens/s. The report includes native llama.cpp on the same CPU, measured separately.
+
 | Question | Measured answer |
 |---|---|
 | Are the kernels alone faster, with the same tokens out? | Yes. The desktop build [finishes requests 1.11× to 2.27× sooner](results/desktop/latency.md) than the stock kernels in the same llama.cpp build, with the same GGUF and worker pools. Long prompts gain the most. The standalone engine [decodes about 1.3× to 1.5× faster](#benchmark-tracker) than llama.cpp. |
@@ -25,7 +27,7 @@ python3 scripts/local.py granite-moe "What is a CPU cache?" --ctx 2048 --steps 9
 | Do the answers change? | Not in any listed test. The desktop kernels [matched all 317,694,288 reference scores](results/desktop/checks.md) bit for bit, and all 32 preset outputs matched direct CPU decoding. The standalone engine [matched llama.cpp](#accuracy-checks) on all 512 generated tokens in every trial with a maximum logit error of 0. |
 | Does a CPU beat an RTX 4090? | Not on ordinary generation, where the 4090 [finishes about 7× to 37× sooner](results/desktop/latency.md). On four highly predictable tasks the CPU with proposals [beat ordinary greedy CUDA](results/desktop/ranges-direct.md) in 16 of 16 pairs, by 1.17× to 1.31×. With [the same predictor on the GPU](results/desktop/ranges-same.md), the 4090 won every pair. |
 
-Desktop numbers come from one Core i9-13900K with 96 GB of DDR5 and an RTX 4090. Standalone numbers come from a four-CPU AMD EPYC 9V74 VM. Every table states its trial count. Most use two to four.
+The large-model desktop comparisons in the table come from a Core i9-13900K with 96 GB of DDR5 and an RTX 4090. The standalone and AVX-512 desktop tests used AMD EPYC 9V74 virtual machines. Each report states its trial count.
 
 ## Where the speed comes from
 
@@ -38,7 +40,7 @@ Generating a token on a CPU is limited by memory traffic more than by arithmetic
 ## What this does not show
 
 - **Greedy decoding only.** The launcher and every measurement use temperature 0. Vocabulary screening requires it.
-- **Two machines.** The desktop defaults are tuned to one i9-13900K's core layout. They have not been measured on other CPUs.
+- **Limited hardware coverage.** The Windows presets are tuned to one i9-13900K's core layout. The Linux AVX-512 results use a shared VM and ordinary GGUF settings.
 - **Few trials.** Most tables use two to four. The standalone numbers come from a shared VM with noisy timing.
 - **Proposals can lose.** With the low-latency preset, ordinary generation on Inkling ran at 0.90× of direct CPU decoding. Verified text also arrives in bursts. In the [alternating test](results/desktop/ranges-direct.md) the median longest pause was 2.3 s on the CPU and 22 ms on CUDA.
 - **The standalone baseline has no draft model.** The 1.62× to 2.49× figure compares a draft plus verification against plain llama.cpp decoding. Both sides use BF16 weights, which few people run on a CPU.
