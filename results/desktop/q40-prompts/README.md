@@ -21,6 +21,12 @@ Five modes rotate over ten rounds. Each score check includes the stock and upstr
 
 The default runs are available for [SmolLM2](smol.json) and [Qwen2.5](qwen.json). Both prompt settings used the same Q6_K output layer on Qwen. With AVX2 that layer kept the upstream single-token dot. The earlier pilot used a separate experimental AVX2 dot. Compare the paired columns within the same run. Differences in the generation columns give a sense of the timing variability.
 
+## Warm server requests
+
+On 256-token input with 16 tokens of output, SmolLM2 completed **1.37× faster with AVX2** and **1.57× faster with 256-bit VNNI**. Qwen2.5 completed **1.45× and 1.67× faster**. All 32 pairs finished sooner with the new kernels. Short requests varied more. The 22-token SmolLM2 code prompt finished sooner in three of eight AVX2 pairs. All delivered IDs and text hashes agreed across the paired runs.
+
+The [server measurements and commands](requests.md) include first-token times, complete requests, generation controls and the four raw reports.
+
 ## Opt-in pilot
 
 The pilot explicitly enabled and disabled narrow prompts and used two four-mode Williams cycles. It checked the stored b13171 score digests. The pilot retained a shared score digest after the mode checks.
