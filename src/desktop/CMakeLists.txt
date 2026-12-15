@@ -1214,13 +1214,29 @@ replace_once(CONTEXT_TEXT "const auto status = graph_compute(res->get_gf(), ubat
     llmcpu_set_verify(verify);
     const bool stable = llmcpu_stable(ubatch.n_tokens, 15);
     const bool batch_pool = stable ? verify.kv_splits != 0 : ubatch.n_tokens >= (uint32_t)llmcpu_batch_min();
-    const auto status = graph_compute(res->get_gf(), batch_pool);
+    const auto status = [&] {
+        if (llmcpu::raw_demand_enabled() && model.hparams.n_expert && !model.n_gpu_layers() &&
+                model.load_mode()==LLAMA_LOAD_MODE_MMAP && !moe_cache && !cparams.training &&
+                !cparams.cb_eval && cparams.ctx_type==LLAMA_CONTEXT_TYPE_DEFAULT &&
+                (!loras || loras->empty())) {
+            llmcpu::RawDemand<llama_layer> raw(model.layers);
+            const auto result=graph_compute(res->get_gf(), batch_pool);
+            if (std::getenv("LLMCPU_TRACE") && (raw.routes || raw.fallback))
+                std::fprintf(stderr,"llmcpu raw GGUF demand routes %llu projections %llu"
+                                    " selected_bytes %llu hint_bytes %llu fallback %llu\n",
+                             (unsigned long long)raw.routes,(unsigned long long)raw.projections,
+                             (unsigned long long)raw.demand,(unsigned long long)raw.hinted,
+                             (unsigned long long)raw.fallback);
+            return result;
+        }
+        return graph_compute(res->get_gf(), batch_pool);
+    }();
     llmcpu_set_verify(saved);
     if (verify.flags==15 && status==GGML_STATUS_SUCCESS && std::getenv("LLMCPU_TEST_IDS"))
         std::fprintf(stderr,"llmcpu verified batch %d\n",verify.tokens);
 ]=])
 set(PRIVATE_CONTEXT "${CMAKE_CURRENT_BINARY_DIR}/desktop-context.cpp")
-file(CONFIGURE OUTPUT "${PRIVATE_CONTEXT}" CONTENT "#include <cstdlib>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/structured.hpp\"\n@CONTEXT_TEXT@" @ONLY)
+file(CONFIGURE OUTPUT "${PRIVATE_CONTEXT}" CONTENT "#include <cstdlib>\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/structured.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/raw_demand.hpp\"\n@CONTEXT_TEXT@" @ONLY)
 set_source_files_properties("${CONTEXT}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
 target_sources(llama PRIVATE "${PRIVATE_CONTEXT}")
 

@@ -154,6 +154,12 @@ python3 scripts/local.py granite-moe "Explain what an expert is in an MoE." --we
 
 The worker visits pieces of at most 256 KiB and can hint up to 512 KiB for one predicted expert before the next routing replaces pending work. Linux skips resident ranges. Hints already submitted may still complete. Use `python3 scripts/bench_reads.py granite-moe --out local-runs/reads.json` to compare. See the [read-ahead report](results/desktop/read-ahead.md) for the Linux cold-pack test and its limitations.
 
+**Read selected experts from the original GGUF.** On GPT-OSS 20B, try `LLMCPU_RAW_DEMAND=1` with `--weights stream-gguf`. This requests the gate, up and down projections together as soon as the model chooses its experts. It needs no prepared pack. In [cold-start tests](results/desktop/read-ahead.md#reading-gpt-oss-without-a-pack), Linux read less data and finished sooner than ordinary mapping. A warm repeat could be slower. Leave the variable unset for per-projection hints, or use `--weights mapped` to let the OS handle page faults alone.
+
+```sh
+LLMCPU_RAW_DEMAND=1 python3 scripts/local.py gpt-oss-20b "What is a CPU cache?" --weights stream-gguf --ctx 2048 --steps 128
+```
+
 **Reuse a document.** `--context-file` inserts a local UTF-8 reference once at the beginning of the conversation. Interactive chat reuses the session's prompt state in RAM. To reuse a document across independent launches, add `--cache-document` on each call.
 
 ```powershell

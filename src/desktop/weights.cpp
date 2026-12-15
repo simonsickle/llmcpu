@@ -6,6 +6,8 @@
 #include "cpu.hpp"
 #include "ggml-backend-impl.h"
 #include "llama-mmap.h"
+#include "llama-model.h"
+#include "raw_demand.hpp"
 #include "routes.hpp"
 #include "expert_reads.hpp"
 #include "rows.h"
@@ -410,6 +412,51 @@ void hint_experts(const ggml_tensor * t, const int64_t * counts, int experts, co
     }
 }
 
+// Opt-in stream-gguf path. The current graph owns all projections. Issue
+// actual selected ranges synchronously, then discard every borrowed address.
+void hint_raw_demand(const ggml_tensor * t, const int64_t * counts, int experts, const ggml_tensor * input) {
+    auto * graph=llmcpu::RawDemand<llama_layer>::current;
+    auto submit=[&](const llmcpu::RawRuns & runs) {
+#ifdef __linux__
+        static const long page=sysconf(_SC_PAGESIZE);
+        if (page<=0) return false;
+        auto advise=[&](uintptr_t addr, size_t bytes, size_t payload) {
+            graph->demand+=payload;
+            unsigned char status[512]; // 2 MiB at 4 KiB per page
+            const size_t n=1+(bytes-1)/size_t(page);
+            auto * ptr=reinterpret_cast<void *>(addr);
+            if (n<=sizeof(status) && !mincore(ptr,bytes,status) &&
+                    std::all_of(status,status+n,[](unsigned char v){return v&1;})) return true;
+            if (madvise(ptr,bytes,MADV_WILLNEED)) return false;
+            graph->hinted+=payload;
+            return true;
+        };
+        return runs.each([&](uintptr_t addr,size_t bytes) {
+            return llmcpu::raw_page_runs(addr,bytes,size_t(page),advise);
+        });
+#else
+        try {
+            llama_memory_ranges ranges;
+            uint64_t bytes=0;
+            runs.each([&](uintptr_t addr,size_t size) {
+                ranges.push_back({reinterpret_cast<const void *>(addr),size});
+                bytes+=size;
+                return true;
+            });
+            llama_prefetch(std::move(ranges));
+            graph->demand+=bytes;
+            graph->hinted+=bytes; // attempted bytes, the platform helper returns void
+            return true;
+        } catch (const std::bad_alloc &) {
+            return false;
+        }
+#endif
+    };
+    if (graph && graph->select(t,counts,experts,submit)) return;
+    if (graph) ++graph->fallback;
+    hint_experts(t,counts,experts,input);
+}
+
 std::filesystem::path directory() {
 #ifdef _WIN32
     const wchar_t * p = _wgetenv(L"LLMCPU_PACK_DIR");
@@ -538,7 +585,7 @@ void llmcpu_direct_weights(const std::vector<ggml_tensor *> & direct) {
         }
     } else {
         stream_raw.store(true, std::memory_order_relaxed);
-        llmcpu_set_hint(hint_experts);
+        llmcpu_set_hint(llmcpu::raw_demand_enabled() ? hint_raw_demand : hint_experts);
         std::fprintf(stderr, "llmcpu enabled GGUF expert streaming\n");
     }
 }

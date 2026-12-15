@@ -2428,6 +2428,7 @@ static void check_splice() {
 #include "lookup_budget.inc"
 #include "expert_reads.inc"
 #include "read_router.inc"
+#include "raw_demand.inc"
 
 static void check_suffix() {
     // A brute-force, oldest-to-newest oracle, including matches at index
@@ -3103,6 +3104,7 @@ int main(int argc, char ** argv) {
     check_matrix_plans();
     check_scale_fields();
     ggml_cpu_init(); // populate the stock kernel's half-to-float lookup table
+    check_raw_demand();
     check_avx2_q4();
     check_mxfp4();
     check_mxgraph();

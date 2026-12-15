@@ -135,6 +135,29 @@ def evidence(lines, packed, mode, lookahead):
                 reader_layers=[int(n) for n, _ in readers], reader_totals=stats, router_totals=router)
 
 
+def measure_pair(client, prompt, steps):
+    """Keep launch, cold request and warm repeat accounting identical across readers."""
+    row = {}
+    ids = client.json("/tokenize", dict(content=prompt, add_special=True))["tokens"]
+    row.update(setup_s=client.setup, input_sha256=digest(ids))
+    for request in ("first", "repeat"):
+        before = counters(client.pid)
+        r = local.measure(client, prompt, steps, expected=len(ids))
+        elapsed = time.perf_counter()-client.started
+        after = counters(client.pid)
+        diff = {k: v-before[k] for k, v in after.items()}
+        if min(diff.values()) < 0 or not 0 < r["ttft_s"] <= r["wall_s"]:
+            raise ValueError("Invalid process counters or timing")
+        row[request] = dict(wall_s=r["wall_s"], ttft_s=r["ttft_s"], output_sha256=digest(r["tokens"]), **diff)
+        if request == "first":
+            row["ready"] = before
+            row["launch"] = dict(wall_s=elapsed, ttft_s=elapsed-r["wall_s"]+r["ttft_s"], **after)
+        else:
+            row["through_repeat"] = after
+    row["first_minus_repeat"] = {k: row["first"][k]-row["repeat"][k] for k in ("wall_s", "ttft_s", *diff)}
+    return row
+
+
 def launch(args, folder, info, name, verify):
     mode, lookahead = MODES[name]
     prompt = PROMPTS[args.prompt]
@@ -146,27 +169,38 @@ def launch(args, folder, info, name, verify):
     with patch.dict(os.environ, env, clear=True), local.running(
             args.model, "cpu", args.threads, CTX, mask=args.mask, batch_threads=args.threads,
             batch_mask=args.mask, weights=mode, pack_dir=folder, bench=True) as client:
-        ids = client.json("/tokenize", dict(content=prompt, add_special=True))["tokens"]
-        row.update(setup_s=client.setup, input_sha256=digest(ids))
-        for request in ("first", "repeat"):
-            before = counters(client.pid)
-            r = local.measure(client, prompt, args.steps, expected=len(ids))
-            elapsed = time.perf_counter()-client.started
-            after = counters(client.pid)
-            diff = {k: v-before[k] for k, v in after.items()}
-            if min(diff.values()) < 0 or not 0 < r["ttft_s"] <= r["wall_s"]:
-                raise ValueError("Invalid process counters or timing")
-            row[request] = dict(wall_s=r["wall_s"], ttft_s=r["ttft_s"], output_sha256=digest(r["tokens"]), **diff)
-            if request == "first":
-                row["ready"] = before
-                row["launch"] = dict(wall_s=elapsed, ttft_s=elapsed-r["wall_s"]+r["ttft_s"], **after)
-            else:
-                row["through_repeat"] = after
-    row["first_minus_repeat"] = {k: row["first"][k]-row["repeat"][k] for k in ("wall_s", "ttft_s", *diff)}
+        row.update(measure_pair(client, prompt, args.steps))
     row.update(evidence(client.evidence, info["packed"], mode, lookahead))
     if name == "selected" and row["dense_hint_bytes"]:
         raise ValueError("Dense pack prefetch ran in the selected-only control")
     return row
+
+
+def probe(checker, model, threads, steps, env, name):
+    """Use a one-token prefix and singletons, or all standard chunks when steps is None."""
+    cmd = [checker, model, str(threads), str(threads)]
+    if steps is not None:
+        cmd.extend(["1", "1", str(steps)])
+    with tempfile.TemporaryFile() as log, subprocess.Popen(
+            cmd, env=env, stdout=subprocess.PIPE, stderr=log) as proc:
+        try:
+            if steps is not None:
+                prefix = proc.stdout.read(4)
+                if len(prefix) != 4:
+                    raise ValueError("Incomplete input prefix")
+            values, _ = read_stream(proc.stdout, steps)
+            if proc.wait(timeout=60):
+                raise RuntimeError(f"Score check failed for {name}")
+        except BaseException:
+            proc.kill()
+            raise
+        log.seek(0)
+        # The loader writes progress dots without a final newline.
+        lines = [re.sub(r"^\.+(?=llmcpu )", "", line)
+                 for line in log.read().decode(errors="replace").splitlines()]
+    if steps is not None:
+        values["prefix_sha256"] = hashlib.sha256(prefix).hexdigest()
+    return values, lines
 
 
 def score_checks(model, threads, steps, drop):
@@ -182,20 +216,7 @@ def score_checks(model, threads, steps, drop):
         env.update(LLMCPU_STOCK="0", LLMCPU_TRACE="1", LLMCPU_LOOKAHEAD=str(lookahead),
                    LLMCPU_PACK_DENSE="0" if name == "selected" else "1")
         pages = prepare(folder, info, drop, not data)
-        cmd = [checker, model, str(threads), str(threads), "1", "1", str(steps)]
-        with tempfile.TemporaryFile() as log, subprocess.Popen(
-                cmd, env=env, stdout=subprocess.PIPE, stderr=log) as proc:
-            try:
-                prefix = proc.stdout.read(4)
-                values, _ = read_stream(proc.stdout, steps)
-                if len(prefix) != 4 or proc.wait(timeout=60):
-                    raise RuntimeError(f"Score check failed for {name}")
-            except BaseException:
-                proc.kill()
-                raise
-            log.seek(0)
-            lines = log.read().decode(errors="replace").splitlines()
-        values["prefix_sha256"] = hashlib.sha256(prefix).hexdigest()
+        values, lines = probe(checker, model, threads, steps, env, name)
         if data and data["packed"]["scores"] != values:
             raise ValueError(f"Scores differ for {name}")
         stats = evidence(lines, info["packed"], mode, lookahead)

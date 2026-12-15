@@ -64,3 +64,42 @@ done
 ```
 
 Each report contains workload text, model and pack SHA-256, the rotation order, resident-page counts, durations, page faults, read bytes, reader statistics and output digests. The [runtime guide](../../DESKTOP.md) lists the controls.
+
+## Reading GPT-OSS without a pack
+
+The [GPT-OSS 20B GGUF](mxfp4.md) takes 11.28 GiB. Each layer selects four of 32 experts per token. The [new reader](../../src/desktop/raw_demand.hpp) uses those actual choices to request the gate, up and down matrices together. The first projection takes priority. The next two skip duplicate hints if the selections agree. A single token uses 1,269,043,200 logical expert bytes across 24 layers. The dense weights add more traffic.
+
+On Linux, the reader checks page residency with `mincore` and issues `MADV_WILLNEED` in ranges covering up to 2 MiB. It borrows only validated CPU mappings during the current graph. Missing projections, an unsupported layout or an unavailable owner fall back to the previous reader. Hints affect only page availability. The runtime keeps the same matrix layout and the model retains every selected expert.
+
+### Initial cold launches
+
+Three rotating rounds per prompt used three CPU workers on the same 16 GiB VM. Each server started with **zero resident GGUF pages** and received the same uncached request twice. The first two timing columns start at launch. Reads are the Linux process's `read_bytes` count through the end of the first request, which includes other files. The last column times the repeat alone. Every one of the 36 requests returned the same eight output IDs as its respective control.
+
+| Prompt | Reader | First token (s) | Finish (s) | Read (GiB) | Warm repeat (s) |
+|---|---|---:|---:|---:|---:|
+| [The](read-ahead/oss-tiny.json) | Mapped | 4.314 | 6.005 | 10.38 | 0.706 |
+| | Per projection | 2.004 | 4.496 | 9.11 | 0.740 |
+| | Per layer | 2.251 | 3.782 | 4.99 | 0.756 |
+| [Short question](read-ahead/oss-short.json) | Mapped | 4.535 | 5.423 | 10.69 | 1.016 |
+| | Per projection | 3.062 | 3.908 | 9.20 | 1.052 |
+| | Per layer | 2.241 | 2.956 | 7.10 | 1.239 |
+
+Per-layer hints beat ordinary mapping by **1.51× and 1.82×** for median paired completion time on the two prompts. Against the prior per-projection hints, the corresponding gains were **1.07× and 1.30×**. The per-projection reader reached the first token sooner on the shortest prompt. Warm repeats favored plain mapping on the short question. This is why per-layer hints are opt-in. The GGUF fits in RAM here. Device caches and the host filesystem could stay warm. These measurements cannot predict performance when RAM is exhausted.
+
+### Checking the reader
+
+All **91,696,128 vocabulary scores** on the [456-position input](read-ahead/oss-full.json) matched the [independent unmodified backend](avx512/gpt-oss-20b-layouts.json) on its original GGUF layout. The file was warm. A [cold check](read-ahead/oss-active.json) matched all **3,217,408 scores** after a one-token prefix over 16 singleton steps. The layer reader submitted 5.69 GiB of hints during that check. Both tests compare input and top-token hashes as well as the complete FP32 stream. The timings used an earlier development binary. Each record includes its executable digest.
+
+### Reproduce on Linux
+
+Use the pinned GPT-OSS download. Close other servers using this GGUF before `--drop-gguf`. The [benchmark](../../scripts/bench_gguf_reads.py) verifies file size, SHA-256, owner, link count and identity before advising away its pages. Only that GGUF is affected. The file lock is advisory. Omit the drop option to keep pages in cache.
+
+```sh
+python3 scripts/fetch_desktop.py gpt-oss-20b
+taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3 --scores full --out local-runs/oss-full.json
+taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3 --scores decode --steps 16 --drop-gguf --out local-runs/oss-active.json
+for prompt in tiny short; do
+    taskset -c 0,2,4 python3 scripts/bench_gguf_reads.py --threads 3 --mask 0x15 \
+        --prompt "$prompt" --steps 8 --rounds 3 --drop-gguf --out "local-runs/oss-$prompt.json"
+done
+```
