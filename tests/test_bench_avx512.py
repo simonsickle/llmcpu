@@ -116,10 +116,17 @@ else:
         context["type_k"] = "q8_0"
     for p, n in [(int(opt("-p")), 0), (0, int(opt("-n")))]:
         t = {"stock":4, "avx2":2, "256":2, "1":1, "base":5, "native":3, "cuda":9 if audit else 0.5}[mode]
+        samples = [int(t * 1000)] * int(opt("-r"))
+        if "--verbose" in args and not audit:
+            samples[0] += 10000 if p else 20000
+            if cuda and "BAD_FIRST" in env:
+                samples[0] = 0
+        if "BAD_SAMPLE" in env:
+            samples[-1] = 0
         print(json.dumps(dict(**context, model_filename=opt("-m"), n_prompt=p, n_gen=n, n_depth=0,
                               n_gpu_layers=int(opt("-ngl")), n_threads=int(opt("-t")), backends="CUDA" if cuda else "CPU",
                               cpu_mask=opt("-C"), cpu_strict=opt("--cpu-strict") == "1",
-                              samples_ns=[0 if "BAD_SAMPLE" in env else int(t * 1000)] * int(opt("-r")))))
+                              samples_ns=samples)))
 '''.replace("CUDA_LOG", repr(CUDA_LOG))
 
 
@@ -161,6 +168,7 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(report["parity"]["matching"], order[:-1])
         self.assertEqual(report["parity"]["logits"], 912)
         self.assertEqual(report["timing_only"], ["native"])
+        self.assertNotIn("discarded_first_ns", report)
         self.assertEqual([list(r) for r in report["rounds_ns"]],
                          [order[i:]+order[:i] for i in range(5)])
         self.assertEqual(report["rounds_ns"][0]["avx512"]["decode"], [1000, 1000])
@@ -184,7 +192,28 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(report["cuda"]["offloaded_layers"], 2)
         self.assertEqual(report["cuda"]["graph_preflight"]["generation"], "CUDA Graph id 2 reused")
         self.assertEqual(report["rounds_ns"][0]["cuda"]["decode"], [500])
+        self.assertEqual(report["discarded_first_ns"][0]["cuda"], {"prompt": 10500, "decode": 20500})
         self.assertEqual(report["prompt"]["median_paired_avx512_over"]["cuda"], .5)
+
+    def test_cuda_discards_first_sample_for_every_arm_and_workload(self):
+        self.invoke("--cuda-dir", str(self.root/"cuda"), "--native-dir", str(self.root/"native"),
+                    "--rounds", "2", "--repeats", "2")
+        report = json.loads(self.out.read_text())
+        self.assertEqual(report["repeats"], 2)
+        self.assertEqual(len(report["discarded_first_ns"]), 2)
+        expected = dict(stock=4000, vnni256=2000, avx512=1000, native=3000, cuda=500)
+        for kept, dropped in zip(report["rounds_ns"], report["discarded_first_ns"], strict=True):
+            self.assertEqual(list(kept), list(dropped))
+            for mode, t in expected.items():
+                self.assertEqual(kept[mode], dict(prompt=[t, t], decode=[t, t]))
+                self.assertEqual(dropped[mode], dict(prompt=10000+t, decode=20000+t))
+        for workload in ("prompt", "decode"):
+            self.assertEqual(report[workload]["median_paired_avx512_over"]["cuda"], .5)
+
+    def test_cuda_discard_still_validates_sample(self):
+        with patch.dict(os.environ, BAD_FIRST="1"), self.assertRaisesRegex(ValueError, "samples"):
+            self.invoke("--cuda-dir", str(self.root/"cuda"), "--rounds", "1")
+        self.assertFalse(self.out.exists())
 
     def test_row_major_equal_layout(self):
         self.invoke("--no-repack", "--native-dir", str(self.root/"native"), "--rounds", "1")

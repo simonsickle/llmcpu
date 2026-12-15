@@ -519,6 +519,8 @@ Use `--no-repack` to compare the original row-major weights on a model with a su
 
 To compare a GPU on the same host, supply a separate b13171 CUDA build with CUDA graphs enabled. The optional control checks that CUDA0 holds every repeating layer and the output layer. It requires evidence of CUDA graph execution in both workloads during a separate preflight. The timed runs use the same GGUF, context options, warmups, thread count and token counts. CPU logit equality is checked separately. The CUDA result measures throughput only. A CPU-only binary fails the CUDA preflight. Actual CUDA performance requires a run on GPU hardware.
 
+With `--cuda-dir`, the first prompt and generation samples can include CUDA graph capture. Each timed CPU and GPU process runs one extra repetition per workload after the normal `llama-bench` warmup. The runner excludes the first sample of each workload from the statistics and saves its duration in `discarded_first_ns` by round and mode. `--repeats` counts the retained samples.
+
 ```sh
 python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --cuda-dir /path/to/b13171-cuda/bin --threads 4 --prompt 128 --generate 32 --repeats 3 --out local-runs/cpu-cuda.json
 ```

@@ -187,7 +187,9 @@ def measure(binary, mode, args, verified_cuda=None):
     compare_cuda = bool(getattr(args, "cuda_dir", None))
     repack = not getattr(args, "no_repack", False)
     audit = cuda and verified_cuda is None
-    repeats = 2 if audit else args.repeats
+    # The preflight exits before timing. In each fresh process the first
+    # repetition after llama-bench's warmup can still capture a CUDA graph.
+    repeats = 2 if audit else args.repeats + int(compare_cuda)
     env = environment(mode)
     cmd = [binary, "-m", args.model, "-t", str(args.threads), "-ngl", "999" if cuda else "0", "-o", "jsonl",
            "-r", str(repeats), "-p", str(args.prompt), "-n", str(args.generate)]
@@ -313,13 +315,20 @@ def benchmark(args):
     cuda = measure(tools["cuda_bench"], "cuda", args) if args.cuda_dir else None
     settings = dict(gpu_layers=0, repack=not args.no_repack)
     if cuda:
-        settings = dict(cpu_gpu_layers=0, context=CONTEXT, cuda=dict(**cuda, requested_gpu_layers=999))
+        settings = dict(cpu_gpu_layers=0, context=CONTEXT, cuda=dict(**cuda, requested_gpu_layers=999),
+                        discarded_first_ns=[])
     order = list(modes)
     rounds = []
     timed_rounds = 0 if args.check_only else (args.rounds or len(order))
     for i in range(timed_rounds):
         print(f"Round {i+1}  {' '.join(order)}", file=sys.stderr, flush=True)
         rounds.append({k: measure(modes[k] / ("llama-bench" + EXE), k, args, cuda) for k in order})
+        if cuda:
+            # Drop the same validated repetition on every CPU and GPU arm.
+            discarded = {}
+            for mode, sample in rounds[-1].items():
+                discarded[mode] = {name: times.pop(0) for name, times in sample.items()}
+            settings["discarded_first_ns"].append(discarded)
         order = order[1:] + order[:1]
     if weight_cache.sources(args.model) != sources:
         raise ValueError("The model changed during benchmarking")
@@ -363,7 +372,7 @@ def main():
     p.add_argument("--prompt", type=int, default=128)
     p.add_argument("--generate", type=int, default=32)
     p.add_argument("--rounds", type=int, help="Number of rotations, defaults to one round per build or mode")
-    p.add_argument("--repeats", type=int, default=1, help="Measured repetitions per invocation after warmup")
+    p.add_argument("--repeats", type=int, default=1, help="Retained repetitions per workload and invocation")
     p.add_argument("--out", type=Path, help="Write a new JSON file instead of printing to stdout")
     args = p.parse_args()
     if args.check_only and (args.native_dir or args.cuda_dir):
