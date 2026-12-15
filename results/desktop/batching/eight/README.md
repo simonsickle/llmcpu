@@ -13,6 +13,35 @@ This experiment lets one CPU server process up to eight independent continuation
 
 The two new settings use an explicit `LLMCPU_SLOT_POLICY` value. They require eight separate 256-position contexts with FP16 flash attention and the existing CPU and worker constraints. Each prompt stays in one call. Only adjacent slot IDs can share a one-token continuation graph. The server keeps the original key, value and mask ownership for each slot and applies the same quantized and FP32 projection ordering as the four-slot policy.
 
+## End-to-end queue throughput
+
+Rates are median delivered IDs per second. Each gain is the median of paired control queue times divided by the corresponding pool8 time. Counts in parentheses give faster rounds out of all rounds. Values below 1× mean the wider queue took longer.
+
+| Timing file | solo | exact | cap4 | pool8 | Vs solo | Vs exact | Vs cap4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [time-granite](raw/slots8-time-granite.json) | 51.54 | 66.27 | 69.27 | 77.33 | 1.544× (4/4) | 1.154× (4/4) | 1.165× (4/4) |
+| [time-q3](raw/slots8-time-q3.json) | 35.08 | 53.37 | 57.59 | 60.87 | 1.761× (4/4) | 1.187× (4/4) | 1.062× (3/4) |
+
+## Latency in seconds
+
+Each cell goes from four-slot exact to pool8. Queue time runs from the initial release barrier to the final completed response. Time to first ID and request latency start at individual submission. Queue completion starts at the common barrier. The first three columns use medians and the last uses nearest-rank p95.
+
+| Timing file | Queue | First ID | Request latency | Queue completion p95 |
+| --- | ---: | ---: | ---: | ---: |
+| [time-granite](raw/slots8-time-granite.json) | 2.778 → 2.386 | 0.163 → 0.284 | 0.692 → 1.165 | 3.112 → 2.725 |
+| [time-q3](raw/slots8-time-q3.json) | 3.450 → 3.025 | 0.241 → 0.369 | 0.831 → 1.448 | 3.530 → 3.125 |
+
+## Actual work
+
+The server emits a one-time trace when it accepts an ordered eight-row graph. The marker column counts timed pool8 rounds that reported it. Calls and active refills are medians for exact and pool8. A refill means a new user on a previously occupied slot received a token while another user continued generating.
+
+| Timing file | Score proof | Eight-row marker | Calls | Active refills |
+| --- | ---: | ---: | ---: | ---: |
+| [time-granite](raw/slots8-time-granite.json) | [granite](raw/slots8-granite.json) | 4/4 | 82 → 52 | 12 → 8 |
+| [time-q3](raw/slots8-time-q3.json) | [q3](raw/slots8-q3.json) | 4/4 | 78.5 → 51.5 | 12 → 8 |
+
+Every timed trial checks delivered token IDs against its one-user reference and the paired score workload. The two runs can group requests differently as clients finish. Only score runs hash full vectors. All four policies share the same requests in each rotation. A block of four rotations balances the execution positions and every directed pair of consecutive policies. The measurements include prompt evaluation, generation, slot refill and loopback delivery. Startup, tokenization, warmup and reset checks are excluded.
+
 ## Numerical evidence
 
 Across all score reports, pool8 matched the one-user output at **1,636 positions** and **149,075,288 FP32 vocabulary scores**. The counts include repeated settings. The four-slot and capped controls also matched the same reference within each run. Each SHA-256 covers a complete FP32 row before sampling. The checker verifies stream ownership, position, vocabulary width and projection order. The table counts only requests in each workload.

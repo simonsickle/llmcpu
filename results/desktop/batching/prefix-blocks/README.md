@@ -14,6 +14,8 @@ For GPT-OSS 20B, the [original sliding-window cache](gpt-oss/ring/README.md) mat
 
 The [guarded GPT-OSS experiment](gpt-oss/integrated/README.md) replayed the failing input. It recomputed the request after 257 positions and successfully reused 768 tokens on both following questions. All 16 score rows matched the earlier release. The [verified records](gpt-oss/integrated/summary.md) distinguish score checks from timed requests.
 
+On [five questions with different prompt lengths](gpt-oss/integrated/raw/ossblocks58-directory.json), each of the four follow-ups reused 512 IDs. That reduced the number of prompt IDs processed from 2,790 to 742. All 40 sampled IDs and the corresponding 8,043,520 FP32 scores matched fresh inference. This comparison counts repeated work saved.
+
 The [rewind checks](gpt-oss/guard/README.md) exercise how the server assigns cache positions. Across 85 synthetic requests they verified 45 hits and 40 full resets. A deliberately inconsistent write position breaks the expected ordering. The study explains why the one-slot queue starts at zero and clears the cache on a miss.
 
 ## Offline verification

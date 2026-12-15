@@ -6,5 +6,6 @@ Each score check compares the same server with its guard disabled, enabled with 
 | --- | ---: | ---: | ---: | ---: | --- | --- | --- |
 | quick | 3 | 12 | 0 | 2,413,056 | 0, 256, 256 | Pass | [JSON](raw/ossblocks58-quick.json) · [console](raw/ossblocks58-quick.txt) |
 | recovery | 4 | 16 | 0 | 3,217,408 | 0, 0, 768, 768 | Pass | [JSON](raw/ossblocks58-recovery.json) · [console](raw/ossblocks58-recovery.txt) |
+| directory | 5 | 40 | 0 | 8,043,520 | 0, 512, 512, 512, 512 | Pass | [JSON](raw/ossblocks58-directory.json) · [console](raw/ossblocks58-directory.txt) |
 
 This subset contains correctness evidence only.

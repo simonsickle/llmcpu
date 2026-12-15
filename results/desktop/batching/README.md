@@ -15,6 +15,8 @@ For a separate [whole-command test](commands/README.md), we enabled natural stop
 
 A separate [eight-slot experiment](eight/README.md) exercised every graph width from five to eight. Across seven score runs, the wider policy matched 1,636 single-user outputs and 149,075,288 FP32 scores. In two shaped queues with 300 output IDs each, eight slots needed 101 model calls on Qwen3 and 102 on Granite. These counts include prefill. The extra calls avoided by grouping can reduce repeated weight reads, but call counts alone do not establish a speedup.
 
+The [timed queues](eight/README.md#end-to-end-queue-throughput) used 16 requests with 184 generated IDs in total. Eight slots beat four in every round on both models. The median paired gains were **1.187× on Qwen3** and **1.154× on Granite**. This favored finishing the queue at the expense of an individual request's latency. Median time to the first ID rose from 241 to 369 ms on Qwen3 and from 163 to 284 ms on Granite. The servers stayed up for each queue. These timings exclude setup and use fixed output lengths.
+
 For [Qwen2.5 1.5B](qwen25/README.md), we checked each weight layout against its own one-slot reference and tested the attention boundary with repacked weights. Use the same layout for all runs when checking an answer.
 
 ## Why keep the rows ordered?
