@@ -1,0 +1,179 @@
+diff --git a/src/desktop/CMakeLists.txt b/src/desktop/CMakeLists.txt
+index 6acf3ea..735450c 100644
+--- a/src/desktop/CMakeLists.txt
++++ b/src/desktop/CMakeLists.txt
+@@ -1409,6 +1409,9 @@ target_sources(llama PRIVATE "${PRIVATE_CONTEXT}")
+ add_executable(check-kquants "${ROOT}/tests/kquants.cpp" "${ROOT}/tests/bandwidth.cpp")
+ target_include_directories(check-kquants PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CPU}" "${LLAMA}/ggml/src" "${LLAMA}/ggml/include" "${LLAMA}/include")
+ target_link_libraries(check-kquants PRIVATE ggml-cpu ggml)
++add_executable(check-fixed-kv EXCLUDE_FROM_ALL "${ROOT}/tests/fixed_kv.cpp")
++target_link_libraries(check-fixed-kv PRIVATE ggml-cpu ggml)
++target_compile_features(check-fixed-kv PRIVATE cxx_std_17)
+ target_compile_features(check-kquants PRIVATE cxx_std_17)
+ if(LLMCPU_TEST_AVX2_ONLY)
+     target_compile_definitions(check-kquants PRIVATE LLMCPU_TEST_AVX2_ONLY)
+diff --git a/src/desktop/attention.inc b/src/desktop/attention.inc
+index ca2c29e..17aae7c 100644
+--- a/src/desktop/attention.inc
++++ b/src/desktop/attention.inc
+@@ -156,6 +156,8 @@ if (llmcpu_stable(neq1, 8) && !use_ref && !kv_rows && neq3 == 1 &&
+ }
+
+
++#include "fixed_attention.inc"
++
+ // For an unsplit decode, a worker owns complete groups of query heads.
+ // The scalar fallback must use the same assignment, with no shared queue.
+ if (!use_split_kv_path && !use_ref && neq1==1 && neq3==1 && k->type==GGML_TYPE_F16 &&
+diff --git a/src/desktop/fixed_attention.inc b/src/desktop/fixed_attention.inc
+new file mode 100644
+index 0000000..c5c98aa
+--- /dev/null
++++ b/src/desktop/fixed_attention.inc
+@@ -0,0 +1,60 @@
++// Keep decode's KV split count fixed when trying a different CPU pool.
++// One worker owns all partials of one head at a time. The original b13171
++// dot and reducer see the same chunks, in order, as a pool of 'parts'.
++if (use_split_kv_path && k->type==GGML_TYPE_F16 && DK==DV && (DK==64 || DK==128) &&
++        nek1==nev1 && nek1<=INT32_MAX && neq2>0 && neq2<=256 &&
++        dst->ne[1]==neq2 && dst->nb[1]==sizeof(float)*size_t(DV) &&
++        !dst->src[4] && !dst->src[6] && !dst->src[7]) {
++    static const int parts=[] {
++        const auto * flag=std::getenv("LLMCPU_KV_PARTS");
++        const auto * stock=std::getenv("LLMCPU_STOCK");
++        if (!flag || !*flag || !stock || std::strcmp(stock,"0") ||
++                llmcpu_grouped_kv_requested()) return 0;
++        int n=0;
++        for (; *flag; ++flag) {
++            if (*flag<'0' || *flag>'9') return 0;
++            n=10*n+(*flag-'0');
++            if (n>64) return 0;
++        }
++        return n;
++    }();
++    if (parts && nth>0 && params->wdata && !llmcpu_get_verify().flags) {
++        const int64_t head_scratch=DK+2*DV+CACHE_LINE_SIZE_F32;
++        const int64_t stride=2+DV;
++        const int64_t used=head_scratch+parts*stride;
++        const int64_t pitch=(used+CACHE_LINE_SIZE_F32-1)/CACHE_LINE_SIZE_F32*CACHE_LINE_SIZE_F32;
++        const size_t required=size_t(nth-1)*pitch+used;
++        if (required<=params->wsize/sizeof(float)) {
++            auto worker=*params;
++            worker.ith=0;
++            worker.nth=1;
++            worker.wdata=static_cast<float *>(params->wdata)+ith*pitch;
++            worker.wsize=size_t(used)*sizeof(float);
++            auto * partials=static_cast<float *>(worker.wdata)+head_scratch;
++            auto one=*q;
++            auto result=*dst;
++            one.ne[2]=result.ne[1]=1;
++            result.src[0]=&one;
++            const int64_t chunk=(nek1+parts-1)/parts;
++            for (int64_t h=ith; h<neq2; h+=nth) {
++                for (int i=0; i<parts && i*chunk<nek1; ++i) {
++                    ggml_compute_forward_flash_attn_ext_f16_one_chunk(&worker,dst,h,h+1,
++                            i*chunk,std::min(nek1,(i+1)*chunk),partials+i*stride,0);
++                }
++                result.data=static_cast<char *>(dst->data)+h*dst->nb[1];
++                ggml_flash_attn_ext_reduce_partials(&worker,&result,parts,chunk);
++            }
++            if (ith==0) {
++                static const bool trace=std::getenv("LLMCPU_TRACE") &&
++                    std::fprintf(stderr,"llmcpu KV parts %d workers %d\n",parts,nth)>0;
++                (void)trace;
++            }
++            return;
++        }
++        if (ith==0) {
++            static const bool trace=std::getenv("LLMCPU_TRACE") &&
++                std::fprintf(stderr,"llmcpu KV parts declined scratch\n")>0;
++            (void)trace;
++        }
++    }
++}
+diff --git a/tests/fixed_kv.cpp b/tests/fixed_kv.cpp
+new file mode 100644
+index 0000000..a633ff7
+--- /dev/null
++++ b/tests/fixed_kv.cpp
+@@ -0,0 +1,80 @@
++// Emit every output of synthetic b13171 CPU graphs for a bytewise control.
++#include "ggml.h"
++#include "ggml-cpu.h"
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++
++#ifdef _WIN32
++#include <fcntl.h>
++#include <io.h>
++#endif
++
++static void require(bool ok) {
++    if (!ok) std::abort();
++}
++
++struct Geometry {
++    int dim, heads, kv, length;
++    bool interleaved;
++};
++
++static void check(Geometry shape,int threads) {
++    const auto [dim,heads,kv,extent,interleaved]=shape;
++    auto * ctx=ggml_init({48u*1024*1024,nullptr,false});
++    require(ctx!=nullptr);
++    uint32_t state=0x3571ac18u;
++    auto random=[&] {
++        state=1664525u*state+1013904223u;
++        return (int(state>>8)-8388608)*0x1p-23f;
++    };
++    auto * q=ggml_new_tensor_4d(ctx,GGML_TYPE_F32,dim,1,heads,1);
++    for (int64_t i=0;i<ggml_nelements(q);++i)
++        static_cast<float *>(q->data)[i]=random();
++    auto cache=[&] {
++        // Models can use either separate head arrays or interleaved heads.
++        auto * x=ggml_new_tensor_4d(ctx,GGML_TYPE_F16,dim+(interleaved?8:0),kv,extent+11,1);
++        for (int64_t i=0;i<ggml_nelements(x);++i)
++            static_cast<ggml_fp16_t *>(x->data)[i]=ggml_fp32_to_fp16(random());
++        return ggml_view_4d(ctx,x,dim,extent,kv,1,interleaved?x->nb[2]:x->nb[1],
++                            interleaved?x->nb[1]:x->nb[1]*(extent+11),x->nb[3],0);
++    };
++    auto * k=cache();
++    auto * v=cache();
++    auto * mask=ggml_new_tensor_4d(ctx,GGML_TYPE_F16,extent,1,1,1);
++    auto * y=ggml_flash_attn_ext(ctx,q,k,v,mask,.0821f,0,0);
++    auto * graph=ggml_new_graph(ctx);
++    ggml_build_forward_expand(graph,y);
++    const size_t n=size_t(heads)*dim;
++    require(ggml_is_contiguous(y) && ggml_nbytes(y)==sizeof(float)*n);
++    auto * out=static_cast<float *>(y->data);
++    for (int kept : {1,extent-255,extent-1,extent}) {
++        for (int i=0;i<extent;++i) {
++            const bool skip=i>=kept || (i>0 && i%19==4);
++            static_cast<ggml_fp16_t *>(mask->data)[i]=ggml_fp32_to_fp16(skip ? -INFINITY : 0.f);
++        }
++        std::fill_n(out,n,NAN);
++        require(ggml_graph_compute_with_ctx(ctx,graph,threads)==GGML_STATUS_SUCCESS);
++        for (size_t i=0;i<n;++i) require(std::isfinite(out[i]));
++        require(std::fwrite(out,sizeof(float),n,stdout)==n);
++    }
++    ggml_free(ctx);
++}
++
++int main(int argc,char ** argv) {
++    require(argc==2);
++    const int threads=std::atoi(argv[1]);
++    require(threads>=1 && threads<=8);
++#ifdef _WIN32
++    _setmode(_fileno(stdout),_O_BINARY);
++#endif
++    ggml_cpu_init();
++    Geometry shapes[]={
++        {64,9,3,256,false}, {64,9,3,512,true}, {64,9,3,768,false},
++        {128,12,2,512,true}, {128,16,8,1024,true}, {64,16,8,1536,false},
++        {128,32,8,2048,false}, {64,8,1,513,true}, {128,8,1,1041,true}};
++    for (auto shape : shapes) check(shape,threads);
++    require(!std::fflush(stdout));
++}

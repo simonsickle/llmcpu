@@ -16,6 +16,8 @@ This was a shared AMD EPYC 9V74 Linux VM with five visible CPUs, three visible L
 
 Each trial started a fresh server, warmed it with 32 inputs and four outputs, then generated 16 IDs for each of the 32-, 248- and 509-token prompts. It repeated the warmup after the timed work. Nine server launches per model gave 27 measured requests and 18 controls. Inputs and pool order rotated together. Setup, warmup, final control and hashing were outside the timings. During each launch the tuner compared all streamed IDs with the server-side delivery records by hash. The saved records contain one digest per output. They make no claim about every vocabulary score, general model accuracy or speed on another machine.
 
+The [attention partition study](kv_split/README.md) traces the two changed answers to differences in the way workers combine partial results. Keeping the four-worker partition count restored all checked vocabulary scores in the three-worker trials. On Granite the four-worker launcher still finished sooner.
+
 ## Does the choice hold for a longer answer?
 
 We checked a different 58-token prompt with 16 and 64 generated IDs. Two pools ran at both lengths in each of four rounds. Each combination occupied every launch position once. The comparison uses the same mapped files, server and CPU allowance as the initial search. All 48 measured outputs matched their counterparts at the same length. Each longer answer started with the same 16 IDs as its shorter answer.
