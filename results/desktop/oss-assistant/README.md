@@ -4,7 +4,38 @@ This experiment uses a small model to suggest text for a much larger model with 
 
 The primary policy matched **47 of 63 offered IDs**. Replay reduced the number of post-prompt target calls from 410 to 363. Some calls now scored two columns. The extra column and assistant both cost CPU time.
 
-This record contains a correctness test only. Integrated timings remain unmeasured.
+## Integrated timing
+
+After warm-up, direct time divided by assisted time after the first token was **0.959× and 1.008×**. For complete replies it was **0.968× and 1.008×**. A ratio below 1 means the assistant took longer. The two passes share one process. These are exploratory local measurements.
+
+| Pass | Arm | First token s | Decode s | Total s | Decode IDs/s | Minor faults | Major faults |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | D | 3.656 | 34.025 | 37.681 | 12.05 | 0 | 0 |
+| 1 | G | 3.443 | 35.478 | 38.920 | 11.56 | 0 | 0 |
+| 2 | G | 3.261 | 33.844 | 37.105 | 12.11 | 1 | 3 |
+| 2 | D | 3.299 | 34.107 | 37.406 | 12.02 | 0 | 0 |
+
+Each row sums the selected requests in one pass. D generates directly. G includes all assistant decisions and grouped target checks. For each prompt D ran first in pass one, G first in pass two. Throughput counts only tokens after the first. The measured interval starts with pretokenized IDs and ends at generation completion. It excludes HTTP and JSON delivery.
+
+| Prompt | D1 s | G1 s | Ratio 1 | D2 s | G2 s | Ratio 2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| database | 5.553 | 4.996 | 1.112× | 5.261 | 4.157 | 1.266× |
+| merge | 7.805 | 9.488 | 0.823× | 7.835 | 8.630 | 0.908× |
+| bread | 5.799 | 5.655 | 1.025× | 5.576 | 4.815 | 1.158× |
+| weather | 5.197 | 5.193 | 1.001× | 4.812 | 5.021 | 0.958× |
+| parity | 5.433 | 5.249 | 1.035× | 5.835 | 5.509 | 1.059× |
+| words | 4.238 | 4.897 | 0.865× | 4.788 | 5.711 | 0.838× |
+
+Per-prompt times above cover decoding after the first token.
+
+| Pass | Avoided ms | Group Δ ms | Singleton Δ ms | Draft ms | Other Δ ms | Net saved ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | +3869.6 | +2847.4 | +717.2 | +1757.3 | +0.2 | -1452.4 |
+| 2 | +3714.8 | +3076.4 | -1292.6 | +1667.7 | +0.2 | +263.1 |
+
+This accounting aligns calls at the same delivered token index. Avoided time is what direct decoding spent on the extra positions covered by hits. Group and singleton deltas are measured target times minus direct times at the corresponding anchor. Subtract those deltas, all draft time and the residual bookkeeping difference from avoided time to get net decode time saved. The terms include measurement noise and changing file residency.
+
+Context and model initialization took 1.529 s for GPT-OSS and 0.056 s for SmolLM2. Total setup was 1.585 s. Shared process peak RSS reached 11796.8 MiB including warm-up. Both models remained mapped in both arms. This experiment does not isolate cold-start memory overhead.
 
 ## Live verification
 
@@ -79,6 +110,7 @@ The call ratio divides baseline singleton calls by simulated target calls. Diffe
 | [control.json](raw/control.json) | 0229828c82a2dcee1cc1b0423f98a2542a726f9c0b8d93180121f569a4fb473f |
 | [screen.json](raw/screen.json) | 8b1a6a03afed3b4dd2ac4f145d675718811c4caa4b75a27f84cad43c0b510a45 |
 | [proof.json](raw/proof.json) | cebab919bc9530065c29ef7b098e794af99c32fc01dd59f8167244d2414875e3 |
+| [time.json](raw/time.json) | 47d8fb257a9a5f3d56f55cd0835f393a04497c73ba01fc5bccb48b758548d55a |
 
 From the repository root, the saved results can be checked with Python 3.11 or newer without loading either model.
 

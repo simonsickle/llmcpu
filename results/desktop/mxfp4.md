@@ -83,7 +83,9 @@ The [Win64 bridge tests](mxfp4-mapped/win64/README.md) exercised three experimen
 
 ## Can a much smaller model guess the next token?
 
-The [SmolLM2 drafting experiment](oss-assistant/README.md) translates suggestions from an 88 MiB Q4_0 model into GPT-OSS tokens. In the six-prompt screen, 47 of 63 offered tokens matched. That would reduce the target's 410 single-token decisions after prefill to 363 calls, including 63 calls that score two inputs. Drafting, translation and the wider target calls all cost time. The screen measures agreement and potential work saved.
+The [SmolLM2 drafting experiment](oss-assistant/README.md) translates suggestions from an 88 MiB Q4_0 model into GPT-OSS tokens. On six prompts the target accepted 47 of 63 offers and used 363 calls after prefill, down from 410. All 416 delivered IDs matched. The grouped and singleton verification paths agreed on 86,870,016 FP32 scores per path, including rejected guesses.
+
+**Keep direct generation for this workload.** Complete replies took 37.68 and 37.41 seconds directly, compared with 38.92 and 37.10 seconds with drafting. Each pass avoided 3.71–3.87 seconds of work, but wider target calls cost an extra 2.85–3.08 seconds and drafting added 1.67–1.76 seconds. Variation in the remaining single-token calls was large enough to change the winner. These two passes reversed the order for each prompt and kept both models warm in one process. The 1.59 seconds of setup and HTTP delivery are outside the comparison.
 
 ## How the kernels work
 
