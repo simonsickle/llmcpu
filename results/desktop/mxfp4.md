@@ -55,6 +55,10 @@ The fixed split regressed both row-major cases and had little effect on packed l
 
 The [activation reuse experiment](mxfp4-panel/README.md) prepares each input once per worker and expert. In a three-worker projection this took 12 preparations instead of 180. The synthetic comparison split 50 wins and 46 losses, with a median paired ratio of 0.998×. Every checked score matched the original GGUF path across 456 prompt positions and 16 single-token steps. The regular build keeps the original queue and preparation policy.
 
+### Unpacking two MXFP4 blocks with AVX-512 VBMI
+
+An [experimental byte-permutation kernel](mxfp4-vbmi/README.md) reads each pair of 17-byte blocks in one masked load, without a second copy of the expert matrix. It matched all 91,696,128 scores in the full GPT-OSS check. The original AVX-512 VNNI kernel was faster on median in all nine synthetic configurations, covering one or two inputs and every degree of expert overlap. The VBMI patch remains separate from the build.
+
 ## Repacked layout
 
 With repacking enabled, a [separate five-way rotation](avx512/gpt-oss-20b-repacked.json) used the same host, affinity, model, token counts and two repetitions per workload. The loader reported 9,682 MiB for CPU_REPACK. Each invocation started a fresh process. Timed rates exclude model loading and repacking.
