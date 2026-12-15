@@ -789,6 +789,19 @@ python3 scripts/local.py qwen3-4b "Explain CPU caches in two sentences." --steps
 
 Running a model also requires memory for the runtime, working buffers and KV cache. Reduce `--ctx` for short requests on machines with limited RAM.
 
+### Granite on three AVX-512 workers
+
+For `granite-moe`, try dividing the eight selected experts' rows among three workers. This can speed up single-token generation on an AVX-512 VNNI CPU. Build the current bundled server and use the same weight layout for both commands. On Linux, run them from the repository root.
+
+```sh
+python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 3 --ctx 2048 --steps 32 --weights mapped
+LLMCPU_GRANITE_ROWS=1 python3 scripts/local.py granite-moe "What is a CPU cache?" --threads 3 --ctx 2048 --steps 32 --weights mapped
+```
+
+For repacked weights, change both invocations to `--weights repack`. Changing the layout itself can change the answer. The environment setting is optional. It only affects eligible single-token Q4_K and Q6_K expert products with three workers. The bundled CPU launcher selects the optimized backend. Other thread counts, AVX2-only machines and larger batches keep their usual schedules.
+
+On the Linux test machine, [warm requests](results/desktop/granite-routing/model/summary.md) were 1.080–1.107× as fast with mapped weights and 1.040–1.057× as fast with repacked weights, using the median of eight paired ratios per workload. On mapped weights after 128 input tokens, the time to generate the 31 tokens following the first fell from a median 469 to 390 ms. That interval improved in all eight pairs. The first token of a fresh request took slightly longer in the median on both layouts. See the [method and caveats](results/desktop/granite-routing/model/README.md).
+
 ### Use a smaller local model for proposals
 
 For one greedy CPU request, `--draft-model PATH` lets a smaller Qwen3 propose the next token. The target checks every proposal and supplies its own token on a miss. Matching Qwen2 pairs can also use this experimental path. The server checks both tokenizers and requires two models in the same family. Loading a second model and processing the prompt twice can outweigh savings on short answers.

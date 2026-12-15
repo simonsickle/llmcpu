@@ -4,6 +4,8 @@ Use `--weights mapped` to work directly from a GGUF without first rearranging it
 
 In a later [Granite generation experiment](granite-routing/table.md), three CPU workers divided the rows of eight selected experts into ten pieces. The mapped schedule won 10 of 12 pairs over the standard mapping and the repacked schedule won 9 of 12 against its own baseline. The measurement covers a fixed 16-token continuation after prefill.
 
+The [server follow-up](granite-routing/model/README.md) tests `LLMCPU_GRANITE_ROWS=1` on both layouts, with a separate upstream reference for each. [Usage and limitations](../../DESKTOP.md#granite-on-three-avx-512-workers) include the required worker count and results for first-token latency.
+
 ## Full-model results
 
 Each entry is the median in tokens per second. Each process warmed up before a 128-token prompt test and a separate 32-token generation test. These are synthetic throughput measurements in `llama-bench`. They exclude model loading, real prompt tokenization and sampling.

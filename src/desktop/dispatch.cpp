@@ -1309,12 +1309,15 @@ extern "C" void ggml_gemv_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void 
     }
 }
 
+#include "granite_rows.inc"
+
 // For a single token the selected expert IDs already form a work list.
-// Keep each slot on a separate core, or let a small group split its rows.
-// A worker quantizes its own input into private scratch. There is no shared
-// quantization buffer, sorting, routing table or barrier inside this path.
+// A worker quantizes its input into private scratch. The balanced Granite
+// path sorts the selected IDs and distributes their rows. For one slot per
+// worker, assign slots directly or let a small group split their rows.
 // Every worker must make the same decision before the first output store.
 extern "C" bool llmcpu_direct_experts(ggml_tensor * dst, int worker, int workers, bool repacked) {
+    if (workers == 3 && dst->src[2]->ne[0] == 8) return granite_rows(dst, worker, repacked);
     const auto * w = dst->src[0];
     const auto * x = dst->src[1];
     const auto * ids = dst->src[2];

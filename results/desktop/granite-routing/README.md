@@ -1,5 +1,9 @@
 # Sharing Granite expert rows across three CPU workers
 
+The [released option](../../../DESKTOP.md#granite-on-three-avx-512-workers) uses `LLMCPU_GRANITE_ROWS=1`. The [server study](model/README.md) measures full requests, including first-token latency, after separate [native guards](native/README.md). This page reports the in-process pilot. The [separate Q6_K arithmetic trial](retained/README.md) kept the original scheduler and gained less than 1% in each layout.
+
+In the 64-step follow-up, the mapped median paired ratio was 1.219×. Splitting by order gave 0.807× when the reference ran first and 1.394× when the new schedule ran first. Combining each pair of opposite orders gave 1.056×. For repacked weights the median was 1.053×, with 12 wins out of 16. The [table](table.md) retains both order splits.
+
 On the [16-step pilot](table.md), assigning contiguous groups of rows across eight selected experts completed the same work **1.087× as fast with repacked weights** and **1.080× as fast with mapped weights** by the median paired wall ratio. The candidate won 9 of 12 pairs on repacked weights and 10 of 12 on mapped weights. Both order splits favored it.
 
 Repacked results varied considerably. The median absolute deviation of the paired ratios was 0.081. Comparing separate median rates gives only 72.22 to 73.27 steps/s, a gain of about 1.5%. The mapped rates moved from 67.27 to 72.43 steps/s. Both four-step pilot checks had wall ratios below one, with one win in two pairs. Their purpose was to test dispatch and exactness. The [raw data](raw/) retain their clocks. No default policy changed.
