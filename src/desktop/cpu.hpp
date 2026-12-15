@@ -1,7 +1,9 @@
 #pragma once
 // Shared by the plain x64 setup probe and the AVX2 runtime. Never execute
 // XGETBV without checking OSXSAVE, or assume VEX and EVEX VNNI coexist.
-#ifdef _MSC_VER
+#ifdef _WIN32
+// MinGW's intrin.h declares __cpuid as a function. Including cpuid.h
+// earlier would turn that declaration into a five-argument macro call.
 #include <intrin.h>
 #else
 #include <cpuid.h>
@@ -35,7 +37,7 @@ inline Features detect() {
     Features f{};
     unsigned a,b,c,d;
     auto query = [&](unsigned leaf, unsigned subleaf) {
-#ifdef _MSC_VER
+#ifdef _WIN32
         int r[4];
         __cpuidex(r, leaf, subleaf);
         a = r[0]; b = r[1]; c = r[2]; d = r[3];

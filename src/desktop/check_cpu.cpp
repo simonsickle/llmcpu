@@ -1,6 +1,6 @@
-// Build this as a plain x64 program before any /arch:AVX2 code runs.
-// The Windows build can run this check without Python, llama.cpp or a GGUF.
-#if !defined(_M_X64) || defined(_M_ARM64EC)
+// Build this as a plain x64 program before any AVX2 code runs.
+// The probe needs no Python, llama.cpp or model file.
+#if (!defined(_M_X64) && !defined(__x86_64__)) || defined(_M_ARM64EC)
 #error The desktop CPU runtime requires a native x64 toolchain.
 #endif
 #if defined(__AVX__) || defined(__AVX2__) || defined(__AVX512F__)
@@ -12,14 +12,22 @@
 
 using namespace llmcpu;
 
+static void brand_leaf(int (&values)[4], unsigned leaf) {
+#ifdef _WIN32
+    __cpuidex(values, static_cast<int>(leaf), 0);
+#else
+    __cpuid_count(leaf, 0, values[0], values[1], values[2], values[3]);
+#endif
+}
+
 int main() {
     const auto f = detect();
     int r[4]{};
-    __cpuidex(r, 0x80000000, 0);
+    brand_leaf(r, 0x80000000u);
     if (static_cast<unsigned>(r[0]) >= 0x80000004u) {
         char brand[49]{};
         for (int i = 0; i < 3; ++i) {
-            __cpuidex(r, 0x80000002u + i, 0);
+            brand_leaf(r, 0x80000002u + i);
             std::memcpy(brand + 16 * i, r, 16);
         }
         std::printf("CPU: %s\n", brand);

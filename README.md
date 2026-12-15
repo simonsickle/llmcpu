@@ -12,6 +12,10 @@ There are two parts.
 Build the CPU runtime for [Windows](DESKTOP.md#windows-setup) or [Linux](DESKTOP.md#linux-x86-64). The following example downloads a 784 MiB mixture-of-experts GGUF once. Chat runs locally. On Windows use `python` in place of `python3` if needed.
 
 ```sh
+# Linux x86-64, first build
+scripts/build_desktop.sh
+
+# After building on either platform
 python3 scripts/fetch_desktop.py granite-moe
 python3 scripts/local.py granite-moe "What is a CPU cache?" --ctx 2048 --steps 96
 ```

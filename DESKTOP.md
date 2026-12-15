@@ -642,7 +642,18 @@ Run `check-kquants --mxgraph` to test real expert graphs including skipped slots
 
 ### Linux x86-64
 
-A separate CMake build works with GCC, Ninja and a local checkout of the pinned dependency. Use Python 3.11 or newer. Use `build/desktop` for the native runtime on a Linux host. In a Windows checkout shared with WSL, keep the build trees distinct.
+The [Linux setup script](scripts/build_desktop.sh) checks the CPU before building. Use a C++17 compiler, Git, Python 3.11 or newer and `curl` for model downloads. The script reuses CMake 3.24+ and Ninja when available. If a build tool is missing, it installs pinned versions inside `.venv` using Python's `venv` and pip. Only the first setup needs network access. Model downloads are separate.
+
+```sh
+scripts/build_desktop.sh --check-cpu
+scripts/build_desktop.sh
+python3 scripts/fetch_desktop.py granite-moe
+python3 scripts/local.py granite-moe "Explain CPU caches." --ctx 2048 --steps 96
+```
+
+The normal build includes AVX2, AVX-VNNI and AVX-512 paths with runtime selection. It runs the kernel suite and stock dispatch checks. To rebuild with existing files, run `scripts/build_desktop.sh --offline`. Set `JOBS=2` before the command to limit parallel compilation on a low-memory host. Use `--test-avx2` to build and exercise the isolated fallback in `build/desktop-avx2`.
+
+For manual setup with GCC, Ninja and CMake, use the following commands. In a Windows checkout shared with WSL, keep the build trees distinct.
 
 ```sh
 git clone --branch b13171 --depth 1 https://github.com/ggml-org/llama.cpp.git .deps/llama.cpp

@@ -150,7 +150,7 @@ extern "C" bool llmcpu_avx512() {
 llmcpu::WorkerCore llmcpu::worker_core() {
     static thread_local const WorkerCore core=[] {
         unsigned leaf;
-#ifdef _MSC_VER
+#ifdef _WIN32
         int regs[4];
         __cpuidex(regs,0,0);
         if (regs[0]<0x1a) return WorkerCore::unknown;
