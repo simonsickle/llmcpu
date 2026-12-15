@@ -24,6 +24,18 @@ The AVX2 path uses `VPMADDWD` and `VPADDD`. The 256-bit path uses `VPDPWSSD` wit
 
 This experiment used a Linux VM with an AMD EPYC 9V74, a four-CPU quota, 16 GiB of RAM and three pinned workers. The 256-bit tests show which instructions ran on this hardware. They cannot establish throughput on a laptop or a different CPU. All measurements were CPU-only.
 
+## AVX2 follow-up
+
+The original AVX2 win on Danube3 and loss on Qwen2.5 both changed direction in a second run. It used the same binaries, GGUF files, workers and 256-token prompts. The shorter rotation covered stock, AVX2 and AVX2 without Q6_K prompt tiles. Each of six rounds measured three repetitions after warm-up. Generation used 12 tokens. All three models again matched the score hashes above.
+
+| Model | Control tokens/s | Tiled tokens/s | Prompt gain | Wins | Generation ratio |
+|---|---:|---:|---:|---:|---:|
+| [Granite MoE](q6-tiles/narrow-256-granite-moe.json) | 362.85 | 372.87 | 1.005× | 3/6 | 1.038× |
+| [Qwen2.5 1.5B](q6-tiles/narrow-256-qwen2.5-1.5b.json) | 153.52 | 157.55 | 1.022× | 3/6 | 0.937× |
+| [Danube3 500M](q6-tiles/narrow-256-danube3-0.5b.json) | 434.88 | 415.56 | 0.968× | 2/6 | 0.892× |
+
+The generation ratios are a noise check because no prompt tile runs on a single token. Pooling both experiments, the AVX2 path won 21 of 39 prompt pairs with a median ratio of 1.019×. **These results show no consistent whole-model AVX2 advantage on this host.** Use the control on your own model to decide whether to keep the default. A CPU with 256-bit VNNI or AVX-512 uses a different kernel.
+
 ## What was checked
 
 Seven settings rotated through all seven launch positions. One used the original kernels throughout. The other six paired the three instruction sets with Q6_K tiles on and off. An independent b13171 build checked the same scores before timing. The [benchmark](../../scripts/bench_avx512.py) required the Q6_K prompt trace when enabled and rejected it in disabled controls. Granite also exercised the routed tile on each CPU path.
@@ -47,4 +59,16 @@ for model in $models; do
         --repeats "$repeats" --out "local-runs/fold-$model.json"
 done
 LLMCPU_VNNI=0 LLMCPU_TRACE=1 build/linux/bin/check-kquants --fold6
+~~~
+
+
+For the AVX2 follow-up, use the same model list and CPU placement.
+
+~~~sh
+for model in granite-moe qwen2.5-1.5b danube3-0.5b; do
+    taskset -c 0,2,4 python3 scripts/bench_avx512.py "$model" \
+        --threads 3 --mask 0x15 --no-repack --only-avx2 --compare-fold6 \
+        --reference-dir build/upstream/bin --prompt 256 --generate 12 \
+        --rounds 6 --repeats 3 --out "local-runs/narrow-256-$model.json"
+done
 ~~~
