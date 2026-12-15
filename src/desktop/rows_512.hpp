@@ -1,0 +1,94 @@
+#pragma once
+// Private to dispatch.cpp. AVX2-only test binaries do not link this object.
+#ifndef LLMCPU_TEST_AVX2_ONLY
+#include "cpu.hpp"
+#include "rows.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+
+extern "C" {
+void llmcpu_q8(int, float *, const void *, const void *);
+void llmcpu_q5(int, float *, const void *, const void *);
+uint32_t llmcpu_prepare_rows512(int, void *, const llmcpu_row *, int, int);
+using llmcpu_rows_fn = void(int, float *, const void *, const void *, size_t);
+#define LLMCPU_ROWS(n) llmcpu_rows_fn llmcpu_rows8_##n, llmcpu_rows5_##n
+LLMCPU_ROWS(1);
+LLMCPU_ROWS(2);
+LLMCPU_ROWS(3);
+LLMCPU_ROWS(4);
+LLMCPU_ROWS(5);
+LLMCPU_ROWS(6);
+LLMCPU_ROWS(7);
+LLMCPU_ROWS(8);
+#undef LLMCPU_ROWS
+}
+
+// A strip can have nonadjacent inputs and outputs. Keep all scores in the
+// original order, including the exceptional -128 case in GGML's signed dot.
+template<size_t Capacity>
+static bool llmcpu_rows512(bool q8, int blocks, const char * weights, size_t stride,
+                           int64_t rows, const llmcpu_row * vectors, int count,
+                           unsigned char (&scratch)[Capacity]) {
+    if (count < 1 || count > 8 || blocks < 1 || size_t(blocks) > Capacity/96 || rows < 16 ||
+        stride < size_t(blocks)*(q8 ? 34 : 22) || size_t(rows) > SIZE_MAX/stride || !llmcpu_avx512()) return false;
+    // Leave explicit choices of the experimental kernels intact.
+    static const bool dual = [] {
+        const char * s = std::getenv("LLMCPU_Q8_DUAL");
+        return s && s[0]>='1' && s[0]<='3' && !s[1];
+    }();
+    static const bool no_three = std::getenv("LLMCPU_NO_THREE") != nullptr;
+    if ((q8 && dual && (count == 2 || count == 4)) || (no_three && count == 3)) return false;
+
+    // Each block requires 64 bytes per input, plus a 32-byte scale record.
+    // Split only if needed, e.g. K=8960 fits two four-input groups. Check
+    // all later groups for -128 before the first group writes any output.
+    const int zero = q8 ? 128 : 16;
+    int tile = count;
+    if (size_t(blocks)*(64*count+32) > Capacity) {
+        const int limit = int((Capacity/size_t(blocks)-32)/64);
+        const int groups = (count+limit-1)/limit;
+        tile = (count+groups-1)/groups;
+        for (int t=tile; t<count; t+=tile)
+            if (llmcpu_prepare_rows512(blocks,scratch,vectors+t,std::min(tile,count-t),zero)) return false;
+    }
+
+    static llmcpu_rows_fn * const q8_rows[] = {
+        llmcpu_rows8_1, llmcpu_rows8_2, llmcpu_rows8_3, llmcpu_rows8_4,
+        llmcpu_rows8_5, llmcpu_rows8_6, llmcpu_rows8_7, llmcpu_rows8_8};
+    static llmcpu_rows_fn * const q5_rows[] = {
+        llmcpu_rows5_1, llmcpu_rows5_2, llmcpu_rows5_3, llmcpu_rows5_4,
+        llmcpu_rows5_5, llmcpu_rows5_6, llmcpu_rows5_7, llmcpu_rows5_8};
+    for (int t=0; t<count; t+=tile) {
+        const int n = std::min(tile,count-t);
+        if (llmcpu_prepare_rows512(blocks,scratch,vectors+t,n,zero)) return false;
+        const int step = n <= 4 ? 8 : 4;
+        const auto kernel = (q8 ? q8_rows : q5_rows)[n-1];
+        // Advance four or eight independent streams monotonically through
+        // this worker's strip. Adjacent rows would reset every stream after
+        // each kernel call and slow matrices larger than the last-level cache.
+        const int64_t length = rows/step;
+        for (int64_t i=0; i<length; ++i) {
+            alignas(64) float values[32];
+            kernel(blocks,values,weights+i*stride,scratch,length*stride);
+            for (int j=0; j<n; ++j)
+                for (int r=0; r<step; ++r)
+                    vectors[t+j].output[i+r*length] = values[j*step+r];
+        }
+        const auto single = q8 ? llmcpu_q8 : llmcpu_q5;
+        for (int64_t i=length*step; i<rows; ++i)
+            for (int j=0; j<n; ++j)
+                single(blocks,vectors[t+j].output+i,weights+i*stride,vectors[t+j].input);
+    }
+    if (q8) {
+        static const bool trace = std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu Q8_0 rows AVX-512 VNNI\n");
+        (void) trace;
+    } else {
+        static const bool trace = std::getenv("LLMCPU_TRACE") &&
+            std::fprintf(stderr,"llmcpu Q5_0 rows AVX-512 VNNI\n");
+        (void) trace;
+    }
+    return true;
+}
+#endif

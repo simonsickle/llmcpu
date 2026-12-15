@@ -50,6 +50,10 @@ def parse(kind, schedule):
 def probe(binary, kind, k, n, plan, repeats, mask):
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLMCPU_")}
     env.update(LLMCPU_STOCK="0", LLMCPU_SYNC="3", LLMCPU_TRACE="1")
+    if kind == "q6":
+        # The AVX-512 build enables its tiled kernel by default. Keep the
+        # reference arm on ggml's original schedule on every processor.
+        env["LLMCPU_FOLD6"] = "0"
     if kind == "q8":
         env.update(LLMCPU_ORDERED="15",LLMCPU_DIAGONAL="3",LLMCPU_BATCH_MIN="192",LLMCPU_MATRIX_ROWS="64")
     if plan != REFERENCE:

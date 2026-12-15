@@ -1,0 +1,230 @@
+// Output rows grouped into pairs. Each half of a ZMM holds exactly
+// the eight partial sums of one GGML row, including GGML's FMA order.
+.text
+
+// (blocks, 32-byte aligned workspace, llmcpu_row array, count, zero point)
+// Store 32 codes and eight corrections per token, then a separate 32-byte
+// scale record per block. Preserve the low four-product grouping of each
+// lane. A single -128 activation anywhere requests the signed fallback.
+kernel llmcpu_prepare_rows512,1,0
+    mov r9d,r9d
+    mov eax,ecx
+    imul eax,r9d
+    shl eax,6
+    lea r11,[rdx+rax]
+    vpbroadcastb ymm4,r10d
+    vpbroadcastd ymm5,[rip+.LR_base]
+    vpxor ymm3,ymm3,ymm3
+    imul r10,r9,64
+    vmovd xmm17,r9d
+.LR_prep_next:
+    mov r9,[r8]
+    mov eax,ecx
+    vmovq xmm18,rdx
+    vmovq xmm19,r11
+.p2align 5
+.LR_prep_k:
+    vmovdqu ymm0,[r9+2]
+    vpcmpeqb ymm1,ymm0,[rip+.LR_sign]
+    vpor ymm3,ymm3,ymm1
+    vpxor ymm1,ymm1,ymm1
+    {evex} vpdpbusd ymm1,ymm4,ymm0
+    vpsubd ymm1,ymm5,ymm1
+    vpbroadcastw xmm2,[r9]
+    vcvtph2ps xmm2,xmm2
+    vmovdqa [rdx],ymm0
+    vmovdqa [rdx+32],ymm1
+    vmovss [r11],xmm2
+    add r9,34
+    add rdx,r10
+    add r11,32
+    dec eax
+    jne .LR_prep_k
+    vmovq rdx,xmm18
+    vmovq r11,xmm19
+    add r11,4
+    add rdx,64
+    add r8,16
+    vmovd eax,xmm17
+    dec eax
+    vmovd xmm17,eax
+    jne .LR_prep_next
+    vpmovmskb eax,ymm3
+end_kernel llmcpu_prepare_rows512,0
+
+// One 32-byte code vector per row. Q5_0 has two 16-byte nibble planes
+// and a 32-bit high plane, already in the order of a mask register.
+// In both cases the unsigned code is the signed weight plus its zero point.
+.macro rows_weights bits,addr,w,scale
+    .if \bits == 5
+        vbroadcasti32x4 ymm\w,[\addr+6]
+        vbroadcasti32x4 ymm24,[\addr+r10+6]
+        vinserti64x4 zmm\w,zmm\w,ymm24,1
+        vpsrlvw zmm\w,zmm\w,zmm27
+        vpandd zmm\w,zmm\w,zmm28
+        kmovd k1,[\addr+2]
+        kmovd k2,[\addr+r10+2]
+        kunpckdq k1,k2,k1
+        vpaddb zmm\w{k1},zmm\w,zmm29
+    .else
+        vmovdqu8 ymm\w,[\addr+2]
+        vinserti64x4 zmm\w,zmm\w,[\addr+r10+2],1
+        vpxord zmm\w,zmm\w,zmm29
+    .endif
+    vpbroadcastw xmm24,[\addr]
+    vpbroadcastw xmm25,[\addr+r10]
+    vinserti32x4 ymm24,ymm24,xmm25,1
+    vcvtph2ps zmm\scale,ymm24
+.endm
+
+// 0x4b400000 is the FP32 encoding of 12582912, with unit spacing.
+// |dot| <= 4*128*127, so subtracting this origin recovers the signed
+// four-product integer exactly before its original scale and FMA.
+.macro rows_dot acc,w,d,idx
+    vmovdqa64 zmm26,zmm25
+    vpdpbusd zmm26,zmm\w,zmm24
+    vmulps zmm31,zmm\d,[r11+4*\idx]{1to16}
+    vsubps zmm26,zmm26,zmm30
+    vfmadd231ps zmm\acc,zmm26,zmm31
+.endm
+.macro rows_accum idx,a,b,c=0,d=0
+    vbroadcasti64x4 zmm24,[r9+64*\idx]
+    vbroadcasti64x4 zmm25,[r9+64*\idx+32]
+    rows_dot \a,16,20,\idx
+    rows_dot \b,17,21,\idx
+    .if \c
+        rows_dot \c,18,22,\idx
+        rows_dot \d,19,23,\idx
+    .endif
+.endm
+
+// For each of four rows, add lanes 0..3 to 4..7, then 0..1 to 2..3,
+// then 0 to 1. Horizontal sums in a different order can change logits.
+.macro rows_reduce idx,a,b
+    vshuff32x4 zmm20,zmm\a,zmm\b,0x88
+    vshuff32x4 zmm21,zmm\a,zmm\b,0xdd
+    vaddps zmm20,zmm20,zmm21
+    vpermpd zmm20,zmm31,zmm20
+    vextractf64x4 ymm21,zmm20,1
+    vaddps ymm\a,ymm20,ymm21
+    vextractf128 xmm\b,ymm\a,1
+    vhaddps xmm\a,xmm\a,xmm\b
+    vmovups [rdx+16*\idx],xmm\a
+.endm
+
+// (blocks, up to 32 scores, first weight, prepared inputs, byte pitch)
+// Four row pairs for one to four tokens, two pairs for five to eight.
+// Keep every FP32 accumulator live until the last block.
+.macro rows_tile name,bits,count,rows
+kernel \name,-1
+    .irp t,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        .if \t < \count*\rows/2
+            vxorps zmm\t,zmm\t,zmm\t
+        .endif
+    .endr
+
+    vpbroadcastd zmm30,[rip+.LR_base]
+    .if \bits == 5
+        vpbroadcastd zmm29,[rip+.LR_bit4]
+        vpbroadcastd zmm28,[rip+.LR_mask]
+        vmovdqa64 zmm27,[rip+.LR_shift]
+    .else
+        vpbroadcastd zmm29,[rip+.LR_sign]
+    .endif
+    imul eax,ecx,64*\count
+    lea r11,[r9+rax]
+.p2align 5
+.LR_body\@:
+    rows_weights \bits,r8,16,20
+    lea rax,[r8+2*r10]
+    rows_weights \bits,rax,17,21
+    .if \rows==8
+        lea rax,[rax+2*r10]
+        rows_weights \bits,rax,18,22
+        lea rax,[rax+2*r10]
+        rows_weights \bits,rax,19,23
+        rows_accum 0,0,1,2,3
+        .if \count>=2
+            rows_accum 1,4,5,6,7
+        .endif
+        .if \count>=3
+            rows_accum 2,8,9,10,11
+        .endif
+        .if \count>=4
+            rows_accum 3,12,13,14,15
+        .endif
+    .else
+        rows_accum 0,0,1
+        rows_accum 1,2,3
+        rows_accum 2,4,5
+        rows_accum 3,6,7
+        rows_accum 4,8,9
+        .if \count>=6
+            rows_accum 5,10,11
+        .endif
+        .if \count>=7
+            rows_accum 6,12,13
+        .endif
+        .if \count>=8
+            rows_accum 7,14,15
+        .endif
+    .endif
+    add r8,4*\bits+2
+    add r9,64*\count
+    add r11,32
+    dec ecx
+    jne .LR_body\@
+    vmovdqa64 zmm31,[rip+.LR_sort]
+    rows_reduce 0,0,1
+    rows_reduce 1,2,3
+    .if \count*\rows > 8
+        rows_reduce 2,4,5
+    .endif
+    .if \count*\rows > 12
+        rows_reduce 3,6,7
+    .endif
+    .if \count*\rows > 16
+        rows_reduce 4,8,9
+    .endif
+    .if \count*\rows > 20
+        rows_reduce 5,10,11
+    .endif
+    .if \count*\rows > 24
+        rows_reduce 6,12,13
+    .endif
+    .if \count*\rows > 28
+        rows_reduce 7,14,15
+    .endif
+end_kernel \name
+.endm
+.irp n,1,2,3,4
+    rows_tile llmcpu_rows8_\n,8,\n,8
+    rows_tile llmcpu_rows5_\n,5,\n,8
+.endr
+.irp n,5,6,7,8
+    rows_tile llmcpu_rows8_\n,8,\n,4
+    rows_tile llmcpu_rows5_\n,5,\n,4
+.endr
+.purgem rows_weights
+.purgem rows_dot
+.purgem rows_accum
+.purgem rows_reduce
+.purgem rows_tile
+
+#ifdef _WIN32
+.section .rdata,"dr"
+#else
+.section .rodata
+#endif
+.p2align 6
+.LR_sort:
+    .quad 0,2,4,6,1,3,5,7
+.LR_shift:
+    .rept 2
+        .fill 8,2,0
+        .fill 8,2,4
+    .endr
+.LR_sign: .fill 32,1,128
+.LR_bit4: .fill 4,1,16
+.LR_mask: .fill 4,1,15
+.LR_base: .long 0x4b400000

@@ -1167,6 +1167,10 @@ finish \name
 dense_quad llmcpu_q4k_quad,0
 dense_quad llmcpu_q4k_quad_prepared,1
 
+#if !defined(LLMCPU_VL) && !defined(LLMCPU_TEST_AVX2_ONLY)
+#include "q4_avx2.inc"
+#endif
+
 // In the routed kernel each token has its own input and output pointer.
 // Unlike dense GEMM, the expert path scales only after all 256 terms.
 // Accumulate in integers in the worker's private scratch until then.

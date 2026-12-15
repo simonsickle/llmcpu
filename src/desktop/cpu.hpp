@@ -52,7 +52,7 @@ inline Features detect() {
 #ifdef _MSC_VER
         f.xcr0 = static_cast<unsigned>(_xgetbv(0));
 #else
-        __asm__("xgetbv" : "=a"(f.xcr0), "=d"(d) : "c"(0));
+        __asm__ volatile ("xgetbv" : "=a"(f.xcr0), "=d"(d) : "c"(0));
 #endif
     }
     if (last >= 7) {

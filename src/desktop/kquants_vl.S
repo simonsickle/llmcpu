@@ -467,3 +467,6 @@ end_kernel llmcpu_q6k_512,0
     .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
         .fill 8,2,\i
     .endr
+
+#include "fold6_512.inc"
+#include "rows_512.inc"

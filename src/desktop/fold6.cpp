@@ -8,6 +8,7 @@ static constexpr bool tiled_fma = true;
 static constexpr bool tiled_fma = false;
 #endif
 #include "ggml-cpu-impl.h"
+#include "cpu.hpp"
 #include "tiles.hpp"
 #include "slab8.hpp"
 #include <algorithm>
@@ -16,12 +17,20 @@ static constexpr bool tiled_fma = false;
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <immintrin.h>
 
 extern "C" {
 void llmcpu_fold6_eight(int, void *, const void *, void *);
 void llmcpu_fold6_inputs(int, void *, const void *, size_t);
 void llmcpu_fold6_tile(int, float *, const void *, const void *, int);
 void llmcpu_fold6_fma(int, float *, const void *, const void *, int);
+#ifndef LLMCPU_TEST_AVX2_ONLY
+void llmcpu_fold6_x16(int, void *, const char * const *, size_t);
+void llmcpu_fold6_w8(int, void *, const void *);
+void llmcpu_fold6_tile_512(int, float *, const void *, const void *, int);
+void llmcpu_fold6_fma_512(int, float *, const void *, const void *, int);
+void llmcpu_fold6_store16(int, float *, const float *, size_t);
+#endif
 void llmcpu_q6k_slab8(int, float *, const void *, const void *);
 void llmcpu_q6k_slab8_fma(int, float *, const void *, const void *);
 }
@@ -91,6 +100,68 @@ void product(Workspace & panel, int blocks, int rows, int tokens, const char * w
     for (int j=0; j<tokens; ++j)
         std::memcpy(dst+size_t(j)*pitch, panel.sums+j*stride, sizeof(float)*rows);
 }
+
+#ifndef LLMCPU_TEST_AVX2_ONLY
+// VNNI has twice as many byte products as word products per instruction.
+// Keep the weights in row order, transpose sixteen activation rows in
+// groups of four bytes, and apply the exact integer scale after 16 terms.
+struct alignas(64) ByteInputs {
+    uint8_t codes[64][16][4];
+    float delta[16];
+};
+struct alignas(64) ByteWeights {
+    int8_t codes[8][256];
+    int32_t scales[8][16];
+    struct alignas(64) Row { float delta; int32_t correction; } row[8];
+};
+struct ByteWorkspace {
+    ByteInputs x[max_tokens/16];
+    ByteWeights w;
+    float sums[max_rows*max_tokens];
+};
+static_assert(sizeof(ByteInputs)==4160 && offsetof(ByteInputs,delta)==4096);
+static_assert(sizeof(ByteWeights)==3072 && offsetof(ByteWeights,scales)==2048 && offsetof(ByteWeights,row)==2560);
+static_assert(sizeof(ByteWorkspace)<=sizeof(Workspace) && alignof(ByteWorkspace)==alignof(Workspace));
+
+void product(ByteWorkspace & panel, int blocks, int rows, int tokens, const char * weights, const char * input,
+             float * dst, size_t pitch) {
+    const int groups = (tokens+15)/16;
+    const int stride = rows*16;
+    const int row_bytes = blocks*weight_bytes;
+    const size_t token_bytes = size_t(blocks)*input_bytes;
+    const auto kernel = tiled_fma ? llmcpu_fold6_fma_512 : llmcpu_fold6_tile_512;
+    // Duplicate only the final input in the private panel. No extra row
+    // is read from the GGUF and only the requested outputs are copied.
+    const char * src[max_tokens];
+    for (int j=0; j<groups*16; ++j) src[j] = input+std::min(j, tokens-1)*token_bytes;
+    std::fill_n(panel.sums, stride*groups, 0.f);
+    for (int k=0; k<blocks; ++k) {
+        llmcpu_fold6_x16(groups,panel.x,src,size_t(k)*input_bytes);
+        for (int i=0; i<rows; i+=8) {
+            const char * w = weights+size_t(i)*row_bytes+size_t(k)*weight_bytes;
+            // At large K the row stride spans a page. Request the next
+            // eight 210-byte blocks while the current panel is in use.
+            // All addresses stay inside this worker's weight slice.
+            if (row_bytes>=4096 && i+8<rows) {
+                for (int r=8; r<16; ++r) {
+                    const char * next = w+size_t(r)*row_bytes;
+                    for (int off=0; off<weight_bytes; off+=64) _mm_prefetch(next+off,_MM_HINT_T0);
+                }
+            }
+            llmcpu_fold6_w8(row_bytes,&panel.w,w);
+            kernel(groups,panel.sums+i*16,&panel.w,panel.x,stride*4);
+        }
+    }
+    for (int j=0; j<tokens; j+=16) {
+        const float * tile = panel.sums+j*rows;
+        const int count = std::min(16,tokens-j);
+        const int full = count==16 ? rows/16*16 : 0;
+        if (full) llmcpu_fold6_store16(full,dst+j*pitch,tile,pitch*4);
+        for (int t=0; t<count; ++t)
+            for (int i=full; i<rows; ++i) dst[(j+t)*pitch+i] = tile[i*16+t];
+    }
+}
+#endif
 } // namespace
 
 // The caller already converted the activations and published both the
@@ -124,18 +195,25 @@ extern "C" bool llmcpu_fold6_product(const ggml_compute_params * p, const ggml_t
     const auto * weights = static_cast<const char *>(w->data);
     const auto pitch = dst->nb[1]/4;
     const llmcpu::MatrixPlan schedule(m,n,24,row_tile,token_tile,p->nth,tail_tasks);
-    auto * panel = ::new (workspace) Workspace;
-    for (int job=p->ith; job<schedule.jobs;
-            job=p->threadpool ? ggml_threadpool_chunk_add(p->threadpool,1) : job+p->nth) {
-        const auto r = schedule[job];
-        product(*panel, blocks, r.rows, r.cols, weights+size_t(r.row)*blocks*weight_bytes,
-                input+size_t(r.col)*blocks*input_bytes, static_cast<float *>(dst->data)+r.col*pitch+r.row, pitch);
-    }
-    return true;
+    auto run = [&](auto * panel) {
+        for (int job=p->ith; job<schedule.jobs;
+                job=p->threadpool ? ggml_threadpool_chunk_add(p->threadpool,1) : job+p->nth) {
+            const auto r = schedule[job];
+            product(*panel, blocks, r.rows, r.cols, weights+size_t(r.row)*blocks*weight_bytes,
+                    input+size_t(r.col)*blocks*input_bytes, static_cast<float *>(dst->data)+r.col*pitch+r.row, pitch);
+        }
+        return true;
+    };
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    if (llmcpu_avx512() && n>=8) return run(::new (workspace) ByteWorkspace);
+#endif
+    return run(::new (workspace) Workspace);
 }
 
 extern "C" bool llmcpu_tiled6(const ggml_compute_params * p, ggml_tensor * dst, void * ws, size_t capacity) {
-    if (!llmcpu_use_fold6()) return false;
+    // Retain the upstream narrow driver when a test forces tiling below
+    // the normal eight-token threshold.
+    if (!llmcpu_use_fold6() || dst->ne[1] < 8) return false;
     static const int rows = setting("LLMCPU_FOLD6_ROWS", 96, max_rows, 24);
     static const int tokens = setting("LLMCPU_FOLD6_TOKENS", 256, max_tokens, 4);
     static const int tail = [] {
@@ -144,9 +222,11 @@ extern "C" bool llmcpu_tiled6(const ggml_compute_params * p, ggml_tensor * dst, 
     }();
     if (!llmcpu_fold6_product(p, dst, ws, capacity, rows, tokens, tail)) return false;
     static const bool traced = [] {
-        if (std::getenv("LLMCPU_TRACE"))
+        if (std::getenv("LLMCPU_TRACE")) {
+            if (llmcpu_avx512()) std::fprintf(stderr, "llmcpu Q6_K tiled AVX-512 VNNI\n");
             std::fprintf(stderr, "llmcpu folded Q6_K tiled prompt AVX-VNNI %dx%d %s tail %d\n",
                          rows, tokens, tiled_fma ? "fma" : "separate", tail);
+        }
         return true;
     }();
     (void) traced;

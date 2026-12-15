@@ -425,16 +425,27 @@ Set these environment variables **before starting a new process**. The CPU check
 
 | Setting | Quantized products |
 |---|---|
-| Default | Full-width kernels where supported, then 256-bit VNNI or stock AVX2 |
+| Default | Full-width kernels where supported, then 256-bit VNNI or AVX2 |
 | `LLMCPU_AVX512=256` | Keep 256-bit VNNI on either instruction set and disable the full-width kernels |
 | `LLMCPU_AVX512=0` | Disable all AVX-512, including VL. AVX-VNNI remains available if supported |
+| `LLMCPU_VNNI=0` | Disable both instruction sets. Use AVX2 for dense Q4_K and the original quantized kernels elsewhere |
+| `LLMCPU_FOLD6=0` | Disable the Q6_K prompt tile while keeping the other wide kernels |
 | `LLMCPU_STOCK=1` | Select the original CPU control in direct binary invocations. Use `--backend stock` with the launcher |
 
 Run `check-kquants --features` to inspect the selection. `VNNI_512` means full-width kernels are available. `VNNI_VL` means the 256-bit kernels need EVEX. In `LLMCPU_TRACE=1` logs the historical `AVX-VNNI` operator labels are retained for report compatibility. Look for `VNNI encoding AVX-512VL` and the separate `AVX-512 VNNI` events to identify the encodings used. See the [Zen 4 checks](results/desktop/avx512.md).
 
+Use [bench_avx512.py](scripts/bench_avx512.py) with a local Q4_K_M model to compare the available kernels. It checks all logits from 456 positions before timing prompt processing and generation separately. `--include-avx2` includes the AVX2 dense Q4_K kernels in the rotation. On a machine without AVX-512 VNNI, use `--only-avx2` instead. For a full rotation, leave `--rounds` unset. Select the right binary directory for your build.
+
+```sh
+python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --threads 4 --include-avx2 --out local-runs/kernels.json
+```
+
 ## What the assembly changes
 
 - [The 512-bit path](src/desktop/kquants_vl.S) reads all eight Q4_K rows with one 64-byte load. It packs two independent tokens into each ZMM accumulator. The prompt kernel applies scales every 64 terms. The single-token and routed kernels keep integer sums for all 256 terms first. The Q6_K dot combines two groups of 32 in integers before restoring the original eight FP32 lanes. All use the existing weight layouts.
+- [Dense Q4_K on AVX2](src/desktop/q4_avx2.inc) adds adjacent products in 16-bit lanes. Each partial contains at most 16 products of a four-bit weight and a signed byte. Its magnitude cannot exceed 30,720. Separate minimum and scale accumulators reproduce the two original rounding orders. The special VNNI trap build keeps the upstream Q4_K control.
+- [Tiled Q6_K on AVX-512](src/desktop/fold6_512.inc) transposes 16 activation rows at a time. It adds 128 to the input bytes to use unsigned-by-signed byte dots, computes one exact correction per weight block and shares it across the prompt. Each worker reuses the existing scratch space. Short or incompatible inputs keep the original driver.
+- [AVX-512 Q5_0 and Q8_0](src/desktop/rows_512.inc) process four or eight streams of weight rows in parallel for up to eight scattered inputs. Each half of a vector keeps the original eight partial sums for one output. If any activation contains −128, the entire group falls back before the first output store.
 - [kquants.S](src/desktop/kquants.S) uses VEX-encoded `vpdpbusd` and `vpdpwssd`. Q4_K consumes eight rows together. The dense prompt path handles four input vectors at once. The routed path shares weight loads and decoded scales among tokens using the same expert. High nibbles stay at 16 times their value until the dot products are complete. The final arithmetic shift is exact. Separate accumulators preserve ggml's different GEMV and GEMM rounding points. For longer batches the assembly expands the Q4_K scale header once per tile into a bounded worker-local buffer. Its lane order matches the integer packing operation. The weights keep their four-bit representation on disk.
 - Q6_K folds the zero point into the activation sums and shares unpacking between two or four inputs. The Q5_0 and Q8_0 prompt kernels use `w = u − z` to precompute `−z × sum(x)` for each group of four input bytes. Every row reuses the same correction. A signed −128 activation takes the original sign-handling path. A group of four or eight tokens can share each weight decode. Single-token generation uses sequential weight rows.
 - The FP32 single-vector routine works on pairs of rows. At width 64 it keeps the entire input in eight YMM registers across the row loop.

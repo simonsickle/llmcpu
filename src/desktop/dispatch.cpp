@@ -4,6 +4,7 @@
 #include "repack.h"
 #include "ggml-cpu.h"
 #include "rows.h"
+#include "rows_512.hpp"
 #include "routes.hpp"
 #include "tiles.hpp"
 #include "palette.hpp"
@@ -26,6 +27,9 @@ static_assert(sizeof(llmcpu_row) == 16 && offsetof(llmcpu_row, input) == 0);
 
 extern "C" {
 void llmcpu_q4k(int, float *, const void *, const void *, int);
+void llmcpu_q4k_avx2(int, float *, const void *, const void *, int);
+void llmcpu_q4k_quad_avx2(int, float *, const void *, const void *, int, void *);
+void llmcpu_q4k_quad_avx2_prepared(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_512(int, float *, const void *, const void *, int);
 void llmcpu_q4k_quad_512(int, float *, const void *, const void *, int, void *);
 void llmcpu_q4k_quad_512_prepared(int, float *, const void *, const void *, int, void *);
@@ -82,9 +86,13 @@ constexpr llmcpu::Features cpu{};
 #else
 const auto cpu = llmcpu::detect();
 #endif
+const bool allow_vnni = [] {
+    const char * mode = std::getenv("LLMCPU_VNNI");
+    return !mode || std::strcmp(mode, "0") != 0;
+}();
 const int vector_width = [] {
     const char * mode = std::getenv("LLMCPU_AVX512");
-    if (!cpu.evex() || (mode && !std::strcmp(mode, "0"))) return 0;
+    if (!allow_vnni || !cpu.evex() || (mode && !std::strcmp(mode, "0"))) return 0;
     return mode && !std::strcmp(mode, "256") ? 256 : 512;
 }();
 }
@@ -94,7 +102,7 @@ const int vector_width = [] {
 extern "C" const bool llmcpu_use_vl = vector_width && !cpu.vex();
 
 extern "C" bool llmcpu_vnni() {
-    return cpu.vex() || llmcpu_use_vl;
+    return (allow_vnni && cpu.vex()) || llmcpu_use_vl;
 }
 
 extern "C" bool llmcpu_avx512() {
@@ -148,7 +156,7 @@ static bool enabled(const char * kernel, bool needs_vnni = true) {
 extern "C" bool llmcpu_use_fold6() {
     static const bool use = [] {
         const auto * env = std::getenv("LLMCPU_FOLD6");
-        return env && std::atoi(env) == 1 && enabled("Q6_K_folded");
+        return (env ? std::atoi(env) == 1 : llmcpu_avx512()) && enabled("Q6_K_folded");
     }();
     return use;
 }
@@ -690,6 +698,10 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
             return;
         }
     }
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    if (grouped && use_offsets && llmcpu_rows512(q8, blocks, weights, stride, rows, vectors, count, packed))
+        return;
+#endif
     // At wider K a two-row four-token kernel uses less input scratch
     // and avoids re-reading input vectors for each output row.
     const bool small = blocks <= (q8 ? 36 : 64);
@@ -809,10 +821,26 @@ extern "C" void ggml_gemv_q4_0_8x8_q8_0(int n, float * s, size_t bs, const void 
     stock_q40(n,s,bs,w,a,nr,nc);
 }
 
+// Only dense Q4_K has AVX2 implementations of both entry points.
+// The trap build keeps the upstream dispatch as a separate control.
+static bool dense_q4_enabled(const char * name) {
+#ifdef LLMCPU_TEST_AVX2_ONLY
+    return enabled(name);
+#else
+    return enabled(name, llmcpu_vnni());
+#endif
+}
+
 extern "C" void ggml_gemv_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void * w,
                                         const void * a, int nr, int nc) {
-    static const bool use = enabled("Q4_K");
+    static const bool use = dense_q4_enabled("Q4_K");
     if (use && nr == 1 && nc > 0 && !(nc % 8) && n > 0 && !(n % QK_K)) {
+#ifndef LLMCPU_TEST_AVX2_ONLY
+        if (!llmcpu_vnni()) {
+            llmcpu_q4k_avx2(n / QK_K, s, w, a, nc / 8);
+            return;
+        }
+#endif
         // The graph owns the view. A separate head, LoRA or any buffer
         // outside this mapping retains the original interleaved path.
         if (const auto * view = verifying.records) {
@@ -949,7 +977,7 @@ const llmcpu_header * llmcpu_prepare_headers(const void * weights, int blocks, i
         static const bool active = enabled("Q4_K_expert_headers");
         if (!active) return nullptr;
     } else {
-        static const bool active = enabled("Q4_K_dense_headers");
+        static const bool active = dense_q4_enabled("Q4_K_dense_headers");
         if (!active) return nullptr;
     }
     static thread_local llmcpu_header scratch[limit];
@@ -959,7 +987,7 @@ const llmcpu_header * llmcpu_prepare_headers(const void * weights, int blocks, i
 
 extern "C" void ggml_gemm_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void * w,
                                         const void * a, int nr, int nc) {
-    static const bool use = enabled("Q4_K_batch");
+    static const bool use = dense_q4_enabled("Q4_K_batch");
     if (!use || nr <= 0 || nr % 4 || nc <= 0 || nc % 8 || n <= 0 || n % QK_K || bs > INT32_MAX) {
         stock_q4k_batch(n, s, bs, w, a, nr, nc);
         return;
@@ -980,6 +1008,9 @@ extern "C" void ggml_gemm_q4_K_8x8_q8_K(int n, float * s, size_t bs, const void 
         (void)trace;
         direct = llmcpu_q4k_quad_512;
         prepared = llmcpu_q4k_quad_512_prepared;
+    } else if (!llmcpu_vnni()) {
+        direct = llmcpu_q4k_quad_avx2;
+        prepared = llmcpu_q4k_quad_avx2_prepared;
     }
 #endif
     for (int col = 0; col < nc; col += 8) {

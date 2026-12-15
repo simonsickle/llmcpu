@@ -41,7 +41,8 @@ static void check_fold6() {
     std::mt19937 gen(9973);
     struct Case { int m, n, blocks, rows, tokens; };
     for (Case shape : {Case{8,1,1,24,4}, {16,3,3,48,16}, {24,7,68,24,4}, {8,8,1,24,8}, {24,8,9,24,8}, {32,17,9,48,64},
-                       {56,37,20,24,12}, {96,128,3,96,128}, {200,255,9,192,256}, {248,136,2,96,64}}) {
+                       {40,16,2,48,16}, {72,32,6,72,32}, {48,33,1,48,16}, {56,37,20,24,12},
+                       {96,128,3,96,128}, {192,256,1,192,256}, {200,255,9,192,256}, {248,136,2,96,64}}) {
         const int m=shape.m, n=shape.n, b=shape.blocks, pitch=m+5;
         std::vector<block_q6_K> weights(m*b);
         std::vector<block_q8_K> x(n*b);
@@ -53,8 +54,8 @@ static void check_fold6() {
             for (int i=0; i<m; ++i) {
                 auto * codes=a.q+i*256;
                 auto * scales=a.scales+i*16;
-                for (int j=0; j<256; ++j) codes[j] = i ? uint8_t(gen()&63) : 0;
-                for (int j=0; j<16; ++j) scales[j] = i ? int8_t(gen()) : -128;
+                for (int j=0; j<256; ++j) codes[j] = i<2 ? 63*i : uint8_t(gen()&63);
+                for (int j=0; j<16; ++j) scales[j] = i<2 ? -128 : int8_t(gen());
                 const uint16_t d=uint16_t((gen()&0x8000)|(0x1900+gen()%0x1800));
                 a.d[i]=ggml_fp16_to_fp32(d);
                 make_fold6_block(weights[i*b+k],codes,scales,d);
@@ -63,7 +64,9 @@ static void check_fold6() {
                 block_q8_K & t=x[i*b+k];
                 y.d[i]=t.d=float(int(gen()%4001)-2000)/40003.f;
                 for (int j=0; j<256; ++j) {
-                    y.q[256*i+j]=t.qs[j]=i ? int8_t(gen()) : -128;
+                    // Exercise unsigned activation codes 0 and 255 as well
+                    // as exact cancellation of the AVX-512 bias at x=0.
+                    y.q[256*i+j]=t.qs[j]=i==0 ? -128 : i==1 ? 127 : i==2 ? 0 : int8_t(gen());
                     t.bsums[j/16]+=t.qs[j];
                 }
                 for (int j=0; j<16; ++j) y.bsums[i*16+j]=t.bsums[j];
@@ -121,8 +124,22 @@ static void check_fold6() {
             if (run(ws->data,32,24,4) || run(ws->data+1,TILED_WS_SLOT-1,24,4) ||
                 run(ws->data,TILED_WS_SLOT,8,32) || run(ws->data,TILED_WS_SLOT,96,17) ||
                 (src==f && run(ws->data,TILED_WS_SLOT,96,128))) std::exit(2);
-            for (float value : output) if (value != -1234.5f) std::exit(2);
             if (src==f) p.wsize=bytes;
+            // A padded output is legal. A short output stride, padded
+            // weights or padded direct Q8_K rows require ggml's fallback.
+            const auto saved = dst->nb[1];
+            dst->nb[1] = size_t(m-1)*sizeof(float);
+            if (run(ws->data,TILED_WS_SLOT,96,128)) std::exit(2);
+            dst->nb[1] = saved;
+            w->nb[1] += sizeof(block_q6_K);
+            if (run(ws->data,TILED_WS_SLOT,96,128)) std::exit(2);
+            w->nb[1] -= sizeof(block_q6_K);
+            if (src==q && n>1) {
+                q->nb[1] += sizeof(block_q8_K);
+                if (run(ws->data,TILED_WS_SLOT,96,128)) std::exit(2);
+                q->nb[1] -= sizeof(block_q8_K);
+            }
+            for (float value : output) if (value != -1234.5f) std::exit(2);
             for (p.ith=0; p.ith<p.nth; ++p.ith)
                 if (!run(ws->data,TILED_WS_SLOT,shape.rows,shape.tokens)) std::exit(2);
             for (int pos=0; pos<int(output.size()); ++pos) {

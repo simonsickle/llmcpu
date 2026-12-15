@@ -2894,6 +2894,8 @@ static void check_matrix_plans() {
 #include "hyper.inc"
 #include "recent.inc"
 #include "q40.inc"
+#include "avx2q4.inc"
+#include "rows_512.inc"
 #include "topk.inc"
 #include "qsa.inc"
 #include "expert_pipe.inc"
@@ -3054,6 +3056,7 @@ int main(int argc, char ** argv) {
     check_matrix_plans();
     check_scale_fields();
     ggml_cpu_init(); // populate the stock kernel's half-to-float lookup table
+    check_avx2_q4();
     check_depth(false);
     check_controller(false);
     check_gate(false);
@@ -3076,6 +3079,10 @@ int main(int argc, char ** argv) {
     check_dense_layout(argc == 2, true);
     if (llmcpu_vnni()) {
         check_q40(false);
+        if (llmcpu_avx512()) {
+            check_streamed_rows<block_q8_0>();
+            check_streamed_rows<block_q5_0>();
+        }
         check_fold6();
         check_dense_layout(argc == 2, false);
         check_dense_layout(argc == 2, false, true);
@@ -3131,7 +3138,7 @@ int main(int argc, char ** argv) {
     std::puts("F32 and BF16 assembly matches the upstream vector and matrix kernels bit for bit.");
 #endif
     if (!llmcpu_vnni()) {
-        std::puts("AVX-VNNI unavailable. Skipped VNNI kernels. Quantized products use upstream AVX2.");
+        std::puts("Skipped VNNI kernels. AVX2 dispatch checks passed.");
         return 0;
     }
 #ifdef LLMCPU_SGEMM
