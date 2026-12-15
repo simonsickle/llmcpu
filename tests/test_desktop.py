@@ -1430,7 +1430,8 @@ class Pools(unittest.TestCase):
         self.assertEqual(env,{})
 
     def test_generic_cpu_preset_uses_unpinned_workers(self):
-        with patch.object(local, "tuned_host", return_value=False):
+        with patch.object(local, "tuned_host", return_value=False), \
+             patch.object(cpu_cache, "linux_worker_limit", side_effect=lambda count, mask: count):
             for name in local.MODELS.values():
                 for count, expected in ((1, 1), (6, 6), (32, 8), (96, 8), (None, 1)):
                     model = Path(name)

@@ -76,13 +76,17 @@ def tuned_host():
 
 
 def cpu_options(model, threads, mask):
-    """Select the measured settings only on this processor family."""
+    """Keep overrides and the measured desktop preset ahead of generic defaults."""
     if tuned_host():
         if threads is None:
             threads = 12 if model.name == MODELS["qwen38"] else 8
         if mask is None and threads == 8:
             mask = "0x5555"  # one hardware thread per performance core
-    return threads if threads is not None else min(8, os.cpu_count() or 1), mask
+    if threads is None:
+        threads = min(8, os.cpu_count() or 1)
+        if sys.platform == "linux":
+            threads = cpu_cache.linux_worker_limit(threads, mask)
+    return threads, mask
 
 
 def cpu_kernel_options(model, backend, env):
@@ -202,6 +206,9 @@ def batch_options(model, backend, threads, mask, batch_threads=None, batch_mask=
     dense = auto and model.name == MODELS["qwen38"] and threads == 12 and mask is None
     if tune or dense:
         batch_threads, batch_mask = 24, "0xffff5555"
+    elif (sys.platform == "linux" and backend != "cuda" and batch_threads is None and
+          batch_mask and int(batch_mask, 16) > 0):
+        batch_threads = cpu_cache.linux_worker_limit(threads, batch_mask)
     threshold = 160 if model.name == MODELS["inkling2"] else 192
     if expert_strip is None:
         expert_strip = (8 if model.name == MODELS["inkling2"] else 32) if tune else 0

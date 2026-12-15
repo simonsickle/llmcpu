@@ -7,6 +7,65 @@ from pathlib import Path
 import struct
 
 
+def _quota_limit(limit, cgroup, membership):
+    # A cgroup v2 parent can throttle a child even when the child's own
+    # cpu.max says "max". Also check the visible root in containers.
+    groups = [cgroup]
+    try:
+        for line in membership.read_text().splitlines():
+            if line.startswith("0::/"):
+                parts = Path(line[3:]).parts[1:]
+                if ".." not in parts:
+                    for part in parts:
+                        groups.append(groups[-1] / part)
+                break
+    except (OSError, UnicodeError):
+        pass
+    for group in groups:
+        try:
+            quota, period = map(int, (group / "cpu.max").read_text(encoding="ascii").split())
+        except (OSError, ValueError):
+            continue  # Missing, unlimited or malformed.
+        if quota > 0 and period > 0:
+            # Round fractional CPUs up as in the standalone runner.
+            limit = min(limit, (quota + period - 1) // period)
+    return limit
+
+
+def linux_worker_limit(limit, mask=None, *, cgroup=Path("/sys/fs/cgroup"),
+                       membership=Path("/proc/self/cgroup"), cpus=Path("/sys/devices/system/cpu")):
+    """Size an automatic Linux worker pool without changing process affinity."""
+    limit = _quota_limit(limit, cgroup, membership)
+    bits = int(mask, 16) if mask else 0
+    if bits > 0:
+        limit = min(limit, bits.bit_count())
+    try:
+        allowed = os.sched_getaffinity(0)
+    except (AttributeError, OSError):
+        return limit
+    if bits > 0:
+        allowed = {cpu for cpu in allowed if bits & (1 << cpu)}
+    limit = min(limit, max(1, len(allowed)))
+    if limit == 1:
+        return limit
+
+    # Count only distinct cores with an allowed hardware thread. In
+    # particular, a taskset need not include the first sibling of a core.
+    cores = set()
+    for cpu in sorted(allowed):
+        path = cpus / f"cpu{cpu}" / "topology" / "thread_siblings"
+        try:
+            siblings = int(path.read_text(encoding="ascii").replace(",", ""), 16)
+        except (OSError, ValueError):
+            return limit
+        if siblings <= 0 or not (siblings & (1 << cpu)):
+            return limit
+        cores.add(siblings)
+        if len(cores) == limit:
+            break
+    return len(cores)
+
+
 def windows_caches():
     # GetLogicalProcessorInformationEx(RelationCache). This build is x64.
     if ctypes.sizeof(ctypes.c_void_p) != 8:
