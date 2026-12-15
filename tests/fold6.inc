@@ -35,7 +35,39 @@ static void check_fold6_pairs() {
     }
 }
 
+static void check_slab_zero() {
+    // Reuse one buffer across columns, as in the eight-position DSpark
+    // projection. The first real row leaves a nonzero sum in group zero.
+    const auto quantize=ggml_get_type_traits_cpu(GGML_TYPE_Q8_K)->from_float;
+    const unsigned saved=_mm_getcsr();
+    _mm_setcsr(0x1f80);
+    const float first[QK_K]={-127.f,64.f,64.f};
+    const float zero[QK_K]={};
+    block_q8_K x{};
+    llmcpu::Slab8 slab;
+    quantize(first,&x,QK_K);
+    slab.put(0,x);
+    quantize(zero,&x,QK_K);
+    for (int j=1; j<8; ++j) slab.put(j,x);
+    bool ok=x.bsums[0]==1 && slab.input[0].bsums[0]==1 && slab.input[1].bsums[0]==0;
+    if (llmcpu_vnni()) {
+        // Centered weight -32. A stale +1 sum makes the later zero
+        // products negative under downward rounding.
+        block_q6_K w{};
+        w.d=0x3c00;
+        w.scales[0]=1;
+        const float expected[8]={-32.f};
+        float out[8];
+        _mm_setcsr(0x1f80 | _MM_ROUND_DOWN);
+        llmcpu_q6k_tiled8(1,out,&w,&slab);
+        ok &= !std::memcmp(out,expected,sizeof(out));
+    }
+    _mm_setcsr(saved);
+    if (!ok) std::exit(2);
+}
+
 static void check_fold6() {
+    check_slab_zero();
     check_fold6_pairs();
     struct alignas(64) Slot { unsigned char data[TILED_WS_SLOT]; };
     auto ws = std::make_unique<Slot>();

@@ -1,5 +1,6 @@
 #pragma once
 #include "repack.h"
+#include <algorithm>
 #include <cstddef>
 
 // The tiled projection reduces each 256-weight block to one integer
@@ -10,7 +11,15 @@ struct alignas(32) Slab8 {
     float scales[8];
 
     void put(int col,const block_q8_K & x) {
-        input[col]=x;
+        // Q8_K leaves bsums untouched for an all-zero input block.
+        // The slab dot uses those sums to remove the Q6_K bias.
+        // Avoid copying another column's sums or uninitialized bytes.
+        if (x.d==0.f && std::all_of(x.qs,x.qs+QK_K,[](int8_t q) { return q==0; })) {
+            input[col]={};
+            input[col].d=x.d;
+        } else {
+            input[col]=x;
+        }
         scales[col]=x.d;
     }
 };
