@@ -38,6 +38,8 @@ For a larger mixture-of-experts model, [run GPT-OSS 20B](DESKTOP.md#gpt-oss-20b)
 
 On a [32-vCPU Vercel Sandbox](results/desktop/vercel-qwen4/README.md), Qwen4 35B A3B Q4_K_M generated 15.63 tokens/s with 12 workers and mapped weights. The low-latency preset produced the same tokens at 6.37 tokens/s on this prompt.
 
+To compare CPU worker counts on your own machine, run `python3 scripts/tune_workers.py granite-moe --weights mapped` after downloading the model. The [tuner](results/desktop/workers/README.md) rejects settings that change a tested answer and prints flags for the launcher.
+
 For Qwen3 0.6B in Q8_0, [16-token AVX-512 prompt processing](results/desktop/q8-prompts.md) reached 349 tokens/s on a 256-token prompt. Across 64, 256 and 509 tokens, the median paired speedup was 1.28× over the prior AVX-512 build and 1.42× over native llama.cpp on the same CPU.
 
 ## Results at a glance

@@ -134,6 +134,14 @@ On Linux, the bundled CPU launcher now [parks idle workers](results/desktop/idle
 
 Other processors start with up to eight unpinned workers for generation and prompt processing. The same fallback applies when Windows cannot report the processor name or cache layout. Explicit `--threads` and `--batch-threads` counts take precedence. Use your own prompt with `--bench 3` to compare worker counts on your machine.
 
+**Find worker settings on this machine.** The [CPU tuner](results/desktop/workers/README.md) tests up to four settings for one model and weight layout. It prints flags for `scripts/local.py` and leaves your defaults unchanged. It checks the delivered token IDs on every request. Different worker counts can change floating-point reductions. A setting that changes an answer in the search cannot win.
+
+```sh
+python3 scripts/tune_workers.py qwen3-0.6b --weights mapped --out local-runs/workers.json
+```
+
+Run the search on an idle machine with the CPU allowance you expect to use. The optional JSON report needs a new file name. For longer answers add `--steps 64`. The [replay and confirmation commands](results/desktop/workers/README.md#run-on-your-computer) use fresh prompts to compare a candidate with the default. Test the suggested flags on your own workload before relying on them.
+
 - On Windows x64 with one processor group, the launcher caps automatic worker counts to the logical processors available in both the process affinity and any selected mask. This includes the i9 preset's draft workers. Automatic i9 pinning requires every processor in the preset mask to be available. If Windows reports multiple groups or cannot provide a process mask, the launcher skips automatic pinning and can still use an explicit mask to limit the count.
 - On Linux the launcher caps automatic pools by the available CPUs, physical cores reported in the affinity set, any selected mask and the visible cgroup v2 CPU quota rounded up. See the [Linux worker sweep](results/desktop/avx512.md#worker-count).
 
