@@ -12,6 +12,8 @@ Across the eight observed expert pairs, the [projection graph](mxfp4-tickets/fin
 
 The ordered full-model replay's largest tested task size, 480 rows, won 5 of 8 paired rounds at 1.049×. Its median absolute deviation was 0.087, larger than the measured advantage. The [live request study](mxfp4-tickets/requests/README.md) checks how these schedules interact with actual proposals and rejections. The default stays unchanged.
 
+A [separate one-token replay](mxfp4-tickets/single/README.md) used the same 64-token history with ordinary single-token steps. Grouping 480 rows cut the number of work items from 829,440 to 110,592. It matched all 12,869,632 continuation scores per pass. The 1.030× median ratio across eight pairs fell to 0.965× when the candidate went first.
+
 The [bounded expert cache experiment](mxfp4-hot/README.md) tests keeping a second, interleaved copy of frequently used weights. It builds on the slot idea in STBLarge. The favorable synthetic workload kept two of four expert IDs fixed. Simulating the same two-slot policy on the 64-token GPT-OSS history gave only 15.44% reuse. The linked study separates measured graph timings from this estimate.
 
 On the [16-position GPT-OSS check](mxfp4-hot/tables.md#gpt-oss-20b-checks), the actual cache built 132 matrices and reused them on 264 of 4,620 matrix visits (5.71%). The full 3,217,408 FP32 scores matched upstream and ordinary mapped execution. This short run measures reuse and numerical agreement.
