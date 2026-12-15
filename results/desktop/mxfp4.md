@@ -14,7 +14,7 @@ The ordered full-model replay's largest tested task size, 480 rows, won 5 of 8 p
 
 The [bounded expert cache experiment](mxfp4-hot/README.md) tests keeping a second, interleaved copy of frequently used weights. It builds on the slot idea in STBLarge. The favorable synthetic workload kept two of four expert IDs fixed. Simulating the same two-slot policy on the 64-token GPT-OSS history gave only 15.44% reuse. The linked study separates measured graph timings from this estimate.
 
-For repeated questions about one document, [the original 512-cell sliding-window store](batching/prefix-blocks/gpt-oss/ring/README.md) preserved the fresh scores when two requests reused a 768-token prefix. Only the most recent positions in the window need to remain available. [Increasing storage](batching/prefix-blocks/gpt-oss/pilot/README.md) by 36 MiB changed all 12 full score digests on that input, even when recomputing every prompt. The generated IDs and text still agreed.
+For repeated questions about one document, [the original 512-cell sliding-window store](batching/prefix-blocks/gpt-oss/ring/README.md) preserved the fresh scores when two requests reused a 768-token prefix after short rewinds. [Rewinding 257 positions](batching/prefix-blocks/gpt-oss/ring/summary.md) crossed the ring boundary and changed all eight later score digests. [Increasing storage](batching/prefix-blocks/gpt-oss/pilot/README.md) by 36 MiB changed all 12 full score digests on the long directory, even when recomputing every prompt. The generated IDs and text still agreed.
 
 ## Original GGUF layout
 

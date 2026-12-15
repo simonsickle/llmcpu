@@ -10,7 +10,7 @@ The [three-document experiment](banks/README.md) tests alternating requests with
 
 The [dense model study](dense/README.md) tests the same rule on Qwen2.5 1.5B and Qwen3 4B. On Qwen2.5, the first eight requests matched fresh computation at all 64 output positions, including all 9,723,904 scores. The prototype used 7,168 previously computed prompt tokens. The [verified runs](dense/summary.md) distinguish correctness checks from timing measurements.
 
-For GPT-OSS 20B, the [original sliding-window cache](gpt-oss/ring/README.md) matched fresh computation after reusing a 768-token prompt prefix on two requests. The [larger cache](gpt-oss/pilot/README.md) changed all 12 score rows on these prompts even with reuse off. These checks use deliberately aligned inputs and ordinary server caching. They give no timing estimate.
+For GPT-OSS 20B, the [original sliding-window cache](gpt-oss/ring/README.md) matched fresh computation when the server reused 768 prompt tokens after rewinding 255 or 256 positions. The [257-position rewind](gpt-oss/ring/summary.md) changed all eight later score rows, including the following request with a shorter rewind. The IDs and text stayed identical. The [larger cache](gpt-oss/pilot/README.md) changed all 12 score rows on a long prompt sequence even with reuse off. These checks use deliberately aligned inputs and ordinary server caching. They give no timing estimate.
 
 ## Offline verification
 
