@@ -12,6 +12,10 @@ Within each CPU setting, B, C and D matched A on prompt IDs, generated IDs, text
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [AVX-512 VNNI](raw/multi249-check.json.gz) | [Log](raw/multi249-check.log.gz) | balanced | 4 | 307 | 256 | 0 | 38,895,616 | 124 | 62 | 62 |
 | [AVX-512 VNNI](raw/multi249-check.json.gz) | [Log](raw/multi249-check.log.gz) | mixed | 8 | 323 | 48 | 4 | 7,292,928 | 11 | 4 | 4 |
+| [AVX2](raw/multi249-avx2.json.gz) | [Log](raw/multi249-avx2.log.gz) | balanced | 4 | 307 | 256 | 0 | 38,895,616 | 124 | 62 | 62 |
+| [AVX2](raw/multi249-avx2.json.gz) | [Log](raw/multi249-avx2.log.gz) | mixed | 8 | 323 | 48 | 4 | 7,292,928 | 11 | 3 | 3 |
+| [256-bit VNNI](raw/multi249-vl.json.gz) | [Log](raw/multi249-vl.log.gz) | balanced | 4 | 307 | 256 | 0 | 38,895,616 | 124 | 62 | 62 |
+| [256-bit VNNI](raw/multi249-vl.json.gz) | [Log](raw/multi249-vl.log.gz) | mixed | 8 | 323 | 48 | 4 | 7,292,928 | 11 | 4 | 4 |
 
 The balanced reference comes from the [fixed-length server run](../../../avx512/q4-decode/four-inputs/serve/summary.md). The mixed reference uses [the earlier command](../two/summary.md). The current commands allow natural stops in both queues.
 
