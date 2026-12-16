@@ -1172,6 +1172,20 @@ At a fixed worker count and CPU path, both settings matched on vocabulary scores
 
 **Keep the worker count fixed when comparing results.** Changing it can change the model's answer. In the AVX-512 follow-up the model had to name the mode assigning 100% of misses to host computation. The [source article](results/desktop/experts.md) says Compute. With three workers both settings answered Mixed. With four workers both answered Compute. This single example cannot establish which worker count gives better answers overall.
 
+### Loading large BPE vocabularies
+
+The CPU server scans the vocabulary for special tokens during model loading. For byte-pair encoding (BPE) maps with at least 65,536 entries, the fast loader now builds a short list of possible matches. It keeps the original order and checks all control tokens. It uses the full map if allocation fails or the list would exceed 16,384 entries. For a server-level comparison, set `LLMCPU_SPECIAL_INDEX=0` to keep the original scans.
+
+The [vocabulary checks](results/desktop/checks/special/summary.md) reproduced the stored token text, pieces, attributes, scores and ranked merges for five models. The [separate chat test](results/desktop/checks/special/command/summary.md) asks for the capital of France with three workers, a 4,096-position context and KV pages on demand. All settings generated the same two IDs and vocabulary scores on each CPU path. The chat driver changes only the server environment after the launcher chooses its settings. An environment variable set in the shell can also change the launcher's automatic choices.
+
+| Model | Vocabulary (ms) | Ratio | Wins | First byte (ms) | Ratio | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen3 0.6B | 91.3 → 81.1 | 1.133× | 12/16 | 351.2 → 309.0 | 1.120× | 7/8 |
+| Qwen2.5 1.5B | 101.9 → 84.6 | 1.164× | 12/16 | 465.9 → 465.9 | 1.021× | 5/8 |
+| Qwen3 4B | 97.9 → 83.8 | 1.151× | 10/16 | 762.6 → 753.3 | 1.009× | 4/8 |
+
+Arrows show median times with full scans and then with the index. Each ratio compares elapsed time within a pair before taking the median. Values above one favor indexing. The first-byte clock includes Python and server startup. The measurements used recently read files on Linux. The index affects startup only. On the two larger models, reversing the launch order changed which setting won on first byte. Only the 0.6B model showed a clear first-byte gain in both orders.
+
 ### Allocate the KV cache as needed on Linux
 
 Rebuild the Linux x86-64 CPU runtime to use demand paging for short questions. For example, run these commands with the packaged models.

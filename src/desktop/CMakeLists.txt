@@ -1359,6 +1359,32 @@ replace_once(VOCAB_TEXT "std::vector<std::string> cache(n_tokens);" [=[
             if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr, "llmcpu parallel BPE vocabulary\n");
         } else
 ]=])
+# The abbreviated traversal depends on the exact text predicates and
+# control-attribute updates in these four b13171 loops. Check their scope
+# before touching the generated copy, including on CRLF checkouts.
+string(FIND "${VOCAB_TEXT}" "        // auto-detect special tokens by text" SPECIAL_BEGIN)
+string(FIND "${VOCAB_TEXT}" "        if (pre_type == LLAMA_VOCAB_PRE_TYPE_SOPRANO)" SPECIAL_END)
+if(SPECIAL_BEGIN LESS 0 OR NOT SPECIAL_END GREATER SPECIAL_BEGIN)
+    message(FATAL_ERROR "Missing b13171 special-token detection passes")
+endif()
+math(EXPR SPECIAL_BYTES "${SPECIAL_END} - ${SPECIAL_BEGIN}")
+string(SUBSTRING "${VOCAB_TEXT}" ${SPECIAL_BEGIN} ${SPECIAL_BYTES} SPECIAL_SCAN)
+string(REPLACE "\r\n" "\n" SPECIAL_LF "${SPECIAL_SCAN}")
+string(SHA256 SPECIAL_HASH "${SPECIAL_LF}")
+if(NOT SPECIAL_HASH STREQUAL "e2ae31da66f1ebd0cf411c546f0b7a6e0c430d1ca027bfb89c7653290efa7dc5")
+    message(FATAL_ERROR "Unexpected b13171 special-token predicates or attribute changes")
+endif()
+string(REPLACE "for (const auto & t : token_to_id)" "for (const auto & t : llmcpu_specials)"
+    SPECIAL_INDEXED "${SPECIAL_SCAN}")
+set(SPECIAL_INIT [=[        const llmcpu::SpecialTokens<decltype(token_to_id)> llmcpu_specials(
+                token_to_id, type == LLAMA_VOCAB_TYPE_BPE, [&](llama_token id) {
+                    return (id_to_token[id].attr & LLAMA_TOKEN_ATTR_CONTROL) != 0;
+                });
+        if (llmcpu_specials.indexed() && std::getenv("LLMCPU_TRACE"))
+            std::fprintf(stderr, "llmcpu indexed BPE specials\n");
+
+]=])
+replace_once(VOCAB_TEXT "${SPECIAL_SCAN}" "${SPECIAL_INIT}${SPECIAL_INDEXED}")
 set(PRIVATE_VOCAB "${CMAKE_CURRENT_BINARY_DIR}/desktop-vocab.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_VOCAB}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/vocab.hpp\"\n@VOCAB_TEXT@" @ONLY)
 set_source_files_properties("${VOCAB}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
