@@ -10,6 +10,8 @@ The [compact activation experiment](mxfp4-panel/compact/README.md) moved integer
 
 The [sixteen-input experiment](mxfp4-panel/triple/README.md) shared three decoded weight rows between two panels. It won 45 of 48 pairs with repeated weights and inputs, then 22 of 48 with [distinct weights and inputs](mxfp4-panel/triple/summary.md). The larger panel stays experimental.
 
+With [32 to 128 different inputs per strip](mxfp4-panel/triple/groups/README.md), the same prototype won 136 of 144 pairs at a geometric mean of 1.193×. These [synthetic timings](mxfp4-panel/triple/groups/summary.md) include the cost of preparing each group. At sixteen inputs it still lost most pairs.
+
 The [two-token replay](mxfp4-tickets/routes/README.md) checks whether grouping preserves the same greedy answers. Ordinary grouping changed two next-token choices over a fixed 64-token history in both b13171 and the optimized build. Ordered verification reproduced every singleton score and expert count. The [row scheduling study](mxfp4-tickets/README.md) uses those expert choices to test how three CPU workers divide an MXFP4 projection.
 
 The [full-model replay](mxfp4-tickets/model/README.md) uses the known input history and checks the prompt and all 64 continuation vectors independently. Each worker selected the new schedule only for ordered verification pairs, leaving prompt dispatch intact. All four schedules reproduced the single-token scores. The inputs in this replay are supplied in advance, so it measures no proposal acceptance rate.
