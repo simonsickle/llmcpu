@@ -21,3 +21,4 @@ digits of the shared SHA-256 of the launcher output. No generated text is includ
 | [qwen3-0.6b · fields · 8](raw/bundle83-q3-fields-8.json.gz) | Automatic | 8 | 37 | 5,621,632 | 2 | P 3,928, B 1,368, T 1,160 | [ac7c7d5c0433](raw/bundle83-q3-fields-8.log) |
 | [qwen3-0.6b · fields · 9](raw/bundle83-q3-fields-9.json.gz) | Automatic | 8 | 37 | 5,621,632 | 2 | P 3,928, B 1,368, T 1,160 | [ac7c7d5c0433](raw/bundle83-q3-fields-9.log) |
 | [qwen2.5-1.5b · queue · 1](raw/bundle83-q25-queue-1.json.gz) | Automatic | 11 | 88 | 13,370,368 | 2 | P 410, 1 410, 4 410 | [b03cc20b3c45](raw/bundle83-q25-queue-1.log) |
+| [gpt-oss-20b · final · 1](raw/bundle83-oss-final-1.json.gz) | Automatic | 2 | 3 | 603,264 | 2 | P 194, F 194, B 194 | [0eb25234eaaf](raw/bundle83-oss-final-1.log) |
