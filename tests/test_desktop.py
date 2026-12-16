@@ -2380,6 +2380,54 @@ class ReversibleWeights(unittest.TestCase):
         self.assertEqual(status([marker,hint]), "Paired attention used AVX-512, prefetch.")
         self.assertEqual(status([marker,hint,long]), "Paired attention used AVX-512, prefetch, extended range.")
 
+    def test_four_query_operator_profile(self):
+        model = Path(local.MODEL_FILES["qwen3-4b"])
+        expected = dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1")
+        env = {"LLMCPU_AVX512":"0", "LLMCPU_VNNI":"0"}
+        self.assertEqual(local.select_operators(model, "cpu", None, env), expected)
+        self.assertEqual(env, dict(LLMCPU_AVX512="0", LLMCPU_VNNI="0", **expected))
+        for key, value in expected.items():
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                local.select_operators(model, "cpu", None, {key:"0" if value=="1" else "1"})
+        for engine, server in (("stock", None), ("cuda", None), ("cpu", Path("other"))):
+            with self.assertRaises(ValueError):
+                local.select_operators(model, engine, server, {})
+
+    def test_four_query_preset_uses_mapped_weights(self):
+        model = Path(local.MODEL_FILES["qwen3-4b"])
+        small = Path(local.MODEL_FILES["qwen3-0.6b"])
+        with patch.object(local, "runtime", return_value=Path("server")), \
+                patch.object(cache, "options", side_effect=RuntimeError("preflight")) as load:
+            for target, options, mode in (
+                    (model, {}, "mapped"), (model, {"weights":"mapped"}, "mapped"),
+                    (model, {"tuned_ops":False}, "auto"), (small, {}, "auto")):
+                with self.subTest(target=target, options=options), self.assertRaisesRegex(RuntimeError, "preflight"):
+                    with local.running(target, "cpu", 3, 4096, **({"tuned_ops":True} | options)):
+                        self.fail("Unexpected server launch")
+                self.assertEqual(load.call_args.args[2], mode)
+            load.reset_mock()
+            invalid = [dict(weights=w) for w in cache.MODES if w not in ("auto", "mapped")]
+            invalid.extend((dict(create=Path("pack")), dict(pack_dir=Path("pack"), weights="mapped")))
+            for options in invalid:
+                with self.subTest(options=options), self.assertRaisesRegex(ValueError, "--weights mapped"):
+                    with local.running(model, "cpu", 3, 4096, tuned_ops=True, **options):
+                        self.fail("Unexpected server launch")
+            load.assert_not_called()
+
+    def test_four_query_preset_dispatch(self):
+        base = "llmcpu paired KV AVX-512"
+        four = "llmcpu paired KV four queries AVX-512"
+        hint = "llmcpu paired KV prefetch AVX-512"
+        status = local.paired_attention_status
+        for markers in ([], [base, hint], [four], [base, four+" more"]):
+            text = status(markers, four_queries=True)
+            for phrase in ("stayed off", "three workers", "2,049", "4,096", "padding"):
+                self.assertIn(phrase, text)
+        self.assertEqual(status([base, four], four_queries=True),
+                         "Paired attention used AVX-512, four queries per KV head.")
+        self.assertEqual(status([base, hint, four], four_queries=True),
+                         "Paired attention used AVX-512, four queries per KV head, prefetch.")
+
     def test_operator_reports_require_matching_dispatch_and_controls(self):
         name = local.MODELS["qwen38"]
         ops = local.operator_profile(name)

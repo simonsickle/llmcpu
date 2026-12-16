@@ -65,7 +65,7 @@ This is an opt-in choice for repeated requests. Qwen4 and Qwen3.8 can propose up
 
 The preset skips automatic drafting when you specify a limit of eight output tokens or less, use a schema, request reasoning, restore a document checkpoint or keep multiple models open. Eight is a conservative startup heuristic. An explicit `--draft` retains its own policy. Reasoning and schema requests skip automatic vocabulary screening. For the original full vocabulary, use `--tuned-ops` alone. The [Qwen4](results/desktop/latency-tuned-qwen4.md), [Qwen3.8](results/desktop/latency-tuned-qwen38.md) and [Inkling](results/desktop/latency-tuned-inkling2.md) comparisons include launch costs and warm runs. Drafting helped with copying and code. On Inkling, direct packing with screening finished the 32- and 256-token log prompts sooner.
 
-**Use the extra CPU kernels together.** The optional `--tuned-ops` switch works with `scripts/local.py`, `scripts/bench_desktop.py` and `scripts/bench_answers.py`. It selects operators for each model on the bundled CPU runtime. It needs no additional model files. Qwen4 gets the transposed verification inputs and long-prompt diagonal packing. Inkling gets the depth mixer, short controller and four-tap convolution. Both get guarded RMS reductions and sequential row reads. Qwen3.8 uses the pipelined state update and grouped attention. Qwen3 0.6B Q8_0 requests [long-context attention](#long-context-qwen3-attention) on AVX-512 VNNI CPUs. The [full settings](scripts/local.py) are also stored with the timing and answer checks. Stock and CUDA control runs retain their own operators.
+**Use the extra CPU kernels together.** The optional `--tuned-ops` switch works with `scripts/local.py`, `scripts/bench_desktop.py` and `scripts/bench_answers.py`. It selects operators for each model on the bundled CPU runtime. It needs no additional model files. Qwen4 gets the transposed verification inputs and long-prompt diagonal packing. Inkling gets the depth mixer, short controller and four-tap convolution. Both get guarded RMS reductions and sequential row reads. Qwen3.8 uses the pipelined state update and grouped attention. Qwen3 0.6B Q8_0 requests [long-context attention](#long-context-qwen3-attention) on AVX-512 VNNI CPUs. Qwen3 4B Instruct uses [paired attention with prefetch](#qwen3-4b-attention) and mapped weights. The [full settings](scripts/local.py) are also stored with the timing and answer checks. Stock and CUDA control runs retain their own operators.
 
 ```powershell
 & $py scripts\local.py qwen4 "Explain the difference between a thread and a process." --tuned-ops
@@ -759,14 +759,16 @@ With the rest of the [Qwen3 0.6B graph](results/desktop/kv-wide/look-live/summar
 
 With three workers, the bundled CPU runtime can process the four queries sharing each key/value head as two consecutive pairs. This path requires 32 query heads, eight KV heads, 128 coordinates, a visible key at position 2,049 and at most 4,096 positions including padding. It uses the same hardware and FP16 cache checks as Qwen3 0.6B. The extended range switch applies only to the 16-head layout.
 
-For the mapped Qwen3 4B Instruct 2507 Q4_K_M file, try the following in a Linux shell. Omit the environment settings to compare the default.
+For Qwen3 4B Instruct 2507 Q4_K_M, `--tuned-ops` selects mapped weights and requests pairing with prefetch. Rebuild the CPU runtime and try this command from the project root.
 
 ```sh
-LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 python3 scripts/local.py qwen3-4b \
-  'What is the first field in the example at the start?' \
+python3 scripts/local.py qwen3-4b \
+  'In the example at the start, what are the first three input fields? Return just a comma-separated list of the three names.' \
   --context-file results/desktop/row-forecast.md --ctx 4096 --threads 3 \
-  --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped
+  --batch-threads 3 --steps 32 --ubatch-size 256 --tuned-ops
 ```
+
+For a comparison with ordinary attention, replace `--tuned-ops` with `--weights mapped`. The [launcher checks](results/desktop/kv-wide/four/launcher/summary.md) used these options with Linux CPUs 0, 2 and 4 pinned. Both commands returned identical answers in each test. The preset reports actual use or fallback on standard error. For manual selection use `LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1` with `--weights mapped`. The preset rejects a different weight layout or a conflicting switch.
 
 In the [three-way Linux server test](results/desktop/kv-wide/four/serve/summary.md), ordinary attention, pairing and pairing with prefetch matched 10,331,648 FP32 scores per path. The AVX2 fallback also matched. Pairing with prefetch reached median paired speedups of 1.206× and 1.441× over ordinary attention at 2,049 and 3,585 prompt tokens, winning all 12 matched rounds. Against pairing alone, prefetch won three of six rounds at the shorter prefix and five of six at the longer one. The interval covers 16 decode steps after the first token on a warm, reused prompt. The initial document load and prefill are outside this interval.
 

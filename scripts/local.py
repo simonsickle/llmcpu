@@ -165,6 +165,8 @@ def operator_profile(filename):
         # The older grouped path takes precedence when explicitly enabled.
         return dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1",
                     LLMCPU_KV512_PREFETCH="1", LLMCPU_KV512_LONG="1")
+    if filename == MODEL_FILES["qwen3-4b"]:
+        return dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1")
     if filename == MODELS["qwen4"]:
         return dict(LLMCPU_RMS="2", LLMCPU_DELTA_PIPE="1", LLMCPU_HC_PRE="2",
                     LLMCPU_TOP_K="1", LLMCPU_GROUPED_KV="1", LLMCPU_STREAM_ROWS="5",
@@ -175,7 +177,7 @@ def operator_profile(filename):
                     LLMCPU_STREAM_ROWS="7")
     if filename == MODELS["qwen38"]:
         return dict(LLMCPU_DELTA_PIPE="1", LLMCPU_GROUPED_KV="1")
-    raise ValueError("Use the tuned CPU operators with Qwen3 0.6B, Qwen4, Inkling 2 Mini or Qwen3.8.")
+    raise ValueError("Use the tuned CPU operators with Qwen3 0.6B or 4B, Qwen4, Inkling 2 Mini or Qwen3.8.")
 
 
 def select_operators(model, backend, server, env):
@@ -189,15 +191,22 @@ def select_operators(model, backend, server, env):
     return profile
 
 
-def paired_attention_status(evidence):
+def paired_attention_status(evidence, *, four_queries=False):
     """Report actual dispatch from the native trace, including a hardware or shape fallback."""
-    if "llmcpu paired KV AVX-512" not in evidence:
+    paired = "llmcpu paired KV AVX-512" in evidence
+    if four_queries and not (paired and "llmcpu paired KV four queries AVX-512" in evidence):
+        return ("Four-query pairing stayed off. It needs AVX-512 VNNI, three workers, "
+                "32 query heads and 8 FP16 KV heads, a visible key at position 2,049 "
+                "and at most 4,096 cache positions including padding.")
+    if not paired:
         return ("Paired attention stayed off. It needs AVX-512 VNNI, a compatible FP16 cache, "
                 "one to four workers and more than 2,048 visible keys.")
     features = ["AVX-512"]
+    if four_queries:
+        features.append("four queries per KV head")
     if "llmcpu paired KV prefetch AVX-512" in evidence:
         features.append("prefetch")
-    if "llmcpu paired KV long AVX-512" in evidence:
+    if not four_queries and "llmcpu paired KV long AVX-512" in evidence:
         features.append("extended range")
     return "Paired attention used " + ", ".join(features) + "."
 
@@ -729,6 +738,11 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if os.name != "nt" or backend != "cpu" or server or type(share_cores) is not int or not 1 <= share_cores <= 9:
             raise ValueError("Use --share-cores 1 through 9 with the bundled Windows CPU runtime.")
         env["LLMCPU_SHARED_GROUP"] = str(share_cores)
+    if tuned_ops and model.name == MODEL_FILES["qwen3-4b"]:
+        # Preserve the weight layout used for the four-query score comparisons.
+        if weights not in ("auto", "mapped") or create is not None or pack_dir is not None:
+            raise ValueError("Qwen3 4B --tuned-ops requires --weights mapped or auto without a weight pack.")
+        weights = "mapped"
     cuda_sequence = backend == "cuda" and draft == "extrapolate" and not server
     binary = cuda_verifier(env) if cuda_sequence else runtime(backend, server, env)
     lossless_options(model, backend, env, server=server, upper=lossless_floats, palette=palette_experts,
@@ -1286,8 +1300,10 @@ def main():
     p.add_argument("--low-latency", action="store_true",
                    help="Use tuned CPU kernels, prepared local tables and target-verified drafting when available")
     p.add_argument("--tuned-ops", action="store_true",
-                   help="Use model-specific CPU kernels. For Qwen3 0.6B long contexts on AVX-512 "
-                        "VNNI, try --threads 3 with --weights mapped.")
+                   help="Use model-specific CPU kernels. For long Qwen3 0.6B or 4B conversations on "
+                        "AVX-512 VNNI, try --threads 3 with --weights mapped. For 4B, auto selects "
+                        "mapped weights. Pairing requires three workers, key 2,049 visible and at most "
+                        "4,096 positions including padding.")
     p.add_argument("--fast-prefill", action="store_true",
                    help="Regroup Q8/Q5 prompt dots for speed. Floating-point rounding may change outputs.")
     screen = p.add_mutually_exclusive_group()
@@ -1521,7 +1537,9 @@ def main():
     if args.tuned_ops:
         for name, instance in clients.items():
             if instance.operators and instance.operators.get("LLMCPU_KV512") == "1":
-                print(f"{name} {paired_attention_status(instance.evidence)}", file=sys.stderr)
+                four = models[name].name == MODEL_FILES["qwen3-4b"]
+                status = paired_attention_status(instance.evidence, four_queries=four)
+                print(f"{name} {status}", file=sys.stderr)
     if report_command:
         record = dict(setup_s=client.setup, weights=client.weights, batch=client.batch,
                       evidence=client.evidence, chat=reply)

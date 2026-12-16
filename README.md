@@ -38,7 +38,7 @@ For **several interleaved documents**, try [`--reuse-prefix --prefix-window 8`](
 
 For **one long Qwen3 0.6B conversation** on an AVX-512 VNNI machine, try [paired attention and prefetch](DESKTOP.md#long-context-qwen3-attention) with one to four workers. Use `--tuned-ops --ctx 8192 --threads 3 --weights mapped`. The [launcher](results/desktop/kv-wide/four/preset/summary.md) reports whether the CPU used the accelerated path. With three Linux workers and a reused prompt, [extending paired attention past 4,096 keys](results/desktop/kv-wide/long/serve/summary.md) sped up 16 decode steps by 1.28× at 4,097 tokens and 1.61× at 7,169. The initial pass through a long document can still dominate the wait.
 
-For [Qwen3 4B](DESKTOP.md#qwen3-4b-attention) with three workers, use `LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1` with `--ctx 4096 --weights mapped` on AVX-512 VNNI. On a warm cache, 16 decode steps ran at 1.206× and 1.441× the default rate at 2,049 and 3,585 prompt tokens.
+For [Qwen3 4B](DESKTOP.md#qwen3-4b-attention) with three workers, use `--tuned-ops --ctx 4096` on AVX-512 VNNI. On a warm cache, 16 decode steps ran at 1.206× and 1.441× the default rate at 2,049 and 3,585 prompt tokens.
 
 On Linux, try [AVX-512 prompt attention](DESKTOP.md#reading-a-long-qwen3-prompt) with `LLMCPU_FA512=1 LLMCPU_FA512_PACK=1` for an uncached Qwen3 0.6B document. In a 4,096-token test with the wider matrix products enabled, key packing cut median first-token time from 26.48 to 22.28 seconds on three workers.
 
