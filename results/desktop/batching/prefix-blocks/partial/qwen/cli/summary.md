@@ -5,4 +5,5 @@ The serial schedule keeps the two directories grouped. Window runs interleave th
 | Task | Schedule | Blocks | Partial | Saved | Outputs | FP32 per arm | Exact | Console |
 |---|---|---:|---:|---:|---:|---:|---:|---|
 | [chat](raw/partialcli70-chat.json.gz) | Serial | 2,352 | 1,424 | 928 | 40 | 6,077,440 | 2/8 | [Log](raw/partialcli70-chat.log) |
+| [fields](raw/partialcli70-fields.json.gz) | Serial | 1,368 | 1,176 | 192 | 37 | 5,621,632 | 2/8 | [Log](raw/partialcli70-fields.log) |
 | [raw](raw/partialcli70-raw.json.gz) | Serial | 2,256 | 1,344 | 912 | 64 | 9,723,904 | 0/8 | [Log](raw/partialcli70-raw.log) |
