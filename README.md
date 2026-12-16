@@ -48,7 +48,7 @@ For **several interleaved documents**, try [`--reuse-prefix --prefix-window 8`](
 
 For **Qwen3 0.6B chat on Linux**, [plain chat with three or four workers](DESKTOP.md#automatic-attention-for-qwen3-06b) can select AVX-512 attention automatically. The [launcher comparison](results/desktop/avx512/prompt-attention/automatic/summary.md) measures the wait for a short answer and for an answer about an article. Add `--plain-ops` to compare on your machine.
 
-For **a short question with a large context on Linux**, try [`LLMCPU_KV_PAGES=1` with `--tuned-ops`](DESKTOP.md#allocate-the-kv-cache-as-needed-on-linux). With 8,192 positions and three workers, the [first answer byte on Qwen3 0.6B](results/desktop/kv-wide/pages/summary.md) arrived in a median 0.47 seconds, down from 1.82.
+For **a short question with a large context on Linux**, the launcher can [allocate KV pages on demand](DESKTOP.md#allocate-the-kv-cache-as-needed-on-linux). With 8,192 positions and three workers, [Qwen3 0.6B returned the first byte](results/desktop/kv-wide/pages/command/summary.md) in a median 0.41 seconds, down from 1.98. Use plain chat on Qwen3 0.6B, or `--tuned-ops` on Qwen2.5 1.5B and Qwen3 4B.
 
 For **one long Qwen3 0.6B conversation** on an AVX-512 VNNI machine, try [paired attention and prefetch](DESKTOP.md#long-context-qwen3-attention) with one to four workers. Use `--tuned-ops --ctx 8192 --threads 3 --batch-threads 3 --weights mapped`. The [launcher](results/desktop/avx512/prompt-attention/command/summary.md) reports which prompt and decode operations ran. With three Linux workers and a reused prompt, [extending paired attention past 4,096 keys](results/desktop/kv-wide/long/serve/summary.md) sped up 16 decode steps by 1.28× at 4,097 tokens and 1.61× at 7,169.
 

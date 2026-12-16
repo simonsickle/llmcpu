@@ -1419,7 +1419,8 @@ class AutomaticQwenChat(unittest.TestCase):
                         self.assertIs(auto.kwargs["tuned_ops"], True)
                         self.assertIs(plain.kwargs["tuned_ops"], False)
                         self.assertEqual(auto.args, plain.args)
-                        self.assertEqual(auto.kwargs, dict(plain.kwargs, tuned_ops=True))
+                        self.assertIs(plain.kwargs["kv_pages"], False)
+                        self.assertEqual(dict(auto.kwargs, kv_pages=False), dict(plain.kwargs, tuned_ops=True))
                         self.assertEqual(auto.args[1:4], ("cpu", workers, 4096))
                         self.assertEqual(auto.kwargs["weights"], "auto")
                         self.assertIsNone(auto.kwargs["ubatch_size"])
@@ -1432,6 +1433,32 @@ class AutomaticQwenChat(unittest.TestCase):
             self.assertIs(auto.kwargs["tuned_ops"], True)
             self.assertEqual(auto, self.run_chat(*args, "--tuned-ops", prepared=True))
             self.assertEqual(auto.kwargs["weights"], layout)
+
+    def test_short_chat_pages(self):
+        with patch.object(os, "uname", create=True, return_value=SimpleNamespace(machine="x86_64")):
+            for n in (3, 4):
+                for ctx in ("4096", "8192"):
+                    opts = ("--threads", str(n), "--batch-threads", str(n), "--ctx", ctx)
+                    for mode in ("auto", "repack"):
+                        for flags in ((), ("--tuned-ops",)):
+                            result = self.run_chat(*opts, "--weights", mode, *flags, prompt="é"*64)
+                            self.assertIs(result.kwargs["kv_pages"], True)
+                    self.assertIs(self.run_chat(*opts, "--plain-ops").kwargs["kv_pages"], False)
+            for options in (("--ctx", "2048"), ("--steps", "513"), ("--weights", "mapped"),
+                            ("--batch-threads", "3"), ("--threads", "5"), ("--threads", "2"),
+                            ("--mask", "0"), ("--batch-mask", "0x15"), ("--bench", "1"),
+                            ("--context-file", __file__), ("--backend", "stock"),
+                            ("--ubatch-size", "128"), ("--draft", "suffix")):
+                with self.subTest(options=options):
+                    self.assertIs(self.run_chat(*options, "--tuned-ops").kwargs["kv_pages"], False)
+            for setting in (dict(prepared=True), dict(size=1), dict(platform="win32"), dict(prompt=None),
+                            dict(prompt="é"*64+"a"), dict(prompt="a"*129), dict(prompt="\udc80"),
+                            dict(env={"LLMCPU_KV_PAGES":"0"}), dict(env={"GGML_TEST":"1"}),
+                            dict(env={"LLAMA_TEST":"1"})):
+                with self.subTest(setting=setting):
+                    self.assertIs(self.run_chat("--tuned-ops", **setting).kwargs["kv_pages"], False)
+        with patch.object(os, "uname", create=True, return_value=SimpleNamespace(machine="aarch64")):
+            self.assertIs(self.run_chat().kwargs["kv_pages"], False)
 
     def test_chat_controls_keep_original_operators(self):
         for options in ("--plain-ops", "--bench 1", "--server custom", "--backend stock", "--backend cuda",
@@ -1656,7 +1683,7 @@ class TunedDenseChat(unittest.TestCase):
     q3 = "qwen3-4b"
     key = "LLMCPU_Q4_GEMV4"
 
-    def capture(self, alias, *options, prompt="hello", size=None, filename=None, env=None):
+    def capture(self, alias, *options, prompt="hello", size=None, filename=None, env=None, workers=3):
         class Package(type(Path())):
             def stat(self):
                 return SimpleNamespace(st_size=local.fetch_desktop.SINGLE_FILE_BYTES[alias] if size is None else size)
@@ -1668,7 +1695,7 @@ class TunedDenseChat(unittest.TestCase):
         argv = ["local.py", alias, *([prompt] if prompt else []), *options]
         with patch.object(sys, "argv", argv), patch.object(local, "resolve_model", return_value=model), \
                 patch.dict(os.environ, env or {}, clear=True), patch.object(local, "tuned_host", return_value=False), \
-                patch.object(local, "cpu_options", return_value=(3, None)), \
+                patch.object(local, "cpu_options", return_value=(workers, None)), \
                 patch.object(local, "runtime", return_value=Path("server")), \
                 patch.object(local.socket, "socket") as sock, \
                 patch.object(local.subprocess, "Popen", side_effect=Stop) as start, \
@@ -1677,6 +1704,30 @@ class TunedDenseChat(unittest.TestCase):
             local.main()
         start.assert_called_once()
         return start.call_args.args[0], start.call_args.kwargs["env"]
+
+    def test_page_policy_in_child_environment(self):
+        key = "LLMCPU_KV_PAGES"
+        with patch.object(sys, "platform", "linux"), \
+                patch.object(os, "uname", create=True, return_value=SimpleNamespace(machine="x86_64")):
+            for alias in (self.q2, self.q3):
+                for mode in ("mapped", "auto"):
+                    for ctx in ("4096", "8192"):
+                        _, env = self.capture(alias, "--tuned-ops", "--weights", mode, "--ctx", ctx)
+                        self.assertEqual(env[key], "1")
+                for settings in (dict(workers=4), dict(prompt=None), dict(prompt="a"*129),
+                                 dict(env={"GGML_TEST":"1"}), dict(env={"LLAMA_TEST":"1"}),
+                                 dict(env={"LLMCPU_Q4_GEMV4":"0"})):
+                    _, env = self.capture(alias, "--tuned-ops", **settings)
+                    self.assertNotIn(key, env)
+                self.assertNotIn(key, self.capture(alias, "--weights", "mapped")[1])
+            for alias, mode in (("qwen3-0.6b", "repack"), (self.q2, "mapped"), (self.q3, "mapped")):
+                for setting in ("0", "1"):
+                    _, env = self.capture(alias, "--tuned-ops", "--weights", mode, env={key:setting})
+                    self.assertEqual(env[key], setting)
+            _, env = self.capture("qwen3-0.6b", "--weights", "repack")
+            self.assertEqual(env[key], "1")
+            _, env = self.capture("qwen3-0.6b", "--plain-ops", "--weights", "repack")
+            self.assertNotIn(key, env)
 
     def test_q4_chat_launch(self):
         for alias in (self.q2, self.q3):

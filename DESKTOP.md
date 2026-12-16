@@ -894,7 +894,7 @@ The launcher automatically requests the attention kernels for plain one-shot and
 
 Use `--plain-ops` to turn off automatic selection. Explicit settings still apply. Benchmarks, drafts, additional models, custom microbatches and environments with `LLMCPU_`, `LLAMA_` or `GGML_` controls skip automatic selection. A prepared pack also skips it with `--weights auto`. You can still request `--tuned-ops` explicitly.
 
-The [launcher test](results/desktop/avx512/prompt-attention/automatic/summary.md) timed the wait for the first answer byte from a fresh process at 4,096 positions with the `repack` loading policy. It compared a short question and a question about an article. The table gives median times and median paired ratios. Above one favors automatic selection.
+Before automatic KV paging, the [launcher test](results/desktop/avx512/prompt-attention/automatic/summary.md) timed the wait for the first answer byte from a fresh process at 4,096 positions with the `repack` loading policy. It compared a short question and a question about an article. The table gives median times and median paired ratios. Above one favors automatic selection.
 
 | Workers | Prompt | Plain | Automatic | Paired ratio | Automatic wins |
 | ---: | --- | ---: | ---: | ---: | ---: |
@@ -903,13 +903,49 @@ The [launcher test](results/desktop/avx512/prompt-attention/automatic/summary.md
 | 4 | Short | 1.103 s | 0.877 s | 1.458× | 2/4 |
 | 4 | Article | 14.401 s | 12.105 s | 1.254× | 4/4 |
 
-At a fixed worker count and CPU path, both settings matched on vocabulary scores, token IDs and answer text, including the follow-up conversation. The short prompt used neither extra kernel. In a [64-launch follow-up](results/desktop/avx512/prompt-attention/automatic/short/README.md), automatic selection won only 4 of 16 short pairs on three workers and 9 of 16 on four. On three workers, the median wait rose from 604 to 801 ms. The benefit here is for the article. For repeated short questions, keep an interactive session open to avoid paying startup costs every time.
+At a fixed worker count and CPU path, both settings matched on vocabulary scores, token IDs and answer text, including the follow-up conversation. The short prompt used neither extra kernel. In a [64-launch follow-up](results/desktop/avx512/prompt-attention/automatic/short/README.md), automatic selection won only 4 of 16 short pairs on three workers and 9 of 16 on four. On three workers, the median wait rose from 604 to 801 ms. The benefit of the attention kernels here is for the article. The following section measures a separate way to speed up short questions. For repeated short questions, keep an interactive session open to avoid paying startup costs every time.
 
 **Keep the worker count fixed when comparing results.** Changing it can change the model's answer. In the AVX-512 follow-up the model had to name the mode assigning 100% of misses to host computation. The [source article](results/desktop/experts.md) says Compute. With three workers both settings answered Mixed. With four workers both answered Compute. This single example cannot establish which worker count gives better answers overall.
 
 ### Allocate the KV cache as needed on Linux
 
-When you need a large context but often send short questions, try the following after rebuilding the Linux x86-64 CPU runtime.
+Rebuild the Linux x86-64 CPU runtime to use demand paging for short questions. For example, run these commands with the packaged models.
+
+~~~sh
+python3 scripts/local.py qwen3-0.6b "What is a CPU cache?" --threads 3 --ctx 8192
+python3 scripts/local.py qwen2.5-1.5b "What is a CPU cache?" --threads 3 --ctx 8192 --tuned-ops
+python3 scripts/local.py qwen3-4b "What is a CPU cache?" --threads 3 --ctx 8192 --tuned-ops
+~~~
+
+The launcher selects on-demand KV allocation for one-shot prompts up to 128 UTF-8 bytes with a limit of at most 512 generated tokens. Use 4,096 or 8,192 context positions, matching worker counts and no context file or custom masks.
+
+* For Qwen3 0.6B, use three or four workers with `--weights repack` or automatic loading without a prepared pack. `--plain-ops` disables both automatic paging and automatic attention.
+* For the two Q4_K_M models, use three workers with `--tuned-ops` and automatic or mapped weights.
+
+Other profiles and `LLMCPU_`, `GGML_` or `LLAMA_` overrides skip this automatic choice. Explicit controls still work. To compare with the previous behavior, set `LLMCPU_KV_PAGES=0` and use `--tuned-ops` on all three models.
+
+The [short chat test](results/desktop/kv-wide/pages/command/summary.md) launched each command in a fresh process. City asks for the capital of France. Explanation asks for two sentences about a CPU cache. Times are medians from Python launch in seconds. The two wins columns count pairs in which on-demand allocation was faster. Exit includes shutdown.
+
+| Model | Workers | Question and context | First byte before | First byte now | Wins | Exit before | Exit now | Wins |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen3 0.6B | 3 | City, 4,096 | 0.910 s | 0.517 s | 5/8 | 1.066 s | 0.740 s | 5/8 |
+| Qwen3 0.6B | 3 | City, 8,192 | 1.975 s | 0.414 s | 8/8 | 2.127 s | 0.516 s | 8/8 |
+| Qwen3 0.6B | 3 | Explanation, 4,096 | 0.612 s | 0.499 s | 3/4 | 3.726 s | 3.579 s | 3/4 |
+| Qwen3 0.6B | 4 | City, 4,096 | 1.030 s | 0.395 s | 7/8 | 1.178 s | 0.545 s | 7/8 |
+| Qwen3 0.6B | 4 | City, 8,192 | 1.893 s | 0.381 s | 8/8 | 2.043 s | 0.480 s | 8/8 |
+| Qwen3 0.6B | 4 | Explanation, 4,096 | 0.704 s | 0.381 s | 3/4 | 3.535 s | 3.164 s | 2/4 |
+| Qwen2.5 1.5B | 3 | City, 4,096 | 0.594 s | 0.570 s | 5/8 | 0.700 s | 0.798 s | 4/8 |
+| Qwen2.5 1.5B | 3 | City, 8,192 | 0.909 s | 0.560 s | 8/8 | 1.065 s | 0.668 s | 8/8 |
+| Qwen2.5 1.5B | 3 | Explanation, 4,096 | 0.700 s | 0.749 s | 2/4 | 2.980 s | 2.694 s | 3/4 |
+| Qwen3 4B | 3 | City, 4,096 | 1.520 s | 0.903 s | 8/8 | 1.733 s | 1.167 s | 8/8 |
+| Qwen3 4B | 3 | City, 8,192 | 3.486 s | 0.858 s | 8/8 | 3.690 s | 1.054 s | 8/8 |
+| Qwen3 4B | 3 | Explanation, 4,096 | 1.547 s | 1.279 s | 4/4 | 8.631 s | 8.540 s | 3/4 |
+
+All 52,265,984 scores matched at the same worker count and weight layout, including on the AVX2 fallback. Longer answers spend more time generating tokens and can benefit less from a faster launch. At 4,096 positions the Qwen2.5 city question took longer to finish by separate medians and split evenly on wins. Its server peak still fell by about 110 MiB in the score check.
+
+#### Manual control
+
+To request on-demand allocation explicitly, set `LLMCPU_KV_PAGES=1`.
 
 ~~~sh
 LLMCPU_KV_PAGES=1 python3 scripts/local.py qwen3-0.6b \

@@ -194,14 +194,15 @@ def cpu_kernel_options(model, backend, env):
 
 
 def automatic_qwen_chat(parser, args, model):
-    """Consider only plain Linux chat with the packaged Q8_0 alias."""
+    """Check the plain Linux Q8_0 profile for automatic or explicit tuning."""
     alias = "qwen3-0.6b"
     if (sys.platform != "linux" or args.model != alias or model.name != MODEL_FILES[alias] or
             args.ctx not in (2048, 4096, 8192) or args.weights not in ("auto", "mapped", "repack")):
         return False
     # Check untouched parser defaults so a new option, an explicit profile,
     # a benchmark or a reporting run cannot silently pick up this policy.
-    plain = {"model", "prompt", "context_file", "steps", "ctx", "weights", "threads", "batch_threads", "mask"}
+    plain = {"model", "prompt", "context_file", "steps", "ctx", "weights", "threads",
+             "batch_threads", "mask", "tuned_ops"}
     if any(name not in plain and value != parser.get_default(name) for name, value in vars(args).items()):
         return False
     if any(name.startswith(("LLMCPU_", "GGML_", "LLAMA_")) for name in os.environ):
@@ -245,6 +246,26 @@ def q4_chat_decode(parser, args, model):
     return (args.weights in ("auto", "mapped") and model.name == MODEL_FILES[args.model] and
             all(k in plain or v == parser.get_default(k) for k, v in vars(args).items()) and
             model.stat().st_size == fetch_desktop.SINGLE_FILE_BYTES[args.model])
+
+
+def short_chat_pages(args, q8, q4):
+    """Use demand-zero KV only for short one-shot requests in the tested chat profiles."""
+    # q8 and q4 were checked against pristine parser defaults. Worker
+    # counts are available only after resolving the user's CPU settings.
+    if (not (q8 or q4) or not args.tuned_ops or sys.platform != "linux" or
+            args.ctx not in (4096, 8192) or args.steps > 512 or args.context_file or
+            not args.prompt or len(args.prompt) > 128 or args.mask is not None or args.batch_mask is not None or
+            args.threads not in ((3, 4) if q8 else (3,)) or args.batch_threads not in (None, args.threads) or
+            (q8 and args.weights == "mapped")):
+        return False
+    if not hasattr(os, "uname") or os.uname().machine.lower() not in ("x86_64", "amd64"):
+        return False
+    if any(name.startswith(("LLMCPU_", "GGML_", "LLAMA_")) for name in os.environ):
+        return False
+    try:
+        return len(args.prompt.encode("utf-8")) <= 128
+    except UnicodeEncodeError:
+        return False
 
 
 def q4_decode_status(operators, evidence):
@@ -775,11 +796,13 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False, schema_forecast=False,
-            tuned_ops=False, tuned_decode=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
+            tuned_ops=False, tuned_decode=False, kv_pages=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
             independent_slots=None, independent_alias=None, independent_prefix=None, independent_partial=False,
             slot_gaps=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
+    if kv_pages:
+        env.setdefault("LLMCPU_KV_PAGES", "1")
     if independent_alias is not None:
         if (independent_alias not in DENSE_SLOT_WORKERS or independent_slots not in (2, 4) or
                 model.name != MODEL_FILES[independent_alias] or grammar_rows or grammar_scan):
@@ -1492,7 +1515,7 @@ def main():
     p.add_argument("--low-latency", action="store_true",
                    help="Use tuned CPU kernels, prepared local tables and target-verified drafting when available")
     p.add_argument("--plain-ops", action="store_true",
-                   help="Skip automatic AVX-512 attention in plain Linux qwen3-0.6b chat "
+                   help="Skip automatic AVX-512 attention and KV paging in plain Linux qwen3-0.6b chat "
                         "(three or four workers, 2048, 4096 or 8192 positions). "
                         "Explicit environment switches still apply.")
     p.add_argument("--tuned-ops", action="store_true",
@@ -1500,6 +1523,8 @@ def main():
                         "and reads the current layer's selected experts together. "
                         "In plain qwen2.5-1.5b and qwen3-4b chat, auto selects mapped weights "
                         "and requests four-row Q4_K decoding on AVX-512 VNNI. "
+                        "Short Qwen questions on Linux x86-64 can use KV pages on demand "
+                        "(up to 128 UTF-8 bytes, 512 output tokens and a 4096 or 8192 context). "
                         "For long Qwen3 conversations on AVX-512 VNNI, "
                         "try --threads 3 --batch-threads 3 --weights mapped. Both Qwen3 presets request "
                         "prompt and paired attention. For 4B, auto selects mapped weights and pairing "
@@ -1682,6 +1707,7 @@ def main():
     # selection, microbatch boundaries and weight layout unchanged.
     if auto_attention and args.threads in (3, 4) and args.batch_threads in (None, args.threads):
         args.tuned_ops = True
+    kv_pages = short_chat_pages(args, auto_attention, tuned_decode)
     models = {args.model: model, **others}
     parallel = can_group(models, args.weights, args.draft)
     report_command = os.environ.get("LLMCPU_REPORT_COMMAND") == "1" and args.prompt
@@ -1709,7 +1735,7 @@ def main():
                 grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan, schema_forecast=args.schema_forecast,
                 draft_adaptive=args.draft_adaptive, draft_lookup_min=args.draft_lookup_min,
                 fast_prefill=args.fast_prefill, tuned_ops=args.tuned_ops, tuned_decode=tuned_decode,
-                share_cores=args.share_cores,
+                kv_pages=kv_pages, share_cores=args.share_cores,
                 lossless_floats=upper, palette_experts=palette, dense_layout=dense,
                 batch_mask=args.batch_mask, batch_min=args.batch_min, expert_rows=args.expert_rows,
                 matrix_rows=args.matrix_rows, expert_strip=args.expert_strip,
