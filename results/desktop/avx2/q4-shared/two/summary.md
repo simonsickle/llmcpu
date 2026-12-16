@@ -24,3 +24,31 @@ The serial traces also allow a comparison across CPU settings. A match across se
 | --- | --- | --- |
 | 256-bit VNNI | Match | Match |
 | AVX-512 VNNI | Match | Match |
+
+## AVX2 with three workers
+
+[Raw timings](raw/narrow219-time.json.gz) · [Log](raw/narrow219-time.log.gz)
+
+All eight rounds reproduced this CPU path’s answers. Combined throughput divides 128 tokens by the median time from simultaneous release until both streams closed, including prompts. The counts exclude the warm-up.
+
+| Setting | Combined tokens/s | Two-input calls by round |
+| --- | ---: | --- |
+| plain | 22.90 | 63, 63, 62, 62, 62, 63, 62, 63 |
+| group | 25.60 | 62, 62, 62, 62, 62, 62, 62, 62 |
+
+A is plain and B is grouped. Times are medians in milliseconds. Paired divides A by B within each round before taking the median. Above one favors B. AB and BA show the four rounds in each order. Overall divides total durations.
+
+| Interval | A ms | B ms | Paired | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both complete | 5,588.95 | 4,999.37 | 1.1663× | 7/8 | 1.2056× | 1.0853× | 1.1399× |
+| Both first tokens | 1,546.73 | 1,436.78 | 1.0417× | 6/8 | 1.0417× | 1.0544× | 1.0158× |
+| Later first to later last | 4,102.44 | 3,505.94 | 1.1996× | 8/8 | 1.2779× | 1.1344× | 1.1937× |
+| Cache question | 5,588.90 | 4,977.60 | 1.1706× | 7/8 | 1.2094× | 1.0864× | 1.1424× |
+| Newsletter | 5,549.37 | 4,980.14 | 1.1620× | 7/8 | 1.2058× | 1.0899× | 1.1421× |
+
+### Duration ratios by round
+
+| Interval | 1 AB | 2 BA | 3 BA | 4 AB | 5 AB | 6 BA | 7 BA | 8 AB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both complete | 1.2071× | 1.2034× | 1.0415× | 1.2041× | 1.1003× | 1.1292× | 0.9838× | 1.2638× |
+| Later first to later last | 1.2897× | 1.2107× | 1.0179× | 1.2661× | 1.0787× | 1.1884× | 1.0803× | 1.4191× |
