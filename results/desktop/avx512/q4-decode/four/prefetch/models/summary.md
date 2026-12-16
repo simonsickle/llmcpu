@@ -62,3 +62,55 @@ Each comparison divides A time by B time. A paired ratio above one favors B. Dur
 | Library newsletter | Server decode | x4 | t1_6 | 2,491.87 | 2,460.68 | 1.0148× | 4/6 | 1.0004× | 1.1097× | 1.0330× |
 | Library newsletter | Longest token gap | x4 | t0_2 | 112.21 | 87.44 | 1.3623× | 4/6 | 2.1415× | 0.4210× | 0.8476× |
 | Library newsletter | Longest token gap | x4 | t1_6 | 112.21 | 79.35 | 1.0329× | 3/6 | 0.9936× | 1.5874× | 1.3140× |
+
+## qwen3-4b on three workers
+
+[Raw timings](raw/ahead198-q3-time.json.gz) · [Log](raw/ahead198-q3-time.log.gz)
+
+Generation rates divide 110 by the median sum of the two first-to-last token intervals. Complete request times include both first-token waits and the end of each stream. Each setting used six fresh servers, with startup and warm-up excluded.
+
+| Setting | Generation, tokens/s | First waits, ms | Complete requests, ms | Longest gap, ms |
+| --- | ---: | ---: | ---: | ---: |
+| x4 | 11.14 | 4,589.90 | 14,448.04 | 236.01 |
+| t0_2 | 11.03 | 4,807.45 | 14,763.42 | 244.25 |
+| t1_6 | 11.21 | 4,951.78 | 14,593.80 | 190.40 |
+
+Each comparison divides A time by B time. A paired ratio above one favors B. Duration columns show separate medians. The paired column gives the median of six ratios. Order columns split those ratios by launch order. Overall divides the sums. A tie counts as zero wins.
+
+| Workload | Interval | A | B | A ms | B ms | Paired | B wins | A first | B first | Overall |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both requests | Time to first token | x4 | t0_2 | 4,589.90 | 4,807.45 | 0.9747× | 1/6 | 0.9021× | 0.9896× | 0.9730× |
+| Both requests | Time to first token | x4 | t1_6 | 4,589.90 | 4,951.78 | 0.9793× | 2/6 | 1.0194× | 0.9305× | 0.9641× |
+| Both requests | Time to first token | t0_2 | t1_6 | 4,807.45 | 4,951.78 | 0.9745× | 2/6 | 0.9403× | 0.9787× | 0.9908× |
+| Both requests | First to last token | x4 | t0_2 | 9,875.79 | 9,975.63 | 0.9699× | 3/6 | 0.9384× | 1.0013× | 0.9905× |
+| Both requests | First to last token | x4 | t1_6 | 9,875.79 | 9,813.90 | 1.0391× | 3/6 | 1.0925× | 0.9857× | 1.0328× |
+| Both requests | First to last token | t0_2 | t1_6 | 9,975.63 | 9,813.90 | 1.0751× | 5/6 | 1.0613× | 1.1155× | 1.0427× |
+| Both requests | Complete request | x4 | t0_2 | 14,448.04 | 14,763.42 | 0.9731× | 2/6 | 0.9578× | 0.9883× | 0.9848× |
+| Both requests | Complete request | x4 | t1_6 | 14,448.04 | 14,593.80 | 1.0088× | 3/6 | 1.0481× | 0.9669× | 1.0097× |
+| Both requests | Complete request | t0_2 | t1_6 | 14,763.42 | 14,593.80 | 1.0440× | 5/6 | 1.0308× | 1.0875× | 1.0253× |
+| Both requests | Server decode | x4 | t0_2 | 9,881.92 | 9,979.99 | 0.9701× | 3/6 | 0.9387× | 1.0014× | 0.9910× |
+| Both requests | Server decode | x4 | t1_6 | 9,881.92 | 9,814.89 | 1.0394× | 3/6 | 1.0925× | 0.9862× | 1.0329× |
+| Both requests | Server decode | t0_2 | t1_6 | 9,979.99 | 9,814.89 | 1.0744× | 5/6 | 1.0596× | 1.1155× | 1.0423× |
+| Both requests | Longest token gap | x4 | t0_2 | 236.01 | 244.25 | 1.1428× | 4/6 | 0.5671× | 1.3236× | 1.0109× |
+| Both requests | Longest token gap | x4 | t1_6 | 236.01 | 190.40 | 1.1157× | 4/6 | 1.1287× | 1.1028× | 1.1214× |
+| Both requests | Longest token gap | t0_2 | t1_6 | 244.25 | 190.40 | 1.0139× | 3/6 | 0.9522× | 1.0757× | 1.1093× |
+| CPU cache question | Time to first token | x4 | t0_2 | 663.77 | 600.41 | 1.0704× | 4/6 | 1.0443× | 1.1386× | 1.0868× |
+| CPU cache question | Time to first token | x4 | t1_6 | 663.77 | 621.50 | 1.0524× | 4/6 | 1.0049× | 1.1000× | 1.0578× |
+| CPU cache question | First to last token | x4 | t0_2 | 4,078.71 | 4,118.35 | 1.0088× | 3/6 | 1.0323× | 0.9854× | 1.0000× |
+| CPU cache question | First to last token | x4 | t1_6 | 4,078.71 | 4,144.71 | 1.1009× | 4/6 | 1.1664× | 1.0421× | 1.0405× |
+| CPU cache question | Complete request | x4 | t0_2 | 4,725.09 | 4,713.80 | 1.0257× | 4/6 | 1.0220× | 1.0295× | 1.0108× |
+| CPU cache question | Complete request | x4 | t1_6 | 4,725.09 | 4,776.84 | 1.0962× | 4/6 | 1.1426× | 1.0498× | 1.0429× |
+| CPU cache question | Server decode | x4 | t0_2 | 4,080.48 | 4,118.39 | 1.0100× | 3/6 | 1.0332× | 0.9868× | 1.0008× |
+| CPU cache question | Server decode | x4 | t1_6 | 4,080.48 | 4,144.65 | 1.1009× | 4/6 | 1.1661× | 1.0422× | 1.0405× |
+| CPU cache question | Longest token gap | x4 | t0_2 | 203.70 | 244.25 | 1.1428× | 4/6 | 0.5671× | 1.5261× | 0.9729× |
+| CPU cache question | Longest token gap | x4 | t1_6 | 203.70 | 187.48 | 1.0876× | 4/6 | 0.8448× | 1.1521× | 1.0954× |
+| Library newsletter | Time to first token | x4 | t0_2 | 3,989.70 | 4,187.31 | 0.9388× | 2/6 | 0.8835× | 0.9702× | 0.9565× |
+| Library newsletter | Time to first token | x4 | t1_6 | 3,989.70 | 4,328.45 | 0.9624× | 2/6 | 1.0074× | 0.9228× | 0.9502× |
+| Library newsletter | First to last token | x4 | t0_2 | 5,668.03 | 5,979.51 | 0.9415× | 2/6 | 0.9147× | 0.9423× | 0.9837× |
+| Library newsletter | First to last token | x4 | t1_6 | 5,668.03 | 5,497.46 | 1.0314× | 5/6 | 1.0195× | 1.0748× | 1.0273× |
+| Library newsletter | Complete request | x4 | t0_2 | 9,574.34 | 10,175.53 | 0.9615× | 2/6 | 0.9289× | 0.9697× | 0.9723× |
+| Library newsletter | Complete request | x4 | t1_6 | 9,574.34 | 9,576.30 | 1.0106× | 5/6 | 1.0142× | 1.0043× | 0.9939× |
+| Library newsletter | Server decode | x4 | t0_2 | 5,672.68 | 5,983.41 | 0.9422× | 2/6 | 0.9151× | 0.9424× | 0.9839× |
+| Library newsletter | Server decode | x4 | t1_6 | 5,672.68 | 5,497.43 | 1.0312× | 5/6 | 1.0194× | 1.0755× | 1.0274× |
+| Library newsletter | Longest token gap | x4 | t0_2 | 128.47 | 150.88 | 1.0063× | 3/6 | 0.5898× | 1.1201× | 0.9145× |
+| Library newsletter | Longest token gap | x4 | t1_6 | 128.47 | 124.87 | 1.0377× | 3/6 | 1.1287× | 0.4226× | 0.8830× |
