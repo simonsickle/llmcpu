@@ -165,13 +165,13 @@ def cpu_kernel_options(model, backend, env):
 
 def operator_profile(filename):
     """Extra exact kernels. Keep the original CPU, stock and CUDA controls reproducible."""
-    if filename == MODEL_FILES["qwen3-0.6b"]:
+    if filename in (MODEL_FILES["qwen3-0.6b"], MODEL_FILES["qwen3-4b"]):
         # The older grouped path takes precedence when explicitly enabled.
-        return dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1",
-                    LLMCPU_KV512_PREFETCH="1", LLMCPU_KV512_LONG="1",
-                    LLMCPU_FA512="1", LLMCPU_FA512_PACK="1", LLMCPU_FA512_MASK="1")
-    if filename == MODEL_FILES["qwen3-4b"]:
-        return dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1")
+        profile = dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1",
+                       LLMCPU_FA512="1", LLMCPU_FA512_PACK="1", LLMCPU_FA512_MASK="1")
+        if filename == MODEL_FILES["qwen3-0.6b"]:
+            profile["LLMCPU_KV512_LONG"] = "1"
+        return profile
     if filename == MODEL_FILES[PREFIX_OSS]:
         # Request only selected experts. Predictions and metadata priority are separate experiments.
         return dict(LLMCPU_RAW_DEMAND="1", LLMCPU_RAW_META="0", LLMCPU_RAW_NEXT="0")
@@ -1351,7 +1351,7 @@ def main():
                    help="Use model-specific CPU settings. For GPT-OSS 20B, auto selects stream-gguf "
                         "and reads the current layer's selected experts together. "
                         "For long Qwen3 conversations on AVX-512 VNNI, "
-                        "try --threads 3 --batch-threads 3 --weights mapped. The 0.6B preset requests "
+                        "try --threads 3 --batch-threads 3 --weights mapped. Both Qwen3 presets request "
                         "prompt and paired attention. For 4B, auto selects mapped weights and pairing "
                         "needs three workers, key 2,049 visible and at most 4,096 positions including padding.")
     p.add_argument("--fast-prefill", action="store_true",

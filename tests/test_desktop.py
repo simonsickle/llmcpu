@@ -2396,7 +2396,8 @@ class ReversibleWeights(unittest.TestCase):
 
     def test_four_query_operator_profile(self):
         model = Path(local.MODEL_FILES["qwen3-4b"])
-        expected = dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1")
+        expected = dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1",
+                        LLMCPU_FA512="1", LLMCPU_FA512_PACK="1", LLMCPU_FA512_MASK="1")
         env = {"LLMCPU_AVX512":"0", "LLMCPU_VNNI":"0"}
         self.assertEqual(local.select_operators(model, "cpu", None, env), expected)
         self.assertEqual(env, dict(LLMCPU_AVX512="0", LLMCPU_VNNI="0", **expected))
@@ -2406,6 +2407,14 @@ class ReversibleWeights(unittest.TestCase):
         for engine, server in (("stock", None), ("cuda", None), ("cpu", Path("other"))):
             with self.assertRaises(ValueError):
                 local.select_operators(model, engine, server, {})
+
+    def test_four_query_prompt_controls(self):
+        small = local.operator_profile(local.MODEL_FILES["qwen3-0.6b"])
+        large = local.operator_profile(local.MODEL_FILES["qwen3-4b"])
+        self.assertEqual(small.pop("LLMCPU_KV512_LONG"), "1")
+        self.assertEqual(small, large)
+        self.assertNotIn("LLMCPU_KV512_LONG", large)
+        self.assertEqual(local.operator_profile(local.MODEL_FILES["qwen3-0.6b"])["LLMCPU_KV512_LONG"], "1")
 
     def test_four_query_preset_uses_mapped_weights(self):
         model = Path(local.MODEL_FILES["qwen3-4b"])
