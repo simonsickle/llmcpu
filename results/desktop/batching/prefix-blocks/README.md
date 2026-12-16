@@ -56,6 +56,8 @@ The [GPT-OSS command checks](gpt-oss/commands/README.md) use the experimental se
 
 The [combined command](gpt-oss/answers/README.md) keeps the ordinary chat prompt and returns only a validated final answer. On the same arithmetic questions with enough output space, the two settings returned three correct answers. Reuse processed 505 prompt IDs instead of 1,017. Both matched all 10,858,752 checked scores across 54 generated positions. Those positions include intermediate tokens, even though the client leaves them out of the displayed answer.
 
+At a [four-token limit](gpt-oss/answers/summary.md), neither setting had a completed answer. Each returned three JSON nulls and preserved the first four sampled decisions per question. With the explicit `--answer-only` prompt, both returned three correct answers in six generated tokens. This option changes the input, so the token counts alone give no estimate of speedup on ordinary chat.
+
 ## Offline verification
 
 Use Python 3.11+ in this directory. `test_reuse.py` creates deterministic in-memory examples. Neither tests nor report generation load model files, launch servers, require installed packages or access the network. Set `proof` to the unmodified score JSON. The first two checks pin the exact recorded bytes against the [machine-readable summary](q3-directory.json) and the Markdown table.
