@@ -864,6 +864,31 @@ With `--cuda-dir`, the first prompt and generation samples can include CUDA grap
 python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --cuda-dir /path/to/b13171-cuda/bin --threads 4 --prompt 128 --generate 32 --repeats 3 --out local-runs/cpu-cuda.json
 ```
 
+### Automatic attention for Qwen3 0.6B
+
+On Linux, try an ordinary question with the `qwen3-0.6b` Q8_0 download.
+
+~~~sh
+python3 scripts/local.py qwen3-0.6b "What does the author recommend?" --context-file notes.txt --threads 3
+~~~
+
+The launcher automatically requests the attention kernels for plain one-shot and interactive chat with three or four CPU workers. The prompt and generation worker counts must agree. Use a context of 2,048, 4,096 or 8,192 positions. Automatic selection keeps your weight layout and batch sizes. The kernels check CPU support and the attention shape at runtime. The launcher reports which ones ran on standard error.
+
+Use `--plain-ops` to turn off automatic selection. Explicit settings still apply. Benchmarks, drafts, additional models, custom microbatches and environments with `LLMCPU_`, `LLAMA_` or `GGML_` controls skip automatic selection. A prepared pack also skips it with `--weights auto`. You can still request `--tuned-ops` explicitly.
+
+The [launcher test](results/desktop/avx512/prompt-attention/automatic/summary.md) timed the wait for the first answer byte from a fresh process at 4,096 positions with the `repack` loading policy. It compared a short question and a question about an article. The table gives median times and median paired ratios. Above one favors automatic selection.
+
+| Workers | Prompt | Plain | Automatic | Paired ratio | Automatic wins |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | Short | 1.241 s | 1.489 s | 0.990× | 2/4 |
+| 3 | Article | 19.035 s | 15.749 s | 1.208× | 4/4 |
+| 4 | Short | 1.103 s | 0.877 s | 1.458× | 2/4 |
+| 4 | Article | 14.401 s | 12.105 s | 1.254× | 4/4 |
+
+At a fixed worker count and CPU path, both settings matched on vocabulary scores, token IDs and answer text, including the follow-up conversation. The short prompt used neither extra kernel. In a [64-launch follow-up](results/desktop/avx512/prompt-attention/automatic/short/README.md), automatic selection won only 4 of 16 short pairs on three workers and 9 of 16 on four. On three workers, the median wait rose from 604 to 801 ms. The benefit here is for the article. For repeated short questions, keep an interactive session open to avoid paying startup costs every time.
+
+**Keep the worker count fixed when comparing results.** Changing it can change the model's answer. In the AVX-512 follow-up the model had to name the mode assigning 100% of misses to host computation. The [source article](results/desktop/experts.md) says Compute. With three workers both settings answered Mixed. With four workers both answered Compute. This single example cannot establish which worker count gives better answers overall.
+
 ### Reading a long Qwen3 prompt
 
 Rebuild the bundled CPU runtime and use `--tuned-ops` for [Qwen3 0.6B](#long-context-qwen3-attention) or [Qwen3 4B](#qwen3-4b-attention). To test only the prompt operations on Linux, set `LLMCPU_FA512=1 LLMCPU_FA512_PACK=1 LLMCPU_FA512_MASK=1`. For example, use the following command with Qwen3 0.6B Q8_0 and a [file in this repository](results/desktop/row-forecast.md).

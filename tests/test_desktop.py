@@ -1379,6 +1379,90 @@ class Evidence(unittest.TestCase):
                     report_cache.latency(path)
 
 
+class AutomaticQwenChat(unittest.TestCase):
+    def run_chat(self, *options, name="qwen3-0.6b", workers=4, prompt="How?", platform="linux",
+                 filename=None, size=None, prepared=False, env=None):
+        alias = "qwen3-0.6b"
+
+        class Package(type(Path())):
+            def stat(self):
+                expected = local.fetch_desktop.SINGLE_FILE_BYTES[alias]
+                return SimpleNamespace(st_size=expected if size is None else size)
+
+        model = Package(filename or local.MODEL_FILES[alias])
+        argv = ["local.py", name, *([prompt] if prompt else []), *options]
+        # Stop at the real launch boundary, before a server or model is needed.
+        class Launch(Exception):
+            pass
+
+        def choose(path, requested, mask):
+            return (workers if requested is None else requested), mask
+
+        with patch.object(sys, "argv", argv), patch.dict(os.environ, env or {}, clear=True), \
+                patch.object(sys, "platform", platform), patch.object(local, "resolve_model", return_value=model), \
+                patch.object(local, "cpu_options", side_effect=choose), patch.object(cache, "directory") as directory, \
+                patch.object(local, "running", side_effect=Launch) as start, self.assertRaises(Launch):
+            directory.return_value.is_dir.return_value = prepared
+            local.main()
+        start.assert_called_once()
+        return start.call_args
+
+    def test_default_chat_keeps_pools_layout_and_context(self):
+        with patch.dict(os.environ, {"LLMCPU_KV512": "0"}):
+            for prompt in (None, "What is a cache?"):
+                for workers in (3, 4):
+                    with self.subTest(prompt=prompt, workers=workers):
+                        auto = self.run_chat(prompt=prompt, workers=workers)
+                        plain = self.run_chat("--plain-ops", prompt=prompt, workers=workers)
+                        explicit = self.run_chat("--tuned-ops", prompt=prompt, workers=workers)
+                        self.assertEqual(auto, explicit)
+                        self.assertIs(auto.kwargs["tuned_ops"], True)
+                        self.assertIs(plain.kwargs["tuned_ops"], False)
+                        self.assertEqual(auto.args, plain.args)
+                        self.assertEqual(auto.kwargs, dict(plain.kwargs, tuned_ops=True))
+                        self.assertEqual(auto.args[1:4], ("cpu", workers, 4096))
+                        self.assertEqual(auto.kwargs["weights"], "auto")
+                        self.assertIsNone(auto.kwargs["ubatch_size"])
+                        self.assertIs(auto.kwargs["one_shot"], bool(prompt))
+            self.assertEqual(os.environ["LLMCPU_KV512"], "0")
+        for layout, ctx in (("repack", "2048"), ("mapped", "8192")):
+            args = ["--threads", "3", "--batch-threads", "3", "--mask", "0x15", "--steps", "8",
+                    "--weights", layout, "--ctx", ctx, "--context-file", __file__]
+            auto = self.run_chat(*args, prepared=True)
+            self.assertIs(auto.kwargs["tuned_ops"], True)
+            self.assertEqual(auto, self.run_chat(*args, "--tuned-ops", prepared=True))
+            self.assertEqual(auto.kwargs["weights"], layout)
+
+    def test_chat_controls_keep_original_operators(self):
+        for options in ("--plain-ops", "--bench 1", "--server custom", "--backend stock", "--backend cuda",
+                        "--threads 2", "--threads 5", "--batch-threads 3", "--batch-mask 0x15", "--ctx 1024",
+                        "--ctx 16384", "--ubatch-size 256", "--batch-min 8", "--weights resident", "--think",
+                        "--draft suffix", "--schema " + str(Path(__file__).parent / "qwen/string-list.json")):
+            with self.subTest(options=options):
+                self.assertIs(self.run_chat(*options.split(maxsplit=1)).kwargs["tuned_ops"], False)
+        for setting in (dict(workers=1), dict(workers=8), dict(prepared=True), dict(platform="win32"),
+                        dict(size=1), dict(filename="other.gguf"), dict(name="qwen3-4b"), dict(name="granite-moe"),
+                        dict(name=local.MODEL_FILES["qwen3-0.6b"])):
+            with self.subTest(setting=setting):
+                self.assertIs(self.run_chat(**setting).kwargs["tuned_ops"], False)
+
+    def test_chat_environment_preserves_controls_and_explicit_requests(self):
+        for key in ("LLMCPU_REPORT_COMMAND", "LLMCPU_AVX512", "LLMCPU_FA512_MASK", "LLMCPU_KV512",
+                    "LLMCPU_TEST", "GGML_TEST", "LLAMA_TEST"):
+            with self.subTest(key=key):
+                self.assertIs(self.run_chat(env={key: "1"}).kwargs["tuned_ops"], False)
+                self.assertIs(self.run_chat("--tuned-ops", env={key: "1"}).kwargs["tuned_ops"], True)
+        self.assertIs(self.run_chat(env={"LLMCPU_FA512": "0"}).kwargs["tuned_ops"], False)
+        for option in ("--tuned-ops", "--low-latency"):
+            with self.subTest(option=option), patch.object(sys, "argv", ["local.py", "qwen3-0.6b", "--plain-ops", option]), \
+                    patch.object(sys, "stderr", io.StringIO()) as err, patch.object(local, "resolve_model") as resolve, \
+                    self.assertRaises(SystemExit) as stop:
+                local.main()
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("--plain-ops", err.getvalue().splitlines()[-1])
+            resolve.assert_not_called()
+
+
 class ChatSession(unittest.TestCase):
     def test_switches_keep_independent_histories(self):
         clients = {"a": (None, 1), "b": (None, 2)}

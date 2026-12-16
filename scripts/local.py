@@ -193,6 +193,23 @@ def cpu_kernel_options(model, backend, env):
         env.setdefault("LLMCPU_UNARY", "1")
 
 
+def automatic_qwen_chat(parser, args, model):
+    """Consider only plain Linux chat with the packaged Q8_0 alias."""
+    alias = "qwen3-0.6b"
+    if (sys.platform != "linux" or args.model != alias or model.name != MODEL_FILES[alias] or
+            args.ctx not in (2048, 4096, 8192) or args.weights not in ("auto", "mapped", "repack")):
+        return False
+    # Check untouched parser defaults so a new option, an explicit profile,
+    # a benchmark or a reporting run cannot silently pick up this policy.
+    plain = {"model", "prompt", "context_file", "steps", "ctx", "weights", "threads", "batch_threads", "mask"}
+    if any(name not in plain and value != parser.get_default(name) for name, value in vars(args).items()):
+        return False
+    if any(name.startswith(("LLMCPU_", "GGML_", "LLAMA_")) for name in os.environ):
+        return False
+    return (model.stat().st_size == fetch_desktop.SINGLE_FILE_BYTES[alias] and
+            (args.weights != "auto" or not weight_cache.directory(model).is_dir()))
+
+
 def operator_profile(filename):
     """Extra exact kernels. Keep the original CPU, stock and CUDA controls reproducible."""
     if filename in (MODEL_FILES["qwen3-0.6b"], MODEL_FILES["qwen3-4b"]):
@@ -1439,6 +1456,10 @@ def main():
                    help="Take turns on overlapping CPU cores with other Windows sessions in group 1-9")
     p.add_argument("--low-latency", action="store_true",
                    help="Use tuned CPU kernels, prepared local tables and target-verified drafting when available")
+    p.add_argument("--plain-ops", action="store_true",
+                   help="Skip automatic AVX-512 attention in plain Linux qwen3-0.6b chat "
+                        "(three or four workers, 2048, 4096 or 8192 positions). "
+                        "Explicit environment switches still apply.")
     p.add_argument("--tuned-ops", action="store_true",
                    help="Use model-specific CPU settings. For GPT-OSS 20B, auto selects stream-gguf "
                         "and reads the current layer's selected experts together. "
@@ -1542,7 +1563,10 @@ def main():
     p.add_argument("--ctx", type=int, default=4096)
     p.add_argument("--bench", type=int, metavar="TRIALS", help="Benchmark raw completion with the given prompt")
     args = p.parse_args()
+    if args.plain_ops and (args.tuned_ops or args.low_latency):
+        p.error("Use --plain-ops without --tuned-ops or --low-latency.")
     model = resolve_model(args.model)
+    auto_attention = automatic_qwen_chat(p, args, model)
     if args.schema_forecast:
         if (not args.schema or model.name not in FORECAST_MODELS or args.backend != "cpu" or
                 args.server or args.keep_models or args.think or args.low_latency or args.bench is not None):
@@ -1613,6 +1637,10 @@ def main():
         p.error("Use 1-256 prompt workers.")
     if any(m and int(m, 16) < 0 for m in (args.mask, args.batch_mask)):
         p.error("Use a nonnegative affinity mask.")
+    # Request the same guarded kernels as --tuned-ops. Leave worker
+    # selection, microbatch boundaries and weight layout unchanged.
+    if auto_attention and args.threads in (3, 4) and args.batch_threads in (None, args.threads):
+        args.tuned_ops = True
     models = {args.model: model, **others}
     parallel = can_group(models, args.weights, args.draft)
     report_command = os.environ.get("LLMCPU_REPORT_COMMAND") == "1" and args.prompt
