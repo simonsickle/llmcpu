@@ -1,4 +1,6 @@
-# Did the grouped answers match the directory?
+# Did the answers match the directory?
+
+## Grouped questions
 
 In the [interleaved Qwen comparison](prefix-blocks/dense/window/summary.md), grouping changed which requests ran first. It left every answer, stop reason and vocabulary score unchanged. A separate [field check](check_fields.py) compares each answer with the requested column of the named row in the text sent to the model. It requires a natural stop and an exact match, including spaces and punctuation.
 
@@ -17,9 +19,25 @@ At 2,048 positions Qwen2.5 returned **5 of 8** exact fields and Qwen3 returned *
 
 The [directory generator](prefix-blocks/window/scores/questions.py) gives each branch a copy of the same 24 entries. The exercise tests retrieval of a field. These results cannot establish whether either model can resolve conflicting values between branches. The check was added after inspecting the answers. It compares the archived AVX-512 and AVX2 records for both schedules and requires identical request traces across CPU paths.
 
+## One question at a time
+
+In the [four-history experiment](prefix-blocks/interleaved/summary.md), each model gave exactly the same responses with one and four prompt histories. We applied the same strict rule after inspecting the answers.
+
+| Model | Eight questions above | Seven questions with an eviction |
+| --- | ---: | ---: |
+| Granite | 0/8 | 1/7 |
+| Qwen3 0.6B | 2/8 | 2/7 |
+
+Granite returned `Paris.` for Amina, adding punctuation. It used the right team in a sentence for Bruno and the right city in a truncated sentence for Jacob. It also made substantive errors, such as answering Bern for Ingrid. Qwen3 returned Vera's and Fatima's desk codes exactly but answered several other questions with unrelated desk codes. Both models struggled to extract the requested field from 72 entries.
+
+The seven-question check uses a smaller directory for each of five branches. It asks only for cities. The [request order](prefix-blocks/interleaved/README.md#what-was-measured) tests returning to a cached document and revisiting one that has been removed. These data overlap the original directory. The two queues serve as checks on model behavior and cache consistency.
+
+## Check every response
+
 Run the following commands from the repository root with Python 3.11 or newer. No weights are needed.
 
 ~~~sh
 python3 -BS results/desktop/batching/prefix-blocks/dense/window/collect.py
+python3 -BS results/desktop/batching/prefix-blocks/interleaved/collect.py
 python3 -BS results/desktop/batching/check_fields.py
 ~~~
