@@ -15,6 +15,8 @@ from oss_answer import MARKERS, ROLE
 
 ALIAS = "gpt-oss-20b"
 MODEL = Path(local.MODEL_FILES[ALIAS])
+ROUTE = "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 1269043200 hint_bytes 0 fallback 0"
+CHUNK = f"llmcpu raw GGUF demand routes 23 projections 69 selected_bytes {736 * 13219200} hint_bytes 0 fallback 0"
 
 
 def pool(model, marker):
@@ -110,6 +112,129 @@ class PrefixRing(unittest.TestCase):
             client.json.side_effect = [reply(300, n, cached)]
             with self.assertRaisesRegex(RuntimeError, "line 2"):
                 bp.complete_ids(client, bp.Request(2, "a", "text", 4), 0, [1]*300, [1]*510, ring_total=total)
+
+    def test_tuned_commands(self):
+        with patch.object(sys, "platform", "linux"), patch.object(local, "resolve_model", return_value=MODEL), \
+                patch.object(local, "cpu_options", return_value=(3, "0x15")) as cpu, patch.object(local, "running") as launch:
+            for mode in ("reuse", "recompute"):
+                inputs = '{"prompt":"a"}\n{"prompt":"b"}\n'
+                argv = ["batch_prompts.py", ALIAS, "--"+mode+"-prefix", "--raw", "--steps", "4",
+                        "--tuned-ops", "--mask", "0x15"]
+                if mode == "recompute":
+                    argv += ["--threads", "3", "--weights", "mapped"]
+                # The first reply has one sampled ID and no singleton decode.
+                # Only reuse can skip two complete blocks from the second row.
+                cached = 512 if mode == "reuse" else 0
+                trace = ["llmcpu enabled GGUF expert streaming", CHUNK, CHUNK, ROUTE]
+                trace += [CHUNK] * (2 - cached//256) + [ROUTE] * 4
+                client = Mock(evidence=trace)
+                launch.return_value.__enter__.return_value = client
+                replies = pool(MODEL, ALIAS)
+                replies[1][0]["llmcpu_prefix_reads"] = "layer"
+                replies.extend([dict(tokens=[1]*513), reply(513, 1, 0),
+                                dict(tokens=[1]*514), reply(514, 4, cached)])
+                client.json.side_effect = replies
+                with self.subTest(mode=mode), patch.object(sys, "argv", argv), \
+                        patch.object(sys, "stdin", io.StringIO(inputs)), patch.object(sys, "stdout", io.StringIO()) as out, \
+                        patch.object(sys, "stderr", io.StringIO()) as err:
+                    bp.main()
+                self.assertEqual(cpu.call_args.args, (MODEL, 3, "0x15"))
+                self.assertEqual(launch.call_args.args, (MODEL, "cpu", 3, 2048))
+                self.assertIs(launch.call_args.kwargs["tuned_ops"], True)
+                self.assertEqual(launch.call_args.kwargs["independent_prefix"], ALIAS)
+                self.assertEqual([json.loads(row) for row in out.getvalue().splitlines()],
+                                 [dict(id=1, response="ok", stop="eos", prompt_tokens=513, generated_tokens=1),
+                                  dict(id=2, response="ok", stop="limit", prompt_tokens=514, generated_tokens=4)])
+                self.assertEqual(err.getvalue(), ALIAS+" Expert reads used the current layer's selected projections.\n")
+
+    def test_layer_read_coverage(self):
+        enabled = "llmcpu enabled GGUF expert streaming"
+        multi = ROUTE.replace("1269043200", "2538086400").replace("hint_bytes 0", "hint_bytes 256")
+        def status(lines):
+            return local.expert_read_status(lines, graphs=[(256, True), (1, True)])
+        self.assertEqual(status([enabled, multi, ROUTE]), "Expert reads used the current layer's selected projections.")
+        self.assertIn("No current-layer", status([enabled]))
+        for missing in ([multi, ROUTE], [enabled, ROUTE], [enabled, ROUTE, multi], [enabled, multi, ROUTE, ROUTE],
+                        [enabled, multi, ROUTE, "llmcpu route metadata 1"]):
+            self.assertIn("fallback", status(missing))
+        for wrong in (ROUTE.replace("1269043200", "1269043201"), ROUTE.replace("1269043200", "13219200"),
+                      ROUTE.replace("hint_bytes 0", "hint_bytes 1269043201"), ROUTE.replace("routes 24", "routes 23"),
+                      ROUTE.replace("fallback 0", "fallback 1"), ROUTE + " extra"):
+            self.assertIn("fallback", status([enabled, multi, wrong]))
+
+    def test_layer_read_full_chunks(self):
+        enabled = "llmcpu enabled GGUF expert streaming"
+        def check(a, b):
+            return local.expert_read_status([enabled, a, b], graphs=[(256, False), (256, True)])
+        self.assertIn("selected projections", check(CHUNK, ROUTE))
+        expert = 13219200
+        last = ROUTE.replace("1269043200", str(740 * expert))
+        self.assertIn("selected projections", check(CHUNK, last))
+        for a,b in ((ROUTE,ROUTE), (CHUNK,CHUNK), (ROUTE,CHUNK),
+                    (CHUNK.replace("projections 69","projections 72"),ROUTE),
+                    (CHUNK.replace(str(736 * expert),str(737 * expert)),ROUTE),
+                    (CHUNK,last.replace(str(740 * expert),str(741 * expert)))):
+            self.assertIn("fallback", check(a,b))
+
+    def test_layer_read_slots(self):
+        client = Mock()
+        for requested, marker in ((True, None), (True, True), (True, "guess"), (False, "layer")):
+            result = pool(MODEL, ALIAS)
+            if marker is not None:
+                result[1][0]["llmcpu_prefix_reads"] = marker
+            client.json.side_effect = result
+            with self.assertRaisesRegex(RuntimeError, "GPT-OSS layer reads"):
+                bp.verify_pool(client, 1, 2048, MODEL, prefix=True, oss_reads=requested)
+
+    def test_tuned_limits(self):
+        with patch.object(local, "resolve_model") as resolve, patch.object(local.subprocess, "Popen") as process:
+            for platform, bad in (("win32", [[]]), ("linux", [["--threads", "2"], ["--threads", "4"],
+                                      ["--prefix-window", "8"], ["--partial-prefix"], ["--ctx", "4096"],
+                                      ["--weights", "repack"], ["--slots", "2"]])):
+                with patch.object(sys, "platform", platform):
+                    for flags in bad:
+                        argv = ["batch_prompts.py", ALIAS, "--reuse-prefix", "--tuned-ops", *flags]
+                        with patch.object(sys, "argv", argv), patch.object(sys, "stderr", io.StringIO()), \
+                                self.subTest(argv=argv, platform=platform), self.assertRaises(SystemExit) as error:
+                            bp.main()
+                        self.assertEqual(error.exception.code, 2)
+                    opts = dict(model=MODEL, backend="cpu", threads=3, ctx=2048, weights="mapped",
+                                independent_slots=1, independent_prefix=ALIAS, one_shot=True, tuned_ops=True)
+                    invalid = [dict(threads=2), dict(threads=3.0), dict(batch_threads=3.0), dict(independent_slots=2),
+                               dict(independent_partial=True), dict(tuned_ops=1), dict(weights="stream-gguf"),
+                               dict(pack_dir=Path("pack")), dict(matrix_rows=16), dict(batch_min=3)]
+                    for extra in invalid if platform == "linux" else [{}]:
+                        with self.subTest(extra=extra), self.assertRaises(ValueError), local.running(**(opts | extra)):
+                            pass
+            resolve.assert_not_called()
+            process.assert_not_called()
+
+    def test_tuned_environment(self):
+        inherited = dict(LLMCPU_RAW_DEMAND="0", LLMCPU_RAW_META="1", LLMCPU_RAW_NEXT="issue", LLMCPU_PREFETCH="all",
+                         LLMCPU_AVX512="0", LLMCPU_VNNI="0", LLMCPU_PACK_DIR="pack", LLAMA_ARG_SWA_FULL="1")
+        with patch.object(sys, "platform", "linux"), patch.object(local, "runtime", return_value=Path(__file__)), \
+                patch.object(local, "tuned_host", return_value=False), patch.dict(os.environ, inherited), \
+                patch.object(local.socket, "socket") as sock, patch.object(local.subprocess, "Popen") as process, \
+                patch.object(local.Client, "request", side_effect=lambda *a, **kw: io.StringIO('{"status":"ok"}')):
+            sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
+            process.return_value.poll.return_value = None
+            for tuned in (False, True):
+                with local.running(MODEL, "cpu", 3, 2048, weights="mapped", one_shot=True, tuned_ops=tuned,
+                                   independent_slots=1, independent_prefix=ALIAS) as client:
+                    self.assertEqual(client.weights, "stream-gguf" if tuned else "mapped")
+                cmd, env = process.call_args.args[0], process.call_args.kwargs["env"]
+                for flag, value in (("-t", "3"), ("-tb", "3"), ("--load-mode", "mmap"), ("--parallel", "1"),
+                                    ("--batch-size", "2048"), ("--ubatch-size", "256")):
+                    self.assertEqual(cmd[cmd.index(flag)+1], value)
+                self.assertIn("--no-repack", cmd)
+                self.assertIn("--no-warmup", cmd)
+                self.assertNotIn("LLMCPU_PACK_DIR", env)
+                self.assertNotIn("LLAMA_ARG_SWA_FULL", env)
+                self.assertEqual((env["LLMCPU_AVX512"], env["LLMCPU_VNNI"]), ("0", "0"))
+                self.assertEqual((env["LLMCPU_PREFIX_OSS"], env["LLMCPU_INDEPENDENT"]), (ALIAS, "kv"))
+                self.assertEqual((env["LLMCPU_DEMAND"], env.get("LLMCPU_PREFETCH")), ("1", "gguf" if tuned else None))
+                profile = {key: value for key, value in env.items() if key.startswith("LLMCPU_RAW_")}
+                self.assertEqual(profile, local.operator_profile(MODEL.name) if tuned else {})
 
     def test_launcher(self):
         options = dict(model=MODEL, backend="cpu", threads=3, ctx=2048, weights="mapped",

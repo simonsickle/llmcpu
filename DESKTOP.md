@@ -325,6 +325,22 @@ python3 scripts/batch_prompts.py gpt-oss-20b examples/gpt-oss-fact.jsonl --reuse
 - **`--answer-only` changes the prompt** to start directly in the final channel. This can affect accuracy. The [same status checks](results/desktop/batching/prefix-blocks/gpt-oss/answer-cli/summary.md) apply. The [pickup example](examples/gpt-oss-fact.jsonl) sets its own eight-token limit.
 - **`--raw`** returns unparsed text without `answer_status`. It can include non-final text. It cannot be combined with `--answer-only`.
 
+For a cold launch on Linux, try requesting each layer’s selected experts together. Rebuild the bundled server and compare with the same command without `--tuned-ops`.
+
+~~~sh
+python3 scripts/batch_prompts.py gpt-oss-20b questions.jsonl --reuse-prefix --threads 3 --steps 96 --tuned-ops
+~~~
+
+This mode uses three workers and the original GGUF. The client selects `stream-gguf` internally, checks server support and reports reader coverage on standard error. It also works with `--recompute-prefix`.
+
+The [cold-start test](results/desktop/batching/prefix-blocks/gpt-oss/layer-queue/summary.md) requested an arithmetic answer and three directory lookups. Only the start of the queue had zero model pages resident. Each follow-up reused 256 tokens. Times are medians from four paired launches per setting. The first answer includes server setup. The follow-ups measure additional time after the first directory answer. The queue includes shutdown. A paired ratio above one favors selected reads.
+
+| Interval | Ordinary mapping | Selected reads | Paired ratio | Selected wins |
+| --- | ---: | ---: | ---: | ---: |
+| First answer | 9.48 s | 7.66 s | 1.223× | 3/4 |
+| Two follow-ups | 12.23 s | 7.77 s | 1.641× | 4/4 |
+| Whole queue | 34.37 s | 27.78 s | 1.215× | 4/4 |
+
 For the [sliding cache](results/desktop/batching/prefix-blocks/gpt-oss/ring/summary.md), count the previous prompt tokens after the last shared block plus all but the last generated token. If the sum exceeds 256, the server recomputes the prompt. In [four paired trials](results/desktop/batching/prefix-blocks/gpt-oss/integrated/summary.md), reuse reduced median time for three chat requests from 23.15 to 14.36 seconds on a running server, including the first uncached question. Most of the saving came from processing less input.
 
 ## Fast paths

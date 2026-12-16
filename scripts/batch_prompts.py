@@ -40,7 +40,7 @@ def requests(lines, steps, ctx):
         yield Request(line, key, prompt, count)
 
 
-def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False, slot_gaps=False):
+def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False, oss_reads=False, slot_gaps=False):
     props = client.json("/props")
     rows = client.json("/slots")
     if (Path(props.get("model_path", "")).resolve() != model.resolve() or props.get("total_slots") != slots or
@@ -50,6 +50,12 @@ def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False
             any(s.get("is_processing") is not False or s.get("speculative") is not False or
                 s.get("n_ctx") != ctx for s in rows)):
         raise RuntimeError("Unexpected CPU slot count, state or context size.")
+    if oss_reads:
+        if (not prefix or slots != 1 or ctx != local.PREFIX_CTX or
+                model.name != local.MODEL_FILES[local.PREFIX_OSS] or rows[0].get("llmcpu_prefix_reads") != "layer"):
+            raise RuntimeError("Missing GPT-OSS layer reads. Rebuild the bundled server or omit --tuned-ops.")
+    elif any("llmcpu_prefix_reads" in s for s in rows):
+        raise RuntimeError("Unexpected GPT-OSS layer reads.")
     policy = "pool8" if slots == 8 else "exact"
     if slots > 1 and any(s.get("llmcpu_slot_policy") != policy for s in rows):
         raise RuntimeError("Missing independent CPU slots. Rebuild the bundled desktop server or use --slots 1.")
@@ -176,7 +182,8 @@ def prefix_tail_order(prompts, credit=reusable):
     return order
 
 
-def complete_ids(client, item, slot, ids, previous=None, *, credit=reusable, ring_total=None, final=None):
+def complete_ids(client, item, slot, ids, previous=None, *, credit=reusable, ring_total=None, final=None,
+                 read_graphs=None):
     if not ids:
         raise ValueError(f"Line {item.line} has zero prompt tokens.")
     expected = credit(previous, ids) if previous else 0
@@ -200,6 +207,16 @@ def complete_ids(client, item, slot, ids, previous=None, *, credit=reusable, rin
             settings["temperature"] != 0 or settings["n_predict"] != item.steps or settings["ignore_eos"] or
             settings["backend_sampling"]):
         raise RuntimeError(f"Unexpected completion or slot assignment for line {item.line}.")
+    if read_graphs is not None:
+        # A cached block needs no graph. The first sampled ID comes from
+        # the terminal prompt graph and the last ID never enters the cache.
+        block = local.PREFIX_BLOCK
+        remaining = t["prompt_n"]
+        while remaining:
+            width = min(block, remaining)
+            remaining -= width
+            read_graphs.append((width, remaining == 0))
+        read_graphs.extend([(1, True)] * (n - 1))
     if final is not None:
         text, status = final.extract(result)
         return dict(id=item.key, response=text, stop=reason, prompt_tokens=len(ids), generated_tokens=n,
@@ -247,7 +264,7 @@ def prefix_queue(client, items, ctx, raw, reuse, window=1, *, partial_prefix=Fal
             return
 
 
-def oss_prefix_queue(client, items, ctx, raw, reuse, *, answer_only=False):
+def oss_prefix_queue(client, items, ctx, raw, reuse, *, answer_only=False, read_graphs=None):
     # A 512-cell ring can rewind one complete block without moving the
     # surviving attention window. The final sampled token never enters KV.
     previous, total = [], 0
@@ -257,7 +274,7 @@ def oss_prefix_queue(client, items, ctx, raw, reuse, *, answer_only=False):
         options["final"] = FinalAnswer(client, answer_only=answer_only)
     for item in items:
         ids = prompt_ids(client, item, ctx, raw, **options)
-        result = complete_ids(client, item, 0, ids, previous, ring_total=total, **options)
+        result = complete_ids(client, item, 0, ids, previous, ring_total=total, read_graphs=read_graphs, **options)
         if reuse:
             previous = ids
             total = len(ids) + result["generated_tokens"] - 1
@@ -308,10 +325,13 @@ def prefix_options_error(args, mode, window):
     if type(tuned) is not bool or tuned and (
             model not in local.TUNED_PREFIX_MODELS or mode is None or window not in (None, 1) or
             vars(args).get("partial_prefix", False) or args.weights != "mapped" or
-            args.slots != 1 or args.ctx not in local.PREFIX_CONTEXTS[model] or
+            type(args.slots) is not int or args.slots != 1 or type(args.ctx) is not int or
+            args.ctx not in local.PREFIX_CONTEXTS[model] or
             args.threads is not None and (type(args.threads) is not int or args.threads != 3)):
-        return ("--tuned-ops needs qwen3-0.6b or qwen3-4b with --reuse-prefix or --recompute-prefix, "
-                "one mapped slot and three workers. Omit --partial-prefix and --prefix-window.")
+        return ("--tuned-ops needs qwen3-0.6b, qwen3-4b or gpt-oss-20b with --reuse-prefix or "
+                "--recompute-prefix, one mapped slot and three workers. Omit --partial-prefix and --prefix-window.")
+    if tuned and model == local.PREFIX_OSS and sys.platform != "linux":
+        return "GPT-OSS --tuned-ops queues require Linux."
     partial_prefix = vars(args).get("partial_prefix", False)
     if type(partial_prefix) is not bool or partial_prefix and (
             mode != "reuse" or model not in local.PARTIAL_PREFIX_MODELS or
@@ -369,16 +389,18 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     dense = args.model if args.slots > 1 and args.model in local.DENSE_SLOT_WORKERS else None
     gap_options = {"slot_gaps": True} if vars(args).get("slot_gaps") else {}
     prefix = prefix_mode is not None
+    read_graphs = [] if tuned and args.model == local.PREFIX_OSS else None
     with local.running(model, "cpu", threads, args.ctx, weights=args.weights, mask=mask,
                        one_shot=True, tuned_ops=tuned, independent_slots=args.slots, independent_alias=dense,
                        independent_prefix=args.model if prefix else None, independent_partial=partial_prefix,
                        **gap_options) as client:
         verify_pool(client, args.slots, args.ctx, model, prefix=prefix, partial_prefix=partial_prefix,
+                    oss_reads=read_graphs is not None,
                     **gap_options)
         items = itertools.chain((first,), rows)
         if prefix and args.model == local.PREFIX_OSS:
             yield from oss_prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse",
-                                        answer_only=answer_only)
+                                        answer_only=answer_only, read_graphs=read_graphs)
         elif prefix:
             yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse", prefix_window,
                                     partial_prefix=partial_prefix,
@@ -389,8 +411,10 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
         used = "llmcpu indexed slot rows" in client.evidence
         status = "ran" if used else "was not observed"
         print(f"{args.model} Indexed slot attention {status}.", file=sys.stderr)
-    if tuned:
-        # The launcher collects first-use markers when the server closes.
+    # The launcher collects actual operator markers when the server closes.
+    if read_graphs is not None:
+        print(f"{args.model} {local.expert_read_status(client.evidence, graphs=read_graphs)}", file=sys.stderr)
+    elif tuned:
         print(f"{args.model} {local.prompt_attention_status(client.evidence)}", file=sys.stderr)
         four = args.model == "qwen3-4b"
         print(f"{args.model} {local.paired_attention_status(client.evidence, four_queries=four)}", file=sys.stderr)
@@ -425,8 +449,8 @@ def main():
     modes.add_argument("--recompute-prefix", dest="prefix_mode", action="store_const", const="recompute",
                        help="Recompute every prompt using the same 256-token blocks.")
     p.add_argument("--tuned-ops", action="store_true",
-                   help="Request AVX-512 prompt and decode attention for Qwen3 prefix modes with three workers. "
-                        "Use complete blocks in input order. Reports actual use on stderr.")
+                   help="Request AVX-512 attention on Qwen3 or selected expert reads on GPT-OSS 20B (Linux). "
+                        "Uses complete prefix blocks in input order with three workers. Reports actual use on stderr.")
     p.add_argument("--partial-prefix", action="store_true",
                    help="Experimental. Extend --reuse-prefix on mapped Qwen3 0.6B by groups of 16, "
                         "or on Qwen2.5 1.5B and Qwen3 4B by groups of 32. Uses --ctx 2048 with three workers. "

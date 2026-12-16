@@ -5,6 +5,7 @@ function(llmcpu_prefix_blocks)
     bool llmcpu_blocks = false;
     bool llmcpu_partial = false;
     bool llmcpu_oss = false;
+    bool llmcpu_oss_reads = false;
     std::string llmcpu_dense;
     int llmcpu_prefilled = 0;
     bool llmcpu_plain() const {
@@ -28,9 +29,22 @@ function(llmcpu_prefix_blocks)
 ]=])
     replace_once(SERVER_TEXT "            slot.n_ctx   = n_ctx_slot();" [=[
             slot.n_ctx   = n_ctx_slot();
+            // Only the selected-expert policy may add read hints to a prefix slot.
+            // The original mapped tensors and both attention caches stay in place.
+#ifdef __linux__
+            const bool layer_reads = llmcpu_slots::option("LLMCPU_PREFETCH","gguf") &&
+                llmcpu_slots::option("LLMCPU_PREFIX_OSS","gpt-oss-20b") &&
+                llmcpu_slots::option("LLMCPU_RAW_DEMAND","1") &&
+                llmcpu_slots::option("LLMCPU_RAW_META","0") && llmcpu_slots::option("LLMCPU_RAW_NEXT","0") &&
+                !std::getenv("LLMCPU_PREFIX_DENSE") && !std::getenv("LLMCPU_PREFIX_PARTIAL") &&
+                !std::getenv("LLMCPU_PACK_CREATE") && !std::getenv("LLMCPU_PACK_SOURCE") &&
+                ctx_tgt && llama_n_threads(ctx_tgt) == 3 && llama_n_threads_batch(ctx_tgt) == 3;
+#else
+            constexpr bool layer_reads = false;
+#endif
             if (llmcpu_slots::option("LLMCPU_PREFIX_BLOCKS","1") &&
                 llmcpu_slots::option("LLMCPU_STOCK","0") && ctx_tgt &&
-                llmcpu_slots::option("LLMCPU_DEMAND","1") && !std::getenv("LLMCPU_PREFETCH") &&
+                llmcpu_slots::option("LLMCPU_DEMAND","1") && (!std::getenv("LLMCPU_PREFETCH") || layer_reads) &&
                 !std::getenv("LLMCPU_PACK_DIR") && params_base.slot_save_path.empty() &&
                 params_base.n_parallel == 1 && params_base.n_gpu_layers == 0 &&
                 !params_base.kv_unified && !params_base.ctx_shift && !params_base.cache_prompt &&
@@ -59,6 +73,7 @@ function(llmcpu_prefix_blocks)
                         !std::strcmp(arch,"gpt-oss") && llama_model_n_swa(m) == 128 &&
                         llmcpu_slots::prefix_oss(ctx_tgt);
                     slot.llmcpu_blocks = slot.llmcpu_oss;
+                    slot.llmcpu_oss_reads = slot.llmcpu_oss && layer_reads;
                 } else {
                     slot.llmcpu_blocks = plain && !llama_model_n_swa(m) && llama_model_n_embd(m) == 1024 &&
                         llmcpu_prefix::supported(slot.n_ctx, llama_n_ctx_seq(ctx_tgt),
@@ -74,6 +89,7 @@ function(llmcpu_prefix_blocks)
         if (llmcpu_partial) res["llmcpu_prefix_partial"] = llmcpu_dense.empty()
             ? llmcpu_prefix::partial_step : llmcpu_prefix::dense_step;
         if (llmcpu_oss) res["llmcpu_prefix_oss"] = "gpt-oss-20b";
+        if (llmcpu_oss_reads) res["llmcpu_prefix_reads"] = "layer";
         if (!llmcpu_dense.empty()) res["llmcpu_prefix_dense"] = llmcpu_dense;
         const auto & ptask = task ? task : task_prev;
 ]=])

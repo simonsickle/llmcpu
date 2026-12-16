@@ -358,7 +358,7 @@ class PrefixBlocks(unittest.TestCase):
     def test_tuned_prefix_rejections(self):
         small = "qwen3-0.6b"
         invalid = [[small], ["granite-moe", "--reuse-prefix"], ["qwen2.5-1.5b", "--reuse-prefix"],
-                   ["gpt-oss-20b", "--recompute-prefix"], ["qwen3-4b", "--reuse-prefix", "--ctx", "8192"]]
+                   ["gpt-oss-20b", "--recompute-prefix", "--threads", "4"], ["qwen3-4b", "--reuse-prefix", "--ctx", "8192"]]
         for extra in (["--threads", "2"], ["--threads", "4"], ["--slots", "2"], ["--weights", "repack"],
                       ["--partial-prefix"], ["--prefix-window", "4"]):
             invalid.append([small, "--reuse-prefix", *extra])

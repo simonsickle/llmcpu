@@ -39,7 +39,7 @@ ONE_SHOT_ARGS = ("--ctx-checkpoints", "0", "--cache-ram", "0")
 PREFIX_OSS = "gpt-oss-20b"
 PREFIX_CTX = 2048
 PREFIX_DENSE_LONG = 4096
-TUNED_PREFIX_MODELS = ("qwen3-0.6b", "qwen3-4b")
+TUNED_PREFIX_MODELS = ("qwen3-0.6b", "qwen3-4b", PREFIX_OSS)
 # Complete blocks use one mapped slot, independent of parallel slot support.
 # Keep at least four rows of the narrowest K/V projection on each worker.
 PREFIX_DENSE_WORKERS = {"qwen2.5-1.5b": 64, "qwen3-4b": 256}
@@ -229,15 +229,35 @@ def select_operators(model, backend, server, env):
     return profile
 
 
-def expert_read_status(evidence):
+def expert_read_status(evidence, *, graphs=None):
     """A resident page needs no hint, so count selected projections even with zero hint bytes."""
     records = [line for line in evidence if line.startswith("llmcpu raw GGUF demand")]
     if not records:
         return "No current-layer expert read trace was recorded."
-    full = (r"llmcpu raw GGUF demand routes 24 projections 72 selected_bytes [1-9][0-9]* "
-            r"hint_bytes [0-9]+ fallback 0")
-    if not all(re.fullmatch(full, line) for line in records):
-        return "Expert reads reported partial coverage or fallback."
+    full = (r"llmcpu raw GGUF demand routes (23|24) projections (69|72) selected_bytes ([1-9][0-9]{0,10}) "
+            r"hint_bytes ([0-9]{1,11}) fallback 0")
+    partial = "Expert reads reported partial coverage or fallback."
+    if graphs is not None and (
+            len(graphs) != len(records) or "llmcpu enabled GGUF expert streaming" not in evidence or
+            any(s.startswith(("llmcpu route metadata", "llmcpu next ", "using device CUDA")) for s in evidence)):
+        return partial
+    for i, line in enumerate(records):
+        match = re.fullmatch(full, line)
+        if not match:
+            return partial
+        routes, projections, selected, hinted = map(int, match.groups())
+        # GPT-OSS crops the last layer to just the rows predicting tokens
+        # before running its experts. Earlier prompt chunks have no such row.
+        expected = 24 if graphs is None else 23 + int(graphs[i][1])
+        if routes != expected or projections != 3 * expected:
+            return partial
+        if graphs is not None:
+            width, output = graphs[i]
+            expert = 2880 * 2880 // 32 * 17 * 3
+            maximum = 23 * min(32, 4 * width) + 4 * int(output)
+            if (selected % expert or hinted > selected or
+                    not 4 * routes <= selected // expert <= maximum):
+                return partial
     return "Expert reads used the current layer's selected projections."
 
 
@@ -736,10 +756,14 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             batch_min not in (None, 2) or matrix_rows not in (None, 0) or
             (env.get("LLMCPU_AVX512"), env.get("LLMCPU_VNNI")) not in ((None, None), ("0", "0"))):
         raise ValueError("Partial prefix reuse requires a supported Qwen model, three CPU workers, 2048 positions and default or AVX2 dispatch.")
-    if tuned_ops and independent_slots is not None and (
+    if independent_slots is not None and (type(tuned_ops) is not bool or tuned_ops and (
             independent_prefix not in TUNED_PREFIX_MODELS or independent_partial or
-            type(threads) is not int or threads != 3):
-        raise ValueError("Tuned queues need a complete Qwen3 prefix and three CPU workers.")
+            type(threads) is not int or threads != 3)):
+        raise ValueError("Tuned queues need complete Qwen3 or GPT-OSS prefix blocks and three CPU workers.")
+    if tuned_ops and independent_prefix == PREFIX_OSS and (
+            sys.platform != "linux" or batch_threads is not None and type(batch_threads) is not int or
+            batch_min is not None or expert_rows is not None or matrix_rows is not None or expert_strip is not None):
+        raise ValueError("GPT-OSS --tuned-ops queues require Linux and the default CPU scheduling options.")
     if independent_prefix is not None:
         if independent_prefix == PREFIX_OSS and (type(threads) is not int or not 1 <= threads <= 16):
             raise ValueError("Use 1–16 workers for GPT-OSS prefix blocks.")
@@ -835,6 +859,10 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             raise ValueError("Use --share-cores 1 through 9 with the bundled Windows CPU runtime.")
         env["LLMCPU_SHARED_GROUP"] = str(share_cores)
     if tuned_ops and model.name == MODEL_FILES[PREFIX_OSS]:
+        # Prefix validation requires a mapped slot. Keep the same mmap,
+        # original matrix layout and no warmup, adding only the reader.
+        if independent_prefix == PREFIX_OSS:
+            weights = "stream-gguf"
         if weights not in ("auto", "stream-gguf") or create is not None or pack_dir is not None:
             raise ValueError("GPT-OSS 20B --tuned-ops requires --weights stream-gguf or auto without a weight pack.")
         weights = "stream-gguf"
