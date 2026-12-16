@@ -293,7 +293,7 @@ python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl \
   --reuse-prefix --tuned-ops --threads 3 --ctx 8192 --steps 16
 ```
 
-Use one mapped slot and three workers. Choose 2,048, 4,096 or 8,192 positions for `qwen3-0.6b`. Choose 2,048 or 4,096 for `qwen3-4b`. The client can also use `--tuned-ops` with `--recompute-prefix`. Omit `--prefix-window` and `--partial-prefix`. The output stays in input order. At shutdown, standard error lists the operations that ran. The prompt and decode kernels check the CPU and input shape separately. Paired decoding needs at least 2,049 visible keys.
+Use one mapped slot and three workers. Choose 2,048, 4,096 or 8,192 positions for `qwen3-0.6b`. Choose 2,048 or 4,096 for `qwen3-4b`. The client can also use `--tuned-ops` with `--recompute-prefix`. Omit `--prefix-window` and `--partial-prefix`. The output stays in input order. At shutdown, standard error lists the operations that ran. The prompt and decode kernels check the CPU and input shape separately. The preset requires the key at position 2,049 to be visible for paired decoding.
 
 The [three-question comparison](results/desktop/batching/prefix-blocks/tuned/summary.md) measured queue time on a running Linux server. Both settings reused the same 256-token blocks. Each queue included the first uncached request, with eight generated tokens per question on 0.6B and four on 4B. Times are medians of four runs.
 
@@ -1135,7 +1135,22 @@ LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 python3 scripts/local.py qwen3-0.6b \
 
 For paired attention alone, omit `LLMCPU_KV512_PREFETCH`. Leave both switches unset for the default. The [chat checks](results/desktop/kv-wide/chat/README.md) compared the default against pairing alone. They used masks `--mask 0x15 --batch-mask 0x15` for Linux CPUs 0, 2 and 4. Choose your own placement or let the OS decide. Both settings gave identical output bytes in all four pairs, including a response that hit its length limit.
 
-The [two-head kernels](src/desktop/kv512_math.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. For Qwen3 0.6B, dispatch requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding unless the extended range is enabled. Increasing `--ctx` alone does not trigger it. Shorter histories, more than four workers, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears these tuning options. Prefetch requires a 2,048-byte stride for both keys and values. Other eligible layouts retain ordinary paired attention. The switches require exactly `1` and are read at process startup or first use.
+The [two-head kernels](src/desktop/kv512_math.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. For Qwen3 0.6B, the usual path requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding unless the extended range is enabled. Increasing `--ctx` alone does not trigger it. Without the shorter range described below, shorter histories keep their existing path. More than four workers, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears these tuning options. Prefetch requires a 2,048-byte stride for both keys and values. Other eligible layouts retain ordinary paired attention. The switches require exactly `1` and are read at process startup or first use.
+
+To try the paired kernel earlier on Qwen3 0.6B, set `LLMCPU_KV512_MID=1` alongside `LLMCPU_KV512=1`. This setting covers 1,025 to 2,048 cache columns including padding. It requires three workers, 16 query heads and a visible key at position 1,025. It does not change dispatch for larger caches. On Linux, use a UTF-8 document and leave room for the answer in the 2,048-token context.
+
+~~~sh
+LLMCPU_KV512_MID=1 python3 scripts/local.py qwen3-0.6b "Summarize the main points." \
+    --context-file notes.txt --ctx 2048 --weights mapped --threads 3 --steps 32 --ubatch-size 256 --tuned-ops
+~~~
+
+The [server test](results/desktop/kv-wide/medium/summary.md) checked 34,033,664 vocabulary scores per setting and measured eight pairs per length. Both arms requested paired attention with prefetch and extended range. The second allowed an earlier start. Each request reused all but one input token. Generation covers the 31 intervals between 32 outputs. The full request includes the first token. Ratios above one favor the earlier start. These rates exclude reading a document for the first time.
+
+| Input tokens | Generation, tokens/s | Paired rate | Faster generation | Full request ratio | Faster full request |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,025 | 26.31 → 30.67 | 1.110× | 7/8 | 1.111× | 8/8 |
+| 1,537 | 24.29 → 30.45 | 1.302× | 8/8 | 1.301× | 8/8 |
+| 1,793 | 21.21 → 26.76 | 1.205× | 6/8 | 1.250× | 7/8 |
 
 To keep the paired kernel active past 4,096 keys, also set `LLMCPU_KV512_LONG=1`. It requires `LLMCPU_KV512=1`, a cache of at most 8,192 positions including padding, and visible keys at positions 2,049 and 4,097. Padding alone cannot turn it on. The [native checks](results/desktop/kv-wide/long/README.md) cover the 8,192 limit, masked holes and incompatible layouts.
 

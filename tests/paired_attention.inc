@@ -2,7 +2,9 @@
 
 // Exercise the real split path with the controls from grouped_attention.inc.
 // Compare partial maxima, sums and every value before the thread reduction.
-static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16) {
+static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16, bool medium=false) {
+    const char * mid=std::getenv("LLMCPU_KV512_MID");
+    const bool use_mid=mid && !std::strcmp(mid,"1");
     const char * flag=std::getenv("LLMCPU_KV512");
     const char * extra=std::getenv("LLMCPU_KV512_LONG");
     const bool active=flag && !std::strcmp(flag,"1") && llmcpu_avx512() && llmcpu_use_f32() &&
@@ -40,9 +42,31 @@ static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16)
         int hole=-1, layout=0;
         ggml_fp16_t hole_value=0xfc00;
     };
+    constexpr Case middle[]={
+        {1024,1024,true,false,false},
+        {1025,1024,true,false,false},
+        {1025,1025,true,false,true},
+        {1280,1024,true,false,false},
+        {1280,1025,true,false,true},
+        {1536,1529,true,false,true},
+        {2048,1025,true,false,true},
+        {2048,2048,true,false,true},
+        {2048,2048,false,false,false},
+        {2048,2048,true,true,false},
+        {2048,2048,true,false,false,1024},
+        {2048,2048,true,false,false,1024,0,0x8000},
+        {2048,2048,true,false,false,1024,0,0xbc00},
+        {2048,2048,true,false,true,1023},
+        {2048,2048,true,false,true,1025},
+        {1792,1792,true,false,true,1025,1},
+        {1792,1792,true,false,true,1025,2},
+        {1792,1792,true,false,true,1025,3},
+        {2049,2048,true,false,false},
+        {2049,2049,true,false,true},
+    };
     constexpr Case regular[]={
         {768,517,true,false,false},
-        {2048,2048,true,false,false},
+        {2048,2048,true,false,true},
         {2304,2048,true,false,false},
         {2304,2049,true,false,true},
         {2304,2304,false,false,false},
@@ -86,15 +110,17 @@ static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16)
         {4097,4097,true,false,false},
         {4352,4352,true,false,false},
     };
-    const auto * cases=extended ? longer : regular;
-    const int common=extended ? int(std::size(longer)) : int(std::size(regular));
+    const auto * cases=medium ? middle : extended ? longer : regular;
+    const int common=medium ? int(std::size(middle)) :
+                     extended ? int(std::size(longer)) : int(std::size(regular));
     const int count=common+(heads==32 ? int(std::size(four_per_key)) : 0);
     alignas(64) float scratch[4096];
     int chunks=0, selected=0;
     for (int workers=1; workers<=5; ++workers) for (int j=0; j<count; ++j) {
         const auto & c=j<common ? cases[j] : four_per_key[j-common];
         if (only_layout>=0 && only_layout!=c.layout) continue;
-        const bool enabled=heads==32 ? workers==3 : workers<=4;
+        const bool enabled=c.columns<=2048 ? use_mid && heads==16 && workers==3 :
+                           heads==32 ? workers==3 : workers<=4;
         k->ne[1]=v->ne[1]=m->ne[0]=c.columns;
         // The extra allocation permits independent K and V position strides.
         k->nb[1]=2*width*groups+((c.layout&1) ? 34 : 0);
@@ -140,6 +166,7 @@ static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16)
 
 static void check_paired_attention() {
     check_paired_ranges(false);
+    check_paired_ranges(false,-1,16,true);
     check_paired_ranges(true);
     for (int layout=0; layout<4; ++layout) check_prefetch_attention(layout);
     check_paired_ranges(false,-1,32);

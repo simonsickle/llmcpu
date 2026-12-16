@@ -18,16 +18,28 @@ bool eligible(const ggml_compute_params * params, const ggml_tensor * dst) {
     const bool four=q->ne[2]==32 && params->nth==3 && k->ne[1]<=4096;
     if (dst->src[4] || dst->src[5] || dst->src[6] || dst->src[7] ||
             q->ne[0]!=width || q->ne[1]!=1 || (q->ne[2]!=16 && !four) || q->ne[3]!=1 ||
-            k->ne[0]!=width || k->ne[2]!=8 || k->ne[1]<=2048 || k->ne[1]>8192 ||
+            k->ne[0]!=width || k->ne[2]!=8 || k->ne[1]<=1024 || k->ne[1]>8192 ||
             v->ne[1]!=k->ne[1] || dst->type!=GGML_TYPE_F32 ||
             !mask || !mask->data || mask->type!=GGML_TYPE_F16 || mask->nb[0]!=2 ||
             mask->ne[0]<k->ne[1] || mask->ne[1]<1 || mask->ne[2]!=1 || mask->ne[3]!=1)
         return false;
-    // Tensor lengths can include padded cells. Require a visible key after
-    // the first 2048 positions and an ordinary, uncapped attention score.
+    // Padded cells alone cannot enable a range. Require positive zero
+    // at its first mask position and ordinary, uncapped attention.
     float cap;
     std::memcpy(&cap,dst->op_params+2,sizeof(cap));
     const auto * positions=static_cast<const ggml_fp16_t *>(mask->data);
+    if (k->ne[1]<=2048) {
+        static const bool medium=[] {
+            const char * value=std::getenv("LLMCPU_KV512_MID");
+            return value && !std::strcmp(value,"1");
+        }();
+        float bias;
+        std::memcpy(&bias,dst->op_params+1,sizeof(bias));
+        return medium && params->nth==3 && q->ne[2]==16 && bias==0.f && cap==0.f &&
+               q->type==GGML_TYPE_F32 && k->type==GGML_TYPE_F16 && v->type==GGML_TYPE_F16 &&
+               q->nb[0]==4 && k->nb[0]==2 && v->nb[0]==2 && k->ne[3]==1 && v->ne[3]==1 &&
+               v->ne[0]==width && v->ne[2]==8 && positions[1024]==0;
+    }
     if (cap!=0.f || positions[2048]!=0) return false;
     if (k->ne[1]<=4096) return true;
 
