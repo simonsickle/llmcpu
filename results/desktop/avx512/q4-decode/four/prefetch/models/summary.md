@@ -7,3 +7,6 @@ The baseline and both hints matched their [previous full-vocabulary results](../
 | Model | Check | Log | Prompt IDs | Output IDs | FP32 scores | Four rows | T0 at 2 | T1 at 6 |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | qwen2.5-1.5b | [AVX-512](raw/ahead198-q2-check.json.gz) | [Log](raw/ahead198-q2-check.log.gz) | 386 | 114 | 17,320,704 | 3/3 | 1/3 | 1/3 |
+| qwen2.5-1.5b | [AVX2](raw/ahead198-q2-avx2.json.gz) | [Log](raw/ahead198-q2-avx2.log.gz) | 91 | 50 | 7,596,800 | 0/3 | 0/3 | 0/3 |
+| qwen3-4b | [AVX-512](raw/ahead198-q3-check.json.gz) | [Log](raw/ahead198-q3-check.log.gz) | 323 | 114 | 17,320,704 | 3/3 | 1/3 | 1/3 |
+| qwen3-4b | [AVX2](raw/ahead198-q3-avx2.json.gz) | [Log](raw/ahead198-q3-avx2.log.gz) | 49 | 50 | 7,596,800 | 0/3 | 0/3 | 0/3 |
