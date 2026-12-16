@@ -1230,6 +1230,28 @@ The [Qwen3 0.6B comparison](results/desktop/kv-wide/pages/summary.md) used fresh
 
 Both settings matched on full vocabulary scores and answers with AVX-512 and the AVX2 fallback. The conversation check reused a cached prefix. Plan for the entire KV cache when filling a context. Long prompts can move page faults into prompt processing. For the article the median wait rose slightly and each setting won twice.
 
+#### Transparent huge pages for the KV cache
+
+On Linux, you can ask the kernel to back the KV mapping with transparent huge pages. This can reduce the number of address translations when the CPU repeatedly reads a long conversation. With the original Qwen3 0.6B file, try the following.
+
+~~~sh
+LLMCPU_KV_PAGES=1 LLMCPU_KV_HUGE=1 python3 scripts/local.py qwen3-0.6b \
+    --weights mapped --tuned-ops --threads 3 --batch-threads 3 --ctx 8192 --ubatch-size 256
+~~~
+
+Omit `LLMCPU_KV_HUGE` for the ordinary mapping. The hint only affects this cache. Linux can ignore the request, and using larger pages can allocate memory sooner or slow the first writes. The model uses 896 MiB for a full FP16 cache of this size.
+
+In the [measurement](results/desktop/kv-wide/pages/huge/summary.md), we checked the actual page sizes before timing. Each request reused all but the last input token. The table shows median times from the first to the seventeenth token with ordinary pages and then with the hint. Ratios divide ordinary by hinted times within each pair. Complete requests also include the first token and stream closure. Prompt setup and launch time are excluded.
+
+| Input tokens | 16 steps (ms) | Ratio | Wins | Complete ratio | Wins |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4,097 | 615.8 → 576.5 | 1.034× | 7/8 | 1.029× | 7/8 |
+| 7,169 | 959.7 → 932.7 | 1.025× | 6/8 | 1.025× | 6/8 |
+
+Large pages increased resident KV memory from 450 to 560 MiB at 4,097 tokens and from 786 to 896 MiB at 7,169. The first token at 4,097 took a median 42.37 ms with the hint and 40.75 ms without it. Consider this setting for repeated long requests when the additional memory is available.
+
+On both the automatic AVX-512 path and the forced AVX2 path, both settings matched all 12,914,560 checked FP32 scores, answer text and token IDs.
+
 ### Reading a long Qwen3 prompt
 
 Rebuild the bundled CPU runtime and use `--tuned-ops` for [Qwen3 0.6B](#long-context-qwen3-attention) or [Qwen3 4B](#qwen3-4b-attention). To test only the prompt operations on Linux, set `LLMCPU_FA512=1 LLMCPU_FA512_PACK=1 LLMCPU_FA512_MASK=1`. For example, use the following command with Qwen3 0.6B Q8_0 and a [file in this repository](results/desktop/row-forecast.md).

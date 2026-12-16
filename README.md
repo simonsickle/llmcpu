@@ -70,6 +70,8 @@ For **a short question with a large context on Linux**, the launcher can [alloca
 
 For **one long Qwen3 0.6B conversation** on an AVX-512 VNNI machine, try [paired attention and prefetch](DESKTOP.md#long-context-qwen3-attention) with one to four workers. Use `--tuned-ops --ctx 8192 --threads 3 --batch-threads 3 --weights mapped`. The [launcher](results/desktop/avx512/prompt-attention/command/summary.md) reports which prompt and decode operations ran. With three Linux workers and a reused prompt, [extending paired attention past 4,096 keys](results/desktop/kv-wide/long/serve/summary.md) sped up 16 decode steps by 1.28× at 4,097 tokens and 1.61× at 7,169.
 
+For a long Qwen3 0.6B conversation on Linux, see [transparent huge pages](DESKTOP.md#transparent-huge-pages-for-the-kv-cache) and [measured cache coverage](results/desktop/kv-wide/pages/huge/summary.md).
+
 For [longer Qwen3 4B conversations](DESKTOP.md#paired-qwen3-4b-decoding-beyond-4096-keys), [warm-cache tests](results/desktop/kv-wide/quad/long/summary.md) cover 4,097 and 7,169 input tokens on three workers.
 
 For [Qwen3 4B](DESKTOP.md#qwen3-4b-attention) on AVX-512 VNNI, try `--tuned-ops --ctx 4096 --threads 3 --batch-threads 3`. On a [3,264-token article question](results/desktop/avx512/prompt-attention/four/command/summary.md) with three Linux workers, adding prompt acceleration to paired decoding cut the median wait for the first answer byte from 68.22 to 54.75 seconds, including startup. On a warm cache, 16 decode steps ran at 1.206× and 1.441× the default rate at 2,049 and 3,585 prompt tokens.

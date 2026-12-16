@@ -61,6 +61,16 @@ inline ggml_backend_buffer_t backing(ggml_backend_buffer_type_t, size_t bytes) {
     buf->iface.clear = clear;
     owner.release();
     trace("mapped", bytes);
+    // Advise only our own KV mapping, before its first write. Acceptance
+    // lets Linux use transparent huge pages without guaranteeing promotion.
+    const char * huge = std::getenv("LLMCPU_KV_HUGE");
+    if (huge && !std::strcmp(huge, "1")) {
+        bool advised = false;
+#ifdef MADV_HUGEPAGE
+        advised = madvise(base, bytes, MADV_HUGEPAGE) == 0;
+#endif
+        trace(advised ? "huge-advised" : "huge-unavailable", bytes);
+    }
     return buf;
 }
 
