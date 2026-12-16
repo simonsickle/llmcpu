@@ -115,7 +115,8 @@ struct Splice {
         return result;
     }
 
-    static std::pair<View,View> sections(View request, bool allow_list=false) {
+    static std::pair<View,View> sections(View request, bool allow_list=false, View * after_example=nullptr) {
+        if (after_example) *after_example={};
         if (request.size() > (1u<<20)) return {};
         View instruction, source;
         constexpr View open = "<document>\n", close = "\n</document>";
@@ -133,8 +134,19 @@ struct Splice {
             if (allow_list) {
                 const auto head=request.substr(0,std::min<size_t>(split,4096));
                 const auto at=std::min({head.find(":\n"),head.find(":\r\n"),head.find("\n```")});
-                if (at!=View::npos)
-                    return {request.substr(0,at),request.substr(head.find('\n',at)+1)};
+                if (at!=View::npos) {
+                    const auto begin=head.find('\n',at)+1;
+                    // A colon can introduce one worked example before a
+                    // blank line. Keep the list boundary for every other
+                    // planner and let only the JSON parser try the tail.
+                    if (after_example && head[at]==':' && split==head.size()) {
+                        const auto line=trim(head.substr(begin));
+                        if (!line.empty() && word(line.front()) &&
+                            line.find_first_of("\r\n\0",0,3)==View::npos)
+                            *after_example=request.substr(split+(lf < cr ? 2 : 4));
+                    }
+                    return {request.substr(0,at),request.substr(begin)};
+                }
             }
             if (split == View::npos) return {};
             instruction = request.substr(0,split);

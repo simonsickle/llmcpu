@@ -69,7 +69,8 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
         if (!schema) text=edit(request);
         const char * flag=std::getenv("LLMCPU_SOURCE");
         if (text.empty() && (!flag || std::strcmp(flag,"0"))) {
-            const auto [command,source]=sections(request,true);
+            View after_example;
+            const auto [command,source]=sections(request,true,&after_example);
             if (!schema && source.size()>=32 && copy_request(command)) {
                 text=source;
                 const char * rejoin=std::getenv("LLMCPU_COPY_REJOIN");
@@ -81,7 +82,7 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
             // refit() only learns rows if the copy fails to align.
             const char * json=std::getenv("LLMCPU_JSON_ROWS");
             if (kind && !std::strcmp(kind,"splice") && (!json || std::strcmp(json,"0"))) {
-                rows=RowForecast::json_rows(source);
+                rows=RowForecast::json_rows(after_example.empty() ? source : after_example);
                 if (!rows.empty() && std::getenv("LLMCPU_TRACE"))
                     std::fprintf(stderr,"llmcpu JSON rows\n");
             }

@@ -923,6 +923,8 @@ The [planner](src/desktop/row_forecast.hpp) learns a line format from the first 
 
 Use 4 to 2,048 objects with the same one to eight fields in the same order. Each object needs distinct keys and distinct values. Both keys and values must be printable ASCII strings of 1 to 128 bytes without escapes or outer spaces. The source limit is 256 KiB and the prompt must fit in the context. The earlier row matcher handles unsupported inputs.
 
+If a colon introduces a worked example, put one example line after it and leave a blank line before the array. A [failed launch check](results/desktop/row-forecast/boundary/README.md) found that the old list parser included that line in the data. The JSON planner now recognizes a single example that starts with a letter, number or underscore within the first 4 KiB. The ordinary list and document rules stay in place.
+
 In the [first test](results/desktop/row-forecast/json/summary.md), both models omitted names from the Python answers even with direct decoding. The [follow-up](results/desktop/row-forecast/examples/summary.md) specified the line count and gave the first line. Qwen3 4B printed all 16 statements in order on both lists. Qwen2.5 added Markdown fences to both answers. On the first list it also paired Olivia with Sydney and left out Pedro. Check any generated code before using it.
 
 The times are medians in seconds, including prompt evaluation on a running AVX-512 server with three workers. Direct uses greedy decoding, Original uses the previous splice planner and JSON uses the new one. The ratios divide baseline time by JSON time within each pair before taking the median. Wins compare JSON to Original. Compare settings within one row because changing the prompt can change the answer length.

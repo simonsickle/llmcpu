@@ -19,6 +19,22 @@ static void check_proposals() {
         objects.remaining("city,name\nOslo,Ana\nLyon,Bob\nBath")!=",Jen\nLima,Lee" ||
         !objects.remaining("Ana,Oslo\nBob;Lyon\nJen").empty() ||
         !objects.remaining("Ana,Oslo\nBob,Lyon\nJen,Wrong").empty()) std::exit(1);
+    // A sample line after a colon must not hide the actual JSON input.
+    for (std::string nl : {"\n","\r\n"}) {
+        const auto sample="print(\"Oslo: Ana\")"+nl+nl+records;
+        const auto prompt="Start with this line:"+nl+sample;
+        Plan::View tail;
+        const auto parts=Plan::sections(prompt,true,&tail);
+        if (parts.second!=sample || parts!=Plan::sections(prompt,true) || tail!=records ||
+            RowForecast::json_rows(tail).probe("name,city\nAna,Oslo\nBob")!=",Lyon\nJen") std::exit(1);
+    }
+    for (const auto & prefix : {"Items:\noak\nash","Data:\n[","Data:\n{","Example:\n```",
+                                 "<document>\nStart:\nsample","Example:\n<document>"}) {
+        const auto prompt=std::string(prefix)+"\n\n"+records;
+        Plan::View tail="stale";
+        Plan::sections(prompt,true,&tail);
+        if (!tail.empty()) std::exit(1);
+    }
     const auto start=records.substr(0,records.rfind('{'));
     for (auto final : {R"({"name":"Lee","city":"Lima",})", R"({"city":"Lima","name":"Lee"})",
                        R"({"name":"Lee","name":"Lima"})", R"({"name":"Lee","city":"Lee"})",
