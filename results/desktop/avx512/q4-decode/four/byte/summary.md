@@ -33,3 +33,26 @@ A and B show separate medians. The paired ratio is the median of eight A/B times
 | Library newsletter | First to last token | 1,847.52 | 1,658.22 | 1.0976× | 6/8 | 1.0070× | 1.1180× | 1.0662× |
 | Library newsletter | Complete request | 3,170.33 | 3,024.83 | 1.0526× | 6/8 | 0.9956× | 1.0526× | 1.0448× |
 | Library newsletter | Server decode | 1,845.67 | 1,660.09 | 1.0963× | 6/8 | 1.0058× | 1.1166× | 1.0658× |
+
+## qwen3-4b with three workers
+
+[Original timings](raw/dot302-q3-time.json.gz) · [Console](raw/dot302-q3-time.log.gz)
+
+Excluding each first token, the two requests delivered 110 tokens at 16.12 tokens/s with A and 16.25 tokens/s with B. These rates divide 110 by the median sum of the two first-to-last intervals. Complete request time includes prompt processing and the end of the stream. Tokenization and startup are outside the clock.
+
+A and B show separate medians. The paired ratio is the median of eight A/B times. AB and BA separate those ratios by launch order. Overall divides the sums of the times. A ratio above one favors B. Ties count as zero wins.
+
+| Workload | Interval | A ms | B ms | Paired | B wins | AB | BA | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both requests | Time to first token | 3,721.58 | 3,726.43 | 1.0046× | 5/8 | 1.0158× | 0.9825× | 0.9998× |
+| Both requests | First to last token | 6,823.28 | 6,770.63 | 1.0013× | 4/8 | 1.0534× | 1.0013× | 1.0163× |
+| Both requests | Complete request | 10,627.91 | 10,502.50 | 0.9988× | 4/8 | 1.0399× | 0.9988× | 1.0106× |
+| Both requests | Server decode | 6,823.30 | 6,772.73 | 1.0013× | 4/8 | 1.0534× | 1.0013× | 1.0161× |
+| CPU cache question | Time to first token | 490.61 | 485.28 | 0.9973× | 4/8 | 1.0868× | 0.9638× | 1.0017× |
+| CPU cache question | First to last token | 2,769.88 | 2,791.72 | 0.9985× | 4/8 | 1.1417× | 0.9275× | 1.0332× |
+| CPU cache question | Complete request | 3,354.80 | 3,313.87 | 0.9973× | 4/8 | 1.1339× | 0.9338× | 1.0285× |
+| CPU cache question | Server decode | 2,772.83 | 2,793.85 | 0.9979× | 4/8 | 1.1415× | 0.9268× | 1.0329× |
+| Library newsletter | Time to first token | 3,220.88 | 3,225.05 | 1.0050× | 5/8 | 1.0050× | 0.9858× | 0.9995× |
+| Library newsletter | First to last token | 4,131.44 | 4,008.33 | 1.0635× | 5/8 | 1.0968× | 0.9858× | 1.0046× |
+| Library newsletter | Complete request | 7,311.19 | 7,295.64 | 1.0285× | 5/8 | 1.0609× | 0.9932× | 1.0024× |
+| Library newsletter | Server decode | 4,131.43 | 4,008.34 | 1.0635× | 5/8 | 1.0967× | 0.9859× | 1.0043× |
