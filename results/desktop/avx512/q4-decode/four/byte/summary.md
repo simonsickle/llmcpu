@@ -7,3 +7,4 @@ Both settings request four rows at a time. A uses the earlier multiply-add loop.
 | Model | CPU path | Console | Requests | Prompt IDs | Output IDs | EOS | FP32 scores | Byte-dot marker |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | qwen2.5-1.5b | [Automatic](raw/dot302-q2-check.json.gz) | [Log](raw/dot302-q2-check.log.gz) | 3 | 386 | 128 | 0 | 19,447,808 | 1 |
+| qwen3-4b | [Automatic](raw/dot302-q3-check.json.gz) | [Log](raw/dot302-q3-check.log.gz) | 3 | 323 | 128 | 0 | 19,447,808 | 1 |
