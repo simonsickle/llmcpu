@@ -81,7 +81,7 @@ def native():
 
 
 def check_case(name, binary, work):
-    label = "release90-" + name
+    label = ("release92-" if name.startswith("cli-") else "release90-") + name
     raw = decompress((RAW / (label + ".json.gz")).read_bytes())
     receipt = json.loads(raw)
     cmd = [sys.executable, "-BS"]
@@ -110,6 +110,11 @@ def main():
     args = parser.parse_args()
     if args.source_only:
         return source(args.source_only)
+    rejected = HERE / "rejected"
+    prior = {"release90-cli-" + name + ".log" for name in CLI[:3]}
+    require({p.name for p in rejected.iterdir()} == prior, "Original rejected commands")
+    for name in prior:
+        require((rejected / name).read_bytes() == b"REJECT no matching local server observed\n", name)
     text = ["# Combined Linux CPU build", "", "[Method](README.md) · [Binary hashes](binaries.sha256) · [Release files](release.sha256)",
             "", "The [Linux build](native/build.log.gz) passed its native suites and 18 isolated attention checks.",
             "The [Python suite](native/index-release90.log.gz) ran 385 tests with four skips. The tables include completed live checks only."]
@@ -121,7 +126,7 @@ def main():
                 (SCORES, "Score check | Requests per arm | Score rows per arm | FP32 values per arm")]:
             rows = []
             for name in names:
-                label = "release90-" + name
+                label = ("release92-" if name.startswith("cli-") else "release90-") + name
                 if not (RAW / (label + ".log")).is_file():
                     require(not args.complete, "Missing " + name)
                     continue

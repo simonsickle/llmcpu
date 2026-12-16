@@ -12,6 +12,8 @@ The [command checker](cli.py) uses a public input and an expected output digest 
 
 The [streaming checker](live.py) runs the [same eight requests per arm](../serve/README.md) on the normal bundled executable via `scripts/local.py`. It checks the actual flags and dispatch controls at launch. The benchmark launcher defaults to no cache reuse, and the requests set their own cache policy. The checker verifies the number of prompt IDs recomputed and reused, generated IDs, full-vocabulary FP32 digests, trace positions and clean teardown across three cases. They are ordinary attention, paired AVX-512, and paired AVX-512 with prefetch. The automatic run uses the earlier [three-arm control](../serve/summary.md). The forced AVX2 run uses the [restricted server control](../../server/summary.md). Compare a setting against its own control. The model can produce different results under different CPU instruction sets or weight layouts.
 
+The first three attempts to observe the CLI were rejected. This Linux guest does not provide the optional per-task `children` file in procfs. The [original logs](rejected/) contain no accepted outputs. The revised checker starts each command in a private session, finds members of its process group and confirms the parent, process group and session IDs before reading the direct child's command line. The successful reruns kept the original input, executable and output checks.
+
 ## Verify without running a model
 
 Use Python 3.11 or newer on Linux. The verifier rechecks the native evidence, reconstructs each expected command receipt and replays each score record. Verifying a saved record does not run inference. The optional `--complete` flag also requires all eight commands and both score profiles.
@@ -20,6 +22,7 @@ Use Python 3.11 or newer on Linux. The verifier rechecks the native evidence, re
 d=results/desktop/kv-wide/hint/integrated
 (cd "$d" && sha256sum -c SHA256SUMS)
 python3 -BS "$d/verify.py"
+python3 -BS "$d/test_cli.py"
 ~~~
 
 ## Rebuild and rerun

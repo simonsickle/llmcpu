@@ -89,21 +89,36 @@ def stamp(path):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
+def children(proc):
+    # start_new_session=True gives this command a private session and group.
+    # Some kernels omit the per-task children file. Select by group first,
+    # then confirm parent, process group and session before reading any argv.
+    for child in Path("/proc").iterdir():
+        if not child.name.isdecimal() or child.name == str(proc.pid):
+            continue
+        try:
+            if os.getpgid(int(child.name)) != proc.pid:
+                continue
+            fields = (child / "stat").read_bytes().rsplit(b")", 1)[1].split()
+            if list(map(int, fields[1:4])) == [proc.pid] * 3:
+                yield child
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+
+
 def observe(proc, model, expected):
     # This launcher starts its own local CPU server from the main thread.
     # Sample only its direct child, without hooking or modifying the CLI.
-    children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
     deadline = time.monotonic() + 60
     while proc.poll() is None and time.monotonic() < deadline:
         try:
-            for pid in children.read_text().split():
-                child = Path("/proc") / pid
+            for child in children(proc):
                 if not (child / "exe").samefile(SERVER):
                     continue
                 args = [os.fsdecode(v) for v in (child / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")]
                 need(len(args) >= 4 and Path(args[0]).samefile(SERVER) and args[1] == "-m"
                      and Path(args[2]).samefile(model), "live executable or model")
-                eq(sorted(os.sched_getaffinity(int(pid))), c.CPUS, "server affinity")
+                eq(sorted(os.sched_getaffinity(int(child.name))), c.CPUS, "server affinity")
                 flags = args[3:]
                 port = flags.index("--port") + 1
                 need(flags[port].isdigit() and 0 < int(flags[port]) <= 65535, "local port")
