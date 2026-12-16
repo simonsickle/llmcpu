@@ -1,5 +1,62 @@
 #include <xmmintrin.h>
 
+// A complete two-input strip uses two independently guarded score
+// ranges. Check rejection before any store, including the panel limit.
+static void check_q4_two() {
+    const char * mode=std::getenv("LLMCPU_Q4_TWO");
+    const bool enabled=mode && (!std::strcmp(mode,"split") || !std::strcmp(mode,"t0_2")) &&
+                       llmcpu_avx512() && !std::getenv("LLMCPU_NO_SGEMM") &&
+                       llmcpu_use_pairs(GGML_TYPE_Q4_K,256,sizeof(block_q4_K),8,2);
+    std::mt19937 gen(213);
+    const unsigned saved=_mm_getcsr();
+    constexpr int rows=68, pitch=rows+3;
+    for (int k : {1,2,3,6,10,35,38,209,210}) {
+        std::vector<block_q4_K> w(rows*k);
+        std::vector<block_q8_K> x(2*k);
+        for (auto & b : w) {
+            const uint16_t scale[]={uint16_t(0x2400+gen()%2048),uint16_t(0x1800+gen()%2048)};
+            std::memcpy(&b,scale,sizeof(scale));
+            for (auto & v : b.scales) v=uint8_t(gen());
+            for (auto & v : b.qs) v=uint8_t(gen());
+        }
+        for (auto & b : x) {
+            b.d=float(int(gen()%2049)-1024)/512.f;
+            for (auto & v : b.qs) v=int8_t(gen());
+            for (auto & v : b.bsums) v=int16_t(gen());
+        }
+        std::memset(w[0].qs,255,sizeof(w[0].qs));
+        std::memset(w[0].scales,255,sizeof(w[0].scales));
+        std::memset(x[0].qs,128,sizeof(x[0].qs));
+        std::memset(x[k].qs,127,sizeof(x[k].qs));
+        const auto * weights=reinterpret_cast<const char *>(w.data());
+        const size_t stride=k*sizeof(block_q4_K);
+        for (unsigned rounding : {0u,0x2000u,0x4000u,0x6000u}) for (int m : {8,12,rows}) {
+            _mm_setcsr((saved&~0x6000u)|rounding);
+            std::vector<float> ref(2*pitch,-17.f), out=ref;
+            llmcpu_row v[2]={{reinterpret_cast<const char *>(x.data()),out.data()+1},
+                              {reinterpret_cast<const char *>(x.data()+k),out.data()+pitch+1}};
+            auto run=[&](int64_t width,size_t step,int64_t nr,int n) {
+                return llmcpu_q4_two(width,weights,step,nr,v,n);
+            };
+            const int width=k*256;
+            if (run(width+1,stride,m,2) || run(width,stride+1,m,2) || run(width,SIZE_MAX,m,2) ||
+                run(width,stride,INT64_MAX,2) || run(width,stride,4,2) || run(width,stride,m-1,2) ||
+                run(width,stride,m,1) || run(width,stride,m,3)) std::exit(2);
+            auto * second=v[1].output;
+            v[1].output=v[0].output+m-1;
+            if (run(width,stride,m,2)) std::exit(2);
+            v[1].output=second;
+            compare("Q4_K two declined",k,ref,out);
+            const bool use=enabled && k<=209;
+            if (run(width,stride,m,2)!=use) std::exit(2);
+            if (use) for (int j=0;j<2;++j) for (int i=0;i<m;++i)
+                stock_q4raw(width,ref.data()+1+j*pitch+i,0,w.data()+i*k,0,v[j].input,0,1);
+            compare("Q4_K two complete inputs",k,ref,out);
+        }
+        _mm_setcsr(saved);
+    }
+}
+
 // Exercise the GGUF layout directly. The Q4_Kx8 CPU repacker has its
 // own arithmetic and is deliberately absent from this reference.
 template<ggml_type Type, class Block>
@@ -113,6 +170,8 @@ static void check_raw_q45(decltype(stock_q4raw) * reference) {
 
 static void check_raw_q4() {
     check_raw_q45<GGML_TYPE_Q4_K,block_q4_K>(stock_q4raw);
+
+    check_q4_two();
 
     // Dense singletons exercise a different entry than experts or
     // prompt tails. Compare every bit, including both output guards.

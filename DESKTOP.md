@@ -961,6 +961,22 @@ Both settings matched all 17,320,704 vocabulary scores per model. A separate AVX
 
 A [prefetch experiment](results/desktop/avx512/q4-decode/four/prefetch/models/README.md) tested two ways to request the next cache lines in these four streams. The six-block hint improved the median paired generation rate by 7.6% on Qwen2.5 and 3.9% on Qwen3 4B. It won [four of six generation pairs on Qwen2.5 and three of six on Qwen3](results/desktop/avx512/q4-decode/four/prefetch/models/summary.md). On Qwen3 the median sum of the two first-token waits rose from 4.59 to 4.95 seconds. Both gains varied with launch order. The ordinary kernel leaves these hints off. The [Windows calling convention and object checks](results/desktop/avx512/q4-decode/four/prefetch/models/windows/README.md) ran on Linux.
 
+### Two simultaneous Qwen2.5 requests
+
+On AVX-512 VNNI, the server can read four streams of Q4_K rows when exactly two inputs need the same dense projection. Set `LLMCPU_Q4_TWO=split` in the server environment to try it, or `LLMCPU_Q4_TWO=t0_2` to also prefetch two blocks ahead. The default is off. Repacked weights, individual requests with a single input, expert calls and two-input tails of longer prompts keep their existing kernels. The [test driver](results/desktop/avx512/q4-decode/two/streams/serve/pairs.py) sets this variable directly when launching the server. The JSON Lines launcher filters inherited kernel settings.
+
+The [two-request comparison](results/desktop/avx512/q4-decode/two/streams/serve/summary.md) used a running Qwen2.5 1.5B server with three Linux workers, the mapped Q4_K_M download and two 256-token slots. One client submitted 49 input tokens and the other 174. Each received 64 tokens. We ran all six orders, switching which prompt went to the first slot on alternate rounds.
+
+| `LLMCPU_Q4_TWO` | Both first tokens (s) | Later first to later last (s) | Both complete (s) | Combined tokens/s | Paired ratio | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unset | 1.204 | 3.133 | 4.347 | 29.45 | 1.000× | — |
+| `split` | 1.348 | 2.833 | 4.190 | 30.55 | 1.089× | 6/6 |
+| `t0_2` | 1.236 | 2.830 | 4.096 | 31.25 | 1.103× | 5/6 |
+
+The plain split loop won all six comparisons with the default through completion. It took longer to deliver both first tokens in four runs. Prefetch beat `split` through completion in two runs. The [selection rule](results/desktop/avx512.md#which-settings-merit-a-client-test) favors `split` for the client trial.
+
+The times are medians. Combined throughput includes prompt processing and excludes startup. Paired ratios divide the default time to complete both requests by the corresponding time with the option enabled. The two streams can finish in either order. Every run combined at least 60 of the 63 decode steps after the initial predictions. Both options reproduced all 19,447,808 scores from the one-slot check on each CPU path. AVX2 kept its original kernel. The [Windows calling convention checks](results/desktop/avx512/q4-decode/two/streams/serve/windows/README.md) ran on Linux.
+
 ### Other mapped layouts
 
 **Use the smaller Q4_0 downloads.** Run `python3 scripts/fetch_desktop.py qwen2.5-1.5b-q4-0`, then `python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights mapped`. Both this file and `smollm2-135m-q4-0` support direct generation and prompt processing on AVX2, 256-bit VNNI and AVX-512 VNNI. The [Q4_0 and Q5_0 comparison](results/desktop/mapped-q40.md) includes the mixed `smollm2-135m` file. Use `check-kquants --raw-q40` and `check-kquants --raw-q50` for the product tests. For full-model timings add `--no-repack --include-avx2` and either `--compare-q40` or `--compare-q50` to the benchmark command.

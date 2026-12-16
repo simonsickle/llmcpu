@@ -10,6 +10,9 @@ void llmcpu_q4raw_512(int, float *, const void *, const void *);
 void llmcpu_q4raw_prep_512(int, void *, const void *);
 void llmcpu_q4raw_prepared_512(int, float *, const void *, const void *);
 void llmcpu_q4raw4_512(int, float *, const void *, const void *, int, size_t);
+using llmcpu_q4dual_fn = void(int, float *, const void *, const void *, int, float *);
+llmcpu_q4dual_fn llmcpu_q4dual_split;
+llmcpu_q4dual_fn llmcpu_q4dual_t0_2;
 using llmcpu_q4rows_prepare_fn = void(int, void *, const llmcpu_row *);
 using llmcpu_q4rows_dot_fn = void(int, float *, const void *, const void *);
 #define LLMCPU_Q4ROWS_DECL(n) \

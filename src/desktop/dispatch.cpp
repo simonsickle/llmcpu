@@ -927,6 +927,59 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     llmcpu_matrix_rows(type,width,weights,stride,rows,vectors,count,false);
 }
 
+extern "C" bool llmcpu_q4_two(int64_t width, const char * weights, size_t stride, int64_t rows,
+                               const llmcpu_row * vectors, int count) {
+#ifdef LLMCPU_TEST_AVX2_ONLY
+    (void)width; (void)weights; (void)stride; (void)rows; (void)vectors; (void)count;
+    return false;
+#else
+    static llmcpu_q4dual_fn * const kernel=[]() -> llmcpu_q4dual_fn * {
+        const char * mode=std::getenv("LLMCPU_Q4_TWO");
+        if (!mode || !llmcpu_avx512() || std::getenv("LLMCPU_NO_SGEMM")) return nullptr;
+        if (!std::strcmp(mode,"split")) return llmcpu_q4dual_split;
+        if (!std::strcmp(mode,"t0_2")) return llmcpu_q4dual_t0_2;
+        return nullptr;
+    }();
+    if (!kernel || count!=2 || rows<8 || rows>INT32_MAX || rows%4 ||
+        !llmcpu_use_pairs(GGML_TYPE_Q4_K,width,stride,rows,count)) return false;
+    const size_t blocks=size_t(width/QK_K);
+    if (blocks>sizeof(row_panel)/704 || stride!=blocks*sizeof(block_q4_K)) return false;
+
+    // Each strip reads four disjoint streams. The two output ranges
+    // must be disjoint from one another and from all source ranges.
+    struct Range {
+        const void * p;
+        size_t bytes;
+        uintptr_t start() const { return reinterpret_cast<uintptr_t>(p); }
+        bool valid() const { return p && start()<=UINTPTR_MAX-bytes; }
+        bool overlaps(Range b) const {
+            return start()<b.start()+b.bytes && b.start()<start()+bytes;
+        }
+    };
+    const Range w{weights,size_t(rows)*stride}, descriptors{vectors,2*sizeof(*vectors)};
+    if (!w.valid() || !descriptors.valid() || descriptors.start()%alignof(llmcpu_row)) return false;
+    const size_t read=blocks*sizeof(block_q8_K), written=size_t(rows)*sizeof(float);
+    const Range x{vectors[0].input,read}, y{vectors[1].input,read};
+    const Range a{vectors[0].output,written}, b{vectors[1].output,written};
+    if (!x.valid() || !y.valid() || !a.valid() || !b.valid() || a.overlaps(b)) return false;
+    for (const auto out : {a,b}) {
+        if (out.overlaps(w) || out.overlaps(x) || out.overlaps(y) || out.overlaps(descriptors)) return false;
+    }
+
+    llmcpu_q4rows_pack2(int(blocks),row_panel,vectors);
+    kernel(int(blocks),vectors[0].output,weights,row_panel,int(rows),vectors[1].output);
+    static const bool trace=[] {
+        const char * flag=std::getenv("LLMCPU_TRACE");
+        if (!flag || std::strcmp(flag,"1")) return false;
+        return std::fputs(kernel==llmcpu_q4dual_split ?
+                "llmcpu Q4_K two split AVX-512 VNNI\n" :
+                "llmcpu Q4_K two t0_2 AVX-512 VNNI\n",stderr)>=0;
+    }();
+    (void)trace;
+    return true;
+#endif
+}
+
 void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, size_t stride,
                         int64_t rows, const llmcpu_row * vectors, int count, bool dense_one) {
     if (type==GGML_TYPE_Q4_0) {

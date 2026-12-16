@@ -230,6 +230,9 @@ static inline bool llmcpu_dense(const struct ggml_compute_params * p, int64_t m,
 }
 // Only native signed vector dots can disagree with SGEMM on -128.
 bool llmcpu_signed_q8_exception(int blocks, const void * input, size_t stride, int64_t count);
+// A complete dense pair only. Declines before preparing the panel or writing scores.
+bool llmcpu_q4_two(int64_t width, const char * weights, size_t stride, int64_t rows,
+                   const struct llmcpu_row * vectors, int count);
 bool llmcpu_use_pairs(enum ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count);
 void llmcpu_pairs(enum ggml_type type, int64_t width, const char * weights, size_t stride,
                   int64_t rows, const struct llmcpu_row * vectors, int count);

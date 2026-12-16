@@ -590,6 +590,11 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     // Only the entire dense projection can qualify. A final column of
     // a larger prompt and the separate expert path both stay on x1.
     const bool q4_one = n==1 && type==GGML_TYPE_Q4_K && !packed && !params->use_ref && lda==k;
+    // Only a complete, contiguous two-input dense projection. A pair
+    // left over from a wider prompt stays on the ordinary row path.
+    const bool q4_two = n==2 && type==GGML_TYPE_Q4_K && !packed && !params->use_ref &&
+                        a && b && c && lda==k && ldb==k && ldc==m && m<=INT32_MAX &&
+                        params->nth>0 && params->ith>=0 && params->ith<params->nth;
     const bool q50 = type==GGML_TYPE_Q5_0 && n>=5 && !packed &&
                      !llmcpu_ordered_enabled(type,false) && llmcpu_use_q50_prompt();
     const bool use_tiles = packed && type == GGML_TYPE_Q8_0 && n > 1 && n <= 65536 &&
@@ -740,6 +745,9 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
                 vectors[j].input = static_cast<const char *>(b) + (first+j)*step;
                 vectors[j].output = static_cast<float *>(c) + (first+j)*ldc + row;
             }
+            if (q4_two && first==0 && count==2 &&
+                llmcpu_q4_two(k*block,static_cast<const char *>(a)+row*stride,stride,rows,vectors,count))
+                continue;
             llmcpu_matrix_rows(type, k*block, static_cast<const char *>(a) + row*stride,
                                stride, rows, vectors, count, q8_one || q4_one);
         }
