@@ -1301,7 +1301,7 @@ With the rest of the [Qwen3 0.6B graph](results/desktop/kv-wide/look-live/summar
 
 ### Qwen3 4B attention
 
-With three workers, the bundled CPU runtime can process the four queries sharing each key/value head as two consecutive pairs. This path requires 32 query heads, eight KV heads, 128 coordinates, a visible key at position 2,049 and at most 4,096 positions including padding. It uses the same hardware and FP16 cache checks as Qwen3 0.6B. The extended range switch applies only to the 16-head layout.
+With three workers, the bundled CPU runtime can process the four queries sharing each key/value head as two consecutive pairs. This path requires 32 query heads, eight KV heads, 128 coordinates, a visible key at position 2,049 and the same AVX-512 VNNI and FP16 cache checks as Qwen3 0.6B. The normal limit for pairing on this model is 4,096 positions including padding.
 
 For Qwen3 4B Instruct 2507 Q4_K_M, `--tuned-ops` selects mapped weights. It requests [AVX-512 prompt processing](#reading-a-long-qwen3-prompt) and paired decoding with prefetch. Each can fall back independently. Rebuild the CPU runtime and try this command from the project root.
 
@@ -1319,6 +1319,28 @@ In [four paired runs](results/desktop/avx512/prompt-attention/four/command/summa
 The [prompt score checks](results/desktop/avx512/prompt-attention/four/summary.md) compared ordinary attention with all three prompt options on 512, 2,048 and 3,584 input tokens. All 1,823,232 FP32 vocabulary scores per path matched, including the AVX2 fallback.
 
 In the [three-way Linux server test](results/desktop/kv-wide/four/serve/summary.md), ordinary attention, pairing and pairing with prefetch matched 10,331,648 FP32 scores per path. The AVX2 fallback also matched. Pairing with prefetch reached median paired speedups of 1.206× and 1.441× over ordinary attention at 2,049 and 3,585 prompt tokens, winning all 12 matched rounds. Against pairing alone, prefetch won three of six rounds at the shorter prefix and five of six at the longer one. The interval covers 16 decode steps after the first token on a warm, reused prompt. The initial document load and prefill are outside this interval.
+
+#### Paired Qwen3 4B decoding beyond 4,096 keys
+
+For longer conversations with the mapped 4B file, rebuild the bundled server and try the following on Linux.
+
+~~~sh
+LLMCPU_KV512_LONG=1 python3 scripts/local.py qwen3-4b --ctx 8192 --tuned-ops \
+    --weights mapped --threads 3 --batch-threads 3 --ubatch-size 256
+~~~
+
+Keep the environment setting when opening a long document or continuing a conversation. Pairing past 4,096 keys requires visible keys at positions 2,049 and 4,097. The limit of 8,192 positions includes padding. Omit `LLMCPU_KV512_LONG` to restore the normal limit on this model.
+
+The [warm-cache comparison](results/desktop/kv-wide/quad/long/summary.md) used three workers. Each timed request reused every prompt token except the last. The times cover 16 steps after the first prediction. The complete request also includes the first token. The arrows show the two median times, first with the normal limit and then with the extension. Ratios divide those intervals within pairs. Initial processing of the long prompts and startup are outside the clocks.
+
+| Prompt tokens | 16 steps | Paired ratio | Faster pairs | Full ratio | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4,097 | 2.97 → 2.18 s | 1.351× | 8/8 | 1.342× | 8/8 |
+| 7,169 | 4.40 → 2.81 s | 1.556× | 8/8 | 1.560× | 8/8 |
+
+The [score check](results/desktop/kv-wide/quad/long/summary.md) compared five requests per setting. It matched all 12,914,560 FP32 scores, generated token IDs and answer text.
+
+#### Other four-query tests
 
 Qwen3 4B shares each cache row across four queries. For this model the [two-head comparison](results/desktop/kv-wide/summary.md) matched 7,748,736 FP32 scores per path at 517, 2,048 and 3,584 tokens. An independent llama.cpp replay matched all 7,292,928 continuation scores. A [separate AVX-512 experiment](results/desktop/kv-wide/quad/README.md) handles four queries in a single pass over those coordinates. Its [native tests](results/desktop/kv-wide/quad/summary.md) matched all 149,760 checked values per path across 36 worker chunks. These tests include padding, masked rows containing NaNs and changing softmax maxima. The dedicated four-head kernel remains experimental.
 

@@ -10,7 +10,7 @@ static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16,
     const bool active=flag && !std::strcmp(flag,"1") && llmcpu_avx512() && llmcpu_use_f32() &&
                       (!extended || (extra && !std::strcmp(extra,"1")));
     constexpr int width=128, groups=8;
-    GGML_ASSERT(heads==16 || (heads==32 && !extended));
+    GGML_ASSERT(heads==16 || heads==32);
     const int capacity=extended ? 8448 : 4352;
     auto * ctx=ggml_init({(extended ? 40u : 24u)<<20,nullptr,false});
     GGML_ASSERT(ctx);
@@ -99,7 +99,7 @@ static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16,
         {8192,8192,true,false,true,4095,3},
     };
     // The second pair of queries shares the first pair's KV head. Check the
-    // visibility bit pattern at the threshold and both sides of the new cap.
+    // visibility bit patterns at both thresholds and the extended limit.
     constexpr Case four_per_key[]={
         {2049,2049,true,false,true},
         {2304,2304,true,false,false,2048},
@@ -107,17 +107,27 @@ static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16,
         {2304,2304,true,false,false,2048,0,0xbc00}, // finite additive mask
         {4096,4096,true,false,true,2047},
         {4096,4096,true,false,true,2049},
-        {4097,4097,true,false,false},
-        {4352,4352,true,false,false},
+        {4097,4097,true,false,false,4096,0,0x8000},
+        {4352,4352,true,false,false,4096,0,0xbc00},
+    };
+    constexpr Case four_long[]={
+        {4352,4352,true,false,true},
+        {8191,8191,true,false,true,4098},
+        {8192,8192,true,false,false,2048,0,0x8000},
+        {8192,8192,true,false,false,2048,0,0xbc00},
+        {8192,8192,true,false,false,4096,0,0x8000},
+        {8192,8192,true,false,false,4096,0,0xbc00},
     };
     const auto * cases=medium ? middle : extended ? longer : regular;
     const int common=medium ? int(std::size(middle)) :
                      extended ? int(std::size(longer)) : int(std::size(regular));
-    const int count=common+(heads==32 ? int(std::size(four_per_key)) : 0);
+    const auto * four=extended ? four_long : four_per_key;
+    const int extra_count=extended ? int(std::size(four_long)) : int(std::size(four_per_key));
+    const int count=common+(heads==32 ? extra_count : 0);
     alignas(64) float scratch[4096];
     int chunks=0, selected=0;
     for (int workers=1; workers<=5; ++workers) for (int j=0; j<count; ++j) {
-        const auto & c=j<common ? cases[j] : four_per_key[j-common];
+        const auto & c=j<common ? cases[j] : four[j-common];
         if (only_layout>=0 && only_layout!=c.layout) continue;
         const bool enabled=c.columns<=2048 ? use_mid && heads==16 && workers==3 :
                            heads==32 ? workers==3 : workers<=4;
@@ -161,7 +171,8 @@ static void check_paired_ranges(bool extended, int only_layout=-1, int heads=16,
     }
     ggml_free(ctx);
     std::printf("%s KV matched all %d chunks, %d used AVX-512.\n",
-                heads==32 ? "Four-query" : extended ? "Long" : "Paired",chunks,selected);
+                heads==32 ? (extended ? "Four-query long" : "Four-query") :
+                (extended ? "Long" : "Paired"),chunks,selected);
 }
 
 static void check_paired_attention() {
@@ -170,6 +181,7 @@ static void check_paired_attention() {
     check_paired_ranges(true);
     for (int layout=0; layout<4; ++layout) check_prefetch_attention(layout);
     check_paired_ranges(false,-1,32);
+    check_paired_ranges(true,-1,32);
     for (int layout=0; layout<4; ++layout) check_prefetch_attention(layout,32);
     check_other_kv_heads();
 }
