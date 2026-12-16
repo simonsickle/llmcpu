@@ -14,6 +14,8 @@ Each ratio divides the left duration by the right duration within a round, then 
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [AVX-512 VNNI](raw/serve230-time.json.gz) | balanced | 6,729.83 | 5,188.55 | 4,598.77 | 27.83 | 1.3004× | 1.4655× | 1.0878× | 5/6 |
 | [AVX-512 VNNI](raw/serve230-time.json.gz) | mixed | 4,242.62 | 4,049.39 | 3,995.92 | 12.01 | 1.0478× | 1.0965× | 1.0166× | 4/6 |
+| [AVX2](raw/serve230-a2time.json.gz) | balanced | 7,138.73 | 6,061.77 | 5,467.09 | 23.41 | 1.2075× | 1.2589× | 1.1016× | 4/6 |
+| [AVX2](raw/serve230-a2time.json.gz) | mixed | 4,811.87 | 4,595.05 | 4,550.59 | 10.55 | 1.0765× | 1.0776× | 1.0185× | 3/6 |
 
 ## Agreement with one slot
 
@@ -49,3 +51,23 @@ Every timed command reproduced the one-slot output bytes. First and final answer
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | balanced | 1.0641× | 0.9907× | 1.0605× | 1.2638× | 1.1114× | 1.2385× |
 | mixed | 0.9598× | 0.9632× | 1.1025× | 1.0977× | 1.0058× | 1.0273× |
+
+## AVX2 timing details
+
+[Original runs](raw/serve230-a2time.json.gz) · [Log](raw/serve230-a2time.log.gz)
+
+Every timed command reproduced the one-slot output bytes. First and final answers are complete JSON lines in input order. Each order column shows the median B/C ratio from three rounds. Overall divides the sum of B times by the sum of C times.
+
+| Queue | Interval | A ms | B ms | C ms | B/C | C wins | B first | C first | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| balanced | First answer | 3,353.36 | 5,967.77 | 5,363.91 | 1.1059× | 4/6 | 1.2911× | 0.9421× | 1.0824× |
+| balanced | Final answer | 7,059.14 | 5,985.01 | 5,387.48 | 1.1032× | 4/6 | 1.2884× | 0.9457× | 1.0810× |
+| balanced | Process exit | 7,138.73 | 6,061.77 | 5,467.09 | 1.1016× | 4/6 | 1.2820× | 0.9459× | 1.0781× |
+| mixed | First answer | 663.98 | 708.21 | 723.93 | 0.9623× | 3/6 | 0.8980× | 1.0696× | 0.9266× |
+| mixed | Final answer | 4,729.05 | 4,513.59 | 4,471.68 | 1.0178× | 3/6 | 0.9981× | 1.0376× | 1.0066× |
+| mixed | Process exit | 4,811.87 | 4,595.05 | 4,550.59 | 1.0185× | 3/6 | 0.9989× | 1.0381× | 1.0071× |
+
+| Process exit B/C | ABC | ACB | BCA | BAC | CAB | CBA |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| balanced | 1.3230× | 1.0264× | 1.1767× | 1.2820× | 0.8399× | 0.9459× |
+| mixed | 0.9989× | 0.9261× | 0.9706× | 1.0591× | 1.0381× | 1.0546× |
