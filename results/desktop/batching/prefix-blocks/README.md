@@ -60,6 +60,8 @@ At a [four-token limit](gpt-oss/answers/summary.md), neither setting had a compl
 
 Six [separate command runs](gpt-oss/answer-cli/README.md) repeated these three cases with and without reuse. Each launched the unmodified client and verified the complete output bytes against the corresponding score check. Across the 18 JSON Lines responses, both policies returned the same twelve completed answers and six nulls in total.
 
+An [earlier nine-request test](gpt-oss/final-window/summary.md) mixed arithmetic with fictional directory questions using the explicit final-channel prompt. Reuse reduced prompt processing from 4,187 to 1,627 IDs and matched all 4,021,760 scores. Seven of the eight completed answers matched the requested facts, including a repeated question. A one-token limit yielded a null. Both ordinary commands reproduced all nine lines byte for byte.
+
 ## Offline verification
 
 Use Python 3.11+ in this directory. `test_reuse.py` creates deterministic in-memory examples. Neither tests nor report generation load model files, launch servers, require installed packages or access the network. Set `proof` to the unmodified score JSON. The first two checks pin the exact recorded bytes against the [machine-readable summary](q3-directory.json) and the Markdown table.
