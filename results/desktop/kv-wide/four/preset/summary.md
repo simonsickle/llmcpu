@@ -7,3 +7,4 @@ Each row compares ordinary chat with the same command plus `--tuned-ops`. The tw
 | CPU dispatch | Prompt IDs | Generated IDs | Preset markers | Answer | Matches manual | Transcript |
 | --- | ---: | ---: | ---: | --- | --- | --- |
 | [Automatic](raw/tune96-chat-cache.json.gz) | 5,242 | 4 | 3 | <code>&quot;50%&quot;</code> | Yes | [Log](raw/tune96-chat-cache.log.gz) |
+| [AVX2 fallback](raw/tune96-chat-cache-avx2.json.gz) | 5,242 | 4 | 0 | <code>&quot;50%&quot;</code> | Yes | [Log](raw/tune96-chat-cache-avx2.log.gz) |
