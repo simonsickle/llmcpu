@@ -157,7 +157,7 @@ python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --recompute-prefix -
 
 `--reuse-prefix` saves matching 256-token blocks from the preceding **prompt**. The last token of each prompt and all previous answers are excluded. On Qwen3 and Granite, identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. The client checks the server's count. `--recompute-prefix` processes each prompt from scratch.
 
-For `qwen2.5-1.5b` and `qwen3-4b`, use the mapped Q4_K_M files from `scripts/fetch_desktop.py`. Both support complete blocks in input order at 2,048 tokens. Qwen3 4B requires a prefix mode in this client. Omit `--partial-prefix`, `--prefix-window` and `--answer-only` for these two models.
+For `qwen2.5-1.5b` and `qwen3-4b`, use the mapped Q4_K_M files from `scripts/fetch_desktop.py`. Both support complete blocks in input order at 2,048 tokens. Qwen3 4B requires a prefix mode in this client. Omit `--prefix-window` and `--answer-only` for these two models.
 
 ```sh
 python3 scripts/batch_prompts.py qwen2.5-1.5b questions.jsonl --reuse-prefix --threads 3 --steps 16
@@ -208,6 +208,21 @@ python3 -BS results/desktop/batching/prefix-blocks/partial/qwen/cli/example.py c
 ```
 
 Omit `--partial-prefix` to compare. On these [eight chat questions](results/desktop/batching/prefix-blocks/partial/qwen/cli/summary.md), the experimental mode sped up the complete command by 1.44× over full blocks alone (median of four pairs). Both modes returned identical answers. Only two matched the requested field exactly.
+
+#### Partial blocks on Qwen2.5 and Qwen3 4B
+
+For the mapped Q4_K_M files, add `--partial-prefix` when consecutive questions share most of the same document. Both commands use one slot, three CPU workers and a 2,048-token context. Omit `--prefix-window` and `--tuned-ops`.
+
+```sh
+python3 scripts/batch_prompts.py qwen2.5-1.5b questions.jsonl --reuse-prefix --partial-prefix --steps 16
+python3 scripts/batch_prompts.py qwen3-4b questions.jsonl --reuse-prefix --partial-prefix --steps 16
+```
+
+The server first reuses whole 256-token blocks. If both prompts end in the next block, it can reuse groups of 32 more IDs while leaving at least 64 positions to evaluate in each prompt. This keeps both prompts on the same attention path. The server excludes all previous answers.
+
+For [three questions on one directory](results/desktop/batching/prefix-blocks/dense/partial/summary.md), this reduced work from 1,201 to 881 prompt tokens. The running server generated four tokens per answer. Median queue time fell from 7.86 to 5.46 seconds on Qwen2.5 and from 19.52 to 16.14 on Qwen3 4B. All eight pairs favored the extra reuse. The initial, uncached wait varied even though both modes evaluated the same prompt. It increased from 11.27 to 11.78 seconds on 4B.
+
+The [boundary checks](results/desktop/batching/prefix-blocks/dense/partial/edges/summary.md) matched full recomputation on both models under automatic CPU selection and AVX2. In a separate [chat check](results/desktop/batching/prefix-blocks/dense/partial/chat/summary.md), both models returned four correct answers, stopped naturally and produced identical JSON Lines output in both modes. A short unrelated question between lookups prevented the next lookup from reusing the directory.
 
 #### Interleaved documents
 

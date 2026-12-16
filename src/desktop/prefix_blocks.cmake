@@ -63,12 +63,15 @@ function(llmcpu_prefix_blocks)
                         llmcpu_prefix::supported(slot.n_ctx, llama_n_ctx_seq(ctx_tgt),
                                                  llama_model_n_ctx_train(m), qwen, granite);
                 }
-                slot.llmcpu_partial = slot.llmcpu_blocks && qwen && mapped && llmcpu_slots::partial_qwen(ctx_tgt);
+                slot.llmcpu_partial = slot.llmcpu_blocks && mapped && (
+                    (qwen && llmcpu_slots::partial_qwen(ctx_tgt)) ||
+                    (!slot.llmcpu_dense.empty() && std::getenv("LLMCPU_PREFIX_PARTIAL")));
             }
 ]=])
     replace_once(SERVER_TEXT "        const auto & ptask = task ? task : task_prev;" [=[
         if (llmcpu_blocks) res["llmcpu_prefix_block"] = llmcpu_prefix::block;
-        if (llmcpu_partial) res["llmcpu_prefix_partial"] = llmcpu_prefix::partial_step;
+        if (llmcpu_partial) res["llmcpu_prefix_partial"] = llmcpu_dense.empty()
+            ? llmcpu_prefix::partial_step : llmcpu_prefix::dense_step;
         if (llmcpu_oss) res["llmcpu_prefix_oss"] = "gpt-oss-20b";
         if (!llmcpu_dense.empty()) res["llmcpu_prefix_dense"] = llmcpu_dense;
         const auto & ptask = task ? task : task_prev;
@@ -81,9 +84,13 @@ function(llmcpu_prefix_blocks)
                                     n_past = 0;
                                     if (slot.llmcpu_plain() && n_decision_first < 0) {
                                         const int current = slot.task->n_tokens();
-                                        n_past = slot.llmcpu_partial
-                                            ? llmcpu_prefix::partial(common, prior, current)
-                                            : llmcpu_prefix::reusable(common, prior, current);
+                                        if (!slot.llmcpu_partial) {
+                                            n_past = llmcpu_prefix::reusable(common, prior, current);
+                                        } else if (!slot.llmcpu_dense.empty()) {
+                                            n_past = llmcpu_prefix::dense_partial(common, prior, current);
+                                        } else {
+                                            n_past = llmcpu_prefix::partial(common, prior, current);
+                                        }
                                     }
                                     if (slot.llmcpu_oss && n_past > 0 &&
                                         !llmcpu_slots::prefix_oss_rewind(ctx_tgt, n_past, slot.prompt.n_tokens()))

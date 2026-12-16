@@ -171,7 +171,7 @@ class PartialPrefix(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["prefix_window"], 16)
             run.reset_mock()
             invalid = [flags[:2]+flags[3:], [*flags[:2], "--recompute-prefix", flags[-1]]]
-            invalid.extend([flags[0], alias, *flags[2:]] for alias in ("granite-moe", "qwen3-4b"))
+            invalid.extend([flags[0], alias, *flags[2:]] for alias in ("granite-moe", "qwen2.5-1.5b-q5"))
             invalid.extend([*flags, k, v] for k, v in (("--threads", "4"), ("--weights", "repack"),
                            ("--ctx", "512"), ("--slots", "2"), ("--prefix-window", "65")))
             for command in invalid:

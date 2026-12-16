@@ -38,4 +38,20 @@ inline int partial(int common, int previous, int current) {
     const int room = std::min({common - base, old_tail - reserve, new_tail - reserve});
     return room < partial_step ? base : base + room - room % partial_step;
 }
+
+// Mapped dense Q4_K_M models retain a whole 64-query tile in each
+// terminal chunk. Discard only aligned groups of four 8-column products.
+// Never shift a subsequent microbatch or use a previous answer as input.
+constexpr int dense_step = 32;
+
+inline int dense_partial(int common, int previous, int current) {
+    const int base = reusable(common, previous, current);
+    if (common <= base || common > current || previous <= base || current <= base ||
+        previous > 2048 || current > 2048) return base;
+    const int old_tail = previous - base;
+    const int new_tail = current - base;
+    if (old_tail > block || new_tail > block) return base;
+    const int room = std::min({common - base, old_tail - tiled_queries, new_tail - tiled_queries});
+    return room < dense_step ? base : base + room - room % dense_step;
+}
 } // namespace llmcpu_prefix

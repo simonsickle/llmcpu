@@ -57,15 +57,16 @@ def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False
         block = rows[0].get("llmcpu_prefix_block")
         if slots != 1 or type(block) is not int or block != local.PREFIX_BLOCK:
             raise RuntimeError("Missing 256-token prefix blocks. Rebuild the bundled desktop server.")
+        dense = next((name for name in local.PREFIX_DENSE_WORKERS if model.name == local.MODEL_FILES[name]), None)
         tile = rows[0].get("llmcpu_prefix_partial")
-        if partial_prefix and (type(tile) is not int or tile != local.PREFIX_TILE):
-            raise RuntimeError("Missing Qwen3 partial prefix support. Rebuild the bundled desktop server.")
+        step = local.PREFIX_DENSE_TILE if dense else local.PREFIX_TILE
+        if partial_prefix and (type(tile) is not int or tile != step):
+            raise RuntimeError("Missing Qwen partial prefix support. Rebuild the bundled desktop server.")
         if not partial_prefix and "llmcpu_prefix_partial" in rows[0]:
             raise RuntimeError("Unexpected partial prefix mode.")
         oss = local.PREFIX_OSS if model.name == local.MODEL_FILES[local.PREFIX_OSS] else None
         if rows[0].get("llmcpu_prefix_oss") != oss:
             raise RuntimeError("Unexpected GPT-OSS prefix model. Rebuild the bundled desktop server.")
-        dense = next((name for name in local.PREFIX_DENSE_WORKERS if model.name == local.MODEL_FILES[name]), None)
         if rows[0].get("llmcpu_prefix_dense") != dense:
             raise RuntimeError("Unexpected dense prefix model. Rebuild the bundled desktop server.")
 
@@ -104,6 +105,19 @@ def partial_reusable(previous, current):
         return cut
     tile = local.PREFIX_TILE
     end = min(len(previous), len(current)) - (64 if a >= 64 else tile)
+    while cut + tile <= end and previous[cut:cut+tile] == current[cut:cut+tile]:
+        cut += tile
+    return cut
+
+
+def dense_partial_reusable(previous, current):
+    """Keep a full attention tile in both final Q4_K_M prompt chunks."""
+    cut = reusable(previous, current)
+    longest = max(len(previous), len(current))
+    if longest > local.PREFIX_CTX or longest - cut > local.PREFIX_BLOCK:
+        return cut
+    tile = local.PREFIX_DENSE_TILE
+    end = min(len(previous), len(current)) - 64
     while cut + tile <= end and previous[cut:cut+tile] == current[cut:cut+tile]:
         cut += tile
     return cut
@@ -192,8 +206,12 @@ def complete(client, item, slot, ctx, raw):
     return complete_ids(client, item, slot, prompt_ids(client, item, ctx, raw))
 
 
-def prefix_queue(client, items, ctx, raw, reuse, window=1, *, partial_prefix=False):
+def prefix_queue(client, items, ctx, raw, reuse, window=1, *, partial_prefix=False, dense_partial=False):
     credit = partial_reusable if partial_prefix else reusable
+    if dense_partial:
+        if not partial_prefix or not reuse or window != 1 or ctx != local.PREFIX_CTX:
+            raise ValueError("Dense partial reuse needs one 2048-token slot in input order.")
+        credit = dense_partial_reusable
     send = partial(complete_ids, credit=credit) if partial_prefix else complete_ids
     # Submit the first row immediately. Preserve both endpoints whenever
     # another window might follow, without reading ahead to check for EOF.
@@ -282,6 +300,13 @@ def prefix_options_error(args, mode, window):
             args.threads is not None and (type(args.threads) is not int or args.threads != 3)):
         return ("--tuned-ops needs qwen3-0.6b or qwen3-4b with --reuse-prefix or --recompute-prefix, "
                 "one mapped slot and three workers. Omit --partial-prefix and --prefix-window.")
+    partial_prefix = vars(args).get("partial_prefix", False)
+    if type(partial_prefix) is not bool or partial_prefix and (
+            mode != "reuse" or model not in local.PARTIAL_PREFIX_MODELS or
+            args.threads is not None and (type(args.threads) is not int or args.threads != 3) or
+            args.slots != 1 or args.ctx != local.PREFIX_CTX or args.weights != "mapped"):
+        return ("--partial-prefix requires --reuse-prefix on one mapped Qwen3 0.6B, Qwen3 4B or "
+                "Qwen2.5 1.5B slot with --ctx 2048 and --threads 3.")
     if model not in local.PREFIX_DENSE_WORKERS:
         return None
     if mode is None and model not in local.DENSE_SLOT_WORKERS:
@@ -311,10 +336,6 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     if answer_only and (args.model != local.PREFIX_OSS or args.raw or not prefix_mode):
         raise ValueError("--answer-only requires GPT-OSS chat with --reuse-prefix or --recompute-prefix.")
     partial_prefix = vars(args).get("partial_prefix", False)
-    if type(partial_prefix) is not bool or partial_prefix and (
-            prefix_mode != "reuse" or args.model != "qwen3-0.6b" or args.threads not in (None, 3) or
-            args.slots != 1 or args.ctx != local.PREFIX_CTX or args.weights != "mapped"):
-        raise ValueError("--partial-prefix requires --reuse-prefix on one mapped Qwen3 0.6B slot with three workers.")
     rows = requests(lines, args.steps, args.ctx)
     first = next(rows, None)
     if first is None:
@@ -341,7 +362,8 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
                                         answer_only=answer_only)
         elif prefix:
             yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse", prefix_window,
-                                    partial_prefix=partial_prefix)
+                                    partial_prefix=partial_prefix,
+                                    dense_partial=partial_prefix and args.model in local.PREFIX_DENSE_WORKERS)
         else:
             yield from process(client, items, args.slots, args.ctx, args.raw)
     if tuned:
@@ -380,8 +402,9 @@ def main():
                    help="Request AVX-512 prompt and decode attention for Qwen3 prefix modes with three workers. "
                         "Use complete blocks in input order. Reports actual use on stderr.")
     p.add_argument("--partial-prefix", action="store_true",
-                   help="Experimental. Extend --reuse-prefix by aligned 16-token groups on mapped Qwen3 0.6B. "
-                        "Uses --ctx 2048 with three workers and supports --prefix-window.")
+                   help="Experimental. Extend --reuse-prefix on mapped Qwen3 0.6B by groups of 16, "
+                        "or on Qwen2.5 1.5B and Qwen3 4B by groups of 32. Uses --ctx 2048 with three workers. "
+                        "Only Qwen3 0.6B supports --prefix-window. Omit --tuned-ops.")
     p.add_argument("--prefix-window", type=int, metavar="N",
                    help="Group 4 to 64 rows with --reuse-prefix on Granite or Qwen3 0.6B. "
                         "Output stays in order. Later rows can wait for the window to fill. "
@@ -420,9 +443,6 @@ def main():
     if not prefix and args.ctx not in (256, 512):
         p.error("Use --reuse-prefix or --recompute-prefix with contexts larger than 512.")
     if args.partial_prefix:
-        if (args.prefix_mode != "reuse" or args.model != "qwen3-0.6b" or
-                args.ctx != local.PREFIX_CTX or args.threads not in (None, 3)):
-            p.error("--partial-prefix requires qwen3-0.6b with --reuse-prefix, --ctx 2048 and --threads 3.")
         args.threads = 3
     if args.prefix_window is not None and (args.prefix_mode != "reuse" or not 4 <= args.prefix_window <= 64):
         p.error("--prefix-window requires --reuse-prefix and a value from 4 to 64.")

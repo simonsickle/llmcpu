@@ -40,8 +40,8 @@ static bool dense_qwen(const llama_context * ctx, const char * selector="LLMCPU_
 // Check the actual mapping and attention context once during slot creation.
 bool prefix_dense(const llama_context * ctx) {
     if (!ctx || !option("LLMCPU_INDEPENDENT","kv") ||
-        std::getenv("LLMCPU_PREFIX_OSS") || std::getenv("LLMCPU_PREFIX_PARTIAL") ||
-        std::getenv("LLMCPU_PREFIX_BANKS") || std::getenv("LLMCPU_SLOT_OSS")) return false;
+        std::getenv("LLMCPU_PREFIX_OSS") || std::getenv("LLMCPU_PREFIX_BANKS") ||
+        std::getenv("LLMCPU_SLOT_OSS")) return false;
     const auto & m=ctx->get_model();
     const auto & p=ctx->get_cparams();
     if (m.hparams.n_swa || m.n_gpu_layers() || m.load_mode()!=LLAMA_LOAD_MODE_MMAP ||
@@ -51,6 +51,18 @@ bool prefix_dense(const llama_context * ctx) {
         p.n_outputs_max_per_seq!=1 || !worker_layout(p.n_threads,p.n_threads_batch,false,false) ||
         std::getenv("LLMCPU_SLOT_DENSE") || std::getenv("LLMCPU_SLOT_POLICY") ||
         !dense_qwen(ctx,"LLMCPU_PREFIX_DENSE")) return false;
+
+    // The partial path is a narrower opt-in within the validated dense
+    // layout. Both selectors must identify the same mapped model.
+    if (const auto * partial=std::getenv("LLMCPU_PREFIX_PARTIAL")) {
+        if (!option("LLMCPU_PREFIX_DENSE",partial) || p.n_threads!=3 || p.n_threads_batch!=3 ||
+            !option("LLMCPU_MATRIX_ROWS","0") || !option("LLMCPU_BATCH_MIN","2") ||
+            std::getenv("LLMCPU_ORDERED") || std::getenv("LLMCPU_PANEL") ||
+            std::getenv("LLMCPU_GROUPED_KV") || std::getenv("LLMCPU_FA512") ||
+            std::getenv("LLMCPU_KV512")) return false;
+        if ((std::getenv("LLMCPU_AVX512") || std::getenv("LLMCPU_VNNI")) &&
+            !(option("LLMCPU_AVX512","0") && option("LLMCPU_VNNI","0"))) return false;
+    }
 
     const auto files=m.get_mappings();
     const bool q25=m.arch==LLM_ARCH_QWEN2;

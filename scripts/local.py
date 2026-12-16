@@ -51,6 +51,8 @@ PREFIX_CONTEXTS = {
 EIGHT_SLOT_MODELS = ("granite-moe", "qwen3-0.6b")
 PREFIX_BLOCK = 256
 PREFIX_TILE = 16
+PREFIX_DENSE_TILE = 32
+PARTIAL_PREFIX_MODELS = ("qwen3-0.6b", *PREFIX_DENSE_WORKERS)
 MODELS = {
     "inkling2": "Inkling-2-Mini-Q4_K_M.gguf",
     "qwen38": "Qwen3.8-27B-Q4_K_M.gguf",
@@ -713,11 +715,11 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if type(threads) is not int or not 1 <= threads <= limit:
             raise ValueError(f"Use --threads {limit} or fewer, or --slots 1 for {independent_alias}.")
     if type(independent_partial) is not bool or independent_partial and (
-            independent_prefix != "qwen3-0.6b" or ctx != PREFIX_CTX or
+            independent_prefix not in PARTIAL_PREFIX_MODELS or ctx != PREFIX_CTX or
             type(threads) is not int or threads != 3 or
             batch_min not in (None, 2) or matrix_rows not in (None, 0) or
             (env.get("LLMCPU_AVX512"), env.get("LLMCPU_VNNI")) not in ((None, None), ("0", "0"))):
-        raise ValueError("Partial prefix reuse requires three Qwen3 0.6B CPU workers, 2048 positions and default or AVX2 dispatch.")
+        raise ValueError("Partial prefix reuse requires a supported Qwen model, three CPU workers, 2048 positions and default or AVX2 dispatch.")
     if tuned_ops and independent_slots is not None and (
             independent_prefix not in TUNED_PREFIX_MODELS or independent_partial or
             type(threads) is not int or threads != 3):
@@ -769,7 +771,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             ubatch_size = PREFIX_BLOCK
             if independent_partial:
                 if model.stat().st_size != fetch_desktop.SINGLE_FILE_BYTES[independent_prefix]:
-                    raise ValueError("Partial prefix reuse requires the bundled Qwen3 0.6B Q8_0 file.")
+                    raise ValueError(f"Partial prefix reuse requires the bundled {independent_prefix} file.")
                 env["LLMCPU_PREFIX_PARTIAL"] = independent_prefix
     env.pop("LLMCPU_SIMPLE_REQUIRED", None)
     if draft_tokens is None:
