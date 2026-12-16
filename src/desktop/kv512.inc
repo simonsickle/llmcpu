@@ -10,7 +10,7 @@ bool eligible(const ggml_compute_params * params, const ggml_tensor * dst) {
         const char * value=std::getenv("LLMCPU_KV512");
         return value && !std::strcmp(value,"1") && llmcpu_avx512() && llmcpu_use_f32();
     }();
-    if (!active || params->use_ref || params->nth!=3) return false;
+    if (!active || params->use_ref || params->nth<1 || params->nth>4) return false;
     const auto * q=dst->src[0], * k=dst->src[1], * v=dst->src[2], * mask=dst->src[3];
     if (dst->src[4] || dst->src[5] || dst->src[6] || dst->src[7] ||
             q->ne[0]!=width || q->ne[1]!=1 || q->ne[2]!=16 || q->ne[3]!=1 ||
@@ -25,6 +25,16 @@ bool eligible(const ggml_compute_params * params, const ggml_tensor * dst) {
     std::memcpy(&cap,dst->op_params+2,sizeof(cap));
     return cap==0.f && static_cast<const ggml_fp16_t *>(mask->data)[2048]==0;
 }
+
+// Called only for an otherwise eligible split. K and V are separate views.
+bool prefetch(const ggml_tensor * dst) {
+    static const bool requested=[] {
+        const char * value=std::getenv("LLMCPU_KV512_PREFETCH");
+        return value && !std::strcmp(value,"1");
+    }();
+    return requested && dst->src[1]->nb[1]==2048 && dst->src[2]->nb[1]==2048;
+}
+
 #if defined(__clang__) && __clang_major__ >= 19
 // Recent Clang headers explicitly require 512-bit EVEX for ZMM intrinsics.
 #define LLMCPU_ATTN_TARGET __attribute__((target("avx512f,avx512dq,avx512bw,avx512vl,fma,f16c,evex512")))
@@ -46,11 +56,20 @@ LLMCPU_ATTN_TARGET inline __m128 quarters(__m512 a, __m512 b) {
     return _mm_add_ps(_mm256_castps256_ps128(x),_mm256_extractf128_ps(x,1));
 }
 
+// The grouped loop passes a single visible run of at most 48 positions.
+// Keep each hint inside the intended 128-half slice of that same run.
+constexpr int ahead=8;
+LLMCPU_ATTN_TARGET inline void hint(const char * row) {
+    for (int x=0; x<width*2; x+=64) _mm_prefetch(row+x,_MM_HINT_T0);
+}
+
+template<bool hints=false>
 LLMCPU_ATTN_TARGET __attribute__((noinline))
 void scores(int n, float * __restrict out, const char * __restrict k,
             const float * __restrict q, size_t stride) {
     for (int i=0; i<n; ++i) {
         __m512 a=_mm512_setzero_ps(), b=a, c=a, d=a;
+        if (hints && i+ahead<n) hint(k+size_t(i+ahead)*stride);
         const char * key=k+size_t(i)*stride;
         #pragma GCC unroll 4
         for (int x=0; x<width; x+=32) {
@@ -68,6 +87,7 @@ void scores(int n, float * __restrict out, const char * __restrict k,
 
 // Hold the two complete value accumulators in 16 registers. Convert each
 // row once for both heads. Rescaling on a new maximum rounds before the FMA.
+template<bool hints=false>
 LLMCPU_ATTN_TARGET __attribute__((noinline))
 void values(int n, float * __restrict out, const kv_step * __restrict steps) {
     __m512 a[8],b[8];
@@ -77,6 +97,7 @@ void values(int n, float * __restrict out, const kv_step * __restrict steps) {
         b[r]=_mm512_loadu_ps(out+width+r*16);
     }
     for (int i=0; i<n; ++i) {
+        if (hints && i+ahead<n) hint(steps[i+ahead].value);
         const kv_step & step=steps[i];
         if (step.changed) {
             const __m512 u=_mm512_set1_ps(step.scale[0]), v=_mm512_set1_ps(step.scale[1]);
@@ -103,7 +124,10 @@ void values(int n, float * __restrict out, const kv_step * __restrict steps) {
 #undef LLMCPU_ATTN_TARGET
 #else
 bool eligible(const ggml_compute_params *, const ggml_tensor *) { return false; }
+bool prefetch(const ggml_tensor *) { return false; }
+template<bool hints=false>
 void scores(int, float *, const char *, const float *, size_t) { GGML_ABORT("Unavailable KV kernel"); }
+template<bool hints=false>
 void values(int, float *, const kv_step *) { GGML_ABORT("Unavailable KV kernel"); }
 #endif
 } // namespace kv512

@@ -3,6 +3,7 @@ import argparse
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from functools import partial
 import itertools
 import json
 from pathlib import Path
@@ -39,7 +40,7 @@ def requests(lines, steps, ctx):
         yield Request(line, key, prompt, count)
 
 
-def verify_pool(client, slots, ctx, model, *, prefix=False):
+def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False):
     props = client.json("/props")
     rows = client.json("/slots")
     if (Path(props.get("model_path", "")).resolve() != model.resolve() or props.get("total_slots") != slots or
@@ -49,20 +50,32 @@ def verify_pool(client, slots, ctx, model, *, prefix=False):
             any(s.get("is_processing") is not False or s.get("speculative") is not False or
                 s.get("n_ctx") != ctx for s in rows)):
         raise RuntimeError("Unexpected CPU slot count, state or context size.")
-    if slots > 1 and any(s.get("llmcpu_slot_policy") != "exact" for s in rows):
+    policy = "pool8" if slots == 8 else "exact"
+    if slots > 1 and any(s.get("llmcpu_slot_policy") != policy for s in rows):
         raise RuntimeError("Missing independent CPU slots. Rebuild the bundled desktop server or use --slots 1.")
     if prefix:
         block = rows[0].get("llmcpu_prefix_block")
         if slots != 1 or type(block) is not int or block != local.PREFIX_BLOCK:
             raise RuntimeError("Missing 256-token prefix blocks. Rebuild the bundled desktop server.")
+        tile = rows[0].get("llmcpu_prefix_partial")
+        if partial_prefix and (type(tile) is not int or tile != local.PREFIX_TILE):
+            raise RuntimeError("Missing Qwen3 partial prefix support. Rebuild the bundled desktop server.")
+        if not partial_prefix and "llmcpu_prefix_partial" in rows[0]:
+            raise RuntimeError("Unexpected partial prefix mode.")
+        oss = local.PREFIX_OSS if model.name == local.MODEL_FILES[local.PREFIX_OSS] else None
+        if rows[0].get("llmcpu_prefix_oss") != oss:
+            raise RuntimeError("Unexpected GPT-OSS prefix model. Rebuild the bundled desktop server.")
 
 
-def prompt_ids(client, item, ctx, raw):
-    text = item.prompt
-    if not raw:
-        messages = local.user_turn([], text)
-        text = client.json("/apply-template", local.chat_template(client, messages, False))["prompt"]
-    ids = client.json("/tokenize", dict(content=text, add_special=True, parse_special=True))["tokens"]
+def prompt_ids(client, item, ctx, raw, *, final=None):
+    if final is not None:
+        ids = final.prompt(item.prompt)
+    else:
+        text = item.prompt
+        if not raw:
+            messages = local.user_turn([], text)
+            text = client.json("/apply-template", local.chat_template(client, messages, False))["prompt"]
+        ids = client.json("/tokenize", dict(content=text, add_special=True, parse_special=True))["tokens"]
     if not ids or len(ids) + item.steps + 2 > ctx:
         raise ValueError(f"Line {item.line} has {len(ids)} prompt tokens. "
                          f"Reserve {item.steps} output tokens and two spare positions within --ctx {ctx}.")
@@ -80,46 +93,95 @@ def reusable(previous, current):
     return common
 
 
-def prefix_order(prompts):
-    """Maximize complete blocks reused inside a window with fixed endpoints."""
+def partial_reusable(previous, current):
+    """Keep both original terminal chunks on the same CPU attention path."""
+    cut = reusable(previous, current)
+    a, b = len(previous) - cut, len(current) - cut
+    if max(a, b) > local.PREFIX_BLOCK or (a >= 64) != (b >= 64):
+        return cut
+    tile = local.PREFIX_TILE
+    end = min(len(previous), len(current)) - (64 if a >= 64 else tile)
+    while cut + tile <= end and previous[cut:cut+tile] == current[cut:cut+tile]:
+        cut += tile
+    return cut
+
+
+def prefix_order(prompts, credit=reusable):
+    """Maximize reusable prompt IDs inside a window with fixed endpoints."""
     original = list(range(len(prompts)))
     if len(prompts) < 4:
         return original
+    # Eligible final tiles form a separate branch after complete blocks,
+    # tagged by attention path. Groups remain nested for either policy.
     # Each block prefix earns a hit for each consecutive pair in its group.
     # Finish the current group before leaving it, and enter the last row's
     # group as late as possible. A group containing both ends may need two
     # runs. The difference below enforces these rules at every depth.
     remaining = original[1:-1]
-    final = [reusable(p, prompts[-1]) for p in prompts]
+    final = [credit(p, prompts[-1]) for p in prompts]
     order = [0]
     while remaining:
         current = prompts[order[-1]]
-        best = max(remaining, key=lambda i: reusable(current, prompts[i]) - final[i])
+        best = max(remaining, key=lambda i: credit(current, prompts[i]) - final[i])
         order.append(best)
         remaining.remove(best)
     order.append(original[-1])
 
     def hits(indices):
-        return sum(reusable(prompts[i], prompts[j]) for i, j in itertools.pairwise(indices))
+        return sum(credit(prompts[i], prompts[j]) for i, j in itertools.pairwise(indices))
 
     return order if hits(order) > hits(original) else original
 
 
-def complete_ids(client, item, slot, ids, previous=None):
-    expected = reusable(previous, ids) if previous else 0
-    result = client.json("/completion", dict(id_slot=slot, prompt=ids, n_predict=item.steps, seed=1,
-                         temperature=0, cache_prompt=bool(previous), ignore_eos=False))
+def prefix_tail_order(prompts, credit=reusable):
+    """Maximize hits without adding any predecessors of the second row."""
+    if len(prompts) < 3:
+        return list(range(len(prompts)))
+    # Any prefix of row zero deeper than both the second and last rows
+    # must finish before row one in every optimal fixed-endpoint order.
+    # Keep those hits, then prioritize row one. Continue by finishing
+    # the deepest available group, breaking ties by original ordinal.
+    overlap = credit(prompts[0], prompts[-1])
+    remaining = list(range(1, len(prompts)))
+    order = [0]
+    while remaining:
+        current = prompts[order[-1]]
+        best = max(remaining, key=lambda i: credit(current, prompts[i]))
+        if remaining[0] == 1 and credit(current, prompts[best]) <= overlap:
+            best = 1
+        order.append(best)
+        remaining.remove(best)
+    return order
+
+
+def complete_ids(client, item, slot, ids, previous=None, *, credit=reusable, ring_total=None, final=None):
+    if not ids:
+        raise ValueError(f"Line {item.line} has zero prompt tokens.")
+    expected = credit(previous, ids) if previous else 0
+    if ring_total is not None and not 1 <= ring_total - expected <= local.PREFIX_BLOCK:
+        expected = 0
+    payload = dict(id_slot=slot, prompt=ids, n_predict=item.steps, seed=1,
+                   temperature=0, cache_prompt=bool(previous), ignore_eos=False)
+    if final is not None:
+        payload["return_tokens"] = True
+    result = client.json("/completion", payload)
     n, reason = result["tokens_predicted"], result["stop_type"]
     t, settings = result["timings"], result["generation_settings"]
     cached = t.get("cache_n", 0 if previous is None else None)
     if (result["id_slot"] != slot or result["index"] != 0 or not result["stop"] or result["truncated"] or
+            (ring_total is not None and (type(n) is not int or type(t["predicted_n"]) is not int)) or
             reason not in ("eos", "limit", "word") or not 1 <= n <= item.steps or
             (reason == "limit" and n != item.steps) or not isinstance(result["content"], str) or
             type(cached) is not int or cached != expected or type(t.get("prompt_n")) is not int or
-            cached + t["prompt_n"] != len(ids) or t.get("draft_n", 0) or t["predicted_n"] != n or
+            t["prompt_n"] <= 0 or cached + t["prompt_n"] != len(ids) or
+            t.get("draft_n", 0) or t["predicted_n"] != n or
             settings["temperature"] != 0 or settings["n_predict"] != item.steps or settings["ignore_eos"] or
             settings["backend_sampling"]):
         raise RuntimeError(f"Unexpected completion or slot assignment for line {item.line}.")
+    if final is not None:
+        text, status = final.extract(result)
+        return dict(id=item.key, response=text, stop=reason, prompt_tokens=len(ids), generated_tokens=n,
+                    answer_status=status)
     return dict(id=item.key, response=result["content"], stop=reason, prompt_tokens=len(ids), generated_tokens=n)
 
 
@@ -127,14 +189,16 @@ def complete(client, item, slot, ctx, raw):
     return complete_ids(client, item, slot, prompt_ids(client, item, ctx, raw))
 
 
-def prefix_queue(client, items, ctx, raw, reuse, window=1):
-    # Submit the first row immediately. Keeping the last row fixed as well
-    # preserves the number of cached blocks across window boundaries.
+def prefix_queue(client, items, ctx, raw, reuse, window=1, *, partial_prefix=False):
+    credit = partial_reusable if partial_prefix else reusable
+    send = partial(complete_ids, credit=credit) if partial_prefix else complete_ids
+    # Submit the first row immediately. Preserve both endpoints whenever
+    # another window might follow, without reading ahead to check for EOF.
     stream = iter(items)
     previous = []
     for item in stream:
         ids = prompt_ids(client, item, ctx, raw)
-        yield complete_ids(client, item, 0, ids, previous)
+        yield send(client, item, 0, ids, previous)
         if reuse:
             previous = ids
         if window == 1:
@@ -143,12 +207,35 @@ def prefix_queue(client, items, ctx, raw, reuse, window=1):
         prompts = [ids] + [prompt_ids(client, row, ctx, raw) for row in rows[1:]]
         ready = {}
         first = 1
-        for i in prefix_order(prompts)[1:]:
-            ready[i] = complete_ids(client, rows[i], 0, prompts[i], previous)
+        tail = len(rows) < window
+        # At EOF no later window needs the last row's cache. Score the
+        # remaining groups with the same credit rule as the server.
+        order = prefix_tail_order(prompts, credit) if tail else prefix_order(prompts, credit)
+        for i in order[1:]:
+            ready[i] = send(client, rows[i], 0, prompts[i], previous)
             previous = prompts[i]
             while first in ready:
                 yield ready.pop(first)
                 first += 1
+        if tail:
+            return
+
+
+def oss_prefix_queue(client, items, ctx, raw, reuse, *, answer_only=False):
+    # A 512-cell ring can rewind one complete block without moving the
+    # surviving attention window. The final sampled token never enters KV.
+    previous, total = [], 0
+    options = {}
+    if not raw:
+        from oss_answer import FinalAnswer
+        options["final"] = FinalAnswer(client, answer_only=answer_only)
+    for item in items:
+        ids = prompt_ids(client, item, ctx, raw, **options)
+        result = complete_ids(client, item, 0, ids, previous, ring_total=total, **options)
+        if reuse:
+            previous = ids
+            total = len(ids) + result["generated_tokens"] - 1
+        yield result
 
 
 def process(client, items, slots, ctx, raw):
@@ -188,12 +275,28 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     if type(prefix_window) is not int or (prefix_window != 1 and
             (prefix_mode != "reuse" or not 4 <= prefix_window <= 64)):
         raise ValueError("Grouping needs --reuse-prefix and a window of 4 to 64 rows.")
+    if args.model == local.PREFIX_OSS and prefix_mode is None:
+        raise ValueError("GPT-OSS requires --reuse-prefix or --recompute-prefix.")
+    if args.model == local.PREFIX_OSS and prefix_window != 1:
+        raise ValueError("GPT-OSS prefix blocks use input order. Omit --prefix-window.")
+    answer_only = getattr(args, "answer_only", False) is True
+    if answer_only and (args.model != local.PREFIX_OSS or args.raw or not prefix_mode):
+        raise ValueError("--answer-only requires GPT-OSS chat with --reuse-prefix or --recompute-prefix.")
+    partial_prefix = vars(args).get("partial_prefix", False)
+    if type(partial_prefix) is not bool or partial_prefix and (
+            prefix_mode != "reuse" or args.model != "qwen3-0.6b" or args.threads not in (None, 3) or
+            args.slots != 1 or args.ctx != local.PREFIX_CTX or args.weights != "mapped"):
+        raise ValueError("--partial-prefix requires --reuse-prefix on one mapped Qwen3 0.6B slot with three workers.")
     rows = requests(lines, args.steps, args.ctx)
     first = next(rows, None)
     if first is None:
+        if partial_prefix:
+            raise ValueError("--partial-prefix needs at least one prompt.")
         return
+    if args.slots == 8 and args.model not in local.EIGHT_SLOT_MODELS:
+        raise ValueError("Eight slots require granite-moe or qwen3-0.6b.")
     model = local.resolve_model(args.model)
-    threads, mask = local.cpu_options(model, args.threads, args.mask)
+    threads, mask = local.cpu_options(model, 3 if partial_prefix else args.threads, args.mask)
     if args.model == "granite-moe" and args.slots > 1 and threads > 16:
         raise ValueError("Granite's 32-row router needs at least two rows per worker. "
                          "Use --threads 16 or fewer, or --slots 1.")
@@ -201,11 +304,15 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     prefix = prefix_mode is not None
     with local.running(model, "cpu", threads, args.ctx, weights=args.weights, mask=mask,
                        one_shot=True, independent_slots=args.slots, independent_alias=dense,
-                       independent_prefix=args.model if prefix else None) as client:
-        verify_pool(client, args.slots, args.ctx, model, prefix=prefix)
+                       independent_prefix=args.model if prefix else None, independent_partial=partial_prefix) as client:
+        verify_pool(client, args.slots, args.ctx, model, prefix=prefix, partial_prefix=partial_prefix)
         items = itertools.chain((first,), rows)
-        if prefix:
-            yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse", prefix_window)
+        if prefix and args.model == local.PREFIX_OSS:
+            yield from oss_prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse",
+                                        answer_only=answer_only)
+        elif prefix:
+            yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse", prefix_window,
+                                    partial_prefix=partial_prefix)
         else:
             yield from process(client, items, args.slots, args.ctx, args.raw)
 
@@ -213,12 +320,17 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
 def main():
     p = argparse.ArgumentParser(description=__doc__, epilog=(
         'Each nonblank line takes a JSON object such as {"id":1,"prompt":"Name two planets."}. '
-        'Outputs are JSON objects in the same order. Prefix modes use one mapped 2048-token slot '
-        'on granite-moe or qwen3-0.6b. Other queues default to four 512-token slots and repacked weights.'))
-    p.add_argument("model", choices=("granite-moe", "qwen3-0.6b", *local.DENSE_SLOT_WORKERS))
+        'Outputs are JSON objects in the same order. Prefix modes use one mapped slot with 2048 '
+        'tokens by default. Use 4096 on granite-moe or qwen3-0.6b and 8192 on qwen3-0.6b only. '
+        'GPT-OSS requires 2048 tokens. Reuse requires at most 256 tokens after the last shared block, including '
+        'all but the last generated token. Use 1–16 workers. GPT-OSS chat returns only a complete final '
+        'answer or null with an answer_status. Raw mode returns unparsed text. '
+        'Other queues default to four 512-token slots and repacked weights.'))
+    p.add_argument("model", choices=("granite-moe", "qwen3-0.6b", *local.DENSE_SLOT_WORKERS, local.PREFIX_OSS))
     p.add_argument("input", nargs="?", default="-", help="UTF-8 JSON Lines input file, or - for stdin")
-    p.add_argument("--slots", type=int, choices=(1, 2, 4), help="Concurrent requests sharing the CPU pool")
-    p.add_argument("--ctx", type=int, choices=(256, 512, local.PREFIX_CTX), help="Context tokens per request")
+    p.add_argument("--slots", type=int, choices=(1, 2, 4, 8),
+                   help="CPU requests in flight. Use 8 with --ctx 256 and repacked Granite or Qwen3 0.6B.")
+    p.add_argument("--ctx", type=int, choices=(256, 512, 2048, 4096, 8192), help="Context tokens per request")
     p.add_argument("--steps", type=int, default=64, help="Maximum generated tokens, overridable per line")
     p.add_argument("--weights", choices=("repack", "mapped"))
     modes = p.add_mutually_exclusive_group()
@@ -226,22 +338,47 @@ def main():
                        help="Reuse complete 256-token blocks shared with the preceding prompt.")
     modes.add_argument("--recompute-prefix", dest="prefix_mode", action="store_const", const="recompute",
                        help="Recompute every prompt using the same 256-token blocks.")
+    p.add_argument("--partial-prefix", action="store_true",
+                   help="Experimental. Extend --reuse-prefix by aligned 16-token groups on mapped Qwen3 0.6B. "
+                        "Uses --ctx 2048 with three workers and supports --prefix-window.")
     p.add_argument("--prefix-window", type=int, metavar="N",
                    help="Group shared prompts within 4 to 64 input rows using --reuse-prefix. "
-                        "Output stays in order. Later rows can wait for the window to fill.")
+                        "Output stays in order. Later rows can wait for the window to fill. "
+                        "A short final window may move its last request for complete blocks.")
     p.add_argument("--raw", action="store_true", help="Complete plain text without applying the chat template")
+    p.add_argument("--answer-only", action="store_true",
+                   help="GPT-OSS prefix modes only. Change the prompt to start in the final channel. "
+                        "Returns null with an answer_status if the answer is incomplete. May affect accuracy.")
     p.add_argument("--threads", type=int, help="Shared workers, up to 16 for parallel Granite and 64 for parallel Qwen2.5")
     p.add_argument("--mask", help="Hex CPU affinity mask")
     args = p.parse_args()
     prefix = args.prefix_mode is not None
+    if args.answer_only and (args.model != local.PREFIX_OSS or args.raw or not prefix):
+        p.error("--answer-only requires GPT-OSS chat with --reuse-prefix or --recompute-prefix.")
     args.slots = args.slots or (1 if prefix else 4)
     args.ctx = args.ctx or (local.PREFIX_CTX if prefix else 512)
     args.weights = args.weights or ("mapped" if prefix else "repack")
-    if prefix and (args.model not in local.PREFIX_MODELS or args.slots != 1 or
-                   args.ctx != local.PREFIX_CTX or args.weights != "mapped"):
-        p.error("Prefix modes require granite-moe or qwen3-0.6b with --slots 1 --ctx 2048 --weights mapped.")
-    if not prefix and args.ctx == local.PREFIX_CTX:
-        p.error("Use --reuse-prefix or --recompute-prefix with --ctx 2048.")
+    if args.slots == 8 and (args.model not in local.EIGHT_SLOT_MODELS or args.ctx != 256 or
+                            args.weights != "repack" or prefix):
+        p.error("--slots 8 requires granite-moe or qwen3-0.6b with --ctx 256 --weights repack.")
+    if args.model == local.PREFIX_OSS:
+        if not prefix:
+            p.error("GPT-OSS requires --reuse-prefix or --recompute-prefix.")
+        if args.threads is not None and args.threads > 16:
+            p.error("Use at most 16 workers for GPT-OSS prefix blocks.")
+        if args.prefix_window is not None:
+            p.error("GPT-OSS prefix blocks use input order. Omit --prefix-window.")
+    if prefix and (args.ctx not in local.PREFIX_CONTEXTS.get(args.model, ()) or
+                   args.slots != 1 or args.weights != "mapped"):
+        p.error("Use --slots 1 --weights mapped with a prefix context of 2048 or 4096 for granite-moe "
+                "or 2048, 4096 or 8192 for qwen3-0.6b. GPT-OSS requires 2048.")
+    if not prefix and args.ctx not in (256, 512):
+        p.error("Use --reuse-prefix or --recompute-prefix with contexts larger than 512.")
+    if args.partial_prefix:
+        if (args.prefix_mode != "reuse" or args.model != "qwen3-0.6b" or
+                args.ctx != local.PREFIX_CTX or args.threads not in (None, 3)):
+            p.error("--partial-prefix requires qwen3-0.6b with --reuse-prefix, --ctx 2048 and --threads 3.")
+        args.threads = 3
     if args.prefix_window is not None and (args.prefix_mode != "reuse" or not 4 <= args.prefix_window <= 64):
         p.error("--prefix-window requires --reuse-prefix and a value from 4 to 64.")
     if not 1 <= args.steps <= args.ctx - 3 or args.threads is not None and not 1 <= args.threads <= 256:

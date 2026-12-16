@@ -6,9 +6,15 @@ function(llmcpu_slots_server)
     replace_once(SERVER_TEXT "struct server_slot {" [=[struct server_slot {
     llmcpu_slots::policy llmcpu_mode = llmcpu_slots::native;]=])
     replace_once(SERVER_TEXT "            slot.n_ctx   = n_ctx_slot();" [=[            slot.n_ctx   = n_ctx_slot();
-            slot.llmcpu_mode = llmcpu_slots::configured(ctx_tgt,params_base,spec || mctx || ctx_dft);]=])
+            slot.llmcpu_mode = llmcpu_slots::configured(ctx_tgt,params_base,spec || mctx || ctx_dft);
+            if (slot.llmcpu_mode==llmcpu_slots::pool8 &&
+                (params_base.no_extra_bufts || params_base.cache_type_k!=GGML_TYPE_F16 ||
+                 params_base.cache_type_v!=GGML_TYPE_F16 || !params_base.slot_save_path.empty() ||
+                 params_base.n_cache_reuse))
+                slot.llmcpu_mode=llmcpu_slots::native;]=])
     replace_once(SERVER_TEXT "        const auto & ptask = task ? task : task_prev;" [=[        if (llmcpu_mode!=llmcpu_slots::native)
-            res["llmcpu_slot_policy"]=llmcpu_mode==llmcpu_slots::exact ? "exact" : "serial";
+            res["llmcpu_slot_policy"]=llmcpu_mode==llmcpu_slots::pool8 ? "pool8" :
+                llmcpu_mode==llmcpu_slots::exact ? "exact" : "serial";
         const auto & ptask = task ? task : task_prev;]=])
     replace_once(SERVER_TEXT "    void update_slots() {"
         "#include \"${here}/slot_server.inc\"\n    void update_slots() {")
@@ -23,7 +29,8 @@ function(llmcpu_slots_server)
                     throw std::runtime_error("Insufficient KV space for a whole prompt");
                 batch.render(off,n_tokens);
                 if (llmcpu_slots::trace()) llmcpu_slots::view(batch,off,llmcpu_mode);
-                const bool ordered=llmcpu_mode==llmcpu_slots::exact && n_tokens>1 && !first.is_prompt;
+                const bool ordered=(llmcpu_mode==llmcpu_slots::exact || llmcpu_mode==llmcpu_slots::pool8) &&
+                                   n_tokens>1 && !first.is_prompt;
                 bool ok=decode(n_batch,off,ordered);]=])
     replace_once(SERVER_TEXT "bool decode(int32_t & n_batch, int32_t off) {"
         "bool decode(int32_t & n_batch, int32_t off, bool ordered) {")
@@ -40,7 +47,7 @@ endfunction()
 function(llmcpu_slots_context)
     set(here "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
     set(def "llm_graph_result * llama_context::process_ubatch(")
-    replace_once(CONTEXT_TEXT "${def}" "#include \"${here}/slot_context.inc\"\n${def}")
+    replace_once(CONTEXT_TEXT "${def}" "#include \"${here}/slot_context.inc\"\n#include \"${here}/prefix_oss.inc\"\n${def}")
     set(order "    if (verify.flags == 15 && llmcpu_verify_pool(")
     replace_once(CONTEXT_TEXT "${order}" "#include \"${here}/slot_order.inc\"\n${order}")
     set(CONTEXT_TEXT "${CONTEXT_TEXT}" PARENT_SCOPE)

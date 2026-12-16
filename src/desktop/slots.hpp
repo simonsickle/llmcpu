@@ -7,7 +7,12 @@ struct llama_context;
 struct llama_batch_ext;
 
 namespace llmcpu_slots {
-enum policy { native, serial, exact };
+enum policy { native, serial, exact, pool8=8 };
+
+inline bool pool_layout(policy mode, uint32_t count, uint32_t ctx) {
+    if (mode==pool8) return count==8 && ctx==256;
+    return (count==2 || count==4) && (mode==serial || mode==exact) && (ctx==256 || ctx==512);
+}
 
 inline bool option(const char * key, const char * expected) {
     const auto * value=std::getenv(key);
@@ -24,6 +29,9 @@ inline bool worker_layout(int workers, int prompt_workers, bool granite, bool no
     if (workers<1 || workers>256 || workers!=prompt_workers) return false;
     return !granite || (workers<=16 && !no_f32);
 }
+bool prefix_oss(const llama_context * ctx);
+bool prefix_oss_rewind(const llama_context * ctx, int cut, int total);
+bool partial_qwen(const llama_context * ctx);
 policy supported(const llama_context * ctx);
 int32_t process(llama_context * ctx, llama_batch_ext * batch, int count);
 
@@ -31,8 +39,10 @@ template<class Params>
 policy configured(const llama_context * ctx, const Params & p, bool auxiliary) {
     if (!option("LLMCPU_STOCK","0") || !ctx || auxiliary || p.ctx_shift || p.cache_prompt ||
         p.n_ctx_checkpoints || p.cache_ram_mib || p.kv_unified || !p.cont_batching ||
-        p.n_gpu_layers!=0 || (p.n_parallel!=2 && p.n_parallel!=4)) return native;
-    return supported(ctx);
+        p.n_gpu_layers!=0 || (p.n_parallel!=2 && p.n_parallel!=4 && p.n_parallel!=8)) return native;
+    const auto mode=supported(ctx);
+    if ((mode==pool8)!=(p.n_parallel==8)) return native;
+    return mode;
 }
 
 // Keep the upstream render and post_decode indices. Each prompt is a
@@ -54,6 +64,7 @@ int window(const Batch & batch, int off, int limit, policy mode) {
         return !row.is_prompt && row.output && row.pos[0]>0 && row.pos[0]<256;
     };
     if (mode==serial || !early(first)) return 1;
+    if (mode==pool8 && limit>8) limit=8;
     for (; n<limit; ++n) {
         const auto & row=batch.tokens[off+n];
         if (!early(row) || row.id_slot!=first.id_slot+n) break;

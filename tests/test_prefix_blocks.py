@@ -53,6 +53,37 @@ class PrefixBlocks(unittest.TestCase):
                 self.assertEqual(stop.exception.code, 2)
             run.assert_not_called()
 
+    def test_long_contexts(self):
+        with patch.object(bp, "run", return_value=[]) as run:
+            for name in ("granite-moe", "qwen3-0.6b"):
+                for n in (4096, 8192, 16384):
+                    for mode in (None, "reuse", "recompute"):
+                        flags = [] if mode is None else [f"--{mode}-prefix"]
+                        if mode == "reuse":
+                            flags += ["--prefix-window", "8"]
+                        argv = ["batch_prompts.py", name, *flags, "--ctx", str(n)]
+                        run.reset_mock()
+                        with self.subTest(argv=argv), patch.object(sys, "argv", argv):
+                            if mode and (n == 4096 or (name == "qwen3-0.6b" and n == 8192)):
+                                bp.main()
+                                args = run.call_args.args[0]
+                                self.assertEqual((args.ctx, args.slots, args.weights), (n, 1, "mapped"))
+                            else:
+                                with patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as stop:
+                                    bp.main()
+                                self.assertEqual(stop.exception.code, 2)
+                                run.assert_not_called()
+
+    def test_prompt_budget(self):
+        item = bp.Request(1, 1, "example", 8)
+        client = Mock()
+        for ctx in (2048, 4096, 8192):
+            client.json.return_value = dict(tokens=[1] * (ctx - 10))
+            self.assertEqual(len(bp.prompt_ids(client, item, ctx, True)), ctx - 10)
+            client.json.return_value = dict(tokens=[1] * (ctx - 9))
+            with self.assertRaisesRegex(ValueError, "spare positions"):
+                bp.prompt_ids(client, item, ctx, True)
+
     def test_boundaries(self):
         ids = list(range(1000))
         for n, expected in ((0,0), (1,0), (255,0), (256,0), (257,256), (511,256), (512,256),
@@ -143,7 +174,8 @@ class PrefixBlocks(unittest.TestCase):
             process.return_value.poll.return_value = None
             for name in ("granite-moe", "qwen3-0.6b"):
                 model = Path(local.MODEL_FILES[name])
-                for policy, ctx, ubatch in ((name,2048,256), (None,512,512)):
+                contexts = [2048, 4096] if name == "granite-moe" else [2048, 4096, 8192]
+                for policy, ctx, ubatch in [(name, n, 256) for n in contexts] + [(None, 512, 512)]:
                     os.environ["LLMCPU_PREFIX_BLOCKS"] = "0" if policy else "1"
                     with local.running(model, "cpu", 3, ctx, weights="mapped", one_shot=True,
                                        independent_slots=1, independent_prefix=policy):
@@ -167,6 +199,7 @@ class PrefixBlocks(unittest.TestCase):
                        weights="mapped", independent_slots=1, one_shot=True, independent_prefix="granite-moe")
         invalid = [dict(model=Path("other.gguf")), dict(independent_prefix="qwen3-0.6b"),
                    dict(independent_slots=None), dict(independent_slots=2), dict(ctx=512), dict(weights="repack"),
+                   dict(ctx=8192), dict(ctx=4096.0), dict(ctx=2049), dict(ctx=2304), dict(ctx=16384),
                    dict(ubatch_size=256), dict(one_shot=False), dict(backend="stock"), dict(draft="schema"),
                    dict(grammar_scan=True), dict(screen_vocab=True), dict(fast_prefill=True), dict(tuned_ops=True),
                    dict(prefix_dir=Path(".")), dict(server="other"), dict(extra=("--cache-prompt",))]

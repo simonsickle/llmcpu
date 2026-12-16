@@ -36,9 +36,16 @@ SUFFIX_TOKENS = 31
 SUFFIX_LIMIT = 511
 REPLAY_LIMIT = 255
 ONE_SHOT_ARGS = ("--ctx-checkpoints", "0", "--cache-ram", "0")
-PREFIX_MODELS = ("granite-moe", "qwen3-0.6b")
+PREFIX_OSS = "gpt-oss-20b"
 PREFIX_CTX = 2048
+PREFIX_CONTEXTS = {
+    "granite-moe": (PREFIX_CTX, 4096),
+    "qwen3-0.6b": (PREFIX_CTX, 4096, 8192),
+    PREFIX_OSS: (PREFIX_CTX,),
+}
+EIGHT_SLOT_MODELS = ("granite-moe", "qwen3-0.6b")
 PREFIX_BLOCK = 256
+PREFIX_TILE = 16
 MODELS = {
     "inkling2": "Inkling-2-Mini-Q4_K_M.gguf",
     "qwen38": "Qwen3.8-27B-Q4_K_M.gguf",
@@ -614,7 +621,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False,
             tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
-            independent_slots=None, independent_alias=None, independent_prefix=None):
+            independent_slots=None, independent_alias=None, independent_prefix=None, independent_partial=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
     if independent_alias is not None:
@@ -624,13 +631,30 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         limit = DENSE_SLOT_WORKERS[independent_alias]
         if type(threads) is not int or not 1 <= threads <= limit:
             raise ValueError(f"Use --threads {limit} or fewer, or --slots 1 for {independent_alias}.")
+    if type(independent_partial) is not bool or independent_partial and (
+            independent_prefix != "qwen3-0.6b" or ctx != PREFIX_CTX or
+            type(threads) is not int or threads != 3 or
+            batch_min not in (None, 2) or matrix_rows not in (None, 0) or
+            (env.get("LLMCPU_AVX512"), env.get("LLMCPU_VNNI")) not in ((None, None), ("0", "0"))):
+        raise ValueError("Partial prefix reuse requires three Qwen3 0.6B CPU workers, 2048 positions and default or AVX2 dispatch.")
     if independent_prefix is not None:
-        if (independent_prefix not in PREFIX_MODELS or model.name != MODEL_FILES[independent_prefix] or
-                independent_slots != 1 or type(ctx) is not int or ctx != PREFIX_CTX or weights != "mapped" or
+        if independent_prefix == PREFIX_OSS and (type(threads) is not int or not 1 <= threads <= 16):
+            raise ValueError("Use 1–16 workers for GPT-OSS prefix blocks.")
+        if (independent_prefix not in PREFIX_CONTEXTS or model.name != MODEL_FILES[independent_prefix] or
+                independent_slots != 1 or type(ctx) is not int or ctx not in PREFIX_CONTEXTS[independent_prefix] or
+                weights != "mapped" or
                 grammar_rows or grammar_scan or screen_vocab or check_screen or fast_prefill or tuned_ops):
-            raise ValueError("Prefix blocks require one plain mapped Granite or Qwen3 0.6B slot at 2048 tokens.")
+            raise ValueError("Prefix blocks need one plain mapped slot and a supported model context.")
+    if independent_slots == 8:
+        alias = next((k for k in EIGHT_SLOT_MODELS if model.name == MODEL_FILES[k]), None)
+        if (not alias or type(ctx) is not int or ctx != 256 or weights != "repack" or
+                grammar_rows or grammar_scan or screen_vocab or check_screen or fast_prefill or tuned_ops):
+            raise ValueError("Eight slots require plain repacked Granite or Qwen3 0.6B at 256 tokens.")
+        limit = 16 if alias == "granite-moe" else 256
+        if type(threads) is not int or not 1 <= threads <= limit:
+            raise ValueError(f"Use 1–{limit} workers for eight {alias} slots.")
     if independent_slots is not None:
-        if (type(independent_slots) is not int or independent_slots not in (1, 2, 4) or
+        if (type(independent_slots) is not int or independent_slots not in (1, 2, 4, 8) or
                 (ctx not in (256, 512) and independent_prefix is None) or backend != "cpu" or
                 server or extra or draft or draft_model or think or grouped or share_cores or prefix_dir or
                 weights not in ("mapped", "repack") or not one_shot or ubatch_size is not None or
@@ -639,7 +663,9 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         # Isolate one-shot requests from inherited cache, proposal and tuning flags.
         env = {k: v for k, v in env.items() if not k.startswith(("LLMCPU_", "GGML_", "LLAMA_")) or
                k in ("LLMCPU_VNNI", "LLMCPU_AVX512")}
-        if independent_slots > 1:
+        if independent_slots == 8:
+            env["LLMCPU_SLOT_POLICY"] = "pool8"
+        elif independent_slots > 1:
             env["LLMCPU_SLOT_POLICY"] = "exact"
             if independent_alias is not None:
                 env["LLMCPU_SLOT_DENSE"] = independent_alias
@@ -647,7 +673,13 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if independent_prefix is not None:
             # Reuse and recomputation must split the prompt at the same boundaries.
             env["LLMCPU_PREFIX_BLOCKS"] = "1"
+            if independent_prefix == PREFIX_OSS:
+                env["LLMCPU_PREFIX_OSS"] = independent_prefix
             ubatch_size = PREFIX_BLOCK
+            if independent_partial:
+                if model.stat().st_size != fetch_desktop.SINGLE_FILE_BYTES[independent_prefix]:
+                    raise ValueError("Partial prefix reuse requires the bundled Qwen3 0.6B Q8_0 file.")
+                env["LLMCPU_PREFIX_PARTIAL"] = independent_prefix
     env.pop("LLMCPU_SIMPLE_REQUIRED", None)
     if draft_tokens is None:
         draft_tokens = default_proposals(model, "simple" if draft_model is not None else None)
@@ -879,7 +911,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         batch_size = ctx * parallel if independent_slots else 2048
         cmd += ["--ubatch-size", str(ubatch_size), "--batch-size", str(batch_size)]
     if independent_slots:
-        cmd += ["--cont-batching", "--no-kv-unified", "--threads-http", str(2 * parallel), "--slots"]
+        cmd += ["--cont-batching", "--no-kv-unified", "--threads-http", str(min(8, 2 * parallel)), "--slots"]
     client.ubatch_size = ubatch_size
     if draft_p_min is not None:
         if draft not in HEAD_DRAFTS or not 0 <= draft_p_min <= 1:

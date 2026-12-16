@@ -3,6 +3,8 @@ function(llmcpu_prefix_blocks)
     string(PREPEND SERVER_TEXT "#include \"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/prefix_blocks.hpp\"\n")
     replace_once(SERVER_TEXT "struct server_slot {" [=[struct server_slot {
     bool llmcpu_blocks = false;
+    bool llmcpu_partial = false;
+    bool llmcpu_oss = false;
     int llmcpu_prefilled = 0;
     bool llmcpu_plain() const {
         return task && task->type == SERVER_TASK_TYPE_COMPLETION && !task->is_parent() &&
@@ -30,7 +32,7 @@ function(llmcpu_prefix_blocks)
                 llmcpu_slots::option("LLMCPU_DEMAND","1") && !std::getenv("LLMCPU_PREFETCH") &&
                 !std::getenv("LLMCPU_PACK_DIR") && params_base.slot_save_path.empty() &&
                 params_base.n_parallel == 1 && params_base.n_gpu_layers == 0 &&
-                slot.n_ctx == 2048 && !params_base.kv_unified && !params_base.ctx_shift && !params_base.cache_prompt &&
+                !params_base.kv_unified && !params_base.ctx_shift && !params_base.cache_prompt &&
                 !params_base.n_cache_reuse && !params_base.n_ctx_checkpoints &&
                 !params_base.cache_ram_mib && !mctx && !spec && !ctx_dft &&
                 llama_n_seq_max(ctx_tgt) == 1 &&
@@ -45,11 +47,23 @@ function(llmcpu_prefix_blocks)
                     llama_vocab_n_tokens(llama_model_get_vocab(m)) == 49155;
                 slot.llmcpu_blocks = n > 0 && size_t(n) < sizeof arch && llama_get_memory(ctx_tgt) &&
                     !llama_model_has_encoder(m) && !llama_model_is_hybrid(m) && !llama_model_is_recurrent(m) &&
-                    !llama_model_n_swa(m) && llama_model_n_embd(m) == 1024 && (qwen || granite);
+                    (std::getenv("LLMCPU_PREFIX_OSS")
+                        ? slot.n_ctx == 2048 && !params_base.swa_full && params_base.no_extra_bufts &&
+                          params_base.load_mode == LLAMA_LOAD_MODE_MMAP &&
+                          !std::strcmp(arch,"gpt-oss") && llama_model_n_swa(m) == 128 &&
+                          llmcpu_slots::prefix_oss(ctx_tgt)
+                        : !llama_model_n_swa(m) && llama_model_n_embd(m) == 1024 &&
+                          llmcpu_prefix::supported(slot.n_ctx, llama_n_ctx_seq(ctx_tgt),
+                                                    llama_model_n_ctx_train(m), qwen, granite));
+                slot.llmcpu_oss = slot.llmcpu_blocks && std::getenv("LLMCPU_PREFIX_OSS");
+                slot.llmcpu_partial = slot.llmcpu_blocks && qwen && params_base.no_extra_bufts &&
+                    params_base.load_mode == LLAMA_LOAD_MODE_MMAP && llmcpu_slots::partial_qwen(ctx_tgt);
             }
 ]=])
     replace_once(SERVER_TEXT "        const auto & ptask = task ? task : task_prev;" [=[
         if (llmcpu_blocks) res["llmcpu_prefix_block"] = llmcpu_prefix::block;
+        if (llmcpu_partial) res["llmcpu_prefix_partial"] = llmcpu_prefix::partial_step;
+        if (llmcpu_oss) res["llmcpu_prefix_oss"] = "gpt-oss-20b";
         const auto & ptask = task ? task : task_prev;
 ]=])
     replace_once(SERVER_TEXT "                                n_past = slot.prompt.tokens.get_common_prefix(input_tokens);" [=[
@@ -57,8 +71,16 @@ function(llmcpu_prefix_blocks)
                                 if (slot.llmcpu_blocks) {
                                     const int common = n_past;
                                     const int prior = slot.llmcpu_prefilled;
-                                    n_past = slot.llmcpu_plain() && n_decision_first < 0
-                                        ? llmcpu_prefix::reusable(common, prior, slot.task->n_tokens()) : 0;
+                                    n_past = 0;
+                                    if (slot.llmcpu_plain() && n_decision_first < 0) {
+                                        const int current = slot.task->n_tokens();
+                                        n_past = slot.llmcpu_partial
+                                            ? llmcpu_prefix::partial(common, prior, current)
+                                            : llmcpu_prefix::reusable(common, prior, current);
+                                    }
+                                    if (slot.llmcpu_oss && n_past > 0 &&
+                                        !llmcpu_slots::prefix_oss_rewind(ctx_tgt, n_past, slot.prompt.n_tokens()))
+                                        n_past = 0;
                                     if (llmcpu_slots::option("LLMCPU_TRACE","1"))
                                         std::fprintf(stderr, "llmcpu prefix blocks %d %d %d %d\n",
                                             common, prior, slot.task->n_tokens(), n_past);
@@ -66,6 +88,13 @@ function(llmcpu_prefix_blocks)
 ]=])
     replace_once(SERVER_TEXT "const auto n_cache_reuse = slot.task->params.n_cache_reuse;"
         "const auto n_cache_reuse = slot.llmcpu_blocks ? 0 : slot.task->params.n_cache_reuse;")
+    # Begin every fresh GPT-OSS prefill at physical column zero, including a
+    # guarded miss after wrap. No other sequence can share this context.
+    replace_once(SERVER_TEXT "                    slot.mem.seq_rm(slot.id, p0, -1);" [=[
+                    if (slot.llmcpu_oss && p0 == 0)
+                        llama_memory_clear(llama_get_memory(ctx_tgt), false);
+                    slot.mem.seq_rm(slot.id, p0, -1);
+]=])
     # Do not retry a prefix with a smaller batch. The normal error path
     # clears the slot, including its prior prompt length.
     replace_once(SERVER_TEXT "                if (n_batch == 1 && ret == 1) {" [=[

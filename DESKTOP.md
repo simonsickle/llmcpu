@@ -92,7 +92,9 @@ To measure your own prompt, use the raw completion benchmark. It warms the serve
 
 ## Independent prompts
 
-For a finite queue of short prompts, use `scripts/batch_prompts.py` with the bundled CPU server. Build the current version and download `granite-moe`, `qwen3-0.6b` or `qwen2.5-1.5b` using `scripts/fetch_desktop.py`. Put one JSON object per line in a UTF-8 file such as `tasks.jsonl`.
+Use [`scripts/batch_prompts.py`](scripts/batch_prompts.py) for independent requests and `scripts/local.py` for a conversation. Rebuild the bundled x86-64 CPU server on [Windows](#windows-setup) or [Linux](#linux-x86-64). The [CPU check](src/desktop/check_cpu.cpp) requires AVX2, FMA, F16C, BMI1, BMI2 and OS support for AVX. The server selects AVX-512 VNNI automatically when available. In PowerShell use `& $py` in place of `python3` for commands on a single line.
+
+Save `tasks.jsonl` as UTF-8 without a byte order mark. Put one JSON object on each line.
 
 ```jsonl
 {"id":1,"prompt":"Name a type of tree.","steps":12}
@@ -101,63 +103,107 @@ For a finite queue of short prompts, use `scripts/batch_prompts.py` with the bun
 ```
 
 ```sh
+python3 scripts/fetch_desktop.py granite-moe
 python3 scripts/batch_prompts.py granite-moe tasks.jsonl --slots 4 --ctx 512 --steps 64
 ```
 
-Each output line contains `id`, `response`, `stop`, `prompt_tokens` and `generated_tokens` in input order. If you omit `id`, the physical line number starting at one becomes the ID. Blank lines are skipped. Each prompt starts a fresh greedy completion using the model's chat template. Use `--raw` to complete text directly. Omitting the file reads standard input. Feed a complete queue or pass `--slots 1` if the producer waits for each response before writing the next prompt.
+Each line of output contains `id`, `response`, `stop`, `prompt_tokens` and `generated_tokens` in input order. Blank lines are skipped. A missing `id` defaults to the physical line number starting at one. Decoding is greedy. Use `--raw` to skip chat formatting.
 
-- Choose one, two or four slots. They share one CPU model and one pool of workers. Use `--threads` and `--mask` to select the pool. Parallel Granite supports up to 16 workers because its router has 32 output rows. Parallel Qwen2.5 supports up to 64 workers for its 256-row key and value projections.
-- Choose 256 or 512 context positions per slot. The templated prompt, requested output limit and two spare positions must fit. The client reports an error if a line is too long. Earlier answers may already have been written.
-- The default layout is `--weights repack`. Use `--weights mapped` to read the GGUF in place. Keep the layout and CPU settings fixed when comparing answers. Every sequence has its own KV cache. The client checks model, slot count and scheduling policy before submitting work.
+A row's `steps` overrides `--steps`, which defaults to 64. Reserve the output budget and two spare positions in each context. With `--ctx 256 --steps 64` the prompt including chat formatting can use up to 190 tokens. An oversized row stops the command. Earlier answers may already have been written.
 
-The [eight-request tests](results/desktop/batching/README.md) used three CPU workers. Four slots improved median paired queue throughput by 24% on Granite and 49% on Qwen3 0.6B. The first token took longer. On [Qwen2.5 1.5B](results/desktop/batching/qwen25/README.md), the warm queue ran 54% faster. For a separate eight-request chat queue including startup and shutdown, four slots reduced median command time from 5.35 to 4.28 seconds with repacked weights and from 7.04 to 4.93 seconds with mapped weights. For a single interactive conversation use `scripts/local.py`.
+Omit the file for standard input. **If the producer waits for each answer, use `--slots 1` or plain prefix reuse.** Multiple slots and `--prefix-window` can stall while waiting for more rows.
+
+### Short queues
+
+Slots share one model and CPU pool. Each has its own attention cache. The default is four slots, 512 tokens per slot and `--weights repack`. One, two and four slots support 256 or 512 tokens and can also use `--weights mapped` to read the GGUF in place.
+
+| Model | Short queues, slots | [Prefix modes](#shared-documents), tokens per request |
+| --- | --- | --- |
+| `granite-moe` | 1, 2, 4, 8 | 2,048 or 4,096 |
+| `qwen3-0.6b` | 1, 2, 4, 8 | 2,048, 4,096 or 8,192 |
+| `qwen2.5-1.5b` | 1, 2, 4 | Unavailable |
+| `gpt-oss-20b` | [Prefix modes only](#gpt-oss-queues) | 2,048 |
+
+Choose workers with `--threads` and an optional hexadecimal `--mask`. Parallel Granite supports up to 16 workers and parallel Qwen2.5 up to 64. Keep these settings and the weight layout fixed when comparing answers. The client checks the model, slot layout and requested server policy before submitting work.
+
+**Eight slots** require repacked Granite or Qwen3 0.6B and explicit `--ctx 256`. Try this [24-prompt queue](results/desktop/batching/eight/raw-commands/summary.md) on Linux. Change `--slots 8` to `--slots 4` for comparison.
+
+```sh
+python3 -BS results/desktop/batching/eight/raw-commands/archive.py --stdin | \
+    python3 -X utf8 scripts/batch_prompts.py granite-moe --raw --slots 8 --ctx 256 --steps 7 --threads 3
+```
+
+The [combined launcher checks](results/desktop/batching/rebuild83/summary.md) and [eight-slot replays](results/desktop/batching/rebuild85/summary.md) compare scores and command output. Timings below come from separate Linux CPU studies.
+
+In [eight rounds with three workers](results/desktop/batching/README.md), four slots improved queue throughput over one by 24% on Granite, 49% on Qwen3 0.6B and [54% on Qwen2.5 1.5B](results/desktop/batching/qwen25/README.md).
+
+In a [16-request study](results/desktop/batching/eight/release/summary.md), eight slots finished sooner than four in all six rotations. The study used three workers on a running server and fixed the output at 184 tokens per queue. Early stops can leave fewer requests to group. First-token times start at request submission.
+
+| Model | Median paired speedup, 8 vs 4 | Median first token, 4 slots | Median first token, 8 slots |
+| --- | ---: | ---: | ---: |
+| Granite | 1.17× | 199 ms | 314 ms |
+| Qwen3 0.6B | 1.11× | 259 ms | 494 ms |
 
 ### Shared documents
 
-Use `--reuse-prefix` for a series of independent questions that start with the same long document or instructions. Put the changing question at the end. By default the client processes one JSON Lines request at a time and can answer a live producer without waiting for the next line. It uses one 2,048-token slot and mapped weights. The supported models are `qwen3-0.6b` and `granite-moe`. Rebuild the bundled CPU server before using these options.
+Create `questions.jsonl` in the same format. Repeat the shared document first in each prompt and put the changing question last. Both prefix modes require one mapped slot and default to 2,048 tokens. Each invocation starts with an empty cache.
 
 ```sh
+python3 scripts/fetch_desktop.py qwen3-0.6b
 python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --reuse-prefix --steps 16
 python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --recompute-prefix --steps 16
 ```
 
-The second command runs the same prompt layout from scratch. Both accept `--raw` for unformatted text. Leave two positions free after the prompt and output budget, including chat formatting. Each invocation starts with an empty cache. The client checks the exact number of prompt tokens reused by the server.
+`--reuse-prefix` saves matching 256-token blocks from the preceding **prompt**. The last token of each prompt and all previous answers are excluded. On Qwen3 and Granite, identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. The client checks the server's count. `--recompute-prefix` processes each prompt from scratch.
 
-Only complete 256-token blocks shared with the preceding **prompt** can be reused. The final token of each prompt stays outside the saved blocks. For example, two identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. A match shorter than 256 tokens saves no work. Earlier generated answers never count toward the prefix.
+For [eight directory questions](results/desktop/batching/prefix-blocks/release/README.md), reuse cut median time for the whole queue from 38.23 to 9.56 seconds on Qwen3 and 25.38 to 8.74 on Granite. These tests used a running server, three workers and eight forced output tokens per question. See also [chat and natural stops](results/desktop/batching/prefix-blocks/release/commands/README.md).
 
-In [four paired runs per model](results/desktop/batching/prefix-blocks/release/README.md), eight raw questions about the same directory took a median 38.23 seconds with recomputation and 9.56 seconds with reuse on Qwen3 0.6B. Granite took 25.38 and 8.74 seconds. The Linux test used three workers, eight forced output tokens per request and a running server. The first question was uncached. The remaining seven reused 1,024 tokens each. The [command checks](results/desktop/batching/prefix-blocks/release/commands/README.md) also cover the chat template, unrelated input and natural end-of-sequence stops.
+For longer documents try `--ctx 4096` on either model or `--ctx 8192` on Qwen3 0.6B. Larger caches need more RAM. At 4,096 positions, reuse cut the number of prompt tokens evaluated for [three Granite questions](results/desktop/batching/prefix-blocks/long/requests/summary.md) from 9,559 to 3,415.
+
+```sh
+python3 scripts/batch_prompts.py granite-moe questions.jsonl --reuse-prefix --ctx 4096 --steps 16
+python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --reuse-prefix --ctx 8192 --steps 16
+```
+
+#### Partial blocks on Qwen3
+
+For a prefix ending between blocks, try `--partial-prefix`. It requires the bundled Qwen3 0.6B Q8_0 file, `--reuse-prefix` and 2,048 positions. It selects three workers. Leave `LLMCPU_AVX512` and `LLMCPU_VNNI` unset for automatic dispatch or set both to `0` for AVX2. The [eligibility rules](results/desktop/batching/prefix-blocks/partial/qwen/README.md#eligibility) allow extra groups of 16 matching tokens when both remaining chunks fit one block and keep the same attention calculation.
+
+```sh
+python3 -BS results/desktop/batching/prefix-blocks/partial/qwen/cli/example.py chat | \
+    python3 scripts/batch_prompts.py qwen3-0.6b --reuse-prefix --partial-prefix --threads 3 --steps 8
+```
+
+Omit `--partial-prefix` to compare. On these [eight chat questions](results/desktop/batching/prefix-blocks/partial/qwen/cli/summary.md), the experimental mode sped up the complete command by 1.44× over full blocks alone (median of four pairs). Both modes returned identical answers. Only two matched the requested field exactly.
 
 #### Interleaved documents
 
-When a file alternates between several documents, add `--prefix-window 8` to group questions that can reuse the same prompt blocks. Each input line must still include its full document and question.
-
-```sh
-python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --reuse-prefix --prefix-window 8 --steps 16
-```
-
-Choose 4 to 64 requests per window. The client sends the first answer immediately, then reads the rest of that window or until the input ends. It can process the middle requests in a different order and buffers completed answers to preserve the original JSON Lines order. The last request stays in place so that the next window starts with the same prefix available. This uses a single KV cache.
-
-**Leave off `--prefix-window` for an interactive pipe.** If the producer waits for an answer before sending the next line, both ends can end up waiting. A file or a producer that sends the entire queue works well. Prefer input order if early answers matter more than finishing the whole file.
-
-For eight questions about three interleaved documents, grouping finished faster in [all four pairs per model and mode](results/desktop/batching/prefix-blocks/window/commands/summary.md). The table shows median seconds for a complete command including server startup, with three CPU workers and `--steps 8`. Each pair returned identical output bytes.
-
-| Model | Input | Input order | Window of 8 | Second answer in input order | Second answer with window |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Qwen3 0.6B | Chat | 35.92 | 17.98 | 8.38 | 16.64 |
-| Granite | Chat | 28.44 | 15.49 | 6.80 | 13.65 |
-| Qwen3 0.6B | Plain text (`--raw`) | 35.08 | 18.77 | 8.85 | 17.11 |
-| Granite | Plain text (`--raw`) | 25.64 | 14.46 | 5.97 | 12.96 |
-
-In the [separate plain-text score checks](results/desktop/batching/prefix-blocks/window/scores/summary.md), both models reused 5,120 prompt tokens instead of 768 and matched fresh computation at every output position.
-
-To try the [same eight questions](results/desktop/batching/prefix-blocks/window/commands/README.md) after downloading Qwen3, run this from the repository root on Linux. Omit `--prefix-window 8` for the input-order comparison.
+Use `--reuse-prefix --prefix-window 8` to group questions by document on Qwen3 0.6B or Granite. Each row still needs the full document. Try the [eight-question example](results/desktop/batching/prefix-blocks/window/commands/README.md) on Linux. Omit `--prefix-window 8` to compare with input order.
 
 ```sh
 python3 results/desktop/batching/prefix-blocks/window/commands/archive.py --stdin | \
     python3 scripts/batch_prompts.py qwen3-0.6b --raw --steps 8 --threads 3 --reuse-prefix --prefix-window 8
 ```
 
-The [release checks](results/desktop/batching/prefix-blocks/window/rebuild/README.md) repeated the three cache policies on AVX-512 VNNI and AVX2. Each CPU build matched the original scores, output IDs and response text on both models. Keep the same model file, weight layout and worker settings when comparing your own runs.
+Choose 4 to 64 rows per window. The client sends the first answer before reading the rest, then groups work and buffers replies for delivery in input order. A full window keeps its last request in place, even if the file ends there. Try `--prefix-window 9` on the eight rows above to end with a [short window](results/desktop/batching/prefix-blocks/window/tail/second/README.md). Its last request can move to save prompt work, [including with partial reuse](results/desktop/batching/rebuild89/summary.md). Compared with keeping both endpoints fixed in the same mode, no extra requests run ahead of the second answer. Timing can still vary.
+
+With `--prefix-window 8`, grouping this [plain-text queue](results/desktop/batching/prefix-blocks/window/commands/summary.md) cut median command time including startup from 35.08 to 18.77 seconds on Qwen3 and from 25.64 to 14.46 seconds on Granite. The second answer took longer on both. [Score checks](results/desktop/batching/prefix-blocks/window/scores/summary.md) matched fresh computation and [rebuilds](results/desktop/batching/prefix-blocks/window/rebuild/README.md) covered AVX-512 VNNI and AVX2.
+
+#### GPT-OSS queues
+
+Use the [11.28 GiB GPT-OSS 20B model](#gpt-oss-20b) with `--reuse-prefix` or `--recompute-prefix`. Both select the required single mapped 2,048-token slot. Use 1–16 workers. Omit `--prefix-window` and `--partial-prefix`.
+
+```sh
+python3 scripts/fetch_desktop.py gpt-oss-20b
+python3 scripts/batch_prompts.py gpt-oss-20b questions.jsonl --reuse-prefix --threads 3 --steps 96
+python3 scripts/batch_prompts.py gpt-oss-20b examples/gpt-oss-fact.jsonl --reuse-prefix --threads 3 --answer-only
+```
+
+- [**Ordinary chat**](results/desktop/batching/prefix-blocks/gpt-oss/answers/summary.md) returns only the final answer. Use `response` when `answer_status` is `complete`. Otherwise `response` is `null` and the status is `limit`, `unexpected_stop`, `unexpected_channel` or `empty`. `generated_tokens` counts channel markers and intermediate tokens too. Raise the row's `steps` if it reaches the limit.
+- **`--answer-only` changes the prompt** to start directly in the final channel. This can affect accuracy. The [same status checks](results/desktop/batching/prefix-blocks/gpt-oss/answer-cli/summary.md) apply. The [pickup example](examples/gpt-oss-fact.jsonl) sets its own eight-token limit.
+- **`--raw`** returns unparsed text without `answer_status`. It can include non-final text. It cannot be combined with `--answer-only`.
+
+For the [sliding cache](results/desktop/batching/prefix-blocks/gpt-oss/ring/summary.md), count the previous prompt tokens after the last shared block plus all but the last generated token. If the sum exceeds 256, the server recomputes the prompt. In [four paired trials](results/desktop/batching/prefix-blocks/gpt-oss/integrated/summary.md), reuse reduced median time for three chat requests from 23.15 to 14.36 seconds on a running server, including the first uncached question. Most of the saving came from processing less input.
 
 ## Fast paths
 
@@ -630,30 +676,34 @@ python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --cuda-di
 
 ### Long-context Qwen3 attention
 
-Set `LLMCPU_KV512=1` for a long Qwen3 0.6B Q8_0 conversation on three CPU workers. Rebuild the bundled desktop runtime first. This Linux example uses [a document in the repository](results/desktop/row-forecast.md) and needs no model beyond the usual `qwen3-0.6b` download.
+On Linux with the bundled GCC or Clang build and AVX-512 VNNI, try paired attention for a long Qwen3 0.6B Q8_0 conversation with one to four workers. Set `LLMCPU_KV512=1` to share cache reads across two query heads. Set `LLMCPU_KV512_PREFETCH=1` as well to fetch key and value rows eight positions ahead. Rebuild the bundled desktop runtime first. This Linux example uses [a document in the repository](results/desktop/row-forecast.md) and needs no model beyond the usual `qwen3-0.6b` download.
 
 ```sh
-LLMCPU_KV512=1 python3 scripts/local.py qwen3-0.6b \
+LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 python3 scripts/local.py qwen3-0.6b \
   'In the example at the start, what are the first three input fields? Return just a comma-separated list of the three names.' \
   --context-file results/desktop/row-forecast.md --ctx 4096 --threads 3 \
   --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped
 ```
 
-Leave the variable unset for the control. The [chat checks](results/desktop/kv-wide/chat/README.md) used masks `--mask 0x15 --batch-mask 0x15` for Linux CPUs 0, 2 and 4. Choose your own placement or let the OS decide. Both settings gave identical output bytes in all four pairs, including a response that hit its length limit.
+For paired attention alone, omit `LLMCPU_KV512_PREFETCH`. Leave both switches unset for the default. The [chat checks](results/desktop/kv-wide/chat/README.md) compared the default against pairing alone. They used masks `--mask 0x15 --batch-mask 0x15` for Linux CPUs 0, 2 and 4. Choose your own placement or let the OS decide. Both settings gave identical output bytes in all four pairs, including a response that hit its length limit.
 
-The [two-head kernels](src/desktop/kv512.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. Dispatch requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding. Increasing `--ctx` alone does not trigger it. Shorter histories, other thread counts, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears this tuning option.
+The [two-head kernels](src/desktop/kv512.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. Dispatch requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding. Increasing `--ctx` alone does not trigger it. Shorter histories, more than four workers, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears these tuning options. Prefetch requires a 2,048-byte stride for both keys and values. Other eligible layouts retain ordinary paired attention. Both switches require exactly `1` and are read at process startup or first use.
 
-On a Linux EPYC 9V74 guest the [mapped comparison](results/desktop/kv-wide/server/summary.md) won all 16 pairs across 2,049 and 3,585 prompt tokens. The [repacked runs](results/desktop/kv-wide/server/summary.md) won 12 of 16, with median speed ratios of 1.159× and 1.081× respectively. At 3,585 tokens with repacked weights the outcome depended on which process went first. Each timing covers 15 streamed decode steps in a warm process, starting after the first token. The Windows compiler checks cover the native source and tests. All measurements here used Linux.
+On a Linux EPYC 9V74 guest the [mapped comparison](results/desktop/kv-wide/server/summary.md) won all 16 pairs across 2,049 and 3,585 prompt tokens. The [repacked runs](results/desktop/kv-wide/server/summary.md) won 12 of 16, with median speed ratios of 1.159× and 1.081× respectively. At 3,585 tokens with repacked weights the outcome depended on which process went first. Each timing covers 15 streamed decode steps in a warm process, starting after the first token. The [Windows x64 checks](results/desktop/avx512/attention-builds/README.md) cover Clang code generation and assembly calling conventions on Linux. The standard MSVC build keeps the previous attention path. All timings here used Linux.
 
 Keep the same number of workers when checking scores. The [one-, two- and four-worker trials](results/desktop/kv-wide/workers/summary.md) forced the grouped kernel in a separate test program. It matched the default at each placement. [Changing the worker count alone](results/desktop/kv-wide/workers/compare/README.md) changed the score digest at 94 of 96 decode positions even though the winning token stayed the same. Each worker count can split and sum attention scores in a different order.
 
 In those tests, the paired kernel finished sooner in 44 of 48 comparisons. At 2,048 and 3,584 prompt tokens the median paired speedups were 1.11× and 1.25× with one worker, 1.11× and 1.14× with two, and 1.17× and 1.18× with four. The largest gain on one worker reduced the median time per token from 128.4 to 103.0 ms. These timings cover the decode graph. Server startup and prompt processing fall outside the measurement.
 
-A [separate server build](results/desktop/kv-wide/spread/README.md) allows the same opt-in kernel on one to four workers. At each additional placement of one, two and four workers, the server selected the paired path when the 2,049th key became visible. All [19,447,808 scores per placement](results/desktop/kv-wide/spread/summary.md) matched the corresponding control, including cache replays. A separate short-prompt run stayed on the original path with identical scores.
+The [worker comparison](results/desktop/kv-wide/spread/README.md) tested the same opt-in kernel with one to four workers. At each additional placement of one, two and four workers, the server selected the paired path when the 2,049th key became visible. All [19,447,808 scores per placement](results/desktop/kv-wide/spread/summary.md) matched the corresponding control, including cache replays. A separate short-prompt run stayed on the original path with identical scores.
 
 In the [two-worker server timings](results/desktop/kv-wide/spread/summary.md), the next 15 tokens at a 3,585-token prompt took 890 ms with paired attention and 1,022 ms by default. The paired kernel won all eight comparisons at 1.143×. With a 2,049-token prompt the gain was smaller at 1.044× across eight pairs, with five wins. Both comparisons kept mapped weights and a warm cache.
 
-With [one worker](results/desktop/kv-wide/spread/summary.md#warm-decode), the experimental kernel won all eight pairs at each length. Median time for 15 decode steps dropped from 1,198 to 1,053 ms at 2,049 prompt tokens and from 1,980 to 1,469 ms at 3,585. The median paired speedups were 1.099× and 1.316×. These requests reuse a warm cache, so the timings exclude reading the document for the first time.
+With [one worker](results/desktop/kv-wide/spread/summary.md#warm-decode), the paired kernel won all eight pairs at each length. Median time for 15 decode steps dropped from 1,198 to 1,053 ms at 2,049 prompt tokens and from 1,980 to 1,469 ms at 3,585. The median paired speedups were 1.099× and 1.316×. These requests reuse a warm cache, so the timings exclude reading the document for the first time.
+
+With [four workers](results/desktop/kv-wide/spread/summary.md#warm-decode), the paired kernel won five of eight rounds at 3,585 tokens with a median paired speedup of 1.153×. At 2,049 it split the rounds evenly and the faster choice depended on which arm ran first.
+
+The [prefetch comparison](results/desktop/kv-wide/hint/serve/summary.md) started from paired attention in both arms. With three workers the 15 streamed decode steps took 513 ms with pairing alone and 423 ms with prefetch at 2,049 prompt tokens. At 3,585 they took 646 ms and 576 ms. Median paired speedups were 1.201× and 1.134×, with eight and seven wins in eight rounds respectively. With two workers prefetch won all 16 pairs, with gains of 1.084× and 1.150×. These are separate experiments on mapped weights. The [combined build](results/desktop/kv-wide/hint/integrated/summary.md) has its own command and score checks.
 
 A [cache traversal test](results/desktop/kv-wide/stride/summary.md) took the same AVX-512 inner loops and visited all eight KV heads over 48 rows before advancing through the cache. On synthetic inputs, processing the partial attention results ran 1.05× as fast at both lengths. One CPU executed the three partitions serially. The measurement excludes the final reduction and other layers of model computation.
 
@@ -941,6 +991,8 @@ python3 scripts/local.py gpt-oss-20b "What is the capital of France? Respond wit
 ```
 
 The [AVX-512 results](results/desktop/mxfp4.md) include all 456 vocabulary vectors and a comparison with native llama.cpp. The mapped mode reads [row-major MXFP4](src/desktop/mxrows_512.inc) from the GGUF. The default `repack` mode uses an [eight-row layout](src/desktop/mxfp4_512.inc) and allocates about 9.5 GiB for repacked tensors at startup. The GGUF can stay on disk in both modes. Compare scores within the same layout. Models with private reasoning may consume several tokens before the first visible text.
+
+For independent questions, see [GPT-OSS queues](#gpt-oss-queues) for shared documents, the [pickup example](examples/gpt-oss-fact.jsonl) and how to handle incomplete answers.
 
 Run `check-kquants --mxgraph` to test real expert graphs including skipped slots, different numbers of input slots, per-channel scales and worker splits. On AVX-512 VNNI, the mapped kernels share each expert's active inputs across 128 output rows at a time for batches of 32 or more tokens. Shorter batches still use ggml scheduling. Set `LLMCPU_MX_STRIP=0` to disable this or use a multiple of four from 16 up to force a strip size on all batch lengths. See the [scheduling sweep](results/desktop/mxfp4.md#assigning-mapped-rows-to-workers).
 

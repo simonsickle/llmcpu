@@ -39,12 +39,29 @@ int main() {
             if (worker_layout(n,n+1,false,disabled) || worker_layout(n,n+1,true,disabled)) std::abort();
         }
     }
+    for (int n=0; n<=10; ++n) for (int ctx : {0,128,256,512,768,1024,2048}) {
+        const bool old=(n==2 || n==4) && (ctx==256 || ctx==512);
+        if (pool_layout(native,n,ctx) || pool_layout(exact,n,ctx)!=old ||
+            pool_layout(serial,n,ctx)!=old || pool_layout(pool8,n,ctx)!=(n==8 && ctx==256)) std::abort();
+    }
     Batch mixed;
     mixed.step(0,53); mixed.step(1,255); mixed.step(2,256);
     mixed.prompt(3,89); mixed.prompt(4,16); mixed.prompt(5,1);
     expect(mixed,exact,{2,1,89,16,1});
     expect(mixed,serial,{1,1,1,89,16,1});
     expect(mixed,native,{109});
+    expect(mixed,pool8,{2,1,89,16,1});
+    Batch refill;
+    for (int i=0; i<7; ++i) refill.step(i,15+i);
+    refill.prompt(7,123);
+    expect(refill,pool8,{7,123});
+    Batch absent;
+    for (int i=0; i<8; ++i) absent.step(i,33+i);
+    absent.tokens[2].output=false;
+    expect(absent,pool8,{2,1,5});
+    Batch too_many;
+    for (int i=0; i<9; ++i) too_many.step(i,17);
+    expect(too_many,pool8,{8,1});
     Batch gap;
     gap.step(0,8); gap.step(2,25); gap.step(3,12); gap.step(4,17);
     expect(gap,exact,{1,3});
@@ -62,6 +79,7 @@ int main() {
             ++plan.back();
         }
         expect(b,exact,plan);
+        expect(b,pool8,plan);
     }
     std::puts("window checks passed");
 }

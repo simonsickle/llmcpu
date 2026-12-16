@@ -1,6 +1,8 @@
     if (llmcpu_slots::active.owner==this) {
         bool eligible=llmcpu_slots::active.count==int(ubatch.n_tokens) &&
-            ubatch.n_tokens>=2 && ubatch.n_tokens<=4 && ubatch.equal_seqs() &&
+            ubatch.n_tokens>=2 && ubatch.n_tokens<=8 &&
+            (ubatch.n_tokens<=4 || llmcpu_slots::supported(this)==llmcpu_slots::pool8) &&
+            ubatch.equal_seqs() &&
             ubatch.n_seq_tokens==1 && ubatch.n_seqs==ubatch.n_tokens &&
             ubatch.n_seqs_unq==ubatch.n_tokens && ubatch.n_pos==1 && ubatch.token &&
             !ubatch.embd && ubatch.pos && ubatch.output && ubatch.n_seq_id && ubatch.seq_id &&
@@ -21,6 +23,11 @@
             return true;
         }();
         (void)reported;
+        if (ubatch.n_tokens==8) {
+            static const bool wide=llmcpu_slots::option("LLMCPU_TRACE","1") &&
+                std::fprintf(stderr,"llmcpu independent eight rows\n");
+            (void)wide;
+        }
         if (llmcpu_slots::trace())
             std::fprintf(stderr,"llmcpu slots order %u %d\n",ubatch.n_tokens,verify.flags);
     }

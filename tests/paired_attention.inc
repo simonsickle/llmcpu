@@ -1,3 +1,5 @@
+#include "prefetch_attention.inc"
+
 // Exercise the real split path with the controls from grouped_attention.inc.
 // Compare partial maxima, sums and every value before the thread reduction.
 static void check_paired_attention() {
@@ -29,25 +31,27 @@ static void check_paired_attention() {
     dst.nb[0]=4; dst.nb[1]=4*width; dst.nb[2]=dst.nb[3]=4*width*heads;
 
     struct Case {
-        int columns, visible, workers;
+        int columns, visible;
         bool masked, capped, eligible;
     };
     constexpr Case cases[]={
-        {2048,2048,3,true,false,false},
-        {2304,2048,3,true,false,false},
-        {2304,2049,3,true,false,true},
-        {2304,2049,2,true,false,false},
-        {2304,2049,4,true,false,false},
-        {2304,2304,3,false,false,false},
-        {2304,2304,3,true,true,false},
-        {3584,3584,3,true,false,true},
-        {3840,3585,3,true,false,true},
-        {4096,4096,3,true,false,true},
-        {4352,4097,3,true,false,false},
+        {768,517,true,false,false},
+        {2048,2048,true,false,false},
+        {2304,2048,true,false,false},
+        {2304,2049,true,false,true},
+        {2304,2304,false,false,false},
+        {2304,2304,true,true,false},
+        {3584,3584,true,false,true},
+        {3840,3585,true,false,true},
+        {4096,2048,true,false,false},
+        {4096,2049,true,false,true}, // entire trailing chunks can be masked
+        {4096,4096,true,false,true},
+        {4352,4097,true,false,false},
     };
     alignas(64) float scratch[4096];
     int chunks=0, selected=0;
-    for (const auto & c : cases) {
+    for (int workers=1; workers<=5; ++workers) for (const auto & c : cases) {
+        const bool enabled=workers==1 || workers==2 || workers==3 || workers==4;
         k->ne[1]=v->ne[1]=m->ne[0]=c.columns;
         dst.src[3]=c.masked ? m : nullptr;
         const float params[]={1.f/std::sqrt(float(width)),0.f,c.capped ? 5.f : 0.f};
@@ -57,12 +61,12 @@ static void check_paired_attention() {
             // Include a masked interior span, a short final tile and masked padding.
             mask[i]=ggml_fp32_to_fp16(i>=c.visible || (i>=423 && i<501) ? -INFINITY : 0.f);
         }
-        const int chunk=(c.columns+c.workers-1)/c.workers;
-        const int record=width+2, stride=record*c.workers;
+        const int chunk=(c.columns+workers-1)/workers;
+        const int record=width+2, stride=record*workers;
         std::vector<float> base(stride*heads+9,3.f), result=base;
-        for (int worker=0; worker<c.workers; ++worker) {
+        for (int worker=0; worker<workers; ++worker) {
             ggml_compute_params p{};
-            p.ith=worker; p.nth=c.workers;
+            p.ith=worker; p.nth=workers;
             p.wdata=scratch; p.wsize=sizeof(scratch);
             const int begin=worker*chunk, end=std::min(begin+chunk,c.columns);
             const int at=worker*record+5;
@@ -70,10 +74,10 @@ static void check_paired_attention() {
             const bool ref=llmcpu_kv_chunk(&p,&dst,begin,end,base.data()+at,stride,false);
             p.use_ref=false;
             const bool used=llmcpu_kv_chunk(&p,&dst,begin,end,result.data()+at,stride,false);
-            if (ref || used!=(active && c.eligible) ||
+            if (ref || used!=(active && enabled && c.eligible) ||
                     std::memcmp(base.data(),result.data(),base.size()*sizeof(float))) {
                 std::fprintf(stderr,"Paired KV mismatch at %d columns, %d visible, worker %d of %d\n",
-                             c.columns,c.visible,worker,c.workers);
+                             c.columns,c.visible,worker,workers);
                 std::exit(1);
             }
             selected+=used;
@@ -82,4 +86,5 @@ static void check_paired_attention() {
     }
     ggml_free(ctx);
     std::printf("Paired KV matched all %d chunks, %d used AVX-512.\n",chunks,selected);
+    for (int layout=0; layout<4; ++layout) check_prefetch_attention(layout);
 }

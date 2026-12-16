@@ -26,7 +26,7 @@ static_assert(sizeof(kv_step)==40 && offsetof(kv_step,scale)==20 && offsetof(kv_
 
 #include "kv512.inc"
 
-template<int H, bool wide=false>
+template<int H, bool wide=false, bool hints=false>
 bool kv_heads(ggml_tensor * dst, int64_t begin, int64_t end, float * partials, int64_t stride, int ith, int nth) {
     const auto * q=dst->src[0], * k=dst->src[1], * v=dst->src[2], * mask=dst->src[3];
     const auto * sinks=dst->src[4], * bias=dst->src[6], * indices=dst->src[7];
@@ -82,7 +82,7 @@ bool kv_heads(ggml_tensor * dst, int64_t begin, int64_t end, float * partials, i
                 }
                 (H==2 ? llmcpu_kv_indexed2 : llmcpu_kv_indexed3)(n,scores,selected,queries,width,0);
             } else if (wide) {
-                kv512::scores(n,scores,keys+start*k->nb[1],queries,k->nb[1]);
+                kv512::scores<hints>(n,scores,keys+start*k->nb[1],queries,k->nb[1]);
             } else {
                 (H==2 ? llmcpu_kv_scores2 : llmcpu_kv_scores3)(
                         n,scores,keys+start*k->nb[1],queries,width,k->nb[1]);
@@ -115,7 +115,7 @@ bool kv_heads(ggml_tensor * dst, int64_t begin, int64_t end, float * partials, i
                     total[h]=total[h]*ms+vs;
                 }
             }
-            if (wide) kv512::values(n,sums,steps);
+            if (wide) kv512::values<hints>(n,sums,steps);
             else (H==2 ? llmcpu_kv_values2 : llmcpu_kv_values3)(n,sums,steps,width);
             start+=n;
         }
@@ -156,7 +156,7 @@ int kv_group_width(const ggml_tensor * dst, int nth) {
 }
 
 bool kv_grouped(ggml_tensor * dst, int64_t begin, int64_t end, float * partials, int64_t stride,
-                int ith, int nth, int group, bool wide) {
+                int ith, int nth, int group, bool wide, bool hints) {
     const auto * q=dst->src[0], * k=dst->src[1], * v=dst->src[2], * mask=dst->src[3];
     const auto * sinks=dst->src[4], * bias=dst->src[6], * indices=dst->src[7];
     float max_bias;
@@ -176,6 +176,7 @@ bool kv_grouped(ggml_tensor * dst, int64_t begin, int64_t end, float * partials,
             (!!bias!=!!indices) || (bias && (bias->type!=GGML_TYPE_F32 || bias->nb[0]!=4 ||
                 bias->ne[1]<q->ne[2] || indices->type!=GGML_TYPE_I32 || indices->nb[0]!=4 ||
                 indices->ne[0]<end)) || !llmcpu_use_f32()) return false;
+    if (wide && hints) return kv_heads<2,true,true>(dst,begin,end,partials,stride,ith,nth);
     if (wide) return kv_heads<2,true>(dst,begin,end,partials,stride,ith,nth);
     if (group==3) return kv_heads<3>(dst,begin,end,partials,stride,ith,nth);
     if (group==2) return kv_heads<2>(dst,begin,end,partials,stride,ith,nth);
@@ -264,13 +265,21 @@ extern "C" bool llmcpu_kv_chunk(const ggml_compute_params * params, ggml_tensor 
     const int ith=partials ? 0 : params->ith, nth=partials ? 1 : params->nth;
     const int group=kv_group_width(dst,nth);
     const bool wide=!grouped && partials && group==2 && kv512::eligible(params,dst);
-    if ((wide || grouped) && kv_grouped(dst,begin,end,partials,stride,ith,nth,group,wide)) {
+    const bool hints=wide && kv512::prefetch(dst);
+    if ((wide || grouped) && kv_grouped(dst,begin,end,partials,stride,ith,nth,group,wide,hints)) {
         if (wide) {
             static const bool trace=[] {
                 if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu paired KV AVX-512\n");
                 return true;
             }();
             (void)trace;
+            if (hints) {
+                static const bool logged=[] {
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu paired KV prefetch AVX-512\n");
+                    return true;
+                }();
+                (void)logged;
+            }
             return true;
         }
         static const bool logged=[] {
