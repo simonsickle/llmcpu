@@ -10,6 +10,7 @@ Both arms use one resident CPU server per placement and the same executable. Onl
 | --- | --- | ---: | ---: | ---: |
 | [2-mapped-check](raw/kvspread80-2-mapped-check.json.gz) | 0, 2 | 19,447,808 | 7,424 | 2,048 |
 | [2-mapped-smoke](raw/kvspread80-2-mapped-smoke.json.gz) | 0, 2 | 4,861,952 | 256 | None |
+| [4-mapped-check](raw/kvspread80-4-mapped-check.json.gz) | 0, 2, 3, 4 | 19,447,808 | 7,424 | 2,048 |
 
 Positions are zero-based. Full checks use six prompts and two cache replays. Smoke checks use a short prompt and one cache replay. All count one comparison per FP32 vocabulary element. Within each record, the two servers agreed on the returned tokens, text and every score-vector digest.
 
