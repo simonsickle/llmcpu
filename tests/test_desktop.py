@@ -1651,6 +1651,104 @@ class ChatSession(unittest.TestCase):
                                      local.exact_layout(model))
 
 
+class TunedDenseChat(unittest.TestCase):
+    q2 = "qwen2.5-1.5b"
+    q3 = "qwen3-4b"
+    key = "LLMCPU_Q4_GEMV4"
+
+    def capture(self, alias, *options, prompt="hello", size=None, filename=None, env=None):
+        class Package(type(Path())):
+            def stat(self):
+                return SimpleNamespace(st_size=local.fetch_desktop.SINGLE_FILE_BYTES[alias] if size is None else size)
+
+        class Stop(Exception):
+            pass
+
+        model = Package(filename or local.MODEL_FILES[alias])
+        argv = ["local.py", alias, *([prompt] if prompt else []), *options]
+        with patch.object(sys, "argv", argv), patch.object(local, "resolve_model", return_value=model), \
+                patch.dict(os.environ, env or {}, clear=True), patch.object(local, "tuned_host", return_value=False), \
+                patch.object(local, "cpu_options", return_value=(3, None)), \
+                patch.object(local, "runtime", return_value=Path("server")), \
+                patch.object(local.socket, "socket") as sock, \
+                patch.object(local.subprocess, "Popen", side_effect=Stop) as start, \
+                self.assertRaises(Stop):
+            sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
+            local.main()
+        start.assert_called_once()
+        return start.call_args.args[0], start.call_args.kwargs["env"]
+
+    def test_q4_chat_launch(self):
+        for alias in (self.q2, self.q3):
+            for prompt in (None, "hello"):
+                for mode in ("mapped", "auto"):
+                    with self.subTest(alias=alias, prompt=prompt, mode=mode):
+                        cmd, env = self.capture(alias, "--tuned-ops", "--weights", mode, prompt=prompt)
+                        self.assertEqual(cmd[cmd.index("--load-mode")+1], "mmap")
+                        self.assertIn("--no-repack", cmd)
+                        self.assertEqual(env[self.key], "1")
+                        self.assertNotIn("LLMCPU_Q4_QUEUE", env)
+                        self.assertNotIn("LLMCPU_Q6_GEMV", env)
+                        if alias == self.q3:
+                            for key, value in local.operator_profile(local.MODEL_FILES[alias]).items():
+                                self.assertEqual(env[key], value)
+                        else:
+                            self.assertNotIn("LLMCPU_KV512", env)
+            _, env = self.capture(alias, "--weights", "mapped")
+            self.assertNotIn(self.key, env)
+
+    def test_q4_chat_controls(self):
+        for alias in (self.q2, self.q3):
+            for overrides in ({self.key: "0"}, {"LLMCPU_AVX512": "0", "LLMCPU_VNNI": "0"},
+                              {"LLMCPU_NO_PAIRS": "1"}, {"LLMCPU_NO_SGEMM": "1"}):
+                _, env = self.capture(alias, "--tuned-ops", env=overrides)
+                for key, value in overrides.items():
+                    self.assertEqual(env[key], value)
+        for options in (("--bench", "1"), ("--think",), ("--draft", "suffix"), ("--matrix-rows", "64")):
+            _, env = self.capture(self.q3, "--tuned-ops", *options)
+            self.assertNotIn(self.key, env)
+            self.assertEqual(env["LLMCPU_FA512"], "1")
+        _, env = self.capture(self.q3, "--tuned-ops", size=1)
+        self.assertNotIn(self.key, env)
+        invalid = [(opts, {}) for opts in (("--weights", "repack"), ("--backend", "stock"), ("--backend", "cuda"),
+                                          ("--server", "other"), ("--bench", "1"), ("--draft", "suffix"))]
+        invalid.extend([((), dict(size=1)), ((), dict(filename="unrelated.gguf"))])
+        for options, changes in invalid:
+            with self.subTest(options=options, changes=changes), patch.object(sys, "stderr", io.StringIO()) as log, \
+                    self.assertRaises(SystemExit) as stop:
+                self.capture(self.q2, "--tuned-ops", *options, **changes)
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("plain bundled CPU chat", log.getvalue())
+
+    def test_q4_chat_is_separate_from_shared_profiles(self):
+        q3 = Path(local.MODEL_FILES[self.q3])
+        with patch.object(local, "runtime", return_value=Path("server")), \
+                patch.object(local, "tuned_host", return_value=False), \
+                patch.object(local.socket, "socket"), patch.dict(os.environ, {}, clear=True), \
+                patch.object(local.subprocess, "Popen", side_effect=InterruptedError) as launch:
+            with self.assertRaises(InterruptedError), local.running(q3, "cpu", 3, 2048, tuned_ops=True):
+                self.fail("Unexpected server launch")
+            self.assertNotIn(self.key, launch.call_args.kwargs["env"])
+            launch.reset_mock()
+            for changes in (dict(tuned_ops=False), dict(bench=True), dict(backend="stock"), dict(backend="cuda"),
+                            dict(server="external"), dict(weights="repack"), dict(draft="suffix")):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    opts = dict(backend="cpu", threads=3, ctx=2048, tuned_ops=True, tuned_decode=True)
+                    with local.running(q3, **(opts | changes)):
+                        self.fail("Unexpected server launch")
+            launch.assert_not_called()
+
+    def test_q4_chat_status(self):
+        marker = "llmcpu Q4_K dense x4 AVX-512 VNNI"
+        self.assertEqual(local.q4_decode_status({self.key: "1"}, [marker]),
+                         "Four-row Q4_K decoding ran on AVX-512 VNNI.")
+        for evidence in ([], [marker+" unavailable"], ["llmcpu Q4_K raw GEMV AVX-512 VNNI"]):
+            self.assertEqual(local.q4_decode_status({self.key: "1"}, evidence),
+                             "Four-row Q4_K decoding was not observed.")
+        self.assertEqual(local.q4_decode_status({self.key: "0"}, []),
+                         "Four-row Q4_K decoding was disabled by the environment.")
+
+
 class Pools(unittest.TestCase):
     def test_independent_rollback_probe_is_limited_to_bundled_direct_requests(self):
         model = Path("small.gguf")

@@ -235,6 +235,26 @@ def operator_profile(filename):
     raise ValueError("Use the tuned CPU operators with Qwen3 0.6B or 4B, GPT-OSS 20B, Qwen4, Inkling 2 Mini or Qwen3.8.")
 
 
+def q4_chat_decode(parser, args, model):
+    """Request four-row decoding only for explicit tuning of ordinary chat."""
+    if not args.tuned_ops or args.model not in ("qwen2.5-1.5b", "qwen3-4b"):
+        return False
+    # Check untouched defaults before presets and proposal limits are resolved.
+    plain = {"model", "prompt", "context_file", "steps", "ctx", "weights", "threads",
+             "batch_threads", "mask", "batch_mask", "tuned_ops"}
+    return (args.weights in ("auto", "mapped") and model.name == MODEL_FILES[args.model] and
+            all(k in plain or v == parser.get_default(k) for k, v in vars(args).items()) and
+            model.stat().st_size == fetch_desktop.SINGLE_FILE_BYTES[args.model])
+
+
+def q4_decode_status(operators, evidence):
+    if operators["LLMCPU_Q4_GEMV4"] != "1":
+        return "Four-row Q4_K decoding was disabled by the environment."
+    if "llmcpu Q4_K dense x4 AVX-512 VNNI" in evidence:
+        return "Four-row Q4_K decoding ran on AVX-512 VNNI."
+    return "Four-row Q4_K decoding was not observed."
+
+
 def select_operators(model, backend, server, env):
     if backend != "cpu" or server:
         raise ValueError("Tuned operators require the bundled CPU runtime.")
@@ -755,7 +775,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False, schema_forecast=False,
-            tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
+            tuned_ops=False, tuned_decode=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
             independent_slots=None, independent_alias=None, independent_prefix=None, independent_partial=False,
             slot_gaps=False):
     start = time.perf_counter()
@@ -883,6 +903,14 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if weights not in ("auto", "stream-gguf") or create is not None or pack_dir is not None:
             raise ValueError("GPT-OSS 20B --tuned-ops requires --weights stream-gguf or auto without a weight pack.")
         weights = "stream-gguf"
+    if tuned_decode:
+        if (tuned_decode is not True or tuned_ops is not True or backend != "cpu" or server is not None or
+                model.name not in (MODEL_FILES["qwen2.5-1.5b"], MODEL_FILES["qwen3-4b"]) or
+                weights not in ("auto", "mapped") or create is not None or pack_dir is not None or
+                independent_slots is not None or bench or draft or draft_model or prefix_dir or
+                grouped or park_idle or grammar_rows or grammar_scan or think):
+            raise ValueError("Four-row Q4_K tuning requires plain, mapped Qwen CPU chat.")
+        weights = "mapped"
     if tuned_ops and model.name == MODEL_FILES["qwen3-4b"]:
         # Preserve the weight layout used for the four-query score comparisons.
         if weights not in ("auto", "mapped") or create is not None or pack_dir is not None:
@@ -997,7 +1025,14 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         env["LLMCPU_PACK_TRUNK"] = packs[0].stem
     cpu = backend in ("cpu", "stock")
     cpu_kernel_options(model, backend, env)
-    operators = select_operators(model, backend, server, env) if tuned_ops else None
+    # Qwen2.5 only adds decoding. Keep Qwen3's attention controls and
+    # the shared benchmark and queue profiles unchanged.
+    if tuned_decode and model.name == MODEL_FILES["qwen2.5-1.5b"]:
+        operators = {}
+    else:
+        operators = select_operators(model, backend, server, env) if tuned_ops else None
+    if tuned_decode:
+        operators["LLMCPU_Q4_GEMV4"] = env.setdefault("LLMCPU_Q4_GEMV4", "1")
     env["LLMCPU_TRACE"] = "1"
     env.pop("LLMCPU_SUFFIX", None)
     env.pop("LLMCPU_SUFFIX_REPLAY", None)
@@ -1463,6 +1498,8 @@ def main():
     p.add_argument("--tuned-ops", action="store_true",
                    help="Use model-specific CPU settings. For GPT-OSS 20B, auto selects stream-gguf "
                         "and reads the current layer's selected experts together. "
+                        "In plain qwen2.5-1.5b and qwen3-4b chat, auto selects mapped weights "
+                        "and requests four-row Q4_K decoding on AVX-512 VNNI. "
                         "For long Qwen3 conversations on AVX-512 VNNI, "
                         "try --threads 3 --batch-threads 3 --weights mapped. Both Qwen3 presets request "
                         "prompt and paired attention. For 4B, auto selects mapped weights and pairing "
@@ -1567,6 +1604,10 @@ def main():
         p.error("Use --plain-ops without --tuned-ops or --low-latency.")
     model = resolve_model(args.model)
     auto_attention = automatic_qwen_chat(p, args, model)
+    tuned_decode = q4_chat_decode(p, args, model)
+    if args.tuned_ops and args.model == "qwen2.5-1.5b" and not tuned_decode:
+        p.error("Qwen2.5 1.5B --tuned-ops needs plain bundled CPU chat, the packaged Q4_K_M "
+                "model and --weights mapped or auto.")
     if args.schema_forecast:
         if (not args.schema or model.name not in FORECAST_MODELS or args.backend != "cpu" or
                 args.server or args.keep_models or args.think or args.low_latency or args.bench is not None):
@@ -1667,7 +1708,8 @@ def main():
                 one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=screen, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
                 grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan, schema_forecast=args.schema_forecast,
                 draft_adaptive=args.draft_adaptive, draft_lookup_min=args.draft_lookup_min,
-                fast_prefill=args.fast_prefill, tuned_ops=args.tuned_ops, share_cores=args.share_cores,
+                fast_prefill=args.fast_prefill, tuned_ops=args.tuned_ops, tuned_decode=tuned_decode,
+                share_cores=args.share_cores,
                 lossless_floats=upper, palette_experts=palette, dense_layout=dense,
                 batch_mask=args.batch_mask, batch_min=args.batch_min, expert_rows=args.expert_rows,
                 matrix_rows=args.matrix_rows, expert_strip=args.expert_strip,
@@ -1729,6 +1771,8 @@ def main():
 
     if args.tuned_ops:
         for name, instance in clients.items():
+            if instance.operators and "LLMCPU_Q4_GEMV4" in instance.operators:
+                print(f"{name} {q4_decode_status(instance.operators, instance.evidence)}", file=sys.stderr)
             if instance.operators and instance.operators.get("LLMCPU_RAW_DEMAND") == "1":
                 print(f"{name} {expert_read_status(instance.evidence)}", file=sys.stderr)
             if instance.operators and instance.operators.get("LLMCPU_FA512") == "1":

@@ -804,6 +804,24 @@ Run `check-kquants` with default settings for the full suite. Some tests require
 
 ### Four-row decoding for mapped Q4_K
 
+For ordinary one-shot or interactive chat, use `--tuned-ops` with either packaged Q4_K_M model below. The launcher selects mapped weights and reports whether four-row decoding ran. To compare with plain chat, replace `--tuned-ops` with `--weights mapped` so the weight layout stays the same.
+
+~~~sh
+python3 scripts/local.py qwen2.5-1.5b "Explain how a CPU cache helps." --threads 3 --tuned-ops
+python3 scripts/local.py qwen3-4b "Explain how a CPU cache helps." --threads 3 --tuned-ops
+~~~
+
+The preset respects `LLMCPU_Q4_GEMV4=0`. It leaves benchmark and JSON Lines profiles alone. On Qwen3 4B the preset also requests prompt and decode attention. A [separate command comparison](results/desktop/avx512/q4-decode/command/summary.md) timed ordinary chat with a 192-token limit and allowed natural stops. Both settings used mapped weights with three Linux workers. The first-byte column gives the median paired ratio from launch, with values above one favoring tuning. The times include startup through process exit.
+
+| Model | Request | Output tokens | Finish | First byte ratio | Plain | Tuned | Tuned wins |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | CPU cache | 49 | stop | 1.052× | 2.55 s | 2.43 s | 4/4 |
+| Qwen2.5 1.5B | Library news | 192 | length | 1.021× | 9.07 s | 8.58 s | 4/4 |
+| Qwen3 4B | CPU cache | 77 | stop | 1.029× | 7.98 s | 7.10 s | 4/4 |
+| Qwen3 4B | Library news | 95 | stop | 0.970× | 12.81 s | 12.42 s | 3/4 |
+
+Both settings matched in the separate score and answer checks on AVX-512 and AVX2. The library prompt reached the 192-token limit on Qwen2.5 in both settings. On Qwen3 4B it used tuned attention too, so the comparison combines two changes. For that prompt, Qwen3 4B finished sooner in three of four pairs, but the median wait for the first byte rose from 4.22 to 4.36 seconds and the overall result varied with launch order.
+
 For longer answers on AVX-512 VNNI, try the following on Linux. Replace `qwen3-4b` with `qwen2.5-1.5b` to use the smaller model.
 
 ~~~sh
