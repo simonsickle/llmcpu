@@ -674,6 +674,25 @@ With `--cuda-dir`, the first prompt and generation samples can include CUDA grap
 python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --cuda-dir /path/to/b13171-cuda/bin --threads 4 --prompt 128 --generate 32 --repeats 3 --out local-runs/cpu-cuda.json
 ```
 
+### Reading a long Qwen3 prompt
+
+On x86-64 Linux with AVX-512 VNNI, rebuild the bundled runtime and try `LLMCPU_FA512=1 LLMCPU_FA512_PACK=1` with a long document. For example, use the following command with Qwen3 0.6B Q8_0 and a [file in this repository](results/desktop/row-forecast.md).
+
+```sh
+LLMCPU_FA512=1 LLMCPU_FA512_PACK=1 python3 scripts/local.py qwen3-0.6b \
+  'What are the three input field names in the first example?' \
+  --context-file results/desktop/row-forecast.md --ctx 4096 --threads 3 \
+  --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped
+```
+
+The two switches control separate operations. `LLMCPU_FA512=1` alone widens the matrix products in prompt attention. In [six matched rounds per length](results/desktop/avx512/prompt-attention/serve/summary.md), each request processed its entire prompt on a running server. At 2,048 and 4,096 input tokens the median paired gains in prompt throughput were 7.2% and 8.7%. All twelve longer pairs favored the new path. At 512 tokens the ratio was 0.993×. Each comparison used three Linux workers. Startup and loading the model are outside these times.
+
+Adding `LLMCPU_FA512_PACK=1` [converts and transposes 16 keys at a time](results/desktop/avx512/prompt-attention/pack/README.md). It requires the first switch. In a [second comparison](results/desktop/avx512/prompt-attention/pack/serve/summary.md) both paths used the wider products. Key packing improved median paired prompt throughput by 5.5%, 8.8% and 18.2% at 512, 2,048 and 4,096 tokens, winning 16 of 18 rounds. At 4,096 tokens median first-token time fell from 26.48 to 22.28 seconds. The two experiments have different baselines.
+
+The [two matrix products](src/desktop/fa512.inc) widen the output vectors and keep the order of each FP32 accumulation. The original code still applies the mask and computes softmax. The [native controls](results/desktop/avx512/prompt-attention/README.md) and [second compiler check](results/desktop/avx512/prompt-attention/pack/clang/README.md) cover the regular and restricted builds. The [model checks](results/desktop/avx512/attention-scores/README.md) compare 1,823,232 scores per path on Qwen3 0.6B.
+
+The selector requires one sequence, one to four workers, at least 64 query positions, 16 or 32 query heads, eight FP16 key/value heads, 128 coordinates, the standard FP16 mask and full 64-key tiles up to 8,192 keys. It keeps the original implementation for short queries and unsupported layouts. This option applies to ordinary CPU chat and server requests. The independent JSON Lines client isolates its CPU settings from the shell. The [decode option](#long-context-qwen3-attention) below covers single-token generation.
+
 ### Long-context Qwen3 attention
 
 For Qwen3 0.6B, rebuild the bundled runtime and try `--tuned-ops`. The preset requests paired AVX-512 attention, prefetch and the extended range. On Linux, try the following with the [article](results/desktop/experts.md) included in this repository.

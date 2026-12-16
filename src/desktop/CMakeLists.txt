@@ -278,7 +278,34 @@ replace_once(OPS_TEXT [=[    for (int s = 0; s < n_stream; ++s) {
         for (int t = 0; t < n_tokens; ++t) {
             const float       *   w_row =]=])
 replace_once(OPS_TEXT "static void ggml_compute_forward_flash_attn_ext_tiled("
-    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/grouped_attention.inc\"\nstatic void ggml_compute_forward_flash_attn_ext_tiled(")
+    "#include \"${CMAKE_CURRENT_SOURCE_DIR}/grouped_attention.inc\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/fa512.inc\"\nstatic void ggml_compute_forward_flash_attn_ext_tiled(")
+# Keep b13171's prompt tile layout, mask, softmax and reduction order.
+# The two matrix products can use wider output vectors. The additional
+# FP16 conversion and transpose require full, directly addressed K tiles.
+replace_once(OPS_TEXT [=[    int ir = ir0;
+    while (ir < ir1) {]=] [=[    const bool use_fa512 = fa512::eligible(params, dst);
+    const bool use_fa512_pack = use_fa512 && fa512::packing();
+    int ir = ir0;
+    while (ir < ir1) {]=])
+replace_once(OPS_TEXT [=[            for (int tk = 0; tk < kv_tile; tk++) {
+                const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;]=]
+[=[            if (use_fa512_pack && kv_tile == 64) {
+                const char * first = (const char *)k->data + ic*nbk1 + ik2*nbk2 + ik3*nbk3;
+                fa512::pack(K_f32, first, nbk1);
+            } else for (int tk = 0; tk < kv_tile; tk++) {
+                const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;]=])
+replace_once(OPS_TEXT [=[            simd_gemm(KQ, (const float *)Q_q, K_f32, Q_TILE_SZ, DK, KV_TILE_SZ);]=]
+[=[            if (use_fa512) {
+                fa512::gemm<128,64>(KQ, (const float *)Q_q, K_f32, tile_rows);
+            } else {
+                simd_gemm(KQ, (const float *)Q_q, K_f32, Q_TILE_SZ, DK, KV_TILE_SZ);
+            }]=])
+replace_once(OPS_TEXT [=[            simd_gemm(VKQ32, KQ, V32, Q_TILE_SZ, KV_TILE_SZ, DV);]=]
+[=[            if (use_fa512) {
+                fa512::gemm<64,128>(VKQ32, KQ, V32, tile_rows);
+            } else {
+                simd_gemm(VKQ32, KQ, V32, Q_TILE_SZ, KV_TILE_SZ, DV);
+            }]=])
 replace_once(OPS_TEXT [=[            for (int64_t q_head = 0; q_head < neq2; q_head++) {
                 ggml_compute_forward_flash_attn_ext_f16_one_chunk(
                     params, dst, q_head, q_head + 1, ic_start, ic_end,
@@ -294,7 +321,7 @@ file(CONFIGURE OUTPUT "${PRIVATE_OPS}" CONTENT "#include \"${CMAKE_CURRENT_SOURC
 set_source_files_properties("${OPS}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)
 target_sources(ggml-cpu PRIVATE "${PRIVATE_OPS}")
 if(LLMCPU_TEST_AVX2_ONLY)
-    # The generated attention unit includes the paired AVX-512 functions.
+    # The generated attention unit includes the AVX-512 attention functions.
     # Suppress their definitions in the isolated AVX2 build.
     set_source_files_properties("${PRIVATE_OPS}" TARGET_DIRECTORY ggml-cpu
         PROPERTIES COMPILE_DEFINITIONS LLMCPU_TEST_AVX2_ONLY)

@@ -40,6 +40,8 @@ For **one long Qwen3 0.6B conversation** on an AVX-512 VNNI machine, try [paired
 
 For [Qwen3 4B](DESKTOP.md#qwen3-4b-attention) with three workers, use `LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1` with `--ctx 4096 --weights mapped` on AVX-512 VNNI. On a warm cache, 16 decode steps ran at 1.206× and 1.441× the default rate at 2,049 and 3,585 prompt tokens.
 
+On Linux, try [AVX-512 prompt attention](DESKTOP.md#reading-a-long-qwen3-prompt) with `LLMCPU_FA512=1 LLMCPU_FA512_PACK=1` for an uncached Qwen3 0.6B document. In a 4,096-token test with the wider matrix products enabled, key packing cut median first-token time from 26.48 to 22.28 seconds on three workers.
+
 For turning a list into JSON, try `--schema tests/qwen/string-list.json --draft schema` on `qwen3-0.6b` or `qwen2.5-1.5b`. In [five rounds with 24 names](results/desktop/grammar-qwen.md) the target verified every proposal and completed the list 2.28× and 1.91× faster than direct constrained generation, respectively.
 
 For repeated edits and table conversions, try `--draft splice`. In [four rounds on Qwen3 4B](results/desktop/row-forecast.md#making-the-first-prediction-earlier), CSV conversion finished 2.14× faster, generating 24 Python print statements finished 2.39× faster and verbatim copying finished 2.22× faster than direct decoding. All three outputs passed strict checks. All guesses are verified by the model. Spontaneous writing can be slower.
