@@ -102,6 +102,10 @@ On the code prompt, median process reads fell from 10.77 GiB with ordinary mappi
 
 In a [separate warm launch test](read-ahead/oss-warm-short.json), all nine servers started with 2,956,438 GGUF pages resident. The short question finished in 1.970 s with mapping, 1.878 s with per-projection hints and 1.971 s with per-layer hints. These are medians from three rounds. All 18 outputs matched.
 
+### Starting the current layer sooner
+
+The [down-projection experiment](read-ahead/down/README.md) tests a second idea from STBLarge §4.2. Once the gate and up matrices have been requested, the other CPU workers can start computing while one worker checks the down matrix. The schedule keeps the same selected experts. On a GPT-OSS 20B prompt with simulated cold pages, it moved 1,291 of 3,873 page checks past the worker barrier. The fixture verified the same addresses and lengths in the same order for cold, warm and mixed memory states. These counts describe the work that can overlap. They do not predict a speedup on a particular SSD.
+
 ### Predicting the next layer during a disk stall
 
 An experimental Linux build tried the idea from [STBLarge §4.3](https://github.com/joyzhang14-14/STBLarge/blob/7fc28365981307c0c9ae716ea33bf13e3e97b058/docs/STBLarge-technical-report.pdf) on the mapped GPT-OSS 20B file. When the current layer still had cold expert pages, one worker estimated the next layer's expert scores from the current normalized input. It adjusted the scale for the next normalization weights and included the learned router bias. The forecast only selected ranges for disk advice. The model still ran its own attention, router and expert computations.
