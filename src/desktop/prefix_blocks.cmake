@@ -50,8 +50,9 @@ function(llmcpu_prefix_blocks)
                     !llama_model_has_encoder(m) && !llama_model_is_hybrid(m) && !llama_model_is_recurrent(m);
                 const bool mapped = params_base.no_extra_bufts && params_base.load_mode == LLAMA_LOAD_MODE_MMAP;
                 if (const auto * dense = std::getenv("LLMCPU_PREFIX_DENSE")) {
-                    slot.llmcpu_blocks = plain && mapped && slot.n_ctx == 2048 && !llama_model_n_swa(m) &&
-                        llama_model_n_ctx_train(m) >= 2048 && llmcpu_slots::prefix_dense(ctx_tgt);
+                    slot.llmcpu_blocks = plain && mapped && (slot.n_ctx == 2048 || slot.n_ctx == 4096) &&
+                        llama_n_ctx_seq(ctx_tgt) == uint32_t(slot.n_ctx) && !llama_model_n_swa(m) &&
+                        llama_model_n_ctx_train(m) >= slot.n_ctx && llmcpu_slots::prefix_dense(ctx_tgt);
                     if (slot.llmcpu_blocks) slot.llmcpu_dense = dense;
                 } else if (std::getenv("LLMCPU_PREFIX_OSS")) {
                     slot.llmcpu_oss = plain && mapped && slot.n_ctx == 2048 && !params_base.swa_full &&

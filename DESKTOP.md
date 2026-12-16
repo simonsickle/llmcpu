@@ -121,8 +121,8 @@ Slots share one model and CPU pool. Each has its own attention cache. The defaul
 | --- | --- | --- |
 | `granite-moe` | 1, 2, 4, 8 | 2,048 or 4,096 |
 | `qwen3-0.6b` | 1, 2, 4, 8 | 2,048, 4,096 or 8,192 |
-| `qwen2.5-1.5b` | 1, 2, 4 | 2,048 |
-| `qwen3-4b` | Prefix modes only | 2,048 |
+| `qwen2.5-1.5b` | 1, 2, 4 | 2,048 or 4,096 |
+| `qwen3-4b` | Prefix modes only | 2,048 or 4,096 |
 | `gpt-oss-20b` | [Prefix modes only](#gpt-oss-queues) | 2,048 |
 
 Choose workers with `--threads` and an optional hexadecimal `--mask`. Parallel Granite supports up to 16 workers and parallel Qwen2.5 up to 64. Keep these settings and the weight layout fixed when comparing answers. The client checks the model, slot layout and requested server policy before submitting work.
@@ -157,7 +157,7 @@ python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --recompute-prefix -
 
 `--reuse-prefix` saves matching 256-token blocks from the preceding **prompt**. The last token of each prompt and all previous answers are excluded. On Qwen3 and Granite, identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. The client checks the server's count. `--recompute-prefix` processes each prompt from scratch.
 
-For `qwen2.5-1.5b` and `qwen3-4b`, use the mapped Q4_K_M files from `scripts/fetch_desktop.py`. Both support complete blocks in input order at 2,048 tokens. Qwen3 4B requires a prefix mode in this client. Omit `--prefix-window` and `--answer-only` for these two models.
+For `qwen2.5-1.5b` and `qwen3-4b`, use the mapped Q4_K_M files from `scripts/fetch_desktop.py`. Both support complete blocks in input order at 2,048 or 4,096 tokens. At 4,096, the client selects three CPU workers and requires complete blocks. Qwen3 4B requires a prefix mode in this client. Omit `--prefix-window` and `--answer-only` for these two models.
 
 ```sh
 python3 scripts/batch_prompts.py qwen2.5-1.5b questions.jsonl --reuse-prefix --threads 3 --steps 16
@@ -165,6 +165,22 @@ python3 scripts/batch_prompts.py qwen3-4b questions.jsonl --reuse-prefix --threa
 ```
 
 In the [fixed-length comparison](results/desktop/batching/prefix-blocks/dense/combined/serve/summary.md), both models reused 1,024 of 2,225 input tokens. With three workers on Linux, median time for the three questions fell from 11.23 to 6.30 seconds on Qwen2.5 and from 29.86 to 18.34 on Qwen3 4B. All eight pairs favored reuse. Each question had four output tokens. This includes tokenization and the first uncached request on a running server. The [chat comparison](results/desktop/batching/prefix-blocks/dense/combined/chat/summary.md) checked natural stops and an unrelated question between repeated lookups.
+
+For a longer document, use these commands with the same file. To compare with processing every question from scratch, use `--recompute-prefix` and omit `--tuned-ops`.
+
+```sh
+python3 scripts/batch_prompts.py qwen2.5-1.5b questions.jsonl --reuse-prefix --ctx 4096 --steps 16
+python3 scripts/batch_prompts.py qwen3-4b questions.jsonl --reuse-prefix --ctx 4096 --steps 16 --tuned-ops
+```
+
+In [three questions about a six-branch directory](results/desktop/batching/prefix-blocks/dense/long/summary.md), each follow-up skipped at least 2,048 prompt tokens. The table shows median times across four pairs on running servers. The queue includes the uncached first question. Follow-ups add the two waits for a first token. Each answer was fixed at four tokens.
+
+| Model and settings | Whole queue from scratch | Whole queue with reuse | Faster pairs | Follow-ups from scratch | Follow-ups with reuse |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B, reuse | 40.67 s | 15.90 s | 4/4 | 27.08 s | 1.98 s |
+| Qwen3 4B, reuse and tuned attention | 116.23 s | 38.22 s | 4/4 | 76.60 s | 4.30 s |
+
+The Qwen3 4B result combines both changes. The score checks also tested reuse alone. All settings matched fresh requests on each CPU path, including AVX2. In a separate [ordinary chat test](results/desktop/batching/prefix-blocks/dense/long/chat/summary.md), both commands for each model returned identical answers. Across the six questions, 6 stopped naturally and 3 matched the directory entry exactly.
 
 For [eight directory questions](results/desktop/batching/prefix-blocks/release/README.md), reuse cut median time for the whole queue from 38.23 to 9.56 seconds on Qwen3 and 25.38 to 8.74 on Granite. These tests used a running server, three workers and eight forced output tokens per question. See also [chat and natural stops](results/desktop/batching/prefix-blocks/release/commands/README.md).
 
@@ -184,7 +200,7 @@ python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl \
   --reuse-prefix --tuned-ops --threads 3 --ctx 8192 --steps 16
 ```
 
-Use one mapped slot and three workers. Choose 2,048, 4,096 or 8,192 positions for `qwen3-0.6b`, or 2,048 for `qwen3-4b`. The client can also use `--tuned-ops` with `--recompute-prefix`. Omit `--prefix-window` and `--partial-prefix`. The output stays in input order. At shutdown, standard error lists the operations that ran. The prompt and decode kernels check the CPU and input shape separately. Paired decoding needs at least 2,049 visible keys.
+Use one mapped slot and three workers. Choose 2,048, 4,096 or 8,192 positions for `qwen3-0.6b`. Choose 2,048 or 4,096 for `qwen3-4b`. The client can also use `--tuned-ops` with `--recompute-prefix`. Omit `--prefix-window` and `--partial-prefix`. The output stays in input order. At shutdown, standard error lists the operations that ran. The prompt and decode kernels check the CPU and input shape separately. Paired decoding needs at least 2,049 visible keys.
 
 The [three-question comparison](results/desktop/batching/prefix-blocks/tuned/summary.md) measured queue time on a running Linux server. Both settings reused the same 256-token blocks. Each queue included the first uncached request, with eight generated tokens per question on 0.6B and four on 4B. Times are medians of four runs.
 

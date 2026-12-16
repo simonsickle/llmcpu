@@ -316,6 +316,8 @@ def prefix_options_error(args, mode, window):
     limit = local.PREFIX_DENSE_WORKERS[model]
     if mode and args.threads is not None and (type(args.threads) is not int or not 1 <= args.threads <= limit):
         return f"Use 1–{limit} workers for prefix blocks on {model}."
+    if mode and args.ctx == local.PREFIX_DENSE_LONG and args.threads not in (None, 3):
+        return f"Use --threads 3 with --ctx 4096 for prefix blocks on {model}."
     return None
 
 
@@ -346,7 +348,9 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
         raise ValueError("Eight slots require granite-moe or qwen3-0.6b.")
     model = local.resolve_model(args.model)
     tuned = vars(args).get("tuned_ops", False)
-    threads, mask = local.cpu_options(model, 3 if partial_prefix or tuned else args.threads, args.mask)
+    dense_long = (prefix_mode is not None and args.model in local.PREFIX_DENSE_WORKERS and
+                  args.ctx == local.PREFIX_DENSE_LONG)
+    threads, mask = local.cpu_options(model, 3 if partial_prefix or tuned or dense_long else args.threads, args.mask)
     if args.model == "granite-moe" and args.slots > 1 and threads > 16:
         raise ValueError("Granite's 32-row router needs at least two rows per worker. "
                          "Use --threads 16 or fewer, or --slots 1.")
@@ -378,7 +382,7 @@ def main():
         'Each nonblank line takes a JSON object such as {"id":1,"prompt":"Name two planets."}. '
         'Outputs are JSON objects in the same order. Prefix modes use one mapped slot with 2048 '
         'tokens by default. Use 4096 on granite-moe or qwen3-0.6b and 8192 on qwen3-0.6b only. '
-        'Qwen2.5 1.5B and Qwen3 4B use 2048 tokens for prefix modes. '
+        'Qwen2.5 1.5B and Qwen3 4B also support 4096 positions with three workers and complete blocks. '
         'Qwen3 4B requires --reuse-prefix or --recompute-prefix. '
         'GPT-OSS requires --reuse-prefix or --recompute-prefix, 2048 tokens and 1–16 workers. '
         'For GPT-OSS reuse, count the previous prompt tokens after the last shared block and all but '
@@ -414,7 +418,8 @@ def main():
                    help="GPT-OSS prefix modes only. Change the prompt to start in the final channel. "
                         "Returns null with an answer_status if the answer is incomplete. May affect accuracy.")
     p.add_argument("--threads", type=int,
-                   help="Shared workers, up to 16 for parallel Granite and 64 for parallel or prefix Qwen2.5")
+                   help="Shared workers, up to 16 for parallel Granite and 64 for parallel or 2048-token "
+                        "prefix Qwen2.5. Dense Qwen prefix modes at 4096 select three workers.")
     p.add_argument("--mask", help="Hex CPU affinity mask")
     args = p.parse_args()
     prefix = args.prefix_mode is not None
@@ -438,8 +443,8 @@ def main():
         p.error(problem)
     if prefix and (args.ctx not in local.PREFIX_CONTEXTS.get(args.model, ()) or
                    args.slots != 1 or args.weights != "mapped"):
-        p.error("Use --slots 1 --weights mapped with a prefix context of 2048 or 4096 for granite-moe "
-                "or 2048, 4096 or 8192 for qwen3-0.6b. Other prefix models require 2048.")
+        contexts = ", ".join(str(n) for n in local.PREFIX_CONTEXTS[args.model])
+        p.error(f"Use --slots 1 --weights mapped with --ctx chosen from {contexts} for {args.model}.")
     if not prefix and args.ctx not in (256, 512):
         p.error("Use --reuse-prefix or --recompute-prefix with contexts larger than 512.")
     if args.partial_prefix:

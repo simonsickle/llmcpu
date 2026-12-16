@@ -48,7 +48,7 @@ class PrefixBlocks(unittest.TestCase):
                 bad.append(["qwen3-4b"])
             for flag in ("--reuse-prefix", "--recompute-prefix"):
                 for name, limit in local.PREFIX_DENSE_WORKERS.items():
-                    for extra in (["--slots", "2"], ["--ctx", "4096"], ["--ctx", "8192"],
+                    for extra in (["--slots", "2"], ["--ctx", "4096", "--threads", "1"], ["--ctx", "8192"],
                                   ["--threads", str(limit+1)], ["--weights", "repack"],
                                   ["--prefix-window", "4"], ["--answer-only"]):
                         bad.append([name, flag, *extra])
@@ -176,6 +176,86 @@ class PrefixBlocks(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, "dense prefix"):
                             bp.verify_pool(client, 1, 2048, model, prefix=True)
 
+    def test_dense_long_queue(self):
+        with patch.object(local, "resolve_model") as resolve, patch.object(local, "running") as launch, \
+                patch.object(local, "cpu_options", return_value=(3, "0x15")) as cpu, \
+                patch.object(bp, "verify_pool") as verify, patch.object(bp, "prefix_queue", return_value=[]) as queue:
+            launch.return_value.__enter__.return_value.evidence = []
+            for name in ("qwen2.5-1.5b", "qwen3-4b"):
+                model = resolve.return_value = Path(local.MODEL_FILES[name])
+                for mode in ("reuse", "recompute"):
+                    for flags in ([], ["--threads", "3"]) + ((["--tuned-ops"],) if name == "qwen3-4b" else ()):
+                        argv = ["batch_prompts.py", name, "--"+mode+"-prefix", "--ctx", "4096", "--mask", "0x15", *flags]
+                        with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
+                                patch.object(sys, "stdin", io.StringIO('{"prompt":"hello"}\n')), \
+                                patch.object(sys, "stderr", io.StringIO()):
+                            bp.main()
+                        self.assertEqual(cpu.call_args.args, (model, 3, "0x15"))
+                        self.assertEqual(launch.call_args.args, (model, "cpu", 3, 4096))
+                        opts = launch.call_args.kwargs
+                        self.assertEqual((opts["weights"], opts["independent_slots"], opts["independent_prefix"]),
+                                         ("mapped", 1, name))
+                        self.assertIs(opts["tuned_ops"], "--tuned-ops" in flags)
+                        self.assertEqual(verify.call_args.args[1:], (1, 4096, model))
+                        self.assertEqual(queue.call_args.args[4:6], (mode == "reuse", 1))
+                        self.assertFalse(queue.call_args.kwargs["partial_prefix"])
+
+    def test_dense_long_rejections(self):
+        with patch.object(local, "resolve_model") as resolve:
+            for name in ("qwen2.5-1.5b", "qwen3-4b"):
+                bad = [["--threads", "2"], ["--threads", "4"], ["--partial-prefix"], ["--prefix-window", "4"],
+                       ["--weights", "repack"], ["--slots", "2"]]
+                if name == "qwen2.5-1.5b":
+                    bad.append(["--tuned-ops"])
+                for flags in bad:
+                    argv = ["batch_prompts.py", name, "--reuse-prefix", "--ctx", "4096", *flags]
+                    with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
+                            patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as stop:
+                        bp.main()
+                    self.assertEqual(stop.exception.code, 2)
+                args = dict(model=name, slots=1, ctx=4096, weights="mapped")
+                for threads in (True, 3.0, 4):
+                    with self.assertRaises(ValueError):
+                        list(bp.run(argparse.Namespace(**args, threads=threads), [], prefix_mode="recompute"))
+            resolve.assert_not_called()
+
+    def test_dense_long_worker_limits(self):
+        for name in ("qwen2.5-1.5b", "qwen3-4b"):
+            model = Path(local.MODEL_FILES[name])
+            args = argparse.Namespace(model=name, ctx=2048, slots=1, weights="mapped", steps=4,
+                                      threads=None, mask=None, raw=True)
+            with patch.object(local, "resolve_model", return_value=model), \
+                    patch.object(local, "cpu_options", return_value=(2, None)) as cpu, \
+                    patch.object(local, "running") as launch, patch.object(bp, "verify_pool"), \
+                    patch.object(bp, "prefix_queue", return_value=[]):
+                list(bp.run(args, ['{"prompt":"Hello"}'], prefix_mode="reuse"))
+                cpu.assert_called_once_with(model, None, None)
+                self.assertEqual(launch.call_args.args, (model, "cpu", 2, 2048))
+            base = dict(model=model, backend="cpu", threads=3, ctx=4096, weights="mapped",
+                        independent_prefix=name, independent_slots=1, one_shot=True)
+            with patch.object(local.subprocess, "Popen") as process:
+                for bad in (dict(threads=2), dict(threads=4), dict(batch_threads=2),
+                            dict(threads=3.0), dict(independent_partial=True), dict(ctx=4096.0)):
+                    with self.subTest(name=name, bad=bad), self.assertRaises(ValueError), local.running(**(base | bad)):
+                        pass
+                process.assert_not_called()
+
+    def test_dense_long_slot(self):
+        for name in ("qwen2.5-1.5b", "qwen3-4b"):
+            model = Path(local.MODEL_FILES[name])
+            client = Mock()
+            for extra in ({}, {"n_ctx": 2048}, {"llmcpu_prefix_partial": 32}, {"llmcpu_prefix_dense": None}):
+                props, slots = pool(model)
+                props["default_generation_settings"]["n_ctx"] = 4096
+                slots[0].update(n_ctx=4096, llmcpu_prefix_dense=name)
+                slots[0].update(extra)
+                client.json.side_effect = [props, slots]
+                if extra:
+                    with self.assertRaises(RuntimeError):
+                        bp.verify_pool(client, 1, 4096, model, prefix=True)
+                else:
+                    bp.verify_pool(client, 1, 4096, model, prefix=True)
+
     def test_dense_queue(self):
         for name in local.PREFIX_DENSE_WORKERS:
             model = Path(local.MODEL_FILES[name])
@@ -278,7 +358,7 @@ class PrefixBlocks(unittest.TestCase):
     def test_tuned_prefix_rejections(self):
         small = "qwen3-0.6b"
         invalid = [[small], ["granite-moe", "--reuse-prefix"], ["qwen2.5-1.5b", "--reuse-prefix"],
-                   ["gpt-oss-20b", "--recompute-prefix"], ["qwen3-4b", "--reuse-prefix", "--ctx", "4096"]]
+                   ["gpt-oss-20b", "--recompute-prefix"], ["qwen3-4b", "--reuse-prefix", "--ctx", "8192"]]
         for extra in (["--threads", "2"], ["--threads", "4"], ["--slots", "2"], ["--weights", "repack"],
                       ["--partial-prefix"], ["--prefix-window", "4"]):
             invalid.append([small, "--reuse-prefix", *extra])
@@ -456,7 +536,7 @@ class PrefixBlocks(unittest.TestCase):
                    dict(prefix_dir=Path(".")), dict(server="other"), dict(extra=("--cache-prompt",))]
         for name, limit in local.PREFIX_DENSE_WORKERS.items():
             base = dict(model=Path(local.MODEL_FILES[name]), independent_prefix=name)
-            for bad in (dict(ctx=4096), dict(ctx=8192), dict(batch_threads=2), dict(threads=limit+1),
+            for bad in (dict(ctx=4096, threads=1), dict(ctx=8192), dict(batch_threads=2), dict(threads=limit+1),
                         dict(threads=True), dict(threads=0), dict(independent_partial=True, threads=2),
                         dict(independent_alias=name), dict(model=Path(local.MODEL_FILES["qwen2.5-1.5b-q5"]))):
                 invalid.append({**base, **bad})

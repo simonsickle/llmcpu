@@ -38,6 +38,7 @@ REPLAY_LIMIT = 255
 ONE_SHOT_ARGS = ("--ctx-checkpoints", "0", "--cache-ram", "0")
 PREFIX_OSS = "gpt-oss-20b"
 PREFIX_CTX = 2048
+PREFIX_DENSE_LONG = 4096
 TUNED_PREFIX_MODELS = ("qwen3-0.6b", "qwen3-4b")
 # Complete blocks use one mapped slot, independent of parallel slot support.
 # Keep at least four rows of the narrowest K/V projection on each worker.
@@ -45,7 +46,7 @@ PREFIX_DENSE_WORKERS = {"qwen2.5-1.5b": 64, "qwen3-4b": 256}
 PREFIX_CONTEXTS = {
     "granite-moe": (PREFIX_CTX, 4096),
     "qwen3-0.6b": (PREFIX_CTX, 4096, 8192),
-    **{name: (PREFIX_CTX,) for name in PREFIX_DENSE_WORKERS},
+    **{name: (PREFIX_CTX, PREFIX_DENSE_LONG) for name in PREFIX_DENSE_WORKERS},
     PREFIX_OSS: (PREFIX_CTX,),
 }
 EIGHT_SLOT_MODELS = ("granite-moe", "qwen3-0.6b")
@@ -745,6 +746,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             limit = PREFIX_DENSE_WORKERS[independent_prefix]
             if type(threads) is not int or not 1 <= threads <= limit:
                 raise ValueError(f"Use 1–{limit} workers for prefix blocks on {independent_prefix}.")
+            if ctx == PREFIX_DENSE_LONG and threads != 3:
+                raise ValueError(f"Use three workers for 4096-token prefix blocks on {independent_prefix}.")
         if (independent_prefix not in PREFIX_CONTEXTS or model.name != MODEL_FILES[independent_prefix] or
                 independent_slots != 1 or type(ctx) is not int or ctx not in PREFIX_CONTEXTS[independent_prefix] or
                 weights != "mapped" or

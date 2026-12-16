@@ -47,10 +47,15 @@ bool prefix_dense(const llama_context * ctx) {
     if (m.hparams.n_swa || m.n_gpu_layers() || m.load_mode()!=LLAMA_LOAD_MODE_MMAP ||
         p.ctx_type!=LLAMA_CONTEXT_TYPE_DEFAULT || p.training || p.embeddings || p.embeddings_nextn ||
         !p.causal_attn || p.kv_unified || p.kv_quantized || p.moe_random_routing ||
-        p.n_seq_max!=1 || p.n_ctx_seq!=2048 || p.n_ubatch!=256 || p.n_batch!=2048 ||
+        p.n_seq_max!=1 || (p.n_ctx_seq!=2048 && p.n_ctx_seq!=4096) ||
+        p.n_ubatch!=256 || p.n_batch!=p.n_ctx_seq ||
         p.n_outputs_max_per_seq!=1 || !worker_layout(p.n_threads,p.n_threads_batch,false,false) ||
         std::getenv("LLMCPU_SLOT_DENSE") || std::getenv("LLMCPU_SLOT_POLICY") ||
         !dense_qwen(ctx,"LLMCPU_PREFIX_DENSE")) return false;
+
+    // The longer queue keeps complete 256-token blocks and equal pools
+    // of three workers. The partial-block experiment stays at 2048.
+    if (p.n_ctx_seq==4096 && (p.n_threads!=3 || std::getenv("LLMCPU_PREFIX_PARTIAL"))) return false;
 
     // The partial path is a narrower opt-in within the validated dense
     // layout. Both selectors must identify the same mapped model.
