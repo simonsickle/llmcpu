@@ -10,6 +10,8 @@ Keeping the same predictor in both arms, the [single-slot test](resident/README.
 
 On the [24-row directory](resident/summary.md), each of the four questions led one round. Whole blocks needed 3,424 prompt evaluations across the 16 requests. Partial reuse needed 2,464. Both matched the direct reference at every scored position. Only the four repetitions of Name had all the requested values in order.
 
+On the [11-entry GGUF registry](resident/summary.md), four requests needed 2,792 prompt evaluations with fresh prompts, 1,256 with whole blocks and 920 with partial reuse. Source proposals cut target calls from 661 to 338, with 323 of 339 proposed tokens accepted. Each arm matched all 661 output tokens and 100,429,696 FP32 scores. All paths got Filename and Bytes right and missed Alias and Repository.
+
 ## What was checked
 
 The [synthetic staff directory](staff.csv) has four columns and 24 rows. Each independent prompt asks for one column, preserving spelling and order, as a JSON array of strings. The schema supplies the type only. Every answer uses the same Qwen3 0.6B Q8_0 model, mapped original weights, three CPU workers on Linux, a 2,048-token context and a limit of 256 output tokens. The bundled b13171 server runs a single slot with temperature zero. We rotate the four modes so each occupies every launch position once.

@@ -115,3 +115,23 @@ The first partial-reuse group follows. The direct reference and both reuse polic
 | 24-Desk | 0 | 406 | 18 | 10 / 10 | No | No |
 | plain | 0 | 26 | 2 | — | Yes | Yes |
 | 12-Name | 0 | 243 | 13 | 6 / 6 | Yes | No |
+
+### [resident84-inventory-proof](raw/resident84-inventory-proof.json.gz) · [Console](raw/resident84-inventory-proof.log)
+
+| Arm | Requests | Evaluated / full prompt IDs | Target calls | Output IDs | Matched FP32 values | Accepted / offered | Discarded | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default-direct | 4 | 2,792 / 2,792 | 661 | 661 | 100,429,696 | 0 / 0 | 0 | 2 | 2 |
+| fresh-direct | 4 | 2,792 / 2,792 | 661 | 661 | 100,429,696 | 0 / 0 | 0 | 2 | 2 |
+| partial-direct | 4 | 920 / 2,792 | 661 | 661 | 100,429,696 | 0 / 0 | 0 | 2 | 2 |
+| fresh-probe | 4 | 2,792 / 2,792 | 338 | 661 | 100,429,696 | 323 / 339 | 16 | 2 | 2 |
+| blocks-probe | 4 | 1,256 / 2,792 | 338 | 661 | 100,429,696 | 323 / 339 | 16 | 2 | 2 |
+| partial-probe | 4 | 920 / 2,792 | 338 | 661 | 100,429,696 | 323 / 339 | 16 | 2 | 2 |
+
+The first partial-reuse group follows. The direct reference and both reuse policies must agree on all answers and grades.
+
+| Request | Reused | Prompt IDs left | Target calls | Early column IDs accepted / offered | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---|---|
+| Alias | 0 | 698 | 95 | — | No | No |
+| Repository | 624 | 74 | 153 | — | No | No |
+| Filename | 624 | 74 | 60 | 15 / 15 | Yes | Yes |
+| Bytes | 624 | 74 | 30 | 15 / 15 | Yes | Yes |
