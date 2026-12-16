@@ -21,6 +21,8 @@ Times are median milliseconds from the first complete token event through the si
 
 | Record | Prompt IDs | Default ms | Paired ms | Median ratio | Wins | Default first | Paired first | Combined | Server ratio |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [1-mapped-time](raw/kvspread80-1-mapped-time.log.gz) | 2,049 | 1198.49 | 1053.27 | 1.0993× | 8/8 | 1.0829× | 1.1049× | 1.1137× | 1.0999× |
+| [1-mapped-time](raw/kvspread80-1-mapped-time.log.gz) | 3,585 | 1980.32 | 1469.42 | 1.3161× | 8/8 | 1.3543× | 1.2516× | 1.2777× | 1.3161× |
 | [2-mapped-time](raw/kvspread80-2-mapped-time.log.gz) | 2,049 | 687.78 | 646.36 | 1.0443× | 5/8 | 1.0632× | 1.0082× | 1.0209× | 1.0387× |
 | [2-mapped-time](raw/kvspread80-2-mapped-time.log.gz) | 3,585 | 1022.36 | 889.55 | 1.1429× | 8/8 | 1.1617× | 1.0957× | 1.1399× | 1.1429× |
 
@@ -32,5 +34,7 @@ Elapsed measurements include one-token prompt processing and streaming in a warm
 
 | Record | Prompt IDs | First default ms | First paired ms | Whole default ms | Whole paired ms | Median whole ratio | Wins |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [1-mapped-time](raw/kvspread80-1-mapped-time.json.gz) | 2,049 | 81.47 | 70.43 | 1290.99 | 1125.06 | 1.1122× | 8/8 |
+| [1-mapped-time](raw/kvspread80-1-mapped-time.json.gz) | 3,585 | 133.64 | 97.50 | 2125.64 | 1568.34 | 1.3164× | 8/8 |
 | [2-mapped-time](raw/kvspread80-2-mapped-time.json.gz) | 2,049 | 55.32 | 47.51 | 748.19 | 694.21 | 1.0326× | 5/8 |
 | [2-mapped-time](raw/kvspread80-2-mapped-time.json.gz) | 3,585 | 66.13 | 61.25 | 1088.82 | 949.51 | 1.1446× | 8/8 |
