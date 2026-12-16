@@ -78,6 +78,20 @@ FORECAST_MODELS = (MODEL_FILES["qwen3-0.6b"], MODEL_FILES["qwen2.5-1.5b"])
 FORECAST_TOKENS = 63
 
 
+def forecast_limit(tokens, ctx, ubatch_size):
+    """Reserve one extra decision for the target beyond the proposed prefix."""
+    if tokens is None:
+        tokens = FORECAST_TOKENS
+    if type(tokens) is not int or tokens not in (15, 31, FORECAST_TOKENS):
+        raise ValueError("--schema-forecast accepts --draft-tokens 15, 31 or 63.")
+    if (type(ctx) is not int or ctx <= tokens or
+            ubatch_size is not None and (type(ubatch_size) is not int or ubatch_size <= tokens)):
+        raise ValueError(f"--schema-forecast needs room for {tokens+1} tokens in both --ctx and --ubatch-size.")
+    if ubatch_size is not None and ubatch_size > 2048:
+        raise ValueError("--schema-forecast supports --ubatch-size up to 2048.")
+    return tokens
+
+
 def schema_forecast_status(lines):
     """The server reports proposed lengths before clipping and target verification."""
     used = []
@@ -774,7 +788,11 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
                     raise ValueError(f"Partial prefix reuse requires the bundled {independent_prefix} file.")
                 env["LLMCPU_PREFIX_PARTIAL"] = independent_prefix
     env.pop("LLMCPU_SIMPLE_REQUIRED", None)
-    if draft_tokens is None:
+    if type(schema_forecast) is not bool:
+        raise ValueError("Use a boolean for --schema-forecast.")
+    if schema_forecast:
+        draft_tokens = forecast_limit(draft_tokens, ctx, ubatch_size)
+    elif draft_tokens is None:
         draft_tokens = default_proposals(model, "simple" if draft_model is not None else None)
     if draft_model is not None:
         if (backend != "cpu" or server or not (bench or one_shot) or prefix_dir is not None or
@@ -846,14 +864,15 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         screen_limit=str(screen_batch)
     if schema_forecast:
         if (model.name not in FORECAST_MODELS or backend != "cpu" or server or weights != "mapped" or
-                draft != "schema" or draft_model or draft_tokens != FORECAST_TOKENS or
-                grammar_rows or grammar_scan or think or independent_slots is not None or
-                (ubatch_size is not None and ubatch_size <= FORECAST_TOKENS)):
-            raise ValueError("--schema-forecast needs mapped Qwen3 0.6B or Qwen2.5 1.5B with 63 CPU schema proposals.")
+                draft != "schema" or draft_model or grammar_rows or grammar_scan or think or
+                independent_slots is not None):
+            raise ValueError("--schema-forecast needs mapped Qwen3 0.6B or Qwen2.5 1.5B with CPU schema proposals.")
         # Only the server gets these switches. Keep explicit hardware restrictions intact.
         for key in ("LLMCPU_SCHEMA_SEED", "LLMCPU_SCHEMA_WIDE", "LLMCPU_SCHEMA_SOURCE",
                     "LLMCPU_SOURCE", "LLMCPU_ROW_PROBE", "LLMCPU_GREEDY"):
-            if env.setdefault(key, "1") != "1":
+            # At 15 the early guess alone is enabled. Longer caps also extend aligned guesses.
+            expected = "0" if key == "LLMCPU_SCHEMA_WIDE" and draft_tokens == 15 else "1"
+            if env.setdefault(key, expected) != expected:
                 raise ValueError(f"{key} conflicts with --schema-forecast.")
     grammar_request(env, model, grammar_rows, grammar_scan, draft)
     env.pop("LLMCPU_GRAMMAR_ROWS", None)
@@ -1470,7 +1489,8 @@ def main():
     p.add_argument("--schema", type=Path, help="Constrain chat output to a local JSON Schema")
     p.add_argument("--schema-forecast", action="store_true",
                    help="Try earlier and longer guesses for JSON lists on Qwen3 0.6B or Qwen2.5 1.5B. "
-                        "Requires --schema. Selects mapped CPU weights and up to 63 target-verified proposals.")
+                        "Requires --schema. Selects mapped CPU weights and up to 63 target-verified proposals. "
+                        "Use --draft-tokens 15, 31 or 63 (default). Smaller limits can shorten streaming pauses.")
     p.add_argument("--grammar-scan", action="store_true",
                    help="Check high scores against the grammar first and fall back if none wins")
     p.add_argument("--grammar-rows", action="store_true",
@@ -1489,14 +1509,16 @@ def main():
                 args.server or args.keep_models or args.think or args.low_latency or args.bench is not None):
             p.error("Use --schema-forecast with --schema on Qwen3 0.6B or Qwen2.5 1.5B in bundled CPU chat, "
                     "without --keep-models, --think, --low-latency or --bench.")
-        if (args.draft_model or args.draft not in (None, "schema") or args.draft_tokens not in (None, FORECAST_TOKENS)
-                or args.weights not in ("auto", "mapped") or args.exact_pack):
-            p.error("--schema-forecast selects --draft schema --draft-tokens 63 --weights mapped.")
+        if (args.draft_model or args.draft not in (None, "schema") or
+                args.weights not in ("auto", "mapped") or args.exact_pack):
+            p.error("--schema-forecast selects --draft schema --weights mapped.")
         if args.grammar_rows or args.grammar_scan or args.screen_vocab or args.screen_balance or args.screen_quad:
             p.error("--schema-forecast requires full vocabulary scoring. Omit grammar shortcuts and screens.")
-        if args.ctx <= FORECAST_TOKENS or (args.ubatch_size is not None and args.ubatch_size <= FORECAST_TOKENS):
-            p.error("--schema-forecast needs room for 64 tokens in both --ctx and --ubatch-size.")
-        args.draft, args.draft_tokens, args.weights = "schema", FORECAST_TOKENS, "mapped"
+        try:
+            args.draft_tokens = forecast_limit(args.draft_tokens, args.ctx, args.ubatch_size)
+        except ValueError as exc:
+            p.error(str(exc))
+        args.draft, args.weights = "schema", "mapped"
         if args.ubatch_size is None:
             args.ubatch_size = 512
     if args.draft_model and (not args.prompt or args.schema or args.think or args.answer_only or args.keep_models or

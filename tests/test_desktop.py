@@ -333,12 +333,19 @@ class ConstrainedAnswers(unittest.TestCase):
             path = str(Path(__file__).parent / "qwen/string-list.json")
             for alias in ("qwen3-0.6b", "qwen2.5-1.5b"):
                 resolve.return_value = Path(local.MODEL_FILES[alias])
-                for args, width in [(["--draft", "schema"], 15), (["--schema-forecast"], 63),
-                                    (["--schema-forecast", "--draft", "schema", "--draft-tokens", "63",
-                                      "--weights", "mapped"], 63)]:
-                    active = width == 63
-                    client.evidence = (["llmcpu schema seed 12", "llmcpu schema wide 63"] if active
-                                       else ["llmcpu schema draft 5"])
+                cases = [(["--draft", "schema"], 15, None),
+                         (["--draft", "schema", "--draft-tokens", "47"], 47, None),
+                         (["--schema-forecast"], 63, 512)]
+                for n in (15, 31, 63):
+                    cases.append((["--schema-forecast", "--draft", "schema", "--draft-tokens", str(n),
+                                   "--weights", "mapped"], n, 512))
+                    cases.append((["--schema-forecast", "--draft-tokens", str(n), "--ubatch-size", str(n+1),
+                                   "--ctx", str(n+1), "--steps", "1"], n, n+1))
+                for args, width, microbatch in cases:
+                    active = "--schema-forecast" in args
+                    client.evidence = ["llmcpu schema seed 12"] if active else ["llmcpu schema draft 5"]
+                    if active and width > 15:
+                        client.evidence.append(f"llmcpu schema wide {width}")
                     argv = ["local.py", alias, "List", "--schema", path, *args]
                     with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
                             patch.object(sys, "stdout", io.StringIO()) as out, \
@@ -348,16 +355,19 @@ class ConstrainedAnswers(unittest.TestCase):
                     self.assertIs(options["schema_forecast"], active)
                     self.assertEqual((options["draft"], options["draft_tokens"]), ("schema", width))
                     self.assertEqual(options["weights"], "mapped" if active else "auto")
-                    self.assertEqual(options["ubatch_size"], 512 if active else None)
+                    self.assertEqual(options["ubatch_size"], microbatch)
+                    self.assertEqual("wider batches" in err.getvalue(), active and width > 15)
                     self.assertEqual(out.getvalue(), "[]\n")
                     self.assertEqual("Schema forecast proposed" in err.getvalue(), active)
 
     def test_schema_forecast_cli_conflicts(self):
         invalid = ("--backend stock", "--backend cuda", "--server alt", "--draft-model other.gguf",
-                   "--low-latency", "--draft suffix", "--draft-tokens 15", "--weights repack", "--think",
+                   "--low-latency", "--draft suffix", "--weights repack", "--think",
                    "--grammar-rows", "--grammar-scan", "--screen-vocab", "--screen-vocab-3", "--exact-pack",
                    "--screen-quad", "--screen-balance", "--keep-models granite-moe", "--bench 1",
-                   "--ubatch-size 63", "--ctx 63")
+                   "--ubatch-size 63", "--ctx 63", "--ubatch-size 2049",
+                   *(f"--draft-tokens {n}" for n in (-1, 0, 1, 14, 16, 30, 32, 62, 64, 127)),
+                   *(f"--draft-tokens {n} --{key} {n}" for n in (15, 31, 63) for key in ("ctx", "ubatch-size")))
         with patch.object(local, "resolve_model") as resolve, patch.object(local, "running") as launch, \
                 patch.object(local, "read_schema") as read:
             for name, args in [("qwen3-0.6b", []), ("qwen3-4b", ["--schema", "list.json"]),
@@ -384,33 +394,64 @@ class ConstrainedAnswers(unittest.TestCase):
             sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
             for alias in ("qwen3-0.6b", "qwen2.5-1.5b"):
                 model = Path(local.MODEL_FILES[alias])
-                def options(**kw):
-                    return local.running(model, "cpu", 3, 2048, draft="schema", weights="mapped",
-                                         draft_tokens=63, ubatch_size=512, **kw)
-                with self.assertRaises(Stop), options(schema_forecast=True):
-                    self.fail("Server started")
-                cmd = launch.call_args.args[0]
-                env = launch.call_args.kwargs["env"]
-                self.assertEqual(cmd[cmd.index("--spec-ngram-simple-size-m")+1], "63")
-                self.assertEqual(env["LLMCPU_STABLE"], "15")
-                self.assertEqual(env["LLMCPU_SUFFIX"], "schema")
-                self.assertEqual(env["LLMCPU_QWEN_GRAMMAR"], alias)
-                self.assertEqual((env["LLMCPU_AVX512"], env["LLMCPU_VNNI"]), ("0", "0"))
-                for key in ("LLMCPU_SCHEMA_SEED", "LLMCPU_SCHEMA_WIDE", "LLMCPU_SCHEMA_SOURCE",
-                            "LLMCPU_SOURCE", "LLMCPU_ROW_PROBE", "LLMCPU_GREEDY"):
-                    self.assertEqual(env[key], "1")
-                    self.assertNotIn(key, os.environ)
-                    with patch.dict(os.environ, {key: "0"}), self.assertRaisesRegex(ValueError, key), \
+                for count in (None, 15, 31, 63):
+                    width = count if count is not None else 63
+                    wide = "0" if width == 15 else "1"
+
+                    def options(**kw):
+                        return local.running(model, "cpu", 3, 2048, draft="schema", weights="mapped",
+                                             draft_tokens=count, ubatch_size=width+1, **kw)
+
+                    with self.subTest(alias=alias, count=count), self.assertRaises(Stop), options(schema_forecast=True):
+                        self.fail("Server started")
+                    cmd = launch.call_args.args[0]
+                    env = launch.call_args.kwargs["env"]
+                    self.assertEqual(cmd[cmd.index("--spec-ngram-simple-size-m")+1], str(width))
+                    self.assertEqual(cmd[cmd.index("--ubatch-size")+1], str(width+1))
+                    self.assertEqual(env["LLMCPU_STABLE"], "15")
+                    self.assertEqual(env["LLMCPU_SUFFIX"], "schema")
+                    self.assertEqual(env["LLMCPU_QWEN_GRAMMAR"], alias)
+                    self.assertEqual((env["LLMCPU_AVX512"], env["LLMCPU_VNNI"]), ("0", "0"))
+                    for key in ("LLMCPU_SCHEMA_SEED", "LLMCPU_SCHEMA_WIDE", "LLMCPU_SCHEMA_SOURCE",
+                                "LLMCPU_SOURCE", "LLMCPU_ROW_PROBE", "LLMCPU_GREEDY"):
+                        expected = wide if key == "LLMCPU_SCHEMA_WIDE" else "1"
+                        self.assertEqual(env[key], expected)
+                        self.assertNotIn(key, os.environ)
+                        wrong = "0" if expected == "1" else "1"
+                        with patch.dict(os.environ, {key: wrong}), self.assertRaisesRegex(ValueError, key), \
+                                options(schema_forecast=True):
+                            self.fail("Conflicting control")
+                    with patch.dict(os.environ, {"LLMCPU_SCHEMA_WIDE": wide}), self.assertRaises(Stop), \
                             options(schema_forecast=True):
-                        self.fail("Conflicting control")
-                with patch.dict(os.environ, {"LLMCPU_STABLE": "0"}), self.assertRaisesRegex(ValueError, "ordered"), \
-                        options(schema_forecast=True):
-                    self.fail("Unordered checks")
-                with self.assertRaises(Stop), options():
-                    self.fail("Server started")
-                ordinary = launch.call_args.kwargs["env"]
-                self.assertNotIn("LLMCPU_SCHEMA_SEED", ordinary)
-                self.assertNotIn("LLMCPU_SCHEMA_WIDE", ordinary)
+                        self.fail("Matching control")
+                    with patch.dict(os.environ, {"LLMCPU_STABLE": "0"}), self.assertRaisesRegex(ValueError, "ordered"), \
+                            options(schema_forecast=True):
+                        self.fail("Unordered checks")
+                    with self.assertRaises(Stop), options():
+                        self.fail("Server started")
+                    ordinary = launch.call_args.kwargs["env"]
+                    self.assertNotIn("LLMCPU_SCHEMA_SEED", ordinary)
+                    self.assertNotIn("LLMCPU_SCHEMA_WIDE", ordinary)
+                    cmd = launch.call_args.args[0]
+                    # The CLI resolves ordinary schema to 15 before entering
+                    # running(). A direct call without a count defaults to 2.
+                    self.assertEqual(cmd[cmd.index("--spec-ngram-simple-size-m")+1],
+                                     str(2 if count is None else count))
+
+    def test_schema_forecast_limit_guards(self):
+        base = dict(model=Path(local.MODEL_FILES["qwen3-0.6b"]), backend="cpu", threads=3, ctx=2048,
+                    draft="schema", weights="mapped", schema_forecast=True)
+        invalid = [dict(draft_tokens=n) for n in (True, False, 15., "31", 31., 63., 0, 16, 32, 64)]
+        invalid.extend([dict(schema_forecast=1), dict(schema_forecast="0"), dict(ubatch_size=2049),
+                        dict(ubatch_size=64.), dict(ctx=2048.), dict(ctx=63), dict(ubatch_size=63)])
+        for n in (15, 31, 63):
+            invalid.extend([dict(draft_tokens=n, ctx=n), dict(draft_tokens=n, ubatch_size=n)])
+        with patch.object(local, "runtime") as runtime:
+            for bad in invalid:
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "--schema-forecast"), \
+                        local.running(**(base | bad)):
+                    self.fail("Invalid width reached the server")
+            runtime.assert_not_called()
 
     def test_schema_forecast_status(self):
         status = local.schema_forecast_status
