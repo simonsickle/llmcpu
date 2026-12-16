@@ -203,6 +203,34 @@ The [pipe test](results/desktop/batching/live/summary.md) sent 11 questions in f
 
 For bursts, start with four slots. Both live settings finished the remaining work after the first reply faster in all six rounds on both models. One slot gave the lowest median time from launch to the first complete reply on both models.
 
+### Classify messages with fixed labels
+
+Use [`label_prompts.py`](scripts/label_prompts.py) to route messages when you know the allowed labels in advance. Save one JSON object per line in `messages.jsonl`.
+
+~~~json
+{"id":"order","prompt":"My package hasn't arrived and tracking hasn't changed in three days.","choices":["Shipping and delivery","Billing and payments","Account settings"]}
+~~~
+
+~~~sh
+python3 scripts/label_prompts.py qwen2.5-1.5b messages.jsonl --threads 3
+~~~
+
+The client also supports `granite-moe` and `qwen3-0.6b`. Omit the file for standard input. Use 2 to 32 distinct labels per line. Each label must contain 1 to 128 printable ASCII characters without leading or trailing spaces. Include an option for unclear cases if appropriate. With no such option, the model must still choose a label. The message itself can use Unicode.
+
+The model sees the message and the choices. A grammar allows only those exact strings. Every choice in this example starts with a different letter, so one generated token is enough to identify the label. For example, if the model produces `Shipping`, the client returns `Shipping and delivery`. `label` holds the complete choice. `model_text` and `generated_tokens` describe only what the model emitted.
+
+When two labels share an opening, the client allows one token more than the longest shared prefix in characters. The limit is fixed before decoding. With shared openings, a token containing several letters may resolve the choice earlier. The client can still generate until that limit or an end token. An end token distinguishes a short label like `Invoice` from `Invoice dispute`. If a truncated response still admits more than one label, the client reports an error. Each message must fit in the 512-position slot including chat formatting, room for the longest answer and two spare positions.
+
+Add `--full` to generate through the end token with the same prompt and grammar. The [sixteen-message test](results/desktop/batching/labels/command/summary.md) covered twelve routing questions and four questions with shared label prefixes. These messages are separate from the [five used to choose the prompt wording](results/desktop/batching/labels/pilot/README.md).
+
+| Model | Correct routes | Correct with shared prefixes | Model tokens, full → short | Command time, full → short | Paired ratio | Shorter wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Granite | 8/12 | 2/4 | 58 → 23 | 4.06 → 3.51 s | 1.074× | 3/4 |
+| Qwen3 0.6B | 10/12 | 4/4 | 54 → 24 | 5.38 → 4.63 s | 1.203× | 3/4 |
+| Qwen2.5 1.5B | 10/12 | 4/4 | 54 → 24 | 8.95 → 7.90 s | 1.162× | 3/4 |
+
+Each model chose the same labels in both modes on each CPU path. Every decision made by the shorter command matched the corresponding token and vocabulary scores in full generation. The table shows accuracy on the AVX-512 check and median command times from four pairs on three Linux workers, including startup and shutdown. Paired ratios above one favor the shorter command. Both Qwen models got 14 of these 16 examples right. Granite got 10 right. Accuracy on this small set of hand-written examples may differ from accuracy on your messages.
+
 ### Selecting rows from a CSV
 
 If a question names a record, send the matching rows to the model. For example, use [`table_prompts.py`](scripts/table_prompts.py) on this sample of 144 staff records. Run from the project root with `qwen2.5-1.5b` installed.
