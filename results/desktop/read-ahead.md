@@ -110,6 +110,8 @@ The [live GPT-OSS diagnostics](read-ahead/down/live/summary.md) saw 23 eligible 
 
 The [full-vocabulary check](read-ahead/down/live/summary.md#full-vocabulary-checks) observed 59 deferred submissions and matched 91,696,128 scores per path across 456 positions. In the separate 16-step decode check there was nothing to defer. All 3,217,408 scores per path still matched. The selection rule targets multi-token prompts, so even a successful schedule leaves individual generation steps unchanged.
 
+In the [first four cold pairs per prompt](read-ahead/down/paired/summary.md), the deferred reader finished sooner in two code pairs and two short pairs, including setup. The median paired ratios were 0.994× and 1.053×. On the code prompt the first request itself improved in all four pairs, but the ordinary reader finished the second request sooner in three. The one-token control showed a 1.065× launch ratio despite never deferring a read. That variation limits what these comparisons can attribute to the new schedule.
+
 ### Predicting the next layer during a disk stall
 
 An experimental Linux build tried the idea from [STBLarge §4.3](https://github.com/joyzhang14-14/STBLarge/blob/7fc28365981307c0c9ae716ea33bf13e3e97b058/docs/STBLarge-technical-report.pdf) on the mapped GPT-OSS 20B file. When the current layer still had cold expert pages, one worker estimated the next layer's expert scores from the current normalized input. It adjusted the scale for the next normalization weights and included the learned router bias. The forecast only selected ranges for disk advice. The model still ran its own attention, router and expert computations.
