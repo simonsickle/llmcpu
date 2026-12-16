@@ -6,6 +6,8 @@ The [full evidence](evidence.md) includes passing and failing controls. These ex
 
 In a [separate schema experiment](columns/README.md), a new probe predicted part of a JSON array as soon as the model had written one value and the next opening quote. On the four short requests the target accepted all 29 early guesses. The total number of calls that delivered answer tokens fell from 76 to 55. All 225 output IDs and 34,185,600 scores per mode matched direct decoding. Three arrays contained exactly the requested values, and none used the requested one-string-per-line format. The [replay instructions](columns/replay/README.md) use a separate build.
 
+Keeping the same predictor in both arms, the [single-slot test](resident/README.md) processed 444 prompt tokens with partial reuse and 972 with fresh prompts. The four-question queue took 3.95 seconds versus 5.38 seconds, a median paired speedup of 1.39× with four wins. All four responses stayed identical, including the Team omission and the formatting errors. The [controls](resident/summary.md) repeat the score checks with AVX-512 and VNNI disabled and test an edited document, a token limit and a plain request.
+
 ## What was checked
 
 The [synthetic staff directory](staff.csv) has four columns and 24 rows. Each independent prompt asks for one column, preserving spelling and order, as a JSON array of strings. The schema supplies the type only. Every answer uses the same Qwen3 0.6B Q8_0 model, mapped original weights, three CPU workers on Linux, a 2,048-token context and a limit of 256 output tokens. The bundled b13171 server runs a single slot with temperature zero. We rotate the four modes so each occupies every launch position once.

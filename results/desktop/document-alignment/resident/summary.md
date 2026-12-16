@@ -1,0 +1,97 @@
+# Warm structured requests on Qwen3 0.6B Q8_0
+
+All runs used three CPU workers, mapped weights and one slot. Warm-up and reset are checked separately. Each link opens a gzip-compressed JSON record or its console transcript.
+
+## Wall time
+
+Medians are in seconds. Each ratio is the median of the within-pair ratios of control to partial. Both arms use the same schema drafter. Queue times sum the four streamed requests, including the first full prompt. The first-output row sums the four times to first chunk. Setup is excluded. A dash means the correctness filter yielded no eligible comparison.
+
+### [resident84-12-time-fresh](raw/resident84-12-time-fresh.json.gz) · [Console](raw/resident84-12-time-fresh.log)
+
+Uses the [resident84-12-proof proof](raw/resident84-12-proof.json.gz).
+
+| Requests | Fresh | Partial | Paired speedup | Faster pairs |
+|---|---:|---:|---:|---:|
+| All requests | 5.382 | 3.953 | 1.388× | 4/4 |
+| Correct values | 4.164 | 3.105 | 1.342× | 4/4 |
+| Fully compliant | — | — | — | — |
+| Sum of first-output times | 3.102 | 1.693 | 1.860× | 4/4 |
+
+| Pair | First arm | First question, control | First question, partial | Remaining questions, control | Remaining questions, partial |
+|---|---|---:|---:|---:|---:|
+| 1 | fresh-probe | 1.553 | 1.214 | 3.771 | 2.842 |
+| 2 | partial-probe | 1.406 | 1.257 | 4.780 | 3.091 |
+| 3 | partial-probe | 1.236 | 1.300 | 3.800 | 2.396 |
+| 4 | fresh-probe | 1.321 | 1.207 | 4.119 | 2.642 |
+
+## Decision checks
+
+These runs hash every scored position. Counts are totals for each arm, including any wrong answers. A call means one server batch that produced at least one delivered ID. The final prompt evaluation counts as a call. Discarded positions are scored beyond the last accepted prefix. Column trials are included in the overall draft acceptance totals.
+
+Every square runs each cached policy in four question orders with a fresh first question per group. Its uncached reference runs one order. Compare totals only across equal request counts. The controls include internal plain requests, repeated questions and an intentional length cap.
+
+### [resident84-12-proof](raw/resident84-12-proof.json.gz) · [Console](raw/resident84-12-proof.log)
+
+| Arm | Requests | Evaluated / full prompt IDs | Target calls | Output IDs | Matched FP32 values | Accepted / offered | Discarded | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default-direct | 4 | 972 / 972 | 225 | 225 | 34,185,600 | 0 / 0 | 0 | 3 | 0 |
+| fresh-direct | 4 | 972 / 972 | 225 | 225 | 34,185,600 | 0 / 0 | 0 | 3 | 0 |
+| partial-direct | 4 | 444 / 972 | 225 | 225 | 34,185,600 | 0 / 0 | 0 | 3 | 0 |
+| fresh-probe | 4 | 972 / 972 | 55 | 225 | 34,185,600 | 170 / 203 | 33 | 3 | 0 |
+| blocks-probe | 4 | 972 / 972 | 55 | 225 | 34,185,600 | 170 / 203 | 33 | 3 | 0 |
+| partial-probe | 4 | 444 / 972 | 55 | 225 | 34,185,600 | 170 / 203 | 33 | 3 | 0 |
+
+The first partial-reuse group follows. The direct reference and both reuse policies must agree on all answers and grades.
+
+| Request | Reused | Prompt IDs left | Target calls | Early column IDs accepted / offered | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---|---|
+| 12-Name | 0 | 243 | 13 | 6 / 6 | Yes | No |
+| 12-City | 176 | 67 | 13 | 6 / 6 | Yes | No |
+| 12-Team | 176 | 67 | 13 | 7 / 7 | No | No |
+| 12-Desk | 176 | 67 | 16 | 10 / 10 | Yes | No |
+
+### [resident84-12-proof-avx2](raw/resident84-12-proof-avx2.json.gz) · [Console](raw/resident84-12-proof-avx2.log)
+
+| Arm | Requests | Evaluated / full prompt IDs | Target calls | Output IDs | Matched FP32 values | Accepted / offered | Discarded | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default-direct | 4 | 972 / 972 | 225 | 225 | 34,185,600 | 0 / 0 | 0 | 3 | 0 |
+| fresh-direct | 4 | 972 / 972 | 225 | 225 | 34,185,600 | 0 / 0 | 0 | 3 | 0 |
+| partial-direct | 4 | 444 / 972 | 225 | 225 | 34,185,600 | 0 / 0 | 0 | 3 | 0 |
+| fresh-probe | 4 | 972 / 972 | 55 | 225 | 34,185,600 | 170 / 203 | 33 | 3 | 0 |
+| blocks-probe | 4 | 972 / 972 | 55 | 225 | 34,185,600 | 170 / 203 | 33 | 3 | 0 |
+| partial-probe | 4 | 444 / 972 | 55 | 225 | 34,185,600 | 170 / 203 | 33 | 3 | 0 |
+
+The first partial-reuse group follows. The direct reference and both reuse policies must agree on all answers and grades.
+
+| Request | Reused | Prompt IDs left | Target calls | Early column IDs accepted / offered | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---|---|
+| 12-Name | 0 | 243 | 13 | 6 / 6 | Yes | No |
+| 12-City | 176 | 67 | 13 | 6 / 6 | Yes | No |
+| 12-Team | 176 | 67 | 13 | 7 / 7 | No | No |
+| 12-Desk | 176 | 67 | 16 | 10 / 10 | Yes | No |
+
+### [resident84-controls-proof](raw/resident84-controls-proof.json.gz) · [Console](raw/resident84-controls-proof.log)
+
+| Arm | Requests | Evaluated / full prompt IDs | Target calls | Output IDs | Matched FP32 values | Accepted / offered | Discarded | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default-direct | 10 | 2,865 / 2,865 | 618 | 618 | 93,896,448 | 0 / 0 | 0 | 7 | 2 |
+| fresh-direct | 10 | 2,865 / 2,865 | 618 | 618 | 93,896,448 | 0 / 0 | 0 | 7 | 2 |
+| partial-direct | 10 | 1,489 / 2,865 | 618 | 618 | 93,896,448 | 0 / 0 | 0 | 7 | 2 |
+| fresh-probe | 10 | 2,865 / 2,865 | 128 | 618 | 93,896,448 | 490 / 544 | 54 | 7 | 2 |
+| blocks-probe | 10 | 2,353 / 2,865 | 128 | 618 | 93,896,448 | 490 / 544 | 54 | 7 | 2 |
+| partial-probe | 10 | 1,825 / 2,865 | 128 | 618 | 93,896,448 | 490 / 544 | 54 | 7 | 2 |
+
+The first partial-reuse group follows. The direct reference and both reuse policies must agree on all answers and grades.
+
+| Request | Reused | Prompt IDs left | Target calls | Early column IDs accepted / offered | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---|---|
+| 12-Name | 0 | 243 | 13 | 6 / 6 | Yes | No |
+| 12-Name | 176 | 67 | 13 | 6 / 6 | Yes | No |
+| 12-City | 176 | 67 | 13 | 6 / 6 | Yes | No |
+| changed-Name | 16 | 227 | 13 | 6 / 6 | Yes | No |
+| 24-Name | 0 | 406 | 16 | 6 / 6 | Yes | Yes |
+| 24-City | 336 | 70 | 20 | 6 / 6 | No | No |
+| limit | 336 | 70 | 7 | — | No | No |
+| 24-Desk | 0 | 406 | 18 | 10 / 10 | No | No |
+| plain | 0 | 26 | 2 | — | Yes | Yes |
+| 12-Name | 0 | 243 | 13 | 6 / 6 | Yes | No |
