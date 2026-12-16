@@ -178,6 +178,11 @@ int llmcpu_q50_prompt512(int blocks, const char * weights, size_t stride, int ro
                          const struct llmcpu_row * vectors, int count);
 int llmcpu_raw_strip(void);
 int llmcpu_mx_strip(int64_t tokens);
+// The assigned count covers the whole expert strip. A successful
+// product writes exactly the sixteen input vectors supplied to it.
+bool llmcpu_mx_triple(int64_t width, size_t stride, int64_t rows, int64_t assigned);
+bool llmcpu_mx_triple16(int64_t width, const char * weights, size_t stride, int64_t rows,
+                        const struct llmcpu_row * vectors, int64_t assigned);
 // Width in output rows. A final group of fewer than sixteen rows joins
 // its predecessor so every worker can use the four-row MXFP4 kernel.
 struct llmcpu_mx_strips { int width, count; };

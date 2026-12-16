@@ -8,6 +8,9 @@
 #include "q8tile_512.hpp"
 #include "q4rows_512.hpp"
 #include "mxrows_512.hpp"
+#ifndef LLMCPU_TEST_AVX2_ONLY
+#include "mxtriple_512.hpp"
+#endif
 #include "routes.hpp"
 #include "tiles.hpp"
 #include "palette.hpp"
@@ -885,6 +888,39 @@ extern "C" int llmcpu_q8_prompt512(int blocks, const char * weights, size_t stri
     return 16*groups;
 }
 #endif
+
+extern "C" bool llmcpu_mx_triple(int64_t width, size_t stride, int64_t rows, int64_t assigned) {
+#ifdef LLMCPU_TEST_AVX2_ONLY
+    (void)width; (void)stride; (void)rows; (void)assigned;
+    return false;
+#else
+    static const bool enabled=[] {
+        const char * flag=std::getenv("LLMCPU_MX_TRIPLE");
+        return flag && !std::strcmp(flag,"1");
+    }();
+    return enabled && assigned>=32 && width==2880 && stride==1530 && (rows==64 || rows==128) &&
+           llmcpu_use_pairs(GGML_TYPE_MXFP4,width,stride,rows,assigned);
+#endif
+}
+
+extern "C" bool llmcpu_mx_triple16(int64_t width, const char * weights, size_t stride, int64_t rows,
+                                   const llmcpu_row * vectors, int64_t assigned) {
+#ifdef LLMCPU_TEST_AVX2_ONLY
+    (void)width; (void)weights; (void)stride; (void)rows; (void)vectors; (void)assigned;
+    return false;
+#else
+    static_assert(triple::bytes(90,16)<=sizeof(row_panel));
+    if (!llmcpu_mx_triple(width,stride,rows,assigned) ||
+        !triple::product(90,weights,stride,rows,vectors,16,row_panel,sizeof(row_panel))) return false;
+    static const bool trace=[] {
+        const char * flag=std::getenv("LLMCPU_TRACE");
+        return flag && !std::strcmp(flag,"1") &&
+               std::fprintf(stderr,"llmcpu MXFP4 triple AVX-512 VNNI\n")>0;
+    }();
+    (void)trace;
+    return true;
+#endif
+}
 
 extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights, size_t stride,
                               int64_t rows, const llmcpu_row * vectors, int count) {

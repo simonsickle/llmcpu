@@ -66,6 +66,8 @@ For a larger mixture-of-experts model, [run GPT-OSS 20B](DESKTOP.md#gpt-oss-20b)
 
 On Linux, try `python3 scripts/local.py gpt-oss-20b 'What is a CPU cache?' --tuned-ops --threads 3 --ctx 2048 --steps 128`. The preset asks for each layer’s selected expert weights together. [Cold launches](results/desktop/read-ahead.md#reading-gpt-oss-without-a-pack) benefited most. For repeated requests with the file already in memory, compare `--weights mapped` without the preset.
 
+For longer mapped GPT-OSS prompts, try [sharing expert weights across prompt positions](DESKTOP.md#sharing-expert-weights-across-prompt-positions) with `LLMCPU_MX_TRIPLE=1` on AVX-512 VNNI. The [128- and 767-token measurements](results/desktop/mxfp4-panel/triple/prompt/summary.md) include prompt processing and time to first token.
+
 For a **cold GPT-OSS 20B queue on Linux**, try [selected expert reads with prompt reuse](results/desktop/batching/prefix-blocks/gpt-oss/layer-queue/summary.md). Add `--tuned-ops --threads 3` to the JSON Lines client with `--reuse-prefix`.
 
 If an answer makes the next GPT-OSS question recompute a shared document, try [`--extend-rewind`](DESKTOP.md#keep-a-longer-gpt-oss-prefix). The [cache test](results/desktop/batching/prefix-blocks/gpt-oss/extended/summary.md) skipped 512 prompt tokens on each of two follow-ups.

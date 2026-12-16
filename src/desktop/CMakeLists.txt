@@ -162,7 +162,8 @@ if(WIN32)
             "${CMAKE_CURRENT_SOURCE_DIR}/q4rows_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/read_router_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/mxfp4_512.inc"
-            "${CMAKE_CURRENT_SOURCE_DIR}/mxrows_512.inc")
+            "${CMAKE_CURRENT_SOURCE_DIR}/mxrows_512.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/mxtriple_512.inc")
     endif()
     if(NOT LLMCPU_TEST_AVX2_ONLY)
         # Keep the generated ggml operator at the normal MSVC ISA baseline.

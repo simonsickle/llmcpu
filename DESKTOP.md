@@ -1477,6 +1477,26 @@ For independent questions, see [GPT-OSS queues](#gpt-oss-queues) for shared docu
 
 Run `check-kquants --mxgraph` to test real expert graphs including skipped slots, different numbers of input slots, per-channel scales and worker splits. On AVX-512 VNNI, the mapped kernels share each expert's active inputs across 128 output rows at a time for batches of 32 or more tokens. Shorter batches still use ggml scheduling. Set `LLMCPU_MX_STRIP=0` to disable this or use a multiple of four from 16 up to force a strip size on all batch lengths. See the [scheduling sweep](results/desktop/mxfp4.md#assigning-mapped-rows-to-workers).
 
+#### Sharing expert weights across prompt positions
+
+With a long document on AVX-512 VNNI, try `LLMCPU_MX_TRIPLE=1` after rebuilding. For example, use a UTF-8 document that fits inside the context with room for your question, the chat template and the answer. Remove the environment setting to compare.
+
+~~~sh
+LLMCPU_MX_TRIPLE=1 python3 scripts/local.py gpt-oss-20b "Summarize the key decisions." \
+    --context-file notes.txt --weights mapped --ctx 2048 --ubatch-size 512 --threads 3 --steps 128
+~~~
+
+An expert can receive many positions from one prompt. For strips of 64 or 128 rows with at least 32 positions assigned to that expert, the [assembly](src/desktop/mxtriple_512.inc) shares three decoded rows across sixteen inputs. The kernel needs 107,640 bytes of the existing per-worker buffer. Partial groups keep the previous path. The setting leaves single-token generation unchanged. See [why the threshold is 32](results/desktop/mxfp4-panel/triple/groups/summary.md).
+
+The [model trial](results/desktop/mxfp4-panel/triple/prompt/summary.md) used fixed input IDs, three Linux workers and eight generated tokens per request. Times exclude server startup and tokenization. Each request processed its entire prompt. The table compares the original setting with the new kernel. Ratios above one favor sharing the weights.
+
+| Prompt tokens | Prompt tokens/s | Paired prompt ratio | Prompt wins | First token | Full request ratio | Full wins |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 19.69 → 20.42 | 1.091× | 3/6 | 6.50 → 6.28 s | 1.107× | 4/6 |
+| 767 | 26.82 → 29.63 | 1.147× | 5/6 | 28.60 → 25.89 s | 1.117× | 5/6 |
+
+All 4,826,112 vocabulary scores matched between both settings on the AVX-512 check. A shorter AVX2 control matched 804,352 scores without invoking the kernel. [Windows calling convention tests](results/desktop/mxfp4-panel/triple/prompt/windows/README.md) ran on Linux. The mapping competed with build files for memory in a 16 GiB VM. Disk reads and the number of positions each expert receives can affect these results.
+
 For packed prompts of at least 32 tokens, `LLMCPU_MX_QUANT=1` divides single-slot activation conversion across workers and `LLMCPU_MX_ROUTE_ROWS=128` distributes strips of packed rows across them. These packed scheduling experiments are opt-in.
 
 ### Linux x86-64

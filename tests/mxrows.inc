@@ -1,7 +1,54 @@
 #include "mxrows_512.hpp"
 
 #ifndef LLMCPU_TEST_AVX2_ONLY
+static void check_mx_triple() {
+    const char * flag=std::getenv("LLMCPU_MX_TRIPLE");
+    const bool enabled=flag && !std::strcmp(flag,"1") &&
+        llmcpu_use_pairs(GGML_TYPE_MXFP4,2880,1530,128,32);
+    for (int rows : {16,32,64,96,128,192}) for (int assigned : {0,16,31,32,33,47,48,64,129}) {
+        const bool active=enabled && (rows==64 || rows==128) && assigned>=32;
+        if (llmcpu_mx_triple(2880,1530,rows,assigned)!=active ||
+            llmcpu_mx_triple(2880,1531,rows,assigned) || llmcpu_mx_triple(2816,1530,rows,assigned)) std::exit(2);
+    }
+    if (!enabled) return;
+    std::mt19937 gen(205);
+    const auto dot=ggml_get_type_traits_cpu(GGML_TYPE_MXFP4)->vec_dot;
+    for (int rows : {64,128}) {
+        constexpr int blocks=90;
+        std::vector<block_mxfp4> w(rows*blocks);
+        std::vector<block_q8_0> x(16*blocks);
+        for (auto & b : w) {
+            b.e=uint8_t(116+gen()%16);
+            for (auto & q : b.qs) q=uint8_t(gen());
+        }
+        for (auto & b : x) {
+            b.d=uint16_t(0x1800+gen()%0x1000);
+            for (auto & q : b.qs) q=int8_t(int(gen()%255)-127);
+        }
+        std::vector<float> ref((rows+1)*16,-19.f), out=ref;
+        llmcpu_row vectors[16];
+        const auto * weights=reinterpret_cast<const char *>(w.data());
+        for (int j=0; j<16; ++j)
+            vectors[j]={reinterpret_cast<const char *>(x.data()+j*blocks),out.data()+(15-j)*(rows+1)};
+        for (bool exceptional : {false,true}) {
+            if (exceptional) x.back().qs[31]=-128;
+            std::fill(out.begin(),out.end(),-19.f);
+            for (int j=0; j<16; ++j) for (int r=0; r<rows; ++r)
+                dot(2880,ref.data()+(15-j)*(rows+1)+r,0,w.data()+r*blocks,0,vectors[j].input,0,1);
+            if (llmcpu_mx_triple16(2880,weights,1530,rows,vectors,31)) std::exit(2);
+            if (llmcpu_mx_triple16(2880,weights,1530,rows,vectors,32)==exceptional) std::exit(2);
+            if (exceptional) {
+                if (!std::all_of(out.begin(),out.end(),[](float f){return f==-19.f;})) std::exit(2);
+                for (int j : {0,8}) llmcpu_pairs(GGML_TYPE_MXFP4,2880,weights,1530,rows,vectors+j,8);
+            }
+            compare("MXFP4 triple",blocks,ref,out);
+        }
+    }
+    std::puts("MXFP4 triple matches 16 routed inputs at 64 and 128 rows, including signed fallback.");
+}
+
 static void check_mxrows() {
+    check_mx_triple();
     if (!std::getenv("LLMCPU_MX_STRIP") &&
             (llmcpu_mx_strip(1) || llmcpu_mx_strip(31) ||
              llmcpu_mx_strip(32)!=128 || llmcpu_mx_strip(512)!=128)) std::exit(2);
