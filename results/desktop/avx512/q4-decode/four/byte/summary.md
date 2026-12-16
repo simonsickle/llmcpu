@@ -8,3 +8,4 @@ Both settings request four rows at a time. A uses the earlier multiply-add loop.
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | qwen2.5-1.5b | [Automatic](raw/dot302-q2-check.json.gz) | [Log](raw/dot302-q2-check.log.gz) | 3 | 386 | 128 | 0 | 19,447,808 | 1 |
 | qwen3-4b | [Automatic](raw/dot302-q3-check.json.gz) | [Log](raw/dot302-q3-check.log.gz) | 3 | 323 | 128 | 0 | 19,447,808 | 1 |
+| qwen2.5-1.5b | [AVX2](raw/dot302-q2-avx2.json.gz) | [Log](raw/dot302-q2-avx2.log.gz) | 3 | 386 | 128 | 0 | 19,447,808 | 0 |
