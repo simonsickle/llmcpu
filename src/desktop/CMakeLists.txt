@@ -114,7 +114,7 @@ else()
     set(ASM_VL "${CMAKE_CURRENT_SOURCE_DIR}/kquants_vl.S")
 endif()
 if(WIN32)
-    # Use the Clang integrated assembler for COFF, MSVC for C/C++.
+    # Use Zig for COFF assembly and the isolated AVX-512 attention object.
     find_program(ZIG zig HINTS "${ROOT}/.venv-win/Lib/site-packages/ziglang" REQUIRED)
     function(assemble name source)
         set(obj "${CMAKE_CURRENT_BINARY_DIR}/${name}.obj")
@@ -144,6 +144,22 @@ if(WIN32)
             "${CMAKE_CURRENT_SOURCE_DIR}/read_router_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/mxfp4_512.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/mxrows_512.inc")
+    endif()
+    if(NOT LLMCPU_TEST_AVX2_ONLY)
+        # Keep the generated ggml operator at the normal MSVC ISA baseline.
+        set(kv_source "${CMAKE_CURRENT_SOURCE_DIR}/kv512_external.cpp")
+        set(kv_object "${CMAKE_CURRENT_BINARY_DIR}/kv512_external.obj")
+        add_custom_command(OUTPUT "${kv_object}"
+            COMMAND "${ZIG}" cc -target x86_64-windows-msvc -std=c++17 -ffreestanding
+                -fno-exceptions -fno-rtti -fno-stack-protector -fno-function-sections
+                -fno-data-sections -ffp-contract=off -Wno-unused-command-line-argument -g0 -O3
+                -c "${kv_source}" -o "${kv_object}"
+            DEPENDS "${kv_source}" "${CMAKE_CURRENT_SOURCE_DIR}/kv512_external.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/kv512_math.inc" VERBATIM)
+        set_source_files_properties("${kv_object}" TARGET_DIRECTORY ggml-cpu
+            PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+        target_sources(ggml-cpu PRIVATE "${kv_object}")
+        list(APPEND asm_objects "${kv_object}")
     endif()
     add_custom_target(kquants DEPENDS ${asm_objects})
     add_dependencies(ggml-cpu kquants)
@@ -282,6 +298,9 @@ if(LLMCPU_TEST_AVX2_ONLY)
     # Suppress their definitions in the isolated AVX2 build.
     set_source_files_properties("${PRIVATE_OPS}" TARGET_DIRECTORY ggml-cpu
         PROPERTIES COMPILE_DEFINITIONS LLMCPU_TEST_AVX2_ONLY)
+elseif(WIN32)
+    set_source_files_properties("${PRIVATE_OPS}" TARGET_DIRECTORY ggml-cpu
+        PROPERTIES COMPILE_DEFINITIONS LLMCPU_KV512_EXTERNAL)
 endif()
 
 # Reuse the upstream expert router, activation quantizer and row mapping.

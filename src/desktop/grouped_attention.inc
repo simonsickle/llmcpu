@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "kv512_external.h"
 extern "C" {
 bool llmcpu_use_f32();
 bool llmcpu_avx512();
@@ -17,12 +18,7 @@ void llmcpu_kv_values3(int, float *, const void *, int);
 }
 
 namespace {
-struct kv_step {
-    const char * value;
-    float add[3], scale[3];
-    uint32_t changed;
-};
-static_assert(sizeof(kv_step)==40 && offsetof(kv_step,scale)==20 && offsetof(kv_step,changed)==32);
+using kv_step=llmcpu_kv_step;
 
 #include "kv512.inc"
 

@@ -25,7 +25,7 @@ $py = '.\.venv-win\Scripts\python.exe'
 .\llmcpu.ps1 qwen4
 ```
 
-The build uses a private Python environment with pinned CMake, Ninja and Zig. MSVC builds C and C++, and Zig's integrated assembler produces Win64 COFF objects. If Python is missing from the command path, pass `-Python 'C:\path\to\python.exe'` to the build script. `.\scripts\build_desktop.ps1 -Offline` rebuilds and tests with the tools and sources already installed. The CPU binary detects both VNNI instruction sets at runtime.
+The build uses a private Python environment with pinned CMake, Ninja and Zig. MSVC builds the runtime. Zig assembles the Win64 kernels and compiles the separate [AVX-512 attention functions](src/desktop/kv512_external.cpp). If Python is missing from the command path, pass `-Python 'C:\path\to\python.exe'` to the build script. `.\scripts\build_desktop.ps1 -Offline` rebuilds and tests with the tools and sources already installed. The CPU binary detects both VNNI instruction sets at runtime.
 
 **Check the AVX2 fallback on a newer CPU.** After a normal build, the following commands create a separate test runtime in `build/desktop-avx2` and compare its generated tokens with the normal runtime. The test disables both VNNI paths, omits the AVX-512 object and replaces the remaining handwritten VNNI instructions with traps. Both runtimes use the generic worker settings. The model must already be installed. The test uses the optional low-latency files it finds locally.
 
@@ -676,7 +676,7 @@ python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --cuda-di
 
 ### Long-context Qwen3 attention
 
-On Linux with the bundled GCC or Clang build and AVX-512 VNNI, try paired attention for a long Qwen3 0.6B Q8_0 conversation with one to four workers. Set `LLMCPU_KV512=1` to share cache reads across two query heads. Set `LLMCPU_KV512_PREFETCH=1` as well to fetch key and value rows eight positions ahead. Rebuild the bundled desktop runtime first. This Linux example uses [a document in the repository](results/desktop/row-forecast.md) and needs no model beyond the usual `qwen3-0.6b` download.
+With the bundled x64 build and AVX-512 VNNI, try paired attention for a long Qwen3 0.6B Q8_0 conversation with one to four workers. Set `LLMCPU_KV512=1` to share cache reads across two query heads. Set `LLMCPU_KV512_PREFETCH=1` as well to fetch key and value rows eight positions ahead. Rebuild the bundled desktop runtime first. This Linux example uses [a document in the repository](results/desktop/row-forecast.md) and needs no model beyond the usual `qwen3-0.6b` download.
 
 ```sh
 LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 python3 scripts/local.py qwen3-0.6b \
@@ -687,13 +687,24 @@ LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 python3 scripts/local.py qwen3-0.6b \
 
 For paired attention alone, omit `LLMCPU_KV512_PREFETCH`. Leave both switches unset for the default. The [chat checks](results/desktop/kv-wide/chat/README.md) compared the default against pairing alone. They used masks `--mask 0x15 --batch-mask 0x15` for Linux CPUs 0, 2 and 4. Choose your own placement or let the OS decide. Both settings gave identical output bytes in all four pairs, including a response that hit its length limit.
 
-The [two-head kernels](src/desktop/kv512.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. Dispatch requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding unless the extended range is enabled. Increasing `--ctx` alone does not trigger it. Shorter histories, more than four workers, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears these tuning options. Prefetch requires a 2,048-byte stride for both keys and values. Other eligible layouts retain ordinary paired attention. The switches require exactly `1` and are read at process startup or first use.
+The [two-head kernels](src/desktop/kv512_math.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. Dispatch requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding unless the extended range is enabled. Increasing `--ctx` alone does not trigger it. Shorter histories, more than four workers, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears these tuning options. Prefetch requires a 2,048-byte stride for both keys and values. Other eligible layouts retain ordinary paired attention. The switches require exactly `1` and are read at process startup or first use.
 
 To keep the paired kernel active past 4,096 keys, also set `LLMCPU_KV512_LONG=1`. It requires `LLMCPU_KV512=1`, a cache of at most 8,192 positions including padding, and visible keys at positions 2,049 and 4,097. Padding alone cannot turn it on. The [native checks](results/desktop/kv-wide/long/README.md) cover the 8,192 limit, masked holes and incompatible layouts.
 
 In the [longer server comparison](results/desktop/kv-wide/long/serve/summary.md), both arms used paired attention and prefetch through 4,096 keys. On three workers, extending that path reduced median time for 16 warm decode steps from 987 to 749 ms at 4,097 prompt tokens and from 1,804 to 1,107 ms at 7,169. The median paired ratios were 1.28× and 1.61×. All 16 pairs favored the extension. The two paths matched all 12,914,560 checked vocabulary scores per arm. This test reused almost the entire prompt. Reading a new document can take much longer. In a separate [chat test](results/desktop/kv-wide/long/chat/README.md) on a 5,242-token article, both runs answered the question correctly and only the extended run selected paired attention.
 
-On a Linux EPYC 9V74 guest the [mapped comparison](results/desktop/kv-wide/server/summary.md) won all 16 pairs across 2,049 and 3,585 prompt tokens. The [repacked runs](results/desktop/kv-wide/server/summary.md) won 12 of 16, with median speed ratios of 1.159× and 1.081× respectively. At 3,585 tokens with repacked weights the outcome depended on which process went first. Each timing covers 15 streamed decode steps in a warm process, starting after the first token. The [Windows x64 checks](results/desktop/avx512/attention-builds/README.md) cover Clang code generation and assembly calling conventions on Linux. The standard MSVC build keeps the previous attention path. All timings here used Linux.
+On a Linux EPYC 9V74 guest the [mapped comparison](results/desktop/kv-wide/server/summary.md) won all 16 pairs across 2,049 and 3,585 prompt tokens. The [repacked runs](results/desktop/kv-wide/server/summary.md) won 12 of 16, with median speed ratios of 1.159× and 1.081× respectively. At 3,585 tokens with repacked weights the outcome depended on which process went first. Each timing covers 15 streamed decode steps in a warm process, starting after the first token. All timings here used Linux.
+
+On Windows the launcher uses the same environment variables. The [Windows object checks](results/desktop/avx512/windows-paired/README.md) and [Qwen3 server comparison](results/desktop/avx512/windows-paired/serve/summary.md) ran the compiled x64 instructions on Linux using the Microsoft calling convention. Native Windows execution and performance remain unverified. In a fresh PowerShell session after rebuilding, try the [same article](results/desktop/kv-wide/long/chat/README.md) with the following command.
+
+```powershell
+$env:LLMCPU_KV512 = "1"
+$env:LLMCPU_KV512_PREFETCH = "1"
+$env:LLMCPU_KV512_LONG = "1"
+.\llmcpu.ps1 qwen3-0.6b "According to the introduction, what percentage of cache misses does mixed mode assign to host computation? Give the percentage only." --context-file results/desktop/experts.md --ctx 8192 --threads 3 --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped
+```
+
+The switches remain active in that session. Open a fresh shell without them to compare defaults.
 
 Keep the same number of workers when checking scores. The [one-, two- and four-worker trials](results/desktop/kv-wide/workers/summary.md) forced the grouped kernel in a separate test program. It matched the default at each placement. [Changing the worker count alone](results/desktop/kv-wide/workers/compare/README.md) changed the score digest at 94 of 96 decode positions even though the winning token stayed the same. Each worker count can split and sum attention scores in a different order.
 
