@@ -7,5 +7,6 @@ Both arms issue reads for the experts chosen by the current layer. A uses worker
 | Case | Transcript | Pairs | FP32 scores per arm | Cooperative routes | Windows | Helper windows |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | [smoke](raw/team106-smoke.json.gz) | [Log](raw/team106-smoke.log.gz) | 1 | — | 46 | 7,284 | 4,898 |
+| [full](raw/team106-full.json.gz) | [Log](raw/team106-full.log.gz) | 1 | 91,696,128 | 59 | 8,823 | 5,742 |
 
 The score checks compare full vocabulary digests with the [earlier runs](../../down/live/summary.md). Server checks compare generated token IDs. The smoke and score checks are excluded from timing.
