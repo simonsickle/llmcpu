@@ -44,3 +44,37 @@ The paired ratio is the median A/B elapsed time over six pairs. A value above on
 | long | Server prompt | 8,215.82 | 7,848.80 | 1.0483× | 5/6 | 1.1149× | 1.0243× | 1.0532× |
 | long | First token | 8,225.08 | 7,856.48 | 1.0490× | 5/6 | 1.1160× | 1.0252× | 1.0535× |
 | long | Request | 8,738.82 | 8,346.42 | 1.0492× | 5/6 | 1.1094× | 1.0143× | 1.0517× |
+
+## qwen3-4b on three workers
+
+[Timings](raw/fold141-q3-time.json.gz) · [Console](raw/fold141-q3-time.log.gz)
+
+Short includes 8, 16, 24 and 32 input tokens. Long includes 128, 256, 512 and 697. Each rate is the median of the six launch rates, using input count divided by server prompt time. Totals add the work and elapsed times within a launch. The warm-up is excluded.
+
+| Input | Tokens | A tokens/s | B tokens/s | Paired A/B time | B wins | A first | B first | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| total | 1,673 | 71.88 | 76.52 | 1.0565× | 5/6 | 1.0203× | 1.1822× | 1.0899× |
+| short | 80 | 41.46 | 54.64 | 1.2892× | 6/6 | 1.2729× | 1.3056× | 1.2866× |
+| long | 1,593 | 74.63 | 78.17 | 1.0403× | 5/6 | 1.0029× | 1.1726× | 1.0755× |
+| 8 | 8 | 20.07 | 33.25 | 1.6487× | 6/6 | 1.6433× | 1.6812× | 1.6091× |
+| 16 | 16 | 43.83 | 52.25 | 1.1715× | 5/6 | 1.1914× | 1.1516× | 1.1803× |
+| 24 | 24 | 43.99 | 58.13 | 1.3385× | 6/6 | 1.3375× | 1.3723× | 1.2909× |
+| 32 | 32 | 55.07 | 66.13 | 1.1910× | 6/6 | 1.0942× | 1.2047× | 1.1865× |
+| 128 | 128 | 77.45 | 80.94 | 1.0692× | 4/6 | 1.0966× | 1.0418× | 1.0326× |
+| 256 | 256 | 75.53 | 82.94 | 1.0622× | 6/6 | 1.0753× | 1.0491× | 1.0975× |
+| 512 | 512 | 74.60 | 80.06 | 1.0915× | 4/6 | 1.0780× | 1.2203× | 1.1105× |
+| 697 | 697 | 72.62 | 75.99 | 1.0189× | 3/6 | 0.9330× | 1.2142× | 1.0518× |
+
+The paired ratio is the median A/B elapsed time over six pairs. A value above one favors B. Ties count as zero wins. The order columns separate pairs by first launch. Overall divides the sums of all six times for A and B. The next table gives median times in milliseconds. The first token and request intervals are measured by the client.
+
+| Input | Interval | A ms | B ms | Paired A/B | B wins | A first | B first | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| total | Server prompt | 23,280.38 | 21,863.95 | 1.0565× | 5/6 | 1.0203× | 1.1822× | 1.0899× |
+| total | First token | 23,295.27 | 21,880.41 | 1.0565× | 5/6 | 1.0201× | 1.1815× | 1.0898× |
+| total | Request | 25,535.14 | 24,286.85 | 1.0384× | 5/6 | 1.0080× | 1.1641× | 1.0775× |
+| short | Server prompt | 1,929.64 | 1,464.49 | 1.2892× | 6/6 | 1.2729× | 1.3056× | 1.2866× |
+| short | First token | 1,936.72 | 1,471.28 | 1.2869× | 6/6 | 1.2695× | 1.3042× | 1.2855× |
+| short | Request | 2,964.62 | 2,598.10 | 1.1611× | 6/6 | 1.1607× | 1.1614× | 1.1568× |
+| long | Server prompt | 21,350.74 | 20,377.74 | 1.0403× | 5/6 | 1.0029× | 1.1726× | 1.0755× |
+| long | First token | 21,358.55 | 20,384.19 | 1.0402× | 5/6 | 1.0028× | 1.1719× | 1.0755× |
+| long | Request | 22,570.52 | 21,666.73 | 1.0296× | 4/6 | 0.9914× | 1.1644× | 1.0679× |
