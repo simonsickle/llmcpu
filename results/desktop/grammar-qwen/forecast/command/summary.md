@@ -29,3 +29,17 @@ Times are medians in milliseconds. Ratios divide A by B within pairs. A ratio ab
 [Report](raw/schema112-q2-check.json.gz) · [Log](raw/schema112-q2-check.log.gz)
 
 Each diagnostic request used 123 input IDs and produced 125 output IDs. All 18,992,000 committed vocabulary scores per setting matched direct decoding. B accepted 114 of 119 proposals. Its widest verification batch included 64 positions.
+
+## qwen2.5-1.5b · time
+
+[Report](raw/schema112-q2-time.json.gz) · [Log](raw/schema112-q2-time.log.gz)
+
+Times are medians in milliseconds. Ratios divide A by B within pairs. A ratio above one favors B. The order columns split the pairs by which command ran first. The final column divides total A time by total B time.
+
+| Interval | A ms | B ms | Paired median | B wins | A first | B first | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Launch to first answer byte | 1,175.73 | 1,100.15 | 1.0927× | 3/4 | 1.2537× | 0.8694× | 1.0338× |
+| Launch to exit | 3,394.61 | 3,057.61 | 1.0973× | 3/4 | 1.0973× | 1.0702× | 1.0716× |
+| Request to first visible text | 786.81 | 761.22 | 1.0783× | 2/4 | 1.0817× | 0.9046× | 0.9439× |
+| Whole request | 2,915.58 | 2,665.02 | 1.0310× | 2/4 | 1.0310× | 1.1023× | 1.0465× |
+| Longest gap between chunks | 308.66 | 745.71 | 0.3753× | 0/4 | 0.4146× | 0.3427× | 0.3706× |
