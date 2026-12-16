@@ -14,10 +14,16 @@ Each setting matched direct generation on prompt IDs, output IDs, text, stop rea
 | [AVX-512 VNNI](raw/width271-check.json.gz) | [Log](raw/width271-check.log.gz) | B | 227 | 136 | 91 / 130 | 0 | 0 | 0 | 39 | 34,489,472 |
 | [AVX-512 VNNI](raw/width271-check.json.gz) | [Log](raw/width271-check.log.gz) | C | 227 | 94 | 133 / 264 | 88 | 0 | 0 | 131 | 34,489,472 |
 | [AVX-512 VNNI](raw/width271-check.json.gz) | [Log](raw/width271-check.log.gz) | D | 227 | 94 | 133 / 264 | 88 | 0 | 0 | 131 | 34,489,472 |
+| [AVX2](raw/width271-avx2.json.gz) | [Log](raw/width271-avx2.log.gz) | A | 227 | 227 | — | 0 | 0 | 0 | 0 | 34,489,472 |
+| [AVX2](raw/width271-avx2.json.gz) | [Log](raw/width271-avx2.log.gz) | B | 227 | 136 | 91 / 130 | 0 | 0 | 0 | 39 | 34,489,472 |
+| [AVX2](raw/width271-avx2.json.gz) | [Log](raw/width271-avx2.log.gz) | C | 227 | 94 | 133 / 264 | 88 | 0 | 0 | 131 | 34,489,472 |
+| [AVX2](raw/width271-avx2.json.gz) | [Log](raw/width271-avx2.log.gz) | D | 227 | 94 | 133 / 264 | 88 | 0 | 0 | 131 | 34,489,472 |
+
+Across CPU modes, answers matched, score digests matched and proposal decisions matched. Only within-mode equality was required.
 
 ## Responses and format checks
 
-### AVX-512 VNNI
+The two CPU paths returned the same responses.
 
 | Chat | Output tokens | Stop | Observations |
 | --- | ---: | --- | --- |
