@@ -13,7 +13,10 @@ d=results/desktop/batching/rebuild89-oracle
 (cd "$d" && sha256sum -c SHA256SUMS)
 python3 -BS "$d/audit.py" --smoke
 python3 -BS "$d/audit.py"
+python3 -BS "$d/test_archive89.py"
 ```
+
+The [17 archive tests](test_archive89.py) also check that the original regression, altered observations and incomplete coverage are rejected. They use temporary copies of the archived records and simulated inventories for the coverage checks. Use the [archive verifier](../rebuild89/README.md#verify-offline) for actual run coverage.
 
 The checker reconstructs `scripts/batch_prompts.py` and `scripts/local.py` in memory from the [original files](../rebuild83/source/preimages.json.gz) and [earlier](../rebuild83/source/release.patch.gz) and [revised](../rebuild89/source/release.patch.gz) release patches. It checks every hunk of those files at its exact offset. Applying the [overlay](../rebuild89/source/overlay.patch.gz) to the earlier launcher must produce the same bytes. SHA-256 pins cover the decompressed archives, both launchers, their common helper and the [archived Qwen3 prompt record](../prefix-blocks/window/scores/raw/window52-proof_qwen3-0.6b.json.gz). The checker reads just the two prefix widths from the helper and runs the pinned launcher code with those constants. It needs no model, server, network or Git history.
 
