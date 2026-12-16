@@ -150,12 +150,16 @@ if(WIN32)
         foreach(attn IN ITEMS kv512 fa512)
             set(leaf "${CMAKE_CURRENT_SOURCE_DIR}/${attn}")
             set(obj "${CMAKE_CURRENT_BINARY_DIR}/${attn}_external.obj")
+            set(attn_deps "${leaf}_external.cpp" "${leaf}_external.h" "${leaf}_math.inc")
+            if(attn STREQUAL "fa512")
+                list(APPEND attn_deps "${leaf}_max.inc" "${leaf}_softmax.inc")
+            endif()
             add_custom_command(OUTPUT "${obj}"
                 COMMAND "${ZIG}" cc -target x86_64-windows-msvc -std=c++17 -ffreestanding
                     -fno-exceptions -fno-rtti -fno-stack-protector -fno-function-sections
                     -fno-data-sections -ffp-contract=off -Wno-unused-command-line-argument -g0 -O3
                     -c "${leaf}_external.cpp" -o "${obj}"
-                DEPENDS "${leaf}_external.cpp" "${leaf}_external.h" "${leaf}_math.inc" VERBATIM)
+                DEPENDS ${attn_deps} VERBATIM)
             set_source_files_properties("${obj}" TARGET_DIRECTORY ggml-cpu
                 PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
             target_sources(ggml-cpu PRIVATE "${obj}")

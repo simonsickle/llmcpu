@@ -33,5 +33,12 @@ int llmcpu_fa512_classify(const char * src, size_t stride, int rows, int hidden_
     return static_cast<int>(classify(src,stride,rows,hidden_pair));
 }
 }
+#define LLMCPU_FA_SOFTMAX_EXPORT 1
+#include "fa512_softmax.inc"
+#undef LLMCPU_FA_SOFTMAX_EXPORT
 #undef LLMCPU_FA_TARGET
+
+#define LLMCPU_FA_MAX_EXPORT 1
+#include "fa512_max.inc"
+#undef LLMCPU_FA_MAX_EXPORT
 #endif

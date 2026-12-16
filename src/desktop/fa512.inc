@@ -79,8 +79,10 @@ void trace_pack() {
 }
 
 #if defined(LLMCPU_FA512_EXTERNAL)
-bool max_requested() { return false; }
-uint64_t max_rows(float *, const float *, int) { return 0; }
+inline uint64_t maxima(float * dst, const float * src, int rows) {
+    // Supply a scalar so the Windows leaf needs no constant pool.
+    return llmcpu_fa512_maxima(dst,src,rows,0x7fffffff);
+}
 
 inline mask_kind classify(const char * src, size_t stride, int rows) {
     const auto kind=static_cast<mask_kind>(
@@ -94,8 +96,7 @@ inline void pack(float * dst, const char * src, size_t stride) {
     trace_pack();
 }
 
-bool softmax_enabled() { return false; }
-ggml_float softmax(float *, float) { GGML_ABORT("Unavailable attention kernel"); }
+#include "fa512_softmax.inc"
 
 template<int K, int N>
 inline void gemm(float * dst, const float * left, const float * right, int rows) {
@@ -112,6 +113,7 @@ inline void gemm(float * dst, const float * left, const float * right, int rows)
 #undef LLMCPU_FA_TARGET
 
 #include "fa512_max.inc"
+#endif
 
 bool max_requested() {
     static const bool requested=[] {
@@ -132,7 +134,6 @@ uint64_t max_rows(float * dst, const float * src, int rows) {
     }
     return valid;
 }
-#endif
 #else
 bool eligible(const ggml_compute_params *, const ggml_tensor *) { return false; }
 bool packing() { return false; }
