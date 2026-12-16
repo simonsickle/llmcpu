@@ -9,6 +9,9 @@ The plain control uses `--plain-ops`. Automatic selection omits that switch. The
 | 3 | [AVX-512](raw/chat133-3-check.json.gz) | [Log](raw/chat133-3-check.log.gz) | short | 26 | 0 | 2 | 303,872 |
 | 3 | [AVX-512](raw/chat133-3-check.json.gz) | [Log](raw/chat133-3-check.log.gz) | article | 2,815 | 0 | 22 | 3,342,592 |
 | 3 | [AVX-512](raw/chat133-3-check.json.gz) | [Log](raw/chat133-3-check.log.gz) | follow | 2,869 | 2,811 | 25 | 3,798,400 |
+| 3 | [AVX2](raw/chat133-3-avx2.json.gz) | [Log](raw/chat133-3-avx2.log.gz) | short | 26 | 0 | 2 | 303,872 |
+| 3 | [AVX2](raw/chat133-3-avx2.json.gz) | [Log](raw/chat133-3-avx2.log.gz) | article | 2,815 | 0 | 22 | 3,342,592 |
+| 3 | [AVX2](raw/chat133-3-avx2.json.gz) | [Log](raw/chat133-3-avx2.log.gz) | follow | 2,869 | 2,811 | 25 | 3,798,400 |
 | 4 | [AVX-512](raw/chat133-4-check.json.gz) | [Log](raw/chat133-4-check.log.gz) | short | 26 | 0 | 2 | 303,872 |
 | 4 | [AVX-512](raw/chat133-4-check.json.gz) | [Log](raw/chat133-4-check.log.gz) | article | 2,815 | 0 | 25 | 3,798,400 |
 | 4 | [AVX-512](raw/chat133-4-check.json.gz) | [Log](raw/chat133-4-check.log.gz) | follow | 2,872 | 2,811 | 30 | 4,558,080 |
