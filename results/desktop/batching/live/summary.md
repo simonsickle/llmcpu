@@ -9,4 +9,6 @@ Each run compares one serial slot with four and eight live slots. The commands e
 | Model | CPU path | Prompt tokens | Generated tokens | Natural stops | Prior matches |
 | --- | --- | ---: | ---: | ---: | ---: |
 | [granite-moe](raw/live139-granite-check.json.gz) | [Automatic](raw/live139-granite-check.log.gz) | 242 | 89 | 5/11 | 11/11 |
+| [granite-moe](raw/live139-granite-avx2.json.gz) | [AVX2](raw/live139-granite-avx2.log.gz) | 242 | 89 | 5/11 | 11/11 |
 | [qwen3-0.6b](raw/live139-q3-check.json.gz) | [Automatic](raw/live139-q3-check.log.gz) | 267 | 105 | 4/11 | 11/11 |
+| [qwen3-0.6b](raw/live139-q3-avx2.json.gz) | [AVX2](raw/live139-q3-avx2.log.gz) | 267 | 105 | 4/11 | 11/11 |
