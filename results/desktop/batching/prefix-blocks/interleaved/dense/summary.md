@@ -12,6 +12,8 @@ For each check, A and B matched on prompt and output IDs, text, stops and full v
 | Qwen2.5 1.5B | [AVX-512](raw/desk208-q2-check.json.gz) | [Log](raw/desk208-q2-check.log.gz) | Eviction | 0/7 | 2,944 | 74 | 11,243,264 |
 | Qwen3 4B | [AVX-512](raw/desk208-q3-check.json.gz) | [Log](raw/desk208-q3-check.log.gz) | Revisits | 8/8 | 8,764 | 26 | 3,950,336 |
 | Qwen3 4B | [AVX-512](raw/desk208-q3-check.json.gz) | [Log](raw/desk208-q3-check.log.gz) | Eviction | 7/7 | 2,797 | 16 | 2,430,976 |
+| Qwen2.5 1.5B | [AVX2](raw/desk208-q2-avx2.json.gz) | [Log](raw/desk208-q2-avx2.log.gz) | Revisits | 5/8 | 8,932 | 35 | 5,317,760 |
+| Qwen2.5 1.5B | [AVX2](raw/desk208-q2-avx2.json.gz) | [Log](raw/desk208-q2-avx2.log.gz) | Eviction | 0/7 | 2,944 | 74 | 11,243,264 |
 
 ## Prompt tokens and peak server memory
 
@@ -21,6 +23,8 @@ For each check, A and B matched on prompt and output IDs, text, stops and full v
 | Qwen2.5 1.5B | AVX-512 | Eviction | 0 | 256 | 2,944 | 2,688 | 1,098.9 | 1,094.1 |
 | Qwen3 4B | AVX-512 | Revisits | 768 | 5,120 | 7,996 | 3,644 | 2,770.6 | 2,953.3 |
 | Qwen3 4B | AVX-512 | Eviction | 0 | 256 | 2,797 | 2,541 | 2,770.1 | 2,713.9 |
+| Qwen2.5 1.5B | AVX2 | Revisits | 768 | 5,120 | 8,164 | 3,812 | 1,100.8 | 1,141.8 |
+| Qwen2.5 1.5B | AVX2 | Eviction | 0 | 256 | 2,944 | 2,688 | 1,099.3 | 1,094.0 |
 
 ## Answers that missed the exact field
 
@@ -28,13 +32,13 @@ Both settings returned each response shown. Quotes and escapes preserve whitespa
 
 | Model | CPU | Queue | Name | Expected | Returned | Stop |
 | --- | --- | --- | --- | --- | --- | --- |
-| Qwen2.5 1.5B | AVX-512 | Revisits | Fatima | `"R145"` | `"R257"` | eos |
-| Qwen2.5 1.5B | AVX-512 | Revisits | Willem | `"Willow"` | `"R264"` | eos |
-| Qwen2.5 1.5B | AVX-512 | Revisits | Ingrid | `"Dallas"` | `"Ingrid West's city is Dallas."` | eos |
-| Qwen2.5 1.5B | AVX-512 | Eviction | Amina | `"Paris"` | `"The city for A branch Amina is Paris."` | eos |
-| Qwen2.5 1.5B | AVX-512 | Eviction | Clara | `"Vancouver"` | `"The city for B branch Clara is Vancouver."` | eos |
-| Qwen2.5 1.5B | AVX-512 | Eviction | Vera | `"Auckland"` | `"The city for C branch Vera is Auckland."` | eos |
-| Qwen2.5 1.5B | AVX-512 | Eviction | Jacob | `"Denver"` | `"The city for D branch Jacob is Denver."` | eos |
-| Qwen2.5 1.5B | AVX-512 | Eviction | Fatima | `"London"` | `"The city for A branch Fatima is London."` | eos |
-| Qwen2.5 1.5B | AVX-512 | Eviction | Willem | `"Bern"` | `"The city for E branch Willem is Miami."` | eos |
-| Qwen2.5 1.5B | AVX-512 | Eviction | Ingrid | `"Dallas"` | `"The city for B branch Ingrid is Osaka."` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Revisits | Fatima | `"R145"` | `"R257"` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Revisits | Willem | `"Willow"` | `"R264"` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Revisits | Ingrid | `"Dallas"` | `"Ingrid West's city is Dallas."` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Amina | `"Paris"` | `"The city for A branch Amina is Paris."` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Clara | `"Vancouver"` | `"The city for B branch Clara is Vancouver."` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Vera | `"Auckland"` | `"The city for C branch Vera is Auckland."` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Jacob | `"Denver"` | `"The city for D branch Jacob is Denver."` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Fatima | `"London"` | `"The city for A branch Fatima is London."` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Willem | `"Bern"` | `"The city for E branch Willem is Miami."` | eos |
+| Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Ingrid | `"Dallas"` | `"The city for B branch Ingrid is Osaka."` | eos |
