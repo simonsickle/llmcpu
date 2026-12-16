@@ -20,3 +20,18 @@ Eligible for the timing total — list, labels
 | object | True | True | 24 | 3,646,464 | 13 / 21 | 8 | — |
 | plain | True | True | 2 | 303,872 | 0 / 0 | 0 | — |
 | reverse | False | False | 41 | 6,229,376 | 14 / 18 | 3 | — |
+
+## qwen2.5-1.5b · proof
+
+[Report](raw/schema108-q2-proof.json.gz) · [Log](raw/schema108-q2-proof.log.gz)
+
+Eligible for the timing total — none
+
+| Task | Values | Strict | Output IDs | FP32 per arm | Accepted / offered | Widest batch | Same as automatic |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| clipped | False | False | 27 | 4,102,272 | 15 / 17 | 8 | — |
+| labels | True | True | 153 | 23,246,208 | 138 / 143 | 64 | — |
+| list | True | True | 125 | 18,992,000 | 109 / 114 | 64 | — |
+| object | True | True | 24 | 3,646,464 | 13 / 21 | 8 | — |
+| plain | True | True | 2 | 303,872 | 0 / 0 | 0 | — |
+| reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 | — |
