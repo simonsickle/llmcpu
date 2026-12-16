@@ -10,6 +10,7 @@ The early guess uses the six generated opening IDs from Qwen2.5. The table count
 | q2-proof | list | both | 6 | 12 |
 | q2-proof | labels | seed | 6 | 10 |
 | q2-proof | labels | both | 6 | 10 |
+| q2-avx2 | list | both | 6 | 12 |
 
 [Method](README.md) · [Launch files](launch.sha256) · [All statistics](captures.json)
 
@@ -31,3 +32,14 @@ Eligible for the timing total — list, labels
 | object | True | True | 24 | 3,646,464 | 13 / 21 | 8 | — |
 | plain | True | True | 2 | 303,872 | 0 / 0 | 0 | — |
 | reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 | — |
+
+## qwen2.5-1.5b · avx2
+
+[Report](raw/schema111-q2-avx2.json.gz) · [Log](raw/schema111-q2-avx2.log.gz)
+
+| Task | Values | Strict | Output IDs | FP32 per arm | Accepted / offered | Widest batch | Same as automatic |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| clipped | False | False | 27 | 4,102,272 | 20 / 22 | 13 | True |
+| list | True | True | 125 | 18,992,000 | 114 / 119 | 64 | True |
+| plain | True | True | 2 | 303,872 | 0 / 0 | 0 | True |
+| reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 | True |
