@@ -1,0 +1,841 @@
+{
+  "bridge": {
+    "adapters": 483,
+    "indices": {
+      "llmcpu_q4dual_split": 186,
+      "llmcpu_q4dual_t0_2": 187,
+      "llmcpu_q4rows_2": 239,
+      "llmcpu_q4rows_pack2": 246,
+      "llmcpu_touch": 474
+    },
+    "kernels": {
+      "llmcpu_q4dual_split": {
+        "branches": [
+          [
+            1607,
+            "jne",
+            224
+          ],
+          [
+            1826,
+            "jne",
+            148
+          ]
+        ],
+        "hints": [],
+        "sha256": "26e65ac402354911b34647507d5bfb4d3a0f9eba947d24697ea66aa3bbe04696",
+        "size": 1908,
+        "tables": "277a64c2cedf534fb7f7aad256da1ec5291e235c4e2ff221175c3a0f3975d60d"
+      },
+      "llmcpu_q4dual_t0_2": {
+        "branches": [
+          [
+            155,
+            "jg",
+            148
+          ],
+          [
+            168,
+            "je",
+            148
+          ],
+          [
+            1673,
+            "jne",
+            2144
+          ],
+          [
+            1895,
+            "je",
+            148
+          ],
+          [
+            1901,
+            "jmp",
+            2094
+          ]
+        ],
+        "hints": [
+          "prefetcht0 BYTE PTR [r8+0x130]",
+          "prefetcht0 BYTE PTR [r8+0x170]",
+          "prefetcht0 BYTE PTR [r8+r10+0x130]",
+          "prefetcht0 BYTE PTR [r8+r10+0x170]",
+          "prefetcht0 BYTE PTR [rax+0x130]",
+          "prefetcht0 BYTE PTR [rax+0x170]",
+          "prefetcht0 BYTE PTR [rax+r10+0x130]",
+          "prefetcht0 BYTE PTR [rax+r10+0x170]"
+        ],
+        "sha256": "18cd8037588ec8d6846d550967da608934316f9fb324dcbcfa299ccae510bdd2",
+        "size": 1982,
+        "tables": "277a64c2cedf534fb7f7aad256da1ec5291e235c4e2ff221175c3a0f3975d60d"
+      }
+    },
+    "negative": "Win64 ABI mismatch in abi_probe, xmm6 not preserved",
+    "runs": {
+      "avx2-split-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 4,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q4_TWO": "split",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "avx2-t0_2-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 4,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q4_TWO": "t0_2",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "empty-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 8,
+        "flags": {
+          "LLMCPU_Q4_TWO": ""
+        },
+        "markers": [],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "empty-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 11,
+        "flags": {
+          "LLMCPU_Q4_TWO": ""
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "groups-off-direct": {
+        "command": [
+          "direct",
+          "1",
+          "1"
+        ],
+        "count": 9,
+        "flags": {
+          "LLMCPU_NO_GROUPS": "1",
+          "LLMCPU_NO_OFFSETS": "1",
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [
+          "llmcpu Q4_K two split AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_split"
+        ]
+      },
+      "groups-off-graphs": {
+        "command": [
+          "graphs",
+          "1",
+          "1"
+        ],
+        "count": 12,
+        "flags": {
+          "LLMCPU_NO_GROUPS": "1",
+          "LLMCPU_NO_OFFSETS": "1",
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [
+          "llmcpu Q4_K two split AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_split"
+        ]
+      },
+      "guard": {
+        "command": [
+          "pages",
+          "0",
+          "1"
+        ],
+        "count": 5,
+        "flags": {},
+        "markers": [],
+        "reference": [
+          "PASS 805 protected Q4_K views for split and t0_2"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_split",
+          "llmcpu_q4dual_t0_2"
+        ]
+      },
+      "invalid-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 8,
+        "flags": {
+          "LLMCPU_Q4_TWO": "t1_4"
+        },
+        "markers": [],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "invalid-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 11,
+        "flags": {
+          "LLMCPU_Q4_TWO": "t1_4"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "narrow-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 4,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "pairs-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 3,
+        "flags": {
+          "LLMCPU_NO_PAIRS": "1",
+          "LLMCPU_Q4_TWO": "t0_2"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "raw-invalid-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_Q4_TWO": "split",
+          "LLMCPU_RAW_Q4": "01"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "raw-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_Q4_TWO": "t0_2",
+          "LLMCPU_RAW_Q4": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "raw-on-direct": {
+        "command": [
+          "direct",
+          "2",
+          "1"
+        ],
+        "count": 9,
+        "flags": {
+          "LLMCPU_Q4_TWO": "t0_2",
+          "LLMCPU_RAW_Q4": "1"
+        },
+        "markers": [
+          "llmcpu Q4_K two t0_2 AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_t0_2"
+        ]
+      },
+      "raw-on-graphs": {
+        "command": [
+          "graphs",
+          "2",
+          "1"
+        ],
+        "count": 12,
+        "flags": {
+          "LLMCPU_Q4_TWO": "t0_2",
+          "LLMCPU_RAW_Q4": "1"
+        },
+        "markers": [
+          "llmcpu Q4_K two t0_2 AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_t0_2"
+        ]
+      },
+      "sgemm-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 7,
+        "flags": {
+          "LLMCPU_NO_SGEMM": "1",
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "silent-direct": {
+        "command": [
+          "direct",
+          "1",
+          "1"
+        ],
+        "count": 9,
+        "flags": {
+          "LLMCPU_Q4_TWO": "split",
+          "LLMCPU_TRACE": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_split"
+        ]
+      },
+      "silent-graphs": {
+        "command": [
+          "graphs",
+          "1",
+          "1"
+        ],
+        "count": 12,
+        "flags": {
+          "LLMCPU_Q4_TWO": "split",
+          "LLMCPU_TRACE": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_split"
+        ]
+      },
+      "split-direct": {
+        "command": [
+          "direct",
+          "1",
+          "1"
+        ],
+        "count": 9,
+        "flags": {
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [
+          "llmcpu Q4_K two split AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_split"
+        ]
+      },
+      "split-graphs": {
+        "command": [
+          "graphs",
+          "1",
+          "1"
+        ],
+        "count": 12,
+        "flags": {
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [
+          "llmcpu Q4_K two split AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_split"
+        ]
+      },
+      "stock-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 1,
+        "flags": {
+          "LLMCPU_Q4_TWO": "split",
+          "LLMCPU_STOCK": "1"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "suffix-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 8,
+        "flags": {
+          "LLMCPU_Q4_TWO": "split "
+        },
+        "markers": [],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "suffix-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 11,
+        "flags": {
+          "LLMCPU_Q4_TWO": "split "
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "t0_2-direct": {
+        "command": [
+          "direct",
+          "2",
+          "1"
+        ],
+        "count": 9,
+        "flags": {
+          "LLMCPU_Q4_TWO": "t0_2"
+        },
+        "markers": [
+          "llmcpu Q4_K two t0_2 AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_t0_2"
+        ]
+      },
+      "t0_2-graphs": {
+        "command": [
+          "graphs",
+          "2",
+          "1"
+        ],
+        "count": 12,
+        "flags": {
+          "LLMCPU_Q4_TWO": "t0_2"
+        },
+        "markers": [
+          "llmcpu Q4_K two t0_2 AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2",
+          "llmcpu_q4dual_t0_2"
+        ]
+      },
+      "unset-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 8,
+        "flags": {},
+        "markers": [],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "unset-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 11,
+        "flags": {},
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "vl-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 4,
+        "flags": {
+          "LLMCPU_AVX512": "256",
+          "LLMCPU_Q4_TWO": "t0_2"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "vnni-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 4,
+        "flags": {
+          "LLMCPU_Q4_TWO": "t0_2",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "zero-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 8,
+        "flags": {
+          "LLMCPU_Q4_TWO": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS guarded two-position helper, unselected rows and dense projection boundaries"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      },
+      "zero-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 11,
+        "flags": {
+          "LLMCPU_Q4_TWO": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 12 GGML graphs with stock Q4_K outputs and checked two-position calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack2",
+          "llmcpu_q4rows_2"
+        ]
+      }
+    }
+  },
+  "coff": {
+    "command": [
+      "cc",
+      "-target",
+      "x86_64-windows-msvc",
+      "-c",
+      "src/desktop/kquants_vl.S",
+      "-o",
+      "kquants_vl.obj"
+    ],
+    "frames": {
+      "llmcpu_q4dual_split": {
+        "end": 254164,
+        "start": 252256,
+        "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+        "xdata": 8488
+      },
+      "llmcpu_q4dual_t0_2": {
+        "end": 256158,
+        "start": 254176,
+        "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+        "xdata": 8536
+      }
+    },
+    "kernels": {
+      "llmcpu_q4dual_split": {
+        "branches": [
+          [
+            1607,
+            "jne",
+            224
+          ],
+          [
+            1826,
+            "jne",
+            148
+          ]
+        ],
+        "hints": [],
+        "sha256": "26e65ac402354911b34647507d5bfb4d3a0f9eba947d24697ea66aa3bbe04696",
+        "size": 1908,
+        "tables": "277a64c2cedf534fb7f7aad256da1ec5291e235c4e2ff221175c3a0f3975d60d"
+      },
+      "llmcpu_q4dual_t0_2": {
+        "branches": [
+          [
+            155,
+            "jg",
+            148
+          ],
+          [
+            168,
+            "je",
+            148
+          ],
+          [
+            1673,
+            "jne",
+            2144
+          ],
+          [
+            1895,
+            "je",
+            148
+          ],
+          [
+            1901,
+            "jmp",
+            2094
+          ]
+        ],
+        "hints": [
+          "prefetcht0 BYTE PTR [r8+0x130]",
+          "prefetcht0 BYTE PTR [r8+0x170]",
+          "prefetcht0 BYTE PTR [r8+r10+0x130]",
+          "prefetcht0 BYTE PTR [r8+r10+0x170]",
+          "prefetcht0 BYTE PTR [rax+0x130]",
+          "prefetcht0 BYTE PTR [rax+0x170]",
+          "prefetcht0 BYTE PTR [rax+r10+0x130]",
+          "prefetcht0 BYTE PTR [rax+r10+0x170]"
+        ],
+        "sha256": "18cd8037588ec8d6846d550967da608934316f9fb324dcbcfa299ccae510bdd2",
+        "size": 1982,
+        "tables": "277a64c2cedf534fb7f7aad256da1ec5291e235c4e2ff221175c3a0f3975d60d"
+      }
+    },
+    "normalized": "e9596d2832e410ee66bdb664ce568f24207de1e264a7429ce70748687cf5a761",
+    "sections": {
+      ".pdata": "74c9dcff61ef52a24469904878f4b50ad4700dcc60557feca83e9cce868617ea",
+      ".rdata": "ba3602ab4a4512fc4ab13ff6ec2bf00d9fb2f43670c72c9efd8877e95d74f2cd",
+      ".text": "6478e0e7001643e803b288fcd94973225682ebe1e6d181a97545a0d082fdfdd8",
+      ".xdata": "b23260a2ab2756f223a7187846d7dbfca6f2d9545e7247b79383c309cb172c13"
+    }
+  },
+  "fixture": {
+    "check.cpp": "de0c8d56bebe5f142df1b1d2197f590674ce466738dd0e797abcf469fea22981",
+    "fixtures.inc": "faf76347975fb2f60f11dbc85bd85b47a0109f13899b78388d8d8b073034d858",
+    "native.py": "d8c830f87da92ae5f5fe0772424315ff89a7b7d98d27692a5fe8417f9b246dac"
+  },
+  "products": {
+    "checker": "a3052140dfd00d3cb3498f0c83e1d804528f12a5e0fd110d3014dce63f78d2bd",
+    "server": "09e0066925780c7bfc69059dd7b47762f397b24040bf27d391f62ef7b9c96373",
+    "test_object": "1103710c37328ccbfbd76a0bdf8aa22dc40c7a90a43ef57b2ea73abd3417d115"
+  },
+  "source": {
+    "scripts/check_win64_abi.py": "84ede35a4af42974f567399ff51338265ec3b4311a532a37130212bdf01148b5",
+    "src/desktop/cpu.hpp": "840451227fec438ff08632b46d42b70ef449ac3eef2b1ca29e60422e166b6b20",
+    "src/desktop/dispatch.cpp": "184d18f7ef10857c259e26d593fff7c2d5b0e7d4773288163e17772c4926ef48",
+    "src/desktop/kquants.S": "85ca2154668d1f4fda83cf31d2b6c794b4aed43ce52c8811df23ac2b9f6b684c",
+    "src/desktop/kquants_vl.S": "e233a9ac4d568969ad526aa61f98c5a93fd365a9e5050e7116438e9804adca57",
+    "src/desktop/matrix.cpp": "aa1b33540a8c2ff1ba99cd756864b2a0098e408c11b7e7dd209335d425b317b4",
+    "src/desktop/q4rows_512.hpp": "846bc58d060c818240470232db6a551780db2a03eaa401929b0fce1eaaf69f8c",
+    "src/desktop/q4rows_512.inc": "979f6d28720e5da4ad0d85ecb69d45391bbcfeaa28908f42e3c8abf1de4c3804",
+    "src/desktop/rows.h": "4bc0976e919ad624ccc6d5437751cf56061fb672aea0edb23e8abc860bc574ae",
+    "tests/kquants.cpp": "b02363e49d933eeb474fa4ac3d6229e89a6f0934158cefcda8f4e53cad8a24f4",
+    "tests/q4raw.inc": "d9dba64b7259f552fbaefc64307a6097d7b26f74371d8b1b3caa99753a4e760f",
+    "tests/win64_abi.S": "b3e1d0ea3de976518a411b049d3b48c49c780a028bb300c2166801a009ad1e6b",
+    "tests/win64_abi.c": "a2088a112ca5941e3a6cc1dfcb2341e7f76c5c3b2f9f38df3d379adc4cc81656"
+  },
+  "zig": "0.15.2"
+}
