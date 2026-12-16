@@ -1,6 +1,112 @@
 {
   "base": "9ca2167477b4e61f3b56848cdd25ba94f9fdced66a6d502ceb3aea528db32086",
   "captures": {
+    "q2-avx2": {
+      "commands": {
+        "brief": {
+          "plain": [
+            "scripts/local.py",
+            "qwen2.5-1.5b",
+            "Use at most 75 words. Write a short update for the library newsletter from the notes below. Explain which\nservices will be available each day and how a visitor can still borrow a book. Put the most\nimportant dates first. Use complete sentences and keep the tone friendly.\n\nMonday: The east entrance closes for repairs at 8 am. The branch opens at 10 am as usual.\nVisitors can enter through the west door next to the bus shelter. That door has a ramp.\nTuesday: The work moves to the ground floor. Computers and printers will be unavailable.\nThe children's room and upstairs reading desks stay open. Staff can help visitors reserve a\ncomputer at the central branch. Printed reservation slips will be available at the help desk.\nWednesday: The whole building closes so that the new floor can set. A mobile library will\npark across the street in front of the community garden from 11 am to 4 pm. It will carry\nreserved titles and a small collection of new books. Visitors should bring their library cards.\nThursday: Both doors, all reading rooms and the computer area are scheduled to reopen at 10 am.\nThe outdoor returns box stays open throughout the work. Loans due during the closure will be\nextended automatically until Friday evening. The digital catalogue and online renewals will\ncontinue to work all week.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192"
+          ],
+          "tuned": [
+            "scripts/local.py",
+            "qwen2.5-1.5b",
+            "Use at most 75 words. Write a short update for the library newsletter from the notes below. Explain which\nservices will be available each day and how a visitor can still borrow a book. Put the most\nimportant dates first. Use complete sentences and keep the tone friendly.\n\nMonday: The east entrance closes for repairs at 8 am. The branch opens at 10 am as usual.\nVisitors can enter through the west door next to the bus shelter. That door has a ramp.\nTuesday: The work moves to the ground floor. Computers and printers will be unavailable.\nThe children's room and upstairs reading desks stay open. Staff can help visitors reserve a\ncomputer at the central branch. Printed reservation slips will be available at the help desk.\nWednesday: The whole building closes so that the new floor can set. A mobile library will\npark across the street in front of the community garden from 11 am to 4 pm. It will carry\nreserved titles and a small collection of new books. Visitors should bring their library cards.\nThursday: Both doors, all reading rooms and the computer area are scheduled to reopen at 10 am.\nThe outdoor returns box stays open throughout the work. Loans due during the closure will be\nextended automatically until Friday evening. The digital catalogue and online renewals will\ncontinue to work all week.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192",
+            "--tuned-ops"
+          ]
+        },
+        "cache": {
+          "plain": [
+            "scripts/local.py",
+            "qwen2.5-1.5b",
+            "What is a CPU cache? Use an everyday example to explain why it can speed up a program. Answer in two sentences.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192"
+          ],
+          "tuned": [
+            "scripts/local.py",
+            "qwen2.5-1.5b",
+            "What is a CPU cache? Use an everyday example to explain why it can speed up a program. Answer in two sentences.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192",
+            "--tuned-ops"
+          ]
+        }
+      },
+      "originals": {
+        "apply153-q2-avx2.json": "bf637438ab1ca987ffca12ae392c2537d369e06cfcf970badf574180c5e5d020",
+        "apply153-q2-avx2.log": "c5f90ac0e04262f0c487faca07c4b2518a0642bcd9469f1c1102f60dfa132505"
+      },
+      "summary": {
+        "brief": {
+          "fp32": 29171712,
+          "turns": [
+            {
+              "cached": 0,
+              "finish": "length",
+              "fp32": 29171712,
+              "ids_sha256": "a05d1f94e5c47b57bdd27c79865d5be63f086686496056c44f3845442854639d",
+              "predicted": 192,
+              "prompt": 303,
+              "scores_sha256": "6c01001b57701f0e83159e72d675fecd27543b7501b6abe211116d8b7b7ede97",
+              "text": "**Library Newsletter Update:**\n\n**Monday:**\n- The east entrance will be closed from 8 am to 10 am for repairs. Visitors can enter through the west door next to the bus shelter, which has a ramp.\n- The branch will open at 10 am as usual.\n\n**Tuesday:**\n- The work will move to the ground floor, making computers and printers unavailable.\n- The children's room and upstairs reading desks will remain open.\n- Staff can help visitors reserve a computer at the central branch.\n- Printed reservation slips will be available at the help desk.\n\n**Wednesday:**\n- The whole building will be closed for renovations. A mobile library will be parked across the street in front of the community garden from 11 am to 4 pm. It will carry reserved titles and a small collection of new books.\n- Visitors should bring their library cards to access the mobile library.\n\n**Thursday:**\n- Both doors, all"
+            }
+          ]
+        },
+        "cache": {
+          "fp32": 7444864,
+          "turns": [
+            {
+              "cached": 0,
+              "finish": "stop",
+              "fp32": 7444864,
+              "ids_sha256": "924c014d8eabfbcd12834abd89dff75454efbbddbe03b351f2a790984b081413",
+              "predicted": 49,
+              "prompt": 54,
+              "scores_sha256": "32f92ee2a6caf7fe1c1e5f11461e1dc52d2f483e409a9bf39d85d4659ecd0703",
+              "text": "A CPU cache is like a temporary storage area for frequently used data in a computer's CPU. This allows programs to access data faster, similar to how a smartphone's RAM can speed up app performance by providing quick access to frequently used data."
+            }
+          ]
+        }
+      }
+    },
     "q2-check": {
       "commands": {
         "brief": {
@@ -102,6 +208,112 @@
               "prompt": 54,
               "scores_sha256": "32f92ee2a6caf7fe1c1e5f11461e1dc52d2f483e409a9bf39d85d4659ecd0703",
               "text": "A CPU cache is like a temporary storage area for frequently used data in a computer's CPU. This allows programs to access data faster, similar to how a smartphone's RAM can speed up app performance by providing quick access to frequently used data."
+            }
+          ]
+        }
+      }
+    },
+    "q3-avx2": {
+      "commands": {
+        "brief": {
+          "plain": [
+            "scripts/local.py",
+            "qwen3-4b",
+            "Use at most 75 words. Write a short update for the library newsletter from the notes below. Explain which\nservices will be available each day and how a visitor can still borrow a book. Put the most\nimportant dates first. Use complete sentences and keep the tone friendly.\n\nMonday: The east entrance closes for repairs at 8 am. The branch opens at 10 am as usual.\nVisitors can enter through the west door next to the bus shelter. That door has a ramp.\nTuesday: The work moves to the ground floor. Computers and printers will be unavailable.\nThe children's room and upstairs reading desks stay open. Staff can help visitors reserve a\ncomputer at the central branch. Printed reservation slips will be available at the help desk.\nWednesday: The whole building closes so that the new floor can set. A mobile library will\npark across the street in front of the community garden from 11 am to 4 pm. It will carry\nreserved titles and a small collection of new books. Visitors should bring their library cards.\nThursday: Both doors, all reading rooms and the computer area are scheduled to reopen at 10 am.\nThe outdoor returns box stays open throughout the work. Loans due during the closure will be\nextended automatically until Friday evening. The digital catalogue and online renewals will\ncontinue to work all week.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192"
+          ],
+          "tuned": [
+            "scripts/local.py",
+            "qwen3-4b",
+            "Use at most 75 words. Write a short update for the library newsletter from the notes below. Explain which\nservices will be available each day and how a visitor can still borrow a book. Put the most\nimportant dates first. Use complete sentences and keep the tone friendly.\n\nMonday: The east entrance closes for repairs at 8 am. The branch opens at 10 am as usual.\nVisitors can enter through the west door next to the bus shelter. That door has a ramp.\nTuesday: The work moves to the ground floor. Computers and printers will be unavailable.\nThe children's room and upstairs reading desks stay open. Staff can help visitors reserve a\ncomputer at the central branch. Printed reservation slips will be available at the help desk.\nWednesday: The whole building closes so that the new floor can set. A mobile library will\npark across the street in front of the community garden from 11 am to 4 pm. It will carry\nreserved titles and a small collection of new books. Visitors should bring their library cards.\nThursday: Both doors, all reading rooms and the computer area are scheduled to reopen at 10 am.\nThe outdoor returns box stays open throughout the work. Loans due during the closure will be\nextended automatically until Friday evening. The digital catalogue and online renewals will\ncontinue to work all week.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192",
+            "--tuned-ops"
+          ]
+        },
+        "cache": {
+          "plain": [
+            "scripts/local.py",
+            "qwen3-4b",
+            "What is a CPU cache? Use an everyday example to explain why it can speed up a program. Answer in two sentences.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192"
+          ],
+          "tuned": [
+            "scripts/local.py",
+            "qwen3-4b",
+            "What is a CPU cache? Use an everyday example to explain why it can speed up a program. Answer in two sentences.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192",
+            "--tuned-ops"
+          ]
+        }
+      },
+      "originals": {
+        "apply153-q3-avx2.json": "fd07a7cadf379b6c157da54dc256c7f3107d38fa19d5c33973f01e06d0901e0a",
+        "apply153-q3-avx2.log": "554c37bf15beef46ba1cda1699787be012c07e79ffef552f5f68f5dbec2f8c56"
+      },
+      "summary": {
+        "brief": {
+          "fp32": 14433920,
+          "turns": [
+            {
+              "cached": 0,
+              "finish": "stop",
+              "fp32": 14433920,
+              "ids_sha256": "7ecaf4f9a1f2345dbe834d771d6fe55b99a021af9668ec537a8e208811749501",
+              "predicted": 95,
+              "prompt": 282,
+              "scores_sha256": "0c95fc3e38c7459e579b69e74218ef9810dede79312945e4bae2e301e740ed88",
+              "text": "We\u2019re back in action! Thursday, both doors and reading rooms reopen at 10 am. Computers and printers return. All digital services remain available. Monday\u2013Wednesday: East entrance closes at 8 am; use the west door (ramp available). A mobile library serves Wed from 11 am\u20134 pm. Bring your card. Book loans due during closure are extended to Friday. Reserve computers at the central branch or pick up slips at the desk."
+            }
+          ]
+        },
+        "cache": {
+          "fp32": 11699072,
+          "turns": [
+            {
+              "cached": 0,
+              "finish": "stop",
+              "fp32": 11699072,
+              "ids_sha256": "bdc96b66ce5495cef4c24fb40530b3270f294a14868bdc6984435f68cb297e7e",
+              "predicted": 77,
+              "prompt": 33,
+              "scores_sha256": "f5e2e17a96c92657b3bb12e09862059b034ccf0c9a3367a42bbd75c241b7cfe2",
+              "text": "A CPU cache is a small, fast memory located inside the processor that stores frequently used data to reduce the time needed to access it. Think of it like keeping a copy of your favorite book in your pocket instead of always going back to the shelf\u2014when you need it, you can read it instantly, just like the CPU retrieves data from the cache instead of slower main memory."
             }
           ]
         }

@@ -8,8 +8,12 @@ A uses mapped weights. B uses the same file and adds `--tuned-ops`. On Qwen3 4B 
 | --- | --- | --- | --- | ---: | ---: | --- | ---: |
 | qwen2.5-1.5b | [AVX-512](raw/apply153-q2-check.json.gz) | [Log](raw/apply153-q2-check.log.gz) | CPU cache | 54 | 49 | stop | 7,444,864 |
 | qwen2.5-1.5b | [AVX-512](raw/apply153-q2-check.json.gz) | [Log](raw/apply153-q2-check.log.gz) | Library news | 303 | 192 | length | 29,171,712 |
+| qwen2.5-1.5b | [AVX2](raw/apply153-q2-avx2.json.gz) | [Log](raw/apply153-q2-avx2.log.gz) | CPU cache | 54 | 49 | stop | 7,444,864 |
+| qwen2.5-1.5b | [AVX2](raw/apply153-q2-avx2.json.gz) | [Log](raw/apply153-q2-avx2.log.gz) | Library news | 303 | 192 | length | 29,171,712 |
 | qwen3-4b | [AVX-512](raw/apply153-q3-check.json.gz) | [Log](raw/apply153-q3-check.log.gz) | CPU cache | 33 | 77 | stop | 11,699,072 |
 | qwen3-4b | [AVX-512](raw/apply153-q3-check.json.gz) | [Log](raw/apply153-q3-check.log.gz) | Library news | 282 | 95 | stop | 14,433,920 |
+| qwen3-4b | [AVX2](raw/apply153-q3-avx2.json.gz) | [Log](raw/apply153-q3-avx2.log.gz) | CPU cache | 33 | 77 | stop | 11,699,072 |
+| qwen3-4b | [AVX2](raw/apply153-q3-avx2.json.gz) | [Log](raw/apply153-q3-avx2.log.gz) | Library news | 282 | 95 | stop | 14,433,920 |
 
 ## AVX-512 replies
 
