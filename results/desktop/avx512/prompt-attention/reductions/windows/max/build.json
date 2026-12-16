@@ -1,0 +1,264 @@
+{
+  "builds": {
+    "external": {
+      "both": {
+        "inputs": "fe1c37e50535cb8d373ae69204fe3d58da4b823d8b5d3bb9a72f5e227c672d4e",
+        "outputs": "5d4a946d84d10a451669645300d72ed3e9f183dbd2d5da59bff9c7d51e694669",
+        "status": 0,
+        "trace": [
+          "llmcpu F32 AVX2-FMA",
+          "llmcpu tiled attention mask AVX-512",
+          "llmcpu tiled attention K pack AVX-512",
+          "llmcpu tiled attention AVX-512",
+          "llmcpu tiled attention max AVX-512"
+        ]
+      },
+      "compile": [
+        "/usr/bin/c++",
+        "-DLLMCPU_KV512_EXTERNAL=1",
+        "-DLLMCPU_KV512_MS_ABI=1",
+        "-DLLMCPU_FA512_EXTERNAL=1",
+        "-DLLMCPU_FA512_MS_ABI=1",
+        "-DGGML_AVX",
+        "-DGGML_AVX2",
+        "-DGGML_BMI2",
+        "-DGGML_F16C",
+        "-DGGML_FMA",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SSE42",
+        "-DGGML_USE_CPU_REPACK",
+        "-DGGML_USE_LLAMAFILE",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/..",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/.",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/ggml-cpu",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/../include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++17",
+        "-Wmissing-declarations",
+        "-Wmissing-noreturn",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Wcast-qual",
+        "-Wno-unused-function",
+        "-Wno-array-bounds",
+        "-Wextra-semi",
+        "-msse4.2",
+        "-mf16c",
+        "-mfma",
+        "-mbmi2",
+        "-mavx",
+        "-mavx2",
+        "-o",
+        "/dev/shm/max113-proof/graphs/external/desktop-ops.cpp.o",
+        "-c",
+        "/dev/shm/max113/src/build/linux/desktop-ops.cpp"
+      ],
+      "evex": 0,
+      "graph_sha256": "9a7cb50ecdb580aa61b7251aedbe0cf0a4e8a8411148ab4fdb7a092b8b994da5",
+      "libraries": {
+        "llama/ggml/src/libggml-base.a": "d49ab7522cac2536f0381b27bd27ed0a5c26bb182c6c0247e8ac0ec9fb820eb2",
+        "llama/ggml/src/libggml-cpu.a": "d82239c653e1b94785ba73063fd745bcedd6fa90c301375d2f2afb847cad7dbb",
+        "llama/ggml/src/libggml.a": "1806a376b42007008cdde61769a444856bded3c7820c0e6c811cabb73fda14b0"
+      },
+      "operator": "472fe679115d2f1936f0389126d4a7b0e6a2824fa4000fc8b026c65da9c141c9",
+      "references": [
+        "llmcpu_fa512_classify",
+        "llmcpu_fa512_maxima",
+        "llmcpu_fa512_pack",
+        "llmcpu_fa512_scores",
+        "llmcpu_fa512_values",
+        "llmcpu_kv512_scores",
+        "llmcpu_kv512_scores_hint",
+        "llmcpu_kv512_values",
+        "llmcpu_kv512_values_hint"
+      ]
+    },
+    "normal": {
+      "both": {
+        "inputs": "fe1c37e50535cb8d373ae69204fe3d58da4b823d8b5d3bb9a72f5e227c672d4e",
+        "outputs": "5d4a946d84d10a451669645300d72ed3e9f183dbd2d5da59bff9c7d51e694669",
+        "status": 0,
+        "trace": [
+          "llmcpu F32 AVX2-FMA",
+          "llmcpu tiled attention mask AVX-512",
+          "llmcpu tiled attention K pack AVX-512",
+          "llmcpu tiled attention AVX-512",
+          "llmcpu tiled attention max AVX-512",
+          "llmcpu tiled attention softmax AVX-512"
+        ]
+      },
+      "compile": [
+        "/usr/bin/c++",
+        "-DGGML_AVX",
+        "-DGGML_AVX2",
+        "-DGGML_BMI2",
+        "-DGGML_F16C",
+        "-DGGML_FMA",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SSE42",
+        "-DGGML_USE_CPU_REPACK",
+        "-DGGML_USE_LLAMAFILE",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/..",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/.",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/ggml-cpu",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/../include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++17",
+        "-Wmissing-declarations",
+        "-Wmissing-noreturn",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Wcast-qual",
+        "-Wno-unused-function",
+        "-Wno-array-bounds",
+        "-Wextra-semi",
+        "-msse4.2",
+        "-mf16c",
+        "-mfma",
+        "-mbmi2",
+        "-mavx",
+        "-mavx2",
+        "-o",
+        "/dev/shm/max113-proof/graphs/normal/desktop-ops.cpp.o",
+        "-c",
+        "/dev/shm/max113/src/build/linux/desktop-ops.cpp"
+      ],
+      "evex": 896,
+      "graph_sha256": "32e0a801f98e5f6e2619e604a61cbf6f3b525483b208a646324afeb87b34474b",
+      "libraries": {
+        "llama/ggml/src/libggml-base.a": "d49ab7522cac2536f0381b27bd27ed0a5c26bb182c6c0247e8ac0ec9fb820eb2",
+        "llama/ggml/src/libggml-cpu.a": "a292ac0d54658a66c745ea785009afbec144ea37790050bef1c0cad7837fd628",
+        "llama/ggml/src/libggml.a": "1806a376b42007008cdde61769a444856bded3c7820c0e6c811cabb73fda14b0"
+      },
+      "operator": "0cf3a20195536ae95ae7b508ba2393d18923b9f0015b3848e4b2ed52af0298e1",
+      "references": []
+    },
+    "restricted": {
+      "both": {
+        "inputs": "fe1c37e50535cb8d373ae69204fe3d58da4b823d8b5d3bb9a72f5e227c672d4e",
+        "outputs": "5d4a946d84d10a451669645300d72ed3e9f183dbd2d5da59bff9c7d51e694669",
+        "status": 0,
+        "trace": []
+      },
+      "compile": [
+        "/usr/bin/c++",
+        "-DGGML_AVX",
+        "-DGGML_AVX2",
+        "-DGGML_BMI2",
+        "-DGGML_F16C",
+        "-DGGML_FMA",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SSE42",
+        "-DGGML_USE_CPU_REPACK",
+        "-DGGML_USE_LLAMAFILE",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-DLLMCPU_TEST_AVX2_ONLY",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/..",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/.",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/ggml-cpu",
+        "-I/dev/shm/max113/src/.deps/llama.cpp/ggml/src/../include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++17",
+        "-Wmissing-declarations",
+        "-Wmissing-noreturn",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Wcast-qual",
+        "-Wno-unused-function",
+        "-Wno-array-bounds",
+        "-Wextra-semi",
+        "-msse4.2",
+        "-mf16c",
+        "-mfma",
+        "-mbmi2",
+        "-mavx",
+        "-mavx2",
+        "-o",
+        "/dev/shm/max113-proof/graphs/restricted/desktop-ops.cpp.o",
+        "-c",
+        "/dev/shm/max113/src/build/desktop-avx2/desktop-ops.cpp"
+      ],
+      "evex": 0,
+      "graph_sha256": "13eb7aeb7a02f420941247efa0fb3573bb9ad487b5b6e86c844c3c377642440f",
+      "libraries": {
+        "llama/ggml/src/libggml-base.a": "175161118616443c7bf389889130fa1a860ab8ac3cddd82fcd4a46a93268848b",
+        "llama/ggml/src/libggml-cpu.a": "6c4f87ceea1725e24576060eecf8f8fc1ed38e748e2858251fade287387cfc30",
+        "llama/ggml/src/libggml.a": "1806a376b42007008cdde61769a444856bded3c7820c0e6c811cabb73fda14b0"
+      },
+      "operator": "2462785b0f26a39baccc4af3e2f8d6a13b820fda0c4c664cef4da2dcbbc5343b",
+      "references": []
+    }
+  },
+  "changed": {
+    "src/desktop/CMakeLists.txt": "e25de5c8444c6c405fe45455d426d40036fb8736e3783f71c433de326d6627e1",
+    "src/desktop/fa512.inc": "c2aa982451d7cde229d19f14a7d2f252e43b2019bd7c2d3a6df8222f84e67ac0",
+    "src/desktop/fa512_external.cpp": "30ec43f9aea793314051083aeb2a752d05a1f360bf1054ef0e06a02a1eee6e65",
+    "src/desktop/fa512_external.h": "429f4628b077ba0f82b2f841a2d1205448a5fb3577d174168e0f2c5cc75c8004",
+    "src/desktop/fa512_max.inc": "f9ae7b0c2c671f3c3b761d2f00f54492bac46d5551264a998a749fa0672acd69"
+  },
+  "consumers": {
+    "OFF": [
+      "22e0c04821a8395bf095ccbaef37f56ab9382dabe4d193c86ba8db4c3f1e0fd6",
+      81060
+    ],
+    "ON": [
+      "ead68f832209b904d711e3928c53d00181082e7d73b496fe25d28963487d29a7",
+      78503
+    ]
+  },
+  "linux": {
+    "desktop-avx2": "6230a365e5203c731901f69fca96a15be5df4e605457cb00c48aefabf6391c78",
+    "linux": "a03b3c557eb4ebd5149f55c97681728284345e5adb3f09b9fbedb2c479536bdb"
+  },
+  "objects": {
+    "fa512": {
+      "bytes": 5325,
+      "coff_sha256": "c4d74b77d246a48947a4ab8b6f10b157a8e785adbc884a9c226c48746ed2051b",
+      "elf_sha256": "67ad6cf07fff357956461787055133a711362479f831fedd3f9da6722a5d1dbe",
+      "imports": [],
+      "metadata": [
+        "_fltused"
+      ],
+      "offsets": {
+        "llmcpu_fa512_classify": 4784,
+        "llmcpu_fa512_maxima": 5040,
+        "llmcpu_fa512_pack": 3872,
+        "llmcpu_fa512_scores": 0,
+        "llmcpu_fa512_values": 1872
+      },
+      "text_relocations": 0,
+      "text_sha256": "bfcacaf5ffe044a93b6fcf3491dadd606924b4d298cb02f6b12388b65b851946"
+    },
+    "kv512": {
+      "bytes": 1945,
+      "coff_sha256": "847c25e96497bd46c86a130b505dd48918d84372fb09a19fcd4475b091be0b35",
+      "elf_sha256": "d726b4793bcf10c01d659c90fdf9b113e93930c4cdbcdfd36f816f3b1001ad40",
+      "imports": [],
+      "metadata": [
+        "_fltused"
+      ],
+      "offsets": {
+        "llmcpu_kv512_scores": 0,
+        "llmcpu_kv512_scores_hint": 336,
+        "llmcpu_kv512_values": 752,
+        "llmcpu_kv512_values_hint": 1328
+      },
+      "text_relocations": 0,
+      "text_sha256": "6945c996abcb2982858573e18054c805f30282fe1f772326dbc795c9ed312d70"
+    }
+  },
+  "parent": "546928c0073fa4e9a1a1e464a2504470ba46da16ddaeb1fcc53edf2f3b647113",
+  "patch": "85f1b06558e5a8eee6e3aa7a4fed48f5657e381320377ee4e04d2ea09bd8664f",
+  "tree": "654c654eaf8403f3cd22e583c8bbdd4db3711e9d8aa39eab2043315d7b7ae82d"
+}
