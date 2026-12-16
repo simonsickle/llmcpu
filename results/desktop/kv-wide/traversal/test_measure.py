@@ -1,0 +1,124 @@
+"""Offline controls based on the published directory scores and synthetic clocks."""
+from contextlib import redirect_stdout
+from io import StringIO
+from itertools import permutations
+from collections import Counter
+import unittest
+
+import measure as m
+
+
+def fixture(check):
+    ids,ref=m.primary()
+    rows=[]
+    base=0
+    for n in m.LENGTHS:
+        top,scores=ref[n]
+        for turn,pos,mode in m.order(check):
+            wall=(20,16,10)[mode]
+            rows.append(dict(prefix=n,pair=turn,place=pos,mode=mode,top=top,
+                        hits=[m.hits(mode,n,i) for i in range(16)] if turn<0 else [],
+                        wall_ns=[] if turn<0 else [wall]*16,cpu_ns=[] if turn<0 else [2*wall]*16,
+                        usage=[0,0,0,0]))
+        rows.append(dict(prefix=n,base=base,scores=scores))
+        base=n
+    return dict(settings=m.config(check),events=[m.MARK,m.r.MODELS[m.ALIAS][-1]] if check else [],
+                header=dict(phase='check' if check else 'time',heads=16,layers=28,kv_heads=8,tokens=ids),
+                rows=rows)
+
+
+class Tests(unittest.TestCase):
+    def test_configuration(self):
+        self.assertEqual(Counter(m.gen.ORDERS),Counter({p:2 for p in permutations(range(3))}))
+        self.assertNotIn('LLMCPU_GROUPED_KV',m.config(True)['env'])
+        self.assertNotIn('LLMCPU_TRACE',m.config(False)['env'])
+        self.assertEqual(m.config(True)['order'],[])
+        self.assertEqual(m.hits(0,2048,0),[84,0,0,2049*224,0,0,174720,0,0])
+        self.assertEqual(m.hits(2,3584,15),[0,0,84,0,0,3600*224,0,0,174720])
+        for n in (None,0,1,'true'):
+            with self.assertRaises(ValueError):
+                m.config(n)
+
+    def test_proofs(self):
+        c=fixture(True)
+        m.records(c)
+        self.assertEqual(m.stats(c),dict(values_per_arm=5165824,upstream_fp32=4861952))
+        t=fixture(False)
+        m.records(t)
+        results=m.stats(t)
+        for n in ('2048','3584'):
+            for k in ('wall_ns','cpu_ns'):
+                s=results[n][k]
+                for arm,ratio in [('original_over_blocks',2),('heads_over_blocks',1.6),
+                                  ('original_over_heads',1.25)]:
+                    b=s[arm]
+                    self.assertEqual(b['paired'],ratio)
+                    self.assertEqual(b['first'],ratio)
+                    self.assertEqual(b['second'],ratio)
+                    self.assertEqual(b['mad'],0)
+                    self.assertEqual(b['wins'],12)
+        t['summary']=results
+        with redirect_stdout(StringIO()) as output:
+            m.show(t,b'fixture')
+        self.assertIn('PASS '+m.r.sha(b'fixture'),output.getvalue())
+
+    def test_activation(self):
+        for change in (
+            lambda c:c['header'].update(kv_heads=4),
+            lambda c:c['header']['tokens'].pop(),
+            lambda c:c['events'].remove(m.MARK),
+            lambda c:c['events'].append(m.MARK),
+            lambda c:c['events'].append(m.r.GROUP),
+            lambda c:c['rows'][0]['hits'][0].__setitem__(3,2048*224),
+            lambda c:c['rows'][1]['hits'][5].__setitem__(1,83),
+            lambda c:c['rows'][-2]['hits'][15].__setitem__(6,174719),
+            lambda c:c['rows'][2]['top'].__setitem__(3,-1),
+            lambda c:c['rows'][-1]['scores'].__setitem__(8,'a'*64),
+            lambda c:c['rows'][-1].update(base=0),
+            lambda c:c['rows'][0]['usage'].__setitem__(1,1),
+        ):
+            case=fixture(True)
+            change(case)
+            with self.assertRaises(ValueError):
+                m.records(case)
+
+    def test_intervals(self):
+        for change in (
+            lambda c:c['events'].append(m.MARK),
+            lambda c:c['rows'][3].update(prefix=517),
+            lambda c:c['rows'][4].update(pair=11),
+            lambda c:c['rows'][5].update(place=0),
+            lambda c:c['rows'][3]['hits'].append([0]*9),
+            lambda c:c['rows'][3]['wall_ns'].__setitem__(0,False),
+            lambda c:c['rows'][3]['cpu_ns'].__setitem__(10,-1),
+            lambda c:c['rows'][4]['wall_ns'].pop(),
+            lambda c:c['rows'][4]['usage'].pop(),
+            lambda c:c['rows'].pop(),
+        ):
+            case=fixture(False)
+            change(case)
+            with self.assertRaises(ValueError):
+                m.records(case)
+
+    def test_proof_required(self):
+        with self.assertRaises(ValueError):
+            m.prerequisite(None,{},'a'*64)
+        with self.assertRaises(ValueError):
+            m.prerequisite(b'{"settings":{}}',{},'a'*64)
+
+    def test_build_seal(self):
+        mock=dict(drivers={name:'a'*64 for name in m.DRIVERS},
+                  binary={name:'b'*64 for name in m.BINARIES},
+                  guards={'guards/'+name+'.log':'c'*64 for name in m.OPTIONS})
+        pinned=m.seal_for(mock)
+        self.assertTrue(m.r.valid_hash(pinned))
+        for block in mock:
+            key=next(iter(mock[block]))
+            old=mock[block][key]
+            mock[block][key]='d'*64
+            self.assertNotEqual(pinned,m.seal_for(mock))
+            mock[block][key]=old
+
+
+if __name__=='__main__':
+    unittest.main()
