@@ -18,6 +18,8 @@ Each interval spans 15 decode steps between the first and sixteenth streamed IDs
 
 | Timing | IDs | Wide ms | Hint ms | Median ratio | Wins | Wide first | Hint first | Combined | Server ratio | Whole request ratio |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [2-mapped-time](raw/kvhint87-2-mapped-time.json.gz) | 2,049 | 760.81 | 716.72 | 1.0843× | 8/8 | 1.0660× | 1.0843× | 1.0934× | 1.0826× | 1.0829× |
+| [2-mapped-time](raw/kvhint87-2-mapped-time.json.gz) | 3,585 | 1071.75 | 959.48 | 1.1497× | 8/8 | 1.1720× | 1.1007× | 1.1315× | 1.1497× | 1.1381× |
 | [3-mapped-time](raw/kvhint87-3-mapped-time.json.gz) | 2,049 | 513.16 | 423.10 | 1.2006× | 8/8 | 1.2549× | 1.1653× | 1.1970× | 1.2006× | 1.2056× |
 | [3-mapped-time](raw/kvhint87-3-mapped-time.json.gz) | 3,585 | 646.38 | 575.61 | 1.1335× | 7/8 | 1.1253× | 1.1335× | 1.1327× | 1.1360× | 1.1503× |
 
