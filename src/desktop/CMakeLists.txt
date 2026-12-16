@@ -1116,6 +1116,7 @@ replace_once(ROUTER_SOURCE "    auto build_experts = [&](ggml_tensor * cur, ggml
             }
         }
 ]=])
+include("${CMAKE_CURRENT_SOURCE_DIR}/gap_rows.cmake")
 set(PRIVATE_ROUTER "${CMAKE_CURRENT_BINARY_DIR}/desktop-graph.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_ROUTER}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/topk.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/expert_pipe.hpp\"\n@ROUTER_SOURCE@" @ONLY)
 set_source_files_properties("${ROUTER}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)

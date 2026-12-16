@@ -160,7 +160,7 @@ Slots share one model and CPU pool. Each has its own attention cache. The defaul
 
 Choose workers with `--threads` and an optional hexadecimal `--mask`. Parallel Granite supports up to 16 workers and parallel Qwen2.5 up to 64. Keep these settings and the weight layout fixed when comparing answers. The client checks the model, slot layout and requested server policy before submitting work.
 
-**Eight slots** require repacked Granite or Qwen3 0.6B and explicit `--ctx 256`. Try this [24-prompt queue](results/desktop/batching/eight/raw-commands/summary.md) on Linux. Change `--slots 8` to `--slots 4` for comparison.
+**Eight slots** use repacked Granite or Qwen3 0.6B. With `--slots 8`, specify `--ctx 256`. Try this [24-prompt queue](results/desktop/batching/eight/raw-commands/summary.md) on Linux. Change `--slots 8` to `--slots 4` for comparison.
 
 ```sh
 python3 -BS results/desktop/batching/eight/raw-commands/archive.py --stdin | \
@@ -177,6 +177,29 @@ In a [16-request study](results/desktop/batching/eight/release/summary.md), eigh
 | --- | ---: | ---: | ---: |
 | Granite | 1.17× | 199 ms | 314 ms |
 | Qwen3 0.6B | 1.11× | 259 ms | 494 ms |
+
+### Grouping active slots
+
+When replies finish at different times, active slots can be separated by empty ones. Use `--slot-gaps` to let the server process those requests together. Each keeps its own attention cache. Rebuild the bundled server first.
+
+~~~sh
+python3 scripts/batch_prompts.py granite-moe tasks.jsonl --slot-gaps
+~~~
+
+This selects eight slots, 256 positions per slot, three CPU workers and repacked weights. It supports `granite-moe` and `qwen3-0.6b` with independent prompts. The client reports on standard error whether the server used indexed attention. Short queues can finish without needing it. For comparison, replace `--slot-gaps` with `--slots 8 --ctx 256 --threads 3 --weights repack`.
+
+The [running server](results/desktop/batching/eight/gaps/command/summary.md) and [complete command](results/desktop/batching/eight/gaps/command/cli/summary.md) tests each used 32 chats with different answer limits on Linux. The command includes launch, ordered output and shutdown. Times are medians. Each ratio compares ordinary to indexed time within pairs. Values above one favor indexed attention.
+
+| Model | Server ratio | Server wins | Ordinary command | Indexed command | Command ratio | Command wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Granite | 1.031× | 5/6 | 5.74 s | 4.57 s | 1.212× | 4/4 |
+| Qwen3 0.6B | 1.070× | 4/6 | 7.51 s | 7.43 s | 1.049× | 3/4 |
+
+On the running Granite server, grouping won five of six pairs. The separate median times were 4.16 s for ordinary slots and 4.22 s for indexed slots. Taking the ratio within each pair gives a different result from comparing the two medians.
+
+The Qwen3 command result varied with launch order. Its paired ratio was 1.091× when ordinary slots ran first and 0.955× in the reverse order. Compare both settings on your queue.
+
+On both AVX-512 VNNI and AVX2, the score checks matched the one-slot reference for that CPU path. The separate command check compared every output line, including all IDs, text, counts and stopping reasons.
 
 ### Shared documents
 

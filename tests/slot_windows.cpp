@@ -79,7 +79,29 @@ int main() {
             ++plan.back();
         }
         expect(b,exact,plan);
-        expect(b,pool8,plan);
+        if (allow_gaps()) expect(b,pool8,{int(b.tokens.size())});
+        else expect(b,pool8,plan);
+        gap_plan p;
+        for (auto row : b.tokens) if (!p.push(row.id_slot)) std::abort();
+        if (p.sparse()!=(plan.size()>1)) std::abort();
+        const graph_binding binding{&b,&p};
+        if (binding.lookup(&b)!=&p || binding.lookup(nullptr) || binding.lookup(&plan) ||
+            graph_binding{}.lookup(&b) || graph_binding{}.lookup(nullptr)) std::abort();
+        std::array<int32_t,2050> map;
+        map.fill(-1);
+        if (p.push(b.tokens.front().id_slot) || p.push(-1) || p.push(8) ||
+            p.fill(map.data()+1,255,p.count) || p.fill(map.data()+1,256,p.count+1) ||
+            p.fill(nullptr,256,p.count)) std::abort();
+        if (p.fill(map.data()+1,256,p.count)!=p.sparse()) std::abort();
+        for (int i=-1; i<=2048; ++i) {
+            const int val=i>=0 && i<256*p.count && p.sparse()
+                ? 256*(p.ids[i/256]-p.ids[0])+i%256 : -1;
+            if (map[i+1]!=val) std::abort();
+        }
     }
+    Batch stale;
+    for (int i : {1,3,3,0,5,7}) stale.step(i,250);
+    if (allow_gaps()) expect(stale,pool8,{2,1,3});
+    else expect(stale,pool8,{1,1,1,1,1,1});
     std::puts("window checks passed");
 }

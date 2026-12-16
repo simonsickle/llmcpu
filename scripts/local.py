@@ -719,7 +719,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False, schema_forecast=False,
             tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
-            independent_slots=None, independent_alias=None, independent_prefix=None, independent_partial=False):
+            independent_slots=None, independent_alias=None, independent_prefix=None, independent_partial=False,
+            slot_gaps=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
     if independent_alias is not None:
@@ -753,6 +754,11 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
                 weights != "mapped" or
                 grammar_rows or grammar_scan or screen_vocab or check_screen or fast_prefill):
             raise ValueError("Prefix blocks need one plain mapped slot and a supported model context.")
+    if type(slot_gaps) is not bool or slot_gaps and (
+            independent_slots != 8 or type(threads) is not int or threads != 3 or
+            matrix_rows is not None or batch_min is not None or
+            (env.get("LLMCPU_AVX512"), env.get("LLMCPU_VNNI")) not in ((None, None), ("0", "0"))):
+        raise ValueError("--slot-gaps needs eight slots, three workers and automatic or AVX2 dispatch.")
     if independent_slots == 8:
         alias = next((k for k in EIGHT_SLOT_MODELS if model.name == MODEL_FILES[k]), None)
         if (not alias or type(ctx) is not int or ctx != 256 or weights != "repack" or
@@ -773,6 +779,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
                k in ("LLMCPU_VNNI", "LLMCPU_AVX512")}
         if independent_slots == 8:
             env["LLMCPU_SLOT_POLICY"] = "pool8"
+            if slot_gaps:
+                env["LLMCPU_SLOT_GAPS"] = "1"
         elif independent_slots > 1:
             env["LLMCPU_SLOT_POLICY"] = "exact"
             if independent_alias is not None:

@@ -40,7 +40,7 @@ def requests(lines, steps, ctx):
         yield Request(line, key, prompt, count)
 
 
-def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False):
+def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False, slot_gaps=False):
     props = client.json("/props")
     rows = client.json("/slots")
     if (Path(props.get("model_path", "")).resolve() != model.resolve() or props.get("total_slots") != slots or
@@ -53,6 +53,11 @@ def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False
     policy = "pool8" if slots == 8 else "exact"
     if slots > 1 and any(s.get("llmcpu_slot_policy") != policy for s in rows):
         raise RuntimeError("Missing independent CPU slots. Rebuild the bundled desktop server or use --slots 1.")
+    if slot_gaps:
+        if slots != 8 or ctx != 256 or any(s.get("llmcpu_slot_gaps") != "rows-v3" for s in rows):
+            raise RuntimeError("Missing indexed slot attention. Rebuild the bundled desktop server or omit --slot-gaps.")
+    elif any("llmcpu_slot_gaps" in s for s in rows):
+        raise RuntimeError("Unexpected indexed slot attention.")
     if prefix:
         block = rows[0].get("llmcpu_prefix_block")
         if slots != 1 or type(block) is not int or block != local.PREFIX_BLOCK:
@@ -291,6 +296,13 @@ def process(client, items, slots, ctx, raw):
 
 
 def prefix_options_error(args, mode, window):
+    gaps = vars(args).get("slot_gaps", False)
+    if type(gaps) is not bool or gaps and (
+            mode is not None or window not in (None, 1) or args.model not in local.EIGHT_SLOT_MODELS or
+            args.weights != "repack" or type(args.slots) is not int or args.slots != 8 or
+            type(args.ctx) is not int or args.ctx != 256 or type(args.threads) is not int or args.threads != 3):
+        return ("--slot-gaps needs granite-moe or qwen3-0.6b, eight repacked slots, "
+                "256 positions and three CPU workers. Omit prefix modes.")
     model = args.model
     tuned = vars(args).get("tuned_ops", False)
     if type(tuned) is not bool or tuned and (
@@ -355,11 +367,14 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
         raise ValueError("Granite's 32-row router needs at least two rows per worker. "
                          "Use --threads 16 or fewer, or --slots 1.")
     dense = args.model if args.slots > 1 and args.model in local.DENSE_SLOT_WORKERS else None
+    gap_options = {"slot_gaps": True} if vars(args).get("slot_gaps") else {}
     prefix = prefix_mode is not None
     with local.running(model, "cpu", threads, args.ctx, weights=args.weights, mask=mask,
                        one_shot=True, tuned_ops=tuned, independent_slots=args.slots, independent_alias=dense,
-                       independent_prefix=args.model if prefix else None, independent_partial=partial_prefix) as client:
-        verify_pool(client, args.slots, args.ctx, model, prefix=prefix, partial_prefix=partial_prefix)
+                       independent_prefix=args.model if prefix else None, independent_partial=partial_prefix,
+                       **gap_options) as client:
+        verify_pool(client, args.slots, args.ctx, model, prefix=prefix, partial_prefix=partial_prefix,
+                    **gap_options)
         items = itertools.chain((first,), rows)
         if prefix and args.model == local.PREFIX_OSS:
             yield from oss_prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse",
@@ -370,6 +385,10 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
                                     dense_partial=partial_prefix and args.model in local.PREFIX_DENSE_WORKERS)
         else:
             yield from process(client, items, args.slots, args.ctx, args.raw)
+    if gap_options:
+        used = "llmcpu indexed slot rows" in client.evidence
+        status = "ran" if used else "was not observed"
+        print(f"{args.model} Indexed slot attention {status}.", file=sys.stderr)
     if tuned:
         # The launcher collects first-use markers when the server closes.
         print(f"{args.model} {local.prompt_attention_status(client.evidence)}", file=sys.stderr)
@@ -392,6 +411,9 @@ def main():
         'Other queues default to four 512-token slots and repacked weights.'))
     p.add_argument("model", choices=tuple(dict.fromkeys((*local.PREFIX_CONTEXTS, *local.DENSE_SLOT_WORKERS))))
     p.add_argument("input", nargs="?", default="-", help="UTF-8 JSON Lines input file, or - for stdin")
+    p.add_argument("--slot-gaps", action="store_true",
+                   help="Try grouping separated active requests on Granite or Qwen3 0.6B. "
+                        "Selects --slots 8 --ctx 256 --threads 3 --weights repack. Reports use on stderr.")
     p.add_argument("--slots", type=int, choices=(1, 2, 4, 8),
                    help="CPU requests in flight. Use 8 with --ctx 256 and repacked Granite or Qwen3 0.6B.")
     p.add_argument("--ctx", type=int, choices=(256, 512, 2048, 4096, 8192), help="Context tokens per request")
@@ -425,6 +447,11 @@ def main():
     prefix = args.prefix_mode is not None
     if args.answer_only and (args.model != local.PREFIX_OSS or args.raw or not prefix):
         p.error("--answer-only requires GPT-OSS chat with --reuse-prefix or --recompute-prefix.")
+    if args.slot_gaps:
+        args.slots = args.slots or 8
+        args.ctx = args.ctx or 256
+        if args.threads is None:
+            args.threads = 3
     args.slots = args.slots or (1 if prefix else 4)
     args.ctx = args.ctx or (local.PREFIX_CTX if prefix else 512)
     args.weights = args.weights or ("mapped" if prefix else "repack")

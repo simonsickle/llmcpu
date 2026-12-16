@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "gap_plan.hpp"
 #include <cstdlib>
 #include <cstring>
 
@@ -17,6 +18,10 @@ inline bool pool_layout(policy mode, uint32_t count, uint32_t ctx) {
 inline bool option(const char * key, const char * expected) {
     const auto * value=std::getenv(key);
     return value && !std::strcmp(value,expected);
+}
+inline bool allow_gaps() {
+    static const bool enabled=option("LLMCPU_SLOT_GAPS","1");
+    return enabled;
 }
 inline bool trace() {
     static const bool enabled=option("LLMCPU_TEST_IDS","1") && option("LLMCPU_TEST_SLOT_LOGITS","1");
@@ -47,8 +52,8 @@ policy configured(const llama_context * ctx, const Params & p, bool auxiliary) {
 }
 
 // Keep the upstream render and post_decode indices. Each prompt is a
-// separate decode. Only adjacent, independent generation rows share a
-// graph. Each sequence gets a singleton at the 512-column KV crossover.
+// separate decode. Only the optional eight-slot path can share a graph
+// across gaps. At the 512-column KV crossover each sequence runs alone.
 template<class Batch>
 int window(const Batch & batch, int off, int limit, policy mode) {
     if (mode==native || limit<=1) return limit;
@@ -68,7 +73,10 @@ int window(const Batch & batch, int off, int limit, policy mode) {
     if (mode==pool8 && limit>8) limit=8;
     for (; n<limit; ++n) {
         const auto & row=batch.tokens[off+n];
-        if (!early(row) || row.id_slot!=first.id_slot+n) break;
+        if (!early(row)) break;
+        if (mode==pool8 && allow_gaps()) {
+            if (first.id_slot<0 || row.id_slot>=8 || row.id_slot<=batch.tokens[off+n-1].id_slot) break;
+        } else if (row.id_slot!=first.id_slot+n) break;
     }
     return n;
 }

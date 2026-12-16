@@ -15,6 +15,8 @@ function(llmcpu_slots_server)
     replace_once(SERVER_TEXT "        const auto & ptask = task ? task : task_prev;" [=[        if (llmcpu_mode!=llmcpu_slots::native)
             res["llmcpu_slot_policy"]=llmcpu_mode==llmcpu_slots::pool8 ? "pool8" :
                 llmcpu_mode==llmcpu_slots::exact ? "exact" : "serial";
+        if (llmcpu_mode==llmcpu_slots::pool8 && llmcpu_slots::allow_gaps())
+            res["llmcpu_slot_gaps"]="rows-v3";
         const auto & ptask = task ? task : task_prev;]=])
     replace_once(SERVER_TEXT "    void update_slots() {"
         "#include \"${here}/slot_server.inc\"\n    void update_slots() {")
@@ -48,6 +50,9 @@ function(llmcpu_slots_context)
     set(here "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
     set(def "llm_graph_result * llama_context::process_ubatch(")
     replace_once(CONTEXT_TEXT "${def}" "#include \"${here}/slot_context.inc\"\n#include \"${here}/prefix_oss.inc\"\n${def}")
+    set(binding "    const auto gparams = graph_params(res, ubatch, mctx, gtype);")
+    replace_once(CONTEXT_TEXT "${binding}"
+        "    llmcpu_slots::execution_scope live_graph(this,ubatch);\n${binding}")
     set(order "    if (verify.flags == 15 && llmcpu_verify_pool(")
     replace_once(CONTEXT_TEXT "${order}" "#include \"${here}/slot_order.inc\"\n${order}")
     set(CONTEXT_TEXT "${CONTEXT_TEXT}" PARENT_SCOPE)

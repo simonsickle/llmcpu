@@ -1,4 +1,5 @@
 #include "slots.hpp"
+#include "llama-batch.h"
 #include "llama-kv-cache.h"
 namespace llmcpu_slots {
 static bool plain_kv(const llama_context * ctx) {
@@ -168,6 +169,7 @@ policy supported(const llama_context * ctx) {
             std::getenv("LLMCPU_PREFETCH") || std::getenv("LLMCPU_PACK_DIR") ||
             std::getenv("LLMCPU_PREFIX_BLOCKS") || std::getenv("LLMCPU_SLOT_OSS"))) return native;
     if (requested==pool8) {
+        if (allow_gaps() && (p.n_threads!=3 || p.n_threads_batch!=3)) return native;
         // The eight-slot path is independent of any dense-model opt-in. Check the
         // memory object and each layer before advertising it to the client.
         if (!(qwen || granite) || std::getenv("LLMCPU_SLOT_DENSE") || !plain_kv(ctx) ||
@@ -189,14 +191,52 @@ policy supported(const llama_context * ctx) {
 struct active_rows {
     const llama_context * owner=nullptr;
     int count=0;
+    const llama_kv_cache * cache=nullptr;
+    gap_plan plan;
 };
 static thread_local active_rows active;
+const gap_plan * cache_plan(const void * cache) {
+    return active.cache && active.cache==cache && active.plan.sparse() ? &active.plan : nullptr;
+}
+bool sparse_cache(const void * cache) {
+    return cache_plan(cache)!=nullptr;
+}
+static thread_local graph_binding bound;
+const gap_plan * gap_rows(const void * data) {
+    return bound.lookup(data);
+}
+struct execution_scope {
+    graph_binding previous=bound;
+    execution_scope(const llama_context * owner,const llama_ubatch & u) {
+        bound={};
+        if (active.owner==owner && active.cache && active.plan.sparse()) {
+            GGML_ASSERT(u.data && active.plan.matches(u.seq_id_unq,u.n_seqs_unq));
+            bound={u.data.get(),&active.plan};
+        }
+    }
+    ~execution_scope() { bound=previous; }
+    execution_scope(const execution_scope &)=delete;
+    execution_scope & operator=(const execution_scope &)=delete;
+};
 int32_t process(llama_context * ctx, llama_batch_ext * batch, int count) {
     struct restore {
         active_rows previous;
         ~restore() { active=previous; }
     } guard{active};
-    active={ctx,count};
+    active={ctx,count,nullptr,{}};
+    if (allow_gaps() && ctx && batch && ctx->get_cparams().n_seq_max==8) {
+        if (count<2 || count>8 || batch->tokens.size()!=size_t(count) ||
+            supported(ctx)!=pool8) return -1;
+        for (const auto & t : batch->tokens) {
+            if (t.has_embd || t.has_state || !t.output || t.span || t.attn_scope ||
+                    t.pos[0]<=0 || t.pos[0]>=256 || t.seq_ids.size()!=1 ||
+                    !active.plan.push(*t.seq_ids.begin())) return -1;
+        }
+        if (active.plan.sparse()) {
+            active.cache=dynamic_cast<const llama_kv_cache *>(ctx->get_memory());
+            if (!active.cache) return -1;
+        }
+    }
     return llama_process(ctx,LLAMA_PROCESS_TYPE_DECODE,batch);
 }
 } // namespace llmcpu_slots
