@@ -687,7 +687,7 @@ LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 python3 scripts/local.py qwen3-0.6b \
 
 For paired attention alone, omit `LLMCPU_KV512_PREFETCH`. Leave both switches unset for the default. The [chat checks](results/desktop/kv-wide/chat/README.md) compared the default against pairing alone. They used masks `--mask 0x15 --batch-mask 0x15` for Linux CPUs 0, 2 and 4. Choose your own placement or let the OS decide. Both settings gave identical output bytes in all four pairs, including a response that hit its length limit.
 
-The [two-head kernels](src/desktop/kv512_math.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. Dispatch requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding unless the extended range is enabled. Increasing `--ctx` alone does not trigger it. Shorter histories, more than four workers, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears these tuning options. Prefetch requires a 2,048-byte stride for both keys and values. Other eligible layouts retain ordinary paired attention. The switches require exactly `1` and are read at process startup or first use.
+The [two-head kernels](src/desktop/kv512_math.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. For Qwen3 0.6B, dispatch requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding unless the extended range is enabled. Increasing `--ctx` alone does not trigger it. Shorter histories, more than four workers, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears these tuning options. Prefetch requires a 2,048-byte stride for both keys and values. Other eligible layouts retain ordinary paired attention. The switches require exactly `1` and are read at process startup or first use.
 
 To keep the paired kernel active past 4,096 keys, also set `LLMCPU_KV512_LONG=1`. It requires `LLMCPU_KV512=1`, a cache of at most 8,192 positions including padding, and visible keys at positions 2,049 and 4,097. Padding alone cannot turn it on. The [native checks](results/desktop/kv-wide/long/README.md) cover the 8,192 limit, masked holes and incompatible layouts.
 
@@ -728,7 +728,22 @@ A [four-way comparison](results/desktop/kv-wide/look/README.md) kept the travers
 
 With the rest of the [Qwen3 0.6B graph](results/desktop/kv-wide/look-live/summary.md#elapsed-time) included, prefetch alone reduced median time per decode step from 48.83 to 43.32 ms after 3,584 prompt tokens. Its median paired speedup was 1.136× with 23 wins in 24 rotations. At 2,048 tokens it reached 1.072× with 17 wins. Packing two keys as well improved on prefetch alone in 16 of 24 rotations at the shorter length and eight of 24 at the longer one. All four paths matched the same 5,165,824 scores per path. The measurements cover three-worker decode after prefill, excluding server overhead.
 
-Qwen3 4B shares each cache row across four queries. For this model the [two-head comparison](results/desktop/kv-wide/summary.md) matched 7,748,736 FP32 scores per path at 517, 2,048 and 3,584 tokens. An independent llama.cpp replay matched all 7,292,928 continuation scores. A [separate AVX-512 experiment](results/desktop/kv-wide/quad/README.md) handles four queries in a single pass over those coordinates. Its [native tests](results/desktop/kv-wide/quad/summary.md) matched all 149,760 checked values per path across 36 worker chunks. These tests include padding, masked rows containing NaNs and changing softmax maxima. Both 4B comparisons use separate research builds.
+### Qwen3 4B attention
+
+With three workers, the bundled CPU runtime can process the four queries sharing each key/value head as two consecutive pairs. This path requires 32 query heads, eight KV heads, 128 coordinates, a visible key at position 2,049 and at most 4,096 positions including padding. It uses the same hardware and FP16 cache checks as Qwen3 0.6B. The extended range switch applies only to the 16-head layout.
+
+For the mapped Qwen3 4B Instruct 2507 Q4_K_M file, try the following in a Linux shell. Omit the environment settings to compare the default.
+
+```sh
+LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 python3 scripts/local.py qwen3-4b \
+  'What is the first field in the example at the start?' \
+  --context-file results/desktop/row-forecast.md --ctx 4096 --threads 3 \
+  --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped
+```
+
+In the [three-way Linux server test](results/desktop/kv-wide/four/serve/summary.md), ordinary attention, pairing and pairing with prefetch matched 10,331,648 FP32 scores per path. The AVX2 fallback also matched. Pairing with prefetch reached median paired speedups of 1.206× and 1.441× over ordinary attention at 2,049 and 3,585 prompt tokens, winning 6 of 6 and 6 of 6 rounds respectively. The interval covers 16 decode steps after the first token on a warm, reused prompt. The initial document load and prefill are outside this interval.
+
+Qwen3 4B shares each cache row across four queries. For this model the [two-head comparison](results/desktop/kv-wide/summary.md) matched 7,748,736 FP32 scores per path at 517, 2,048 and 3,584 tokens. An independent llama.cpp replay matched all 7,292,928 continuation scores. A [separate AVX-512 experiment](results/desktop/kv-wide/quad/README.md) handles four queries in a single pass over those coordinates. Its [native tests](results/desktop/kv-wide/quad/summary.md) matched all 149,760 checked values per path across 36 worker chunks. These tests include padding, masked rows containing NaNs and changing softmax maxima. The dedicated four-head kernel remains experimental.
 
 At 2,048 and 3,584 prompt tokens, the [four-head Qwen3 4B replay](results/desktop/kv-wide/quad/summary.md#integrated-score-comparisons) matched all 5,165,824 FP32 values per path. The independent b13171 reference covers 4,861,952 of those values, the 16 continuation steps at both lengths. It excludes each final prompt vector.
 

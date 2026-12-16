@@ -13,8 +13,11 @@ bool eligible(const ggml_compute_params * params, const ggml_tensor * dst) {
     }();
     if (!active || params->use_ref || params->nth<1 || params->nth>4) return false;
     const auto * q=dst->src[0], * k=dst->src[1], * v=dst->src[2], * mask=dst->src[3];
+    // With four queries per KV head the two consecutive pairs visit
+    // the same cache rows. Keep the tested three-way split for that layout.
+    const bool four=q->ne[2]==32 && params->nth==3 && k->ne[1]<=4096;
     if (dst->src[4] || dst->src[5] || dst->src[6] || dst->src[7] ||
-            q->ne[0]!=width || q->ne[1]!=1 || q->ne[2]!=16 || q->ne[3]!=1 ||
+            q->ne[0]!=width || q->ne[1]!=1 || (q->ne[2]!=16 && !four) || q->ne[3]!=1 ||
             k->ne[0]!=width || k->ne[2]!=8 || k->ne[1]<=2048 || k->ne[1]>8192 ||
             v->ne[1]!=k->ne[1] || dst->type!=GGML_TYPE_F32 ||
             !mask || !mask->data || mask->type!=GGML_TYPE_F16 || mask->nb[0]!=2 ||

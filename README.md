@@ -38,6 +38,8 @@ For **several interleaved documents**, try [`--reuse-prefix --prefix-window 8`](
 
 For **one long Qwen3 0.6B conversation** on an AVX-512 VNNI machine, try [paired attention and prefetch](DESKTOP.md#long-context-qwen3-attention) with one to four workers. For an 8,192-token context, set `LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 LLMCPU_KV512_LONG=1`. With three Linux workers and a reused prompt, [extending paired attention past 4,096 keys](results/desktop/kv-wide/long/serve/summary.md) sped up 16 decode steps by 1.28× at 4,097 tokens and 1.61× at 7,169. The initial pass through a long document can still dominate the wait.
 
+For [Qwen3 4B](DESKTOP.md#qwen3-4b-attention) with three workers, use `LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1` with `--ctx 4096 --weights mapped` on AVX-512 VNNI. On a warm cache, 16 decode steps ran at 1.206× and 1.441× the default rate at 2,049 and 3,585 prompt tokens.
+
 For turning a list into JSON, try `--schema tests/qwen/string-list.json --draft schema` on `qwen3-0.6b` or `qwen2.5-1.5b`. In [five rounds with 24 names](results/desktop/grammar-qwen.md) the target verified every proposal and completed the list 2.28× and 1.91× faster than direct constrained generation, respectively.
 
 For repeated edits and table conversions, try `--draft splice`. In [four rounds on Qwen3 4B](results/desktop/row-forecast.md#making-the-first-prediction-earlier), CSV conversion finished 2.14× faster, generating 24 Python print statements finished 2.39× faster and verbatim copying finished 2.22× faster than direct decoding. All three outputs passed strict checks. All guesses are verified by the model. Spontaneous writing can be slower.

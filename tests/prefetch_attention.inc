@@ -1,9 +1,11 @@
 // Compare the real split helper with b13171 before the worker reduction.
 // Run each layout separately too, to check the one-time dispatch trace.
-static void check_prefetch_attention(int layout) {
-    constexpr int width=128, groups=8, heads=16, columns=2304, visible=2049;
-    const int key_pitch=groups*width+((layout&1) ? 17 : 0);
-    const int val_pitch=groups*width+((layout&2) ? 31 : 0);
+static void check_prefetch_attention(int layout, int heads=16, int groups=8) {
+    constexpr int width=128, columns=2304, visible=2049;
+    // Keep the 2,048-byte pitch for the four-group fallback case as well.
+    const int row=std::max(8,groups)*width;
+    const int key_pitch=row+((layout&1) ? 17 : 0);
+    const int val_pitch=row+((layout&2) ? 31 : 0);
     const int query_pitch=width+7;
     std::vector<ggml_fp16_t> keys(columns*key_pitch,0x7e01), vals(columns*val_pitch,0x7e02);
     std::vector<ggml_fp16_t> mask(columns,0xfc00);
@@ -45,6 +47,7 @@ static void check_prefetch_attention(int layout) {
     alignas(64) float scratch[4096];
     int chunks=0, selected=0;
     for (int workers=1; workers<=5; ++workers) {
+        const bool allowed=groups==8 && ((heads==16 && workers<=4) || (heads==32 && workers==3));
         const int span=(columns+workers-1)/workers;
         const int record=width+2, stride=workers*record;
         std::vector<float> reference(heads*stride+20,6.75f), result=reference;
@@ -58,15 +61,24 @@ static void check_prefetch_attention(int layout) {
             const bool ref=llmcpu_kv_chunk(&p,&dst,begin,end,reference.data()+at,stride,false);
             p.use_ref=false;
             const bool used=llmcpu_kv_chunk(&p,&dst,begin,end,result.data()+at,stride,false);
-            if (ref || used!=(active && workers<=4) ||
+            if (ref || used!=(active && allowed) ||
                 std::memcmp(reference.data(),result.data(),reference.size()*sizeof(float))) {
-                std::fprintf(stderr,"KV prefetch mismatch at strides %zu/%zu, worker %d of %d\n",
-                             k.nb[1],v.nb[1],worker,workers);
+                std::fprintf(stderr,"KV prefetch mismatch for %d/%d heads at strides %zu/%zu, worker %d of %d\n",
+                             heads,groups,k.nb[1],v.nb[1],worker,workers);
                 std::exit(1);
             }
             selected+=used;
             ++chunks;
         }
     }
+    if (heads!=16) std::printf("%d/%d ",heads,groups);
     std::printf("KV layout %d matched all %d chunks, %d used AVX-512.\n",layout,chunks,selected);
+}
+
+static void check_other_kv_heads() {
+    // Each shape has an even repeat and can enter the two-head grouped
+    // fallback. None belongs to the paired AVX-512 specialization.
+    check_prefetch_attention(0,32,4);
+    check_prefetch_attention(0,32,16);
+    check_prefetch_attention(0,64,8);
 }
