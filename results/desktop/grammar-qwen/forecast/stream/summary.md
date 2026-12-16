@@ -92,3 +92,38 @@ Tasks included in the timing total — list, labels
 | list | True | True | 125 | 18,992,000 | 113 / 118 | 32 |
 | plain | True | True | 2 | 303,872 | 0 / 0 | 0 |
 | reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 |
+
+## qwen2.5-1.5b · time
+
+[Report](raw/stream118-q2-time.json.gz) · [Log](raw/stream118-q2-time.log.gz)
+
+Request times exclude startup. First visible text and the longest pause between chunks are measured per request. The worst pause is the maximum over all four rounds.
+
+| Task | Draft limit | Median ms | Median first text ms | Median longest pause ms | Worst pause ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| list | 15 | 2814.92 | 787.86 | 260.44 | 411.27 |
+| list | Early 15 | 2512.10 | 694.53 | 297.99 | 348.08 |
+| list | Early 31 | 2546.74 | 758.90 | 428.79 | 506.35 |
+| list | Early 63 | 2363.39 | 769.05 | 692.76 | 891.67 |
+| labels | 15 | 3181.00 | 747.11 | 279.33 | 375.58 |
+| labels | Early 15 | 3094.67 | 764.05 | 334.81 | 399.07 |
+| labels | Early 31 | 2760.88 | 758.31 | 468.06 | 580.32 |
+| labels | Early 63 | 2752.27 | 716.76 | 750.55 | 906.10 |
+| total | 15 | 5995.92 | — | — | — |
+| total | Early 15 | 5647.96 | — | — | — |
+| total | Early 31 | 5339.75 | — | — | — |
+| total | Early 63 | 5160.98 | — | — | — |
+
+Each pair compares Early 31 with one other setting. A ratio above one favors Early 31. Order columns give the median ratio for each order. Overall divides summed times. Pause savings are the median paired reduction in the longest gap. Negative savings mean longer pauses.
+
+| Task | Other | Paired | Faster | Other first | Early 31 first | Overall | Shorter pauses | Pause savings ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| list | 15 | 1.042× | 2/4 | 1.079× | 1.042× | 1.054× | 0/4 | -139.73 |
+| list | Early 15 | 0.963× | 1/4 | 1.007× | 0.881× | 0.943× | 0/4 | -130.80 |
+| list | Early 63 | 0.898× | 1/4 | 1.120× | 0.786× | 0.944× | 4/4 | 260.35 |
+| labels | 15 | 1.152× | 4/4 | 1.166× | 1.152× | 1.162× | 0/4 | -154.61 |
+| labels | Early 15 | 1.087× | 3/4 | 1.106× | 1.079× | 1.092× | 0/4 | -99.13 |
+| labels | Early 63 | 0.966× | 2/4 | 0.966× | 0.953× | 0.962× | 3/4 | 316.61 |
+| total | 15 | 1.096× | 3/4 | 1.125× | 1.096× | 1.110× | — | — |
+| total | Early 15 | 1.035× | 3/4 | 1.058× | 0.980× | 1.020× | — | — |
+| total | Early 63 | 0.942× | 1/4 | 1.037× | 0.868× | 0.953× | — | — |
