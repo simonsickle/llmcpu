@@ -102,6 +102,19 @@ On the code prompt, median process reads fell from 10.77 GiB with ordinary mappi
 
 In a [separate warm launch test](read-ahead/oss-warm-short.json), all nine servers started with 2,956,438 GGUF pages resident. The short question finished in 1.970 s with mapping, 1.878 s with per-projection hints and 1.971 s with per-layer hints. These are medians from three rounds. All 18 outputs matched.
 
+### Which reader to use
+
+For a cold GPT-OSS queue on Linux, use the [current-layer reader with prefix reuse](../../DESKTOP.md#gpt-oss-queues). In a [four-question comparison](batching/prefix-blocks/gpt-oss/layer-queue/summary.md), all four pairs finished sooner. Median time including server startup and shutdown fell from 34.37 to 27.78 seconds. Both settings reused the same 512 prompt tokens. The first complete answer arrived sooner in three of four pairs. For a model already in memory, also try ordinary mapping.
+
+Two follow-ups tested whether the reader could benefit from knowing which ranges were already in memory. Both used the same one-token prompt twice, with eight output tokens per request and no prompt reuse. Each comparison matched 3,217,408 vocabulary scores per setting. The table shows the primary interval for each study, from the first to the eighth token. Each study had its own control runs.
+
+| Change to current-layer reads | Request | Control median | Trial median | Median paired speedup | Trial wins |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [Start some workers on resident experts](read-ahead/ready/summary.md) | First, cold | 1.565 s | 1.661 s | 0.975× | 2/6 |
+| [Skip checks on recently used ranges](read-ahead/recent/summary.md) | Repeat | 0.655 s | 0.680 s | 0.949× | 2/6 |
+
+Reordering had 119 opportunities in 168 layer selections on the cold decode. The second experiment avoided 3,072 of 5,856 window checks on the repeat. A separate observation run found all those ranges resident when checked. Neither change improved its primary interval consistently, so both remain experiments.
+
 ### Starting the current layer sooner
 
 The [down-projection experiment](read-ahead/down/README.md) tests a second idea from STBLarge §4.2. Once the gate and up matrices have been requested, the other CPU workers can start computing while one worker checks the down matrix. The schedule keeps the same selected experts. On a GPT-OSS 20B prompt with simulated cold pages, it moved 1,291 of 3,873 page checks past the worker barrier. The fixture verified the same addresses and lengths in the same order for cold, warm and mixed memory states. These counts describe the work that can overlap. They do not predict a speedup on a particular SSD.
