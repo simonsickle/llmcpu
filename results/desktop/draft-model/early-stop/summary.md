@@ -9,6 +9,7 @@ Counts below cover one setting. Each delivered token, including a natural end to
 | CPU path | Log | Requests | Prompt IDs | Output IDs | Natural stops | FP32 values compared |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | [Automatic](raw/stop210-check.json.gz) | [Log](raw/stop210-check.log.gz) | 6 | 387 | 46 | 4 | 6,989,056 |
+| [AVX2](raw/stop210-avx2.json.gz) | [Log](raw/stop210-avx2.log.gz) | 6 | 387 | 46 | 4 | 6,989,056 |
 
 ## Target verification
 
@@ -20,6 +21,10 @@ Accepted counts proposals kept before the target decision. A matching end token 
 | Automatic | draft1 | 32 | 24 | 15 | 0 | 1 | 56 | 10 |
 | Automatic | draft2 | 29 | 40 | 17 | 1 | 0 | 69 | 23 |
 | Automatic | draft4 | 26 | 63 | 20 | 1 | 0 | 89 | 43 |
+| AVX2 | direct | 46 | 0 | 0 | 0 | 0 | 46 | 0 |
+| AVX2 | draft1 | 32 | 24 | 15 | 0 | 1 | 56 | 10 |
+| AVX2 | draft2 | 29 | 40 | 17 | 1 | 0 | 69 | 23 |
+| AVX2 | draft4 | 26 | 63 | 20 | 1 | 0 | 89 | 43 |
 
 ## Matched end tokens before the last proposal
 
@@ -29,3 +34,5 @@ Positions start at one within the current draft. The table lists each event in r
 | --- | --- | --- | ---: | ---: |
 | Automatic | draft2 | sentence | 1 | 2 |
 | Automatic | draft4 | sentence | 1 | 4 |
+| AVX2 | draft2 | sentence | 1 | 2 |
+| AVX2 | draft4 | sentence | 1 | 4 |
