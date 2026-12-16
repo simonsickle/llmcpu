@@ -1,0 +1,36 @@
+# Switching between directories with dense Qwen models
+
+[Method](README.md) · [Build](build.json) · [Native checks](native.log) · [Answers and clocks](captures.json)
+
+A keeps one prompt history. B keeps four. Both serve the same questions in input order. The eight-question queue revisits three directories. The seven-question queue tests eviction. An exact answer must end naturally and match the requested field, including case and whitespace.
+
+For each check, A and B matched on prompt and output IDs, text, stops and full vocabulary score digests. The revisits also matched the [earlier input-order command](../../dense/window/README.md). Counts describe one setting. A high-water mark includes weights and other server allocations.
+
+| Model | Check | Log | Queue | Exact | Prompt IDs | Output IDs | FP32 scores |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | [AVX-512](raw/desk208-q2-check.json.gz) | [Log](raw/desk208-q2-check.log.gz) | Revisits | 5/8 | 8,932 | 35 | 5,317,760 |
+| Qwen2.5 1.5B | [AVX-512](raw/desk208-q2-check.json.gz) | [Log](raw/desk208-q2-check.log.gz) | Eviction | 0/7 | 2,944 | 74 | 11,243,264 |
+
+## Prompt tokens and peak server memory
+
+| Model | CPU | Queue | A reused | B reused | A evaluated | B evaluated | A MiB | B MiB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | AVX-512 | Revisits | 768 | 5,120 | 8,164 | 3,812 | 1,100.7 | 1,141.6 |
+| Qwen2.5 1.5B | AVX-512 | Eviction | 0 | 256 | 2,944 | 2,688 | 1,098.9 | 1,094.1 |
+
+## Answers that missed the exact field
+
+Both settings returned each response shown. Quotes and escapes preserve whitespace.
+
+| Model | CPU | Queue | Name | Expected | Returned | Stop |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen2.5 1.5B | AVX-512 | Revisits | Fatima | `"R145"` | `"R257"` | eos |
+| Qwen2.5 1.5B | AVX-512 | Revisits | Willem | `"Willow"` | `"R264"` | eos |
+| Qwen2.5 1.5B | AVX-512 | Revisits | Ingrid | `"Dallas"` | `"Ingrid West's city is Dallas."` | eos |
+| Qwen2.5 1.5B | AVX-512 | Eviction | Amina | `"Paris"` | `"The city for A branch Amina is Paris."` | eos |
+| Qwen2.5 1.5B | AVX-512 | Eviction | Clara | `"Vancouver"` | `"The city for B branch Clara is Vancouver."` | eos |
+| Qwen2.5 1.5B | AVX-512 | Eviction | Vera | `"Auckland"` | `"The city for C branch Vera is Auckland."` | eos |
+| Qwen2.5 1.5B | AVX-512 | Eviction | Jacob | `"Denver"` | `"The city for D branch Jacob is Denver."` | eos |
+| Qwen2.5 1.5B | AVX-512 | Eviction | Fatima | `"London"` | `"The city for A branch Fatima is London."` | eos |
+| Qwen2.5 1.5B | AVX-512 | Eviction | Willem | `"Bern"` | `"The city for E branch Willem is Miami."` | eos |
+| Qwen2.5 1.5B | AVX-512 | Eviction | Ingrid | `"Dallas"` | `"The city for B branch Ingrid is Osaka."` | eos |
