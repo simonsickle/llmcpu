@@ -16,3 +16,18 @@ A uses the preceding prompt in input order. B groups requests within a window of
 | qwen3-4b | [AVX2](raw/group156-q3-avx2.json.gz) | [Log](raw/group156-q3-avx2.log.gz) | 4,096 | 4 | 4,382 | 0 | 2,048 | 2,048 | 12 | 4/4 | 1,823,232 |
 
 The check compares output IDs, scores, answer text and stop reasons. Answer quality has no independent grade. EOS counts natural stops.
+
+## qwen2.5-1.5b with eight questions
+
+[Timing report](raw/group156-q2-time.json.gz) · [Log](raw/group156-q2-time.log.gz)
+
+Times are medians from launch. A paired A/B ratio above one favors grouping. The last three columns split pairs by launch order and compare total times.
+
+| Until | A seconds | B seconds | Paired A/B | B wins | A first | B first | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First answer | 6.947 | 6.745 | 1.032× | 3/4 | 0.987× | 1.032× | 0.995× |
+| Second answer | 11.816 | 22.666 | 0.517× | 0/4 | 0.541× | 0.517× | 0.526× |
+| Last answer | 48.733 | 24.512 | 1.959× | 4/4 | 1.991× | 1.959× | 1.967× |
+| Exit | 48.842 | 24.623 | 1.954× | 4/4 | 1.990× | 1.954× | 1.964× |
+
+Process exit ratios in pair order were 2.193×, 1.959×, 1.948×, 1.787×.
