@@ -17,3 +17,4 @@ The [Python suite](native/index-release90.log.gz) ran 385 tests with four skips.
 | Score check | Requests per arm | Score rows per arm | FP32 values per arm |
 | --- | ---: | --- | --- |
 | [3-mapped-check](raw/release90-3-mapped-check.log) | 8 | 128 | [19,447,808](raw/release90-3-mapped-check.json.gz) |
+| [3-mapped-avx2-check](raw/release90-3-mapped-avx2-check.log) | 8 | 128 | [19,447,808](raw/release90-3-mapped-avx2-check.json.gz) |
