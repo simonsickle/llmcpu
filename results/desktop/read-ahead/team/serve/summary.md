@@ -9,5 +9,31 @@ Both arms issue reads for the experts chosen by the current layer. A uses worker
 | [smoke](raw/team106-smoke.json.gz) | [Log](raw/team106-smoke.log.gz) | 1 | — | 46 | 7,284 | 4,898 |
 | [full](raw/team106-full.json.gz) | [Log](raw/team106-full.log.gz) | 1 | 91,696,128 | 59 | 8,823 | 5,742 |
 | [decode](raw/team106-decode.json.gz) | [Log](raw/team106-decode.log.gz) | 1 | 3,217,408 | 0 | 0 | 0 |
+| [code](raw/team106-code.json.gz) | [Log](raw/team106-code.log.gz) | 4 | — | 184 | 29,136 | 19,301 |
 
 The score checks compare full vocabulary digests with the [earlier runs](../../down/live/summary.md). Server checks compare generated token IDs. The smoke and score checks are excluded from timing.
+
+## Cold starts
+
+The Linux model file starts with zero resident pages for every launch. Each interval runs from launch to the first token or completion of the eight-token response. Times are medians in seconds. Ratios divide A’s time by B’s time within a pair. The paired and order columns report median ratios. Combined divides the sum of A’s times by the sum of B’s. Above one favors B.
+
+| Prompt | End point | A seconds | B seconds | Paired | B wins | A first | B first | Combined |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| code | First token | 3.503 | 4.059 | 0.854× | 1/4 | 1.112× | 0.733× | 0.873× |
+| code | Completion | 4.551 | 5.093 | 0.871× | 1/4 | 1.113× | 0.790× | 0.920× |
+
+## Requests on a running server
+
+Request intervals exclude server setup and tokenization. Each server receives the same input twice with prompt reuse disabled. The repeat leaves the model pages under OS control. All ratios are paired medians.
+
+| Prompt | Setup | First token | Completion | Repeat first token | Repeat completion |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| code | 0.608× | 1.070× | 1.079× | 1.137× | 1.066× |
+
+## Read volume and page faults
+
+Read columns give the median GiB charged to each server through the first completion. The other columns report medians of paired differences, B minus A. Advice measures logical bytes of requested expert windows. Linux can merge or ignore hints.
+
+| Prompt | A GiB | B GiB | Read Δ MiB | Major faults Δ | First advice Δ MiB | Repeat reads Δ MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| code | 8.360 | 8.360 | +0.00 | +0.5 | +0.00 | +0.00 |
