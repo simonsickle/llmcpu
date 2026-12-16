@@ -12,3 +12,7 @@ A two-input call computes one new token for each slot. Up to 63 such calls are p
 | [AVX-512 VNNI](raw/dual213-check.json.gz) | [Log](raw/dual213-check.log.gz) | plain | 65 | 63 | 19,447,808 | 0 |
 | [AVX-512 VNNI](raw/dual213-check.json.gz) | [Log](raw/dual213-check.log.gz) | split | 66 | 62 | 19,447,808 | 1 |
 | [AVX-512 VNNI](raw/dual213-check.json.gz) | [Log](raw/dual213-check.log.gz) | t0_2 | 65 | 63 | 19,447,808 | 1 |
+| [AVX2](raw/dual213-avx2.json.gz) | [Log](raw/dual213-avx2.log.gz) | solo | 128 | 0 | 19,447,808 | 0 |
+| [AVX2](raw/dual213-avx2.json.gz) | [Log](raw/dual213-avx2.log.gz) | plain | 65 | 63 | 19,447,808 | 0 |
+| [AVX2](raw/dual213-avx2.json.gz) | [Log](raw/dual213-avx2.log.gz) | split | 66 | 62 | 19,447,808 | 0 |
+| [AVX2](raw/dual213-avx2.json.gz) | [Log](raw/dual213-avx2.log.gz) | t0_2 | 66 | 62 | 19,447,808 | 0 |
