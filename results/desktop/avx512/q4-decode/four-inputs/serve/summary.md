@@ -7,6 +7,7 @@ Each CPU path compares the same four active slots with plain kernels (A) and tun
 | CPU path | A tokens/s | B tokens/s | All complete | Generation | Eligible |
 | --- | ---: | ---: | ---: | ---: | --- |
 | AVX-512 VNNI | 34.76 | 36.59 | 1.0586× | 1.1088× | Yes |
+| AVX2 | 24.34 | 31.55 | 1.3460× | 1.4270× | Yes |
 
 ## Score checks
 
@@ -62,3 +63,33 @@ A and B are median durations. AB and BA split paired ratios by order. Overall di
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | All complete | 1.0262× | 0.8471× | 0.9961× | 1.2108× | 1.0787× | 1.0586× | 1.0586× | 1.2163× |
 | Latest first to latest last | 1.0271× | 0.8392× | 0.9776× | 1.2564× | 1.1104× | 1.1073× | 1.1231× | 1.2700× |
+
+## AVX2 with three workers
+
+[Raw timings](raw/quad233-a2time.json.gz) · [Log](raw/quad233-a2time.log.gz)
+
+Both settings reproduced this CPU path’s answers in every round. The table excludes warm-up. The minimum number of four-input calls is a lower bound for each round.
+
+| Setting | Combined tokens/s | Minimum four-input calls by round |
+| --- | ---: | --- |
+| plain | 24.34 | 57, 57, 57, 63, 57, 57, 54, 60 |
+| tuned | 31.55 | 60, 60, 60, 60, 60, 60, 60, 63 |
+
+A and B are median durations. AB and BA split paired ratios by order. Overall divides the sum of A times by the sum of B times. Generation starts when all four clients have seen a token and ends when the last token arrives.
+
+| Interval | A ms | B ms | Paired | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All complete | 10,515.52 | 8,114.91 | 1.3460× | 8/8 | 1.3806× | 1.2499× | 1.2830× |
+| All first tokens | 2,584.84 | 2,470.63 | 1.0629× | 7/8 | 1.1124× | 1.0301× | 1.0844× |
+| Latest first to latest last | 7,857.83 | 5,803.49 | 1.4270× | 8/8 | 1.4891× | 1.3051× | 1.3640× |
+| Cache | 10,452.01 | 8,073.74 | 1.3353× | 8/8 | 1.3696× | 1.2496× | 1.2781× |
+| Newsletter | 10,440.04 | 8,114.50 | 1.3414× | 8/8 | 1.3688× | 1.2458× | 1.2778× |
+| Count | 10,468.10 | 8,114.42 | 1.3364× | 8/8 | 1.3710× | 1.2430× | 1.2788× |
+| Plan | 10,515.33 | 8,076.66 | 1.3546× | 8/8 | 1.3862× | 1.2528× | 1.2904× |
+
+### Duration ratios by round
+
+| Interval | 1 AB | 2 BA | 3 BA | 4 AB | 5 AB | 6 BA | 7 BA | 8 AB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All complete | 1.3696× | 1.1773× | 1.1259× | 1.1399× | 1.3933× | 1.3224× | 1.3910× | 1.3916× |
+| Latest first to latest last | 1.4877× | 1.2439× | 1.1811× | 1.1868× | 1.4904× | 1.3663× | 1.5180× | 1.5030× |
