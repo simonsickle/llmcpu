@@ -14,3 +14,9 @@ Within each CPU mode, every setting reproduced the direct prompt IDs, delivered 
 | [AVX-512 VNNI](raw/cap231-check.json.gz) | [Log](raw/cap231-check.log.gz) | B | 156 | — | 0 | 23,702,016 |
 | [AVX-512 VNNI](raw/cap231-check.json.gz) | [Log](raw/cap231-check.log.gz) | C | 92 | 64 / 82 | 18 | 23,702,016 |
 | [AVX-512 VNNI](raw/cap231-check.json.gz) | [Log](raw/cap231-check.log.gz) | D | 92 | 64 / 82 | 18 | 23,702,016 |
+| [AVX2](raw/cap231-avx2.json.gz) | [Log](raw/cap231-avx2.log.gz) | A | 156 | — | 0 | 23,702,016 |
+| [AVX2](raw/cap231-avx2.json.gz) | [Log](raw/cap231-avx2.log.gz) | B | 156 | — | 0 | 23,702,016 |
+| [AVX2](raw/cap231-avx2.json.gz) | [Log](raw/cap231-avx2.log.gz) | C | 92 | 64 / 82 | 18 | 23,702,016 |
+| [AVX2](raw/cap231-avx2.json.gz) | [Log](raw/cap231-avx2.log.gz) | D | 92 | 64 / 82 | 18 | 23,702,016 |
+
+Across CPU modes, answers matched, score digests matched and proposal decisions matched. Only within-mode equality was required.
