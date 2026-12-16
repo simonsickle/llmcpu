@@ -11,6 +11,7 @@ Both arms issue reads for the experts chosen by the current layer. A uses worker
 | [decode](raw/team106-decode.json.gz) | [Log](raw/team106-decode.log.gz) | 1 | 3,217,408 | 0 | 0 | 0 |
 | [code](raw/team106-code.json.gz) | [Log](raw/team106-code.log.gz) | 4 | — | 184 | 29,136 | 19,301 |
 | [short](raw/team106-short.json.gz) | [Log](raw/team106-short.log.gz) | 4 | — | 128 | 18,408 | 12,271 |
+| [tiny](raw/team106-tiny.json.gz) | [Log](raw/team106-tiny.log.gz) | 4 | — | 0 | 0 | 0 |
 
 The score checks compare full vocabulary digests with the [earlier runs](../../down/live/summary.md). Server checks compare generated token IDs. The smoke and score checks are excluded from timing.
 
@@ -24,6 +25,8 @@ The Linux model file starts with zero resident pages for every launch. Each inte
 | code | Completion | 4.551 | 5.093 | 0.871× | 1/4 | 1.113× | 0.790× | 0.920× |
 | short | First token | 3.009 | 3.233 | 0.812× | 1/4 | 1.160× | 0.759× | 0.878× |
 | short | Completion | 3.934 | 4.062 | 0.909× | 2/4 | 1.183× | 0.856× | 0.943× |
+| tiny | First token | 1.078 | 1.413 | 0.845× | 1/4 | 1.574× | 0.836× | 1.224× |
+| tiny | Completion | 2.842 | 3.213 | 0.948× | 2/4 | 1.245× | 0.948× | 1.085× |
 
 ## Requests on a running server
 
@@ -33,6 +36,7 @@ Request intervals exclude server setup and tokenization. Each server receives th
 | --- | ---: | ---: | ---: | ---: | ---: |
 | code | 0.608× | 1.070× | 1.079× | 1.137× | 1.066× |
 | short | 0.674× | 0.978× | 1.075× | 0.930× | 0.946× |
+| tiny | 0.821× | 0.905× | 0.991× | 0.952× | 0.883× |
 
 ## Read volume and page faults
 
@@ -42,3 +46,4 @@ Read columns give the median GiB charged to each server through the first comple
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | code | 8.360 | 8.360 | +0.00 | +0.5 | +0.00 | +0.00 |
 | short | 7.097 | 7.097 | +0.00 | -10.5 | +0.00 | +0.00 |
+| tiny | 4.990 | 4.990 | +0.00 | -28.5 | +0.00 | +0.00 |
