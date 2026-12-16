@@ -86,6 +86,8 @@ After a match, the target has cached the accepted proposal. The small model stil
 
 In the [one-token Qwen3 trial](draft-model/two/summary.md#individual-requests), the database continuation took 96.7 ms per generated token with the smaller model and ordinary two-input products, compared with 94.6 ms for direct four-row generation. With split weight streams the continuation took 90.3 ms per token with the same 16 matches. The two implementations had identical acceptance and opposite outcomes against direct decoding. The paired improvement with split streams was 1.05× on this request, compared with 1.41× on code and 1.32× on copying. [Try the settings](../../DESKTOP.md#use-a-smaller-local-model-for-proposals) on a local model.
 
+A [separate six-round test](draft-model/two/paired/summary.md) combined all 59 eligible cache updates in every round. It reproduced the original draft decisions and target scores on both CPU paths. The first-to-last interval improved against direct four-row generation in six of six rounds. Against the existing one-token draft, pairing won four of six with a median paired speedup of 1.111×. When the paired version ran first, the ratio was 0.996×. This missed the [timing rule](draft-model/two/paired/README.md#timing-rule-fixed-in-advance). The patch remains experimental.
+
 ## Reproduce
 
 After [building the desktop runtime and quantizing q15](avx512.md#reproduce-on-linux), run from the repository root. Adjust the CPU mask for your machine.
