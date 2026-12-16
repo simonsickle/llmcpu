@@ -13,3 +13,12 @@ Within each check both settings matched on output text, generated IDs and vocabu
 | qwen3-0.6b | 3 | [AVX-512](raw/quick174-small-check.json.gz) | [Log](raw/quick174-small-check.log.gz) | City, 4,096 | 26 | 2 | stop | 303,872 | 448 | 1,122.7 | 677.4 | 445.2 |
 | qwen3-0.6b | 3 | [AVX-512](raw/quick174-small-check.json.gz) | [Log](raw/quick174-small-check.log.gz) | City, 8,192 | 26 | 2 | stop | 303,872 | 896 | 1,570.9 | 677.8 | 893.1 |
 | qwen3-0.6b | 3 | [AVX-512](raw/quick174-small-check.json.gz) | [Log](raw/quick174-small-check.log.gz) | CPU cache, 4,096 | 37 | 101 | stop | 15,345,536 | 448 | 1,123.3 | 690.3 | 433.0 |
+| qwen3-0.6b | 4 | [AVX-512](raw/quick174-four-check.json.gz) | [Log](raw/quick174-four-check.log.gz) | City, 4,096 | 26 | 2 | stop | 303,872 | 448 | 1,123.0 | 677.7 | 445.3 |
+| qwen3-0.6b | 4 | [AVX-512](raw/quick174-four-check.json.gz) | [Log](raw/quick174-four-check.log.gz) | City, 8,192 | 26 | 2 | stop | 303,872 | 896 | 1,570.8 | 678.2 | 892.7 |
+| qwen3-0.6b | 4 | [AVX-512](raw/quick174-four-check.json.gz) | [Log](raw/quick174-four-check.log.gz) | CPU cache, 4,096 | 37 | 101 | stop | 15,345,536 | 448 | 1,123.6 | 690.8 | 432.7 |
+| qwen2.5-1.5b | 3 | [AVX-512](raw/quick174-q2-check.json.gz) | [Log](raw/quick174-q2-check.log.gz) | City, 4,096 | 43 | 2 | stop | 303,872 | 112 | 1,122.9 | 1,012.7 | 110.3 |
+| qwen2.5-1.5b | 3 | [AVX-512](raw/quick174-q2-check.json.gz) | [Log](raw/quick174-q2-check.log.gz) | City, 8,192 | 43 | 2 | stop | 303,872 | 224 | 1,235.4 | 1,012.8 | 222.6 |
+| qwen2.5-1.5b | 3 | [AVX-512](raw/quick174-q2-check.json.gz) | [Log](raw/quick174-q2-check.log.gz) | CPU cache, 4,096 | 54 | 49 | stop | 7,444,864 | 112 | 1,126.7 | 1,017.7 | 109.0 |
+| qwen3-4b | 3 | [AVX-512](raw/quick174-q3-check.json.gz) | [Log](raw/quick174-q3-check.log.gz) | City, 4,096 | 22 | 2 | stop | 303,872 | 576 | 3,024.3 | 2,451.6 | 572.7 |
+| qwen3-4b | 3 | [AVX-512](raw/quick174-q3-check.json.gz) | [Log](raw/quick174-q3-check.log.gz) | City, 8,192 | 22 | 2 | stop | 303,872 | 1,152 | 3,599.9 | 2,451.5 | 1,148.4 |
+| qwen3-4b | 3 | [AVX-512](raw/quick174-q3-check.json.gz) | [Log](raw/quick174-q3-check.log.gz) | CPU cache, 4,096 | 33 | 77 | stop | 11,699,072 | 576 | 3,026.1 | 2,465.7 | 560.4 |
