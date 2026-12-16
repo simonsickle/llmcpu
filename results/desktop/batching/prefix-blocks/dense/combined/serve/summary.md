@@ -9,3 +9,4 @@ Three questions share one document. Each score run compares fresh prefill, block
 | [qwen2.5-1.5b](raw/dense98-q2-check.json.gz) · [Log](raw/dense98-q2-check.log.gz) | Automatic | 2,225 | 1,201 | 1,024 | 1,823,232 |
 | [qwen2.5-1.5b](raw/dense98-q2-avx2-check.json.gz) · [Log](raw/dense98-q2-avx2-check.log.gz) | AVX2 | 2,225 | 1,201 | 1,024 | 1,823,232 |
 | [qwen3-4b](raw/dense98-q4-check.json.gz) · [Log](raw/dense98-q4-check.log.gz) | Automatic | 2,225 | 1,201 | 1,024 | 1,823,232 |
+| [qwen3-4b](raw/dense98-q4-avx2-check.json.gz) · [Log](raw/dense98-q4-avx2-check.log.gz) | AVX2 | 2,225 | 1,201 | 1,024 | 1,823,232 |
