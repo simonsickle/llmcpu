@@ -395,7 +395,30 @@ The [cold-start test](results/desktop/batching/prefix-blocks/gpt-oss/layer-queue
 | Two follow-ups | 12.23 s | 7.77 s | 1.641× | 4/4 |
 | Whole queue | 34.37 s | 27.78 s | 1.215× | 4/4 |
 
-For the [sliding cache](results/desktop/batching/prefix-blocks/gpt-oss/ring/summary.md), count the previous prompt tokens after the last shared block plus all but the last generated token. If the sum exceeds 256, the server recomputes the prompt. In [four paired trials](results/desktop/batching/prefix-blocks/gpt-oss/integrated/summary.md), reuse reduced median time for three chat requests from 23.15 to 14.36 seconds on a running server, including the first uncached question. Most of the saving came from processing less input.
+For the [sliding cache](results/desktop/batching/prefix-blocks/gpt-oss/ring/summary.md), count the previous prompt tokens after the last shared block plus all but the last generated token. By default the server recomputes the prompt if the sum exceeds 256. In [four paired trials](results/desktop/batching/prefix-blocks/gpt-oss/integrated/summary.md), reuse reduced median time for three chat requests from 23.15 to 14.36 seconds on a running server, including the first uncached question. Most of the saving came from processing less input.
+
+##### Keep a longer GPT-OSS prefix
+
+With `--reuse-prefix`, add `--extend-rewind` to keep a shared prefix after a longer answer. Rebuild the bundled server and try this example on Linux.
+
+~~~sh
+python3 -BS results/desktop/batching/prefix-blocks/gpt-oss/extended/rewind.py questions | \
+    python3 scripts/batch_prompts.py gpt-oss-20b --reuse-prefix --extend-rewind \
+        --threads 3 --steps 96
+~~~
+
+This helps when the retained prefix ends at a multiple of 512 tokens and the previous prompt has at most 256 tokens after that point. The server can discard up to 384 positions, counting both that suffix and all but the previous answer's last token. It checks that at least 128 preceding positions still occupy the required cache locations. Other block boundaries keep the 256-position limit.
+
+The [four-question test](results/desktop/batching/prefix-blocks/gpt-oss/extended/summary.md) started with a short arithmetic question. Then it asked three arithmetic questions after the same fictional directory. Each directory prompt used 767 tokens. Ordinary reuse started over for every question. Extended reuse skipped 512 tokens twice. Both commands returned the four expected numbers and matched on vocabulary scores within each CPU path. These questions test arithmetic and cache reuse. They do not measure directory lookup accuracy.
+
+The table gives median times on three Linux CPU workers and the median ratio within pairs. The whole command includes startup and shutdown. Between 9.02 and 9.17 GiB of the 11.28 GiB file were [in memory at launch](results/desktop/read-ahead.md#reusing-gpt-oss-when-only-part-of-the-file-fits). Neither setting requested extra expert reads.
+
+| Interval | Ordinary | Extended | Paired ratio | Extended wins |
+| --- | ---: | ---: | ---: | ---: |
+| Warm-up question | 13.89 s | 17.90 s | 0.832× | 2/4 |
+| First question after the directory | 39.09 s | 39.51 s | 0.937× | 1/4 |
+| Next two questions | 77.97 s | 40.45 s | 1.943× | 4/4 |
+| Whole command | 130.65 s | 100.51 s | 1.325× | 4/4 |
 
 ## Fast paths
 

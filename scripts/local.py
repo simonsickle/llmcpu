@@ -798,11 +798,14 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False, schema_forecast=False,
             tuned_ops=False, tuned_decode=False, kv_pages=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
             independent_slots=None, independent_alias=None, independent_prefix=None, independent_partial=False,
-            slot_gaps=False):
+            slot_gaps=False, extend_rewind=False):
     start = time.perf_counter()
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
     if kv_pages:
         env.setdefault("LLMCPU_KV_PAGES", "1")
+    if type(extend_rewind) is not bool or extend_rewind and (
+            independent_prefix != PREFIX_OSS or type(independent_slots) is not int or independent_slots != 1):
+        raise ValueError("Extended rewind needs a single GPT-OSS prefix slot.")
     if independent_alias is not None:
         if (independent_alias not in DENSE_SLOT_WORKERS or independent_slots not in (2, 4) or
                 model.name != MODEL_FILES[independent_alias] or grammar_rows or grammar_scan):
@@ -875,6 +878,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             env["LLMCPU_PREFIX_BLOCKS"] = "1"
             if independent_prefix == PREFIX_OSS:
                 env["LLMCPU_PREFIX_OSS"] = independent_prefix
+                if extend_rewind:
+                    env["LLMCPU_PREFIX_REWIND"] = "384"
             elif independent_prefix in PREFIX_DENSE_WORKERS:
                 env["LLMCPU_PREFIX_DENSE"] = independent_prefix
             ubatch_size = PREFIX_BLOCK

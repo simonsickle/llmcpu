@@ -43,7 +43,8 @@ def requests(lines, steps, ctx, *, start=1):
         yield Request(line, key, prompt, count)
 
 
-def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False, oss_reads=False, slot_gaps=False):
+def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False,
+                oss_reads=False, slot_gaps=False, extend_rewind=False):
     props = client.json("/props")
     rows = client.json("/slots")
     if (Path(props.get("model_path", "")).resolve() != model.resolve() or props.get("total_slots") != slots or
@@ -59,6 +60,13 @@ def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False
             raise RuntimeError("Missing GPT-OSS layer reads. Rebuild the bundled server or omit --tuned-ops.")
     elif any("llmcpu_prefix_reads" in s for s in rows):
         raise RuntimeError("Unexpected GPT-OSS layer reads.")
+    if extend_rewind:
+        if (extend_rewind is not True or not prefix or slots != 1 or ctx != local.PREFIX_CTX or
+                model.name != local.MODEL_FILES[local.PREFIX_OSS] or
+                rows[0].get("llmcpu_prefix_rewind") != "even-384"):
+            raise RuntimeError("Missing GPT-OSS rewind support. Rebuild the bundled server or omit --extend-rewind.")
+    elif any("llmcpu_prefix_rewind" in s for s in rows):
+        raise RuntimeError("Unexpected GPT-OSS rewind mode.")
     policy = "pool8" if slots == 8 else "exact"
     if slots > 1 and any(s.get("llmcpu_slot_policy") != policy for s in rows):
         raise RuntimeError("Missing independent CPU slots. Rebuild the bundled desktop server or use --slots 1.")
@@ -186,12 +194,18 @@ def prefix_tail_order(prompts, credit=reusable):
 
 
 def complete_ids(client, item, slot, ids, previous=None, *, credit=reusable, ring_total=None, final=None,
-                 read_graphs=None):
+                 read_graphs=None, extend_rewind=False):
     if not ids:
         raise ValueError(f"Line {item.line} has zero prompt tokens.")
     expected = credit(previous, ids) if previous else 0
-    if ring_total is not None and not 1 <= ring_total - expected <= local.PREFIX_BLOCK:
-        expected = 0
+    if ring_total is not None and expected:
+        # Only a cut at ring column zero can discard more than half the
+        # ring. An earlier reuse could not have passed this cut if the old
+        # prompt has at most one remaining microbatch.
+        limit = 384 if extend_rewind and expected % 512 == 0 else local.PREFIX_BLOCK
+        if not (0 < len(previous) - expected <= local.PREFIX_BLOCK and
+                len(previous) <= ring_total <= expected + limit):
+            expected = 0
     payload = dict(id_slot=slot, prompt=ids, n_predict=item.steps, seed=1,
                    temperature=0, cache_prompt=bool(previous), ignore_eos=False)
     if final is not None:
@@ -267,9 +281,9 @@ def prefix_queue(client, items, ctx, raw, reuse, window=1, *, partial_prefix=Fal
             return
 
 
-def oss_prefix_queue(client, items, ctx, raw, reuse, *, answer_only=False, read_graphs=None):
-    # A 512-cell ring can rewind one complete block without moving the
-    # surviving attention window. The final sampled token never enters KV.
+def oss_prefix_queue(client, items, ctx, raw, reuse, *, answer_only=False, read_graphs=None,
+                     extend_rewind=False):
+    # The final sampled token never enters KV.
     previous, total = [], 0
     options = {}
     if not raw:
@@ -277,7 +291,8 @@ def oss_prefix_queue(client, items, ctx, raw, reuse, *, answer_only=False, read_
         options["final"] = FinalAnswer(client, answer_only=answer_only)
     for item in items:
         ids = prompt_ids(client, item, ctx, raw, **options)
-        result = complete_ids(client, item, 0, ids, previous, ring_total=total, read_graphs=read_graphs, **options)
+        result = complete_ids(client, item, 0, ids, previous, ring_total=total,
+                              read_graphs=read_graphs, extend_rewind=extend_rewind, **options)
         if reuse:
             previous = ids
             total = len(ids) + result["generated_tokens"] - 1
@@ -413,6 +428,12 @@ def prefix_options_error(args, mode, window):
                 "256 positions and three CPU workers. Omit prefix modes.")
     model = args.model
     tuned = vars(args).get("tuned_ops", False)
+    extend = vars(args).get("extend_rewind", False)
+    if type(extend) is not bool or extend and (
+            mode != "reuse" or model != local.PREFIX_OSS or window not in (None, 1) or
+            type(args.slots) is not int or args.slots != 1 or args.weights != "mapped" or
+            type(args.ctx) is not int or args.ctx != local.PREFIX_CTX):
+        return "--extend-rewind requires --reuse-prefix on one mapped GPT-OSS slot at 2048 positions."
     if type(tuned) is not bool or tuned and (
             model not in local.TUNED_PREFIX_MODELS or mode is None or window not in (None, 1) or
             vars(args).get("partial_prefix", False) or args.weights != "mapped" or
@@ -491,17 +512,18 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     gap_options = {"slot_gaps": True} if vars(args).get("slot_gaps") else {}
     prefix = prefix_mode is not None
     read_graphs = [] if tuned and args.model == local.PREFIX_OSS else None
+    rewind = {"extend_rewind": True} if vars(args).get("extend_rewind") else {}
     with local.running(model, "cpu", threads, args.ctx, weights=args.weights, mask=mask,
                        one_shot=True, tuned_ops=tuned, independent_slots=args.slots, independent_alias=dense,
                        independent_prefix=args.model if prefix else None, independent_partial=partial_prefix,
-                       **gap_options) as client:
+                       **gap_options, **rewind) as client:
         verify_pool(client, args.slots, args.ctx, model, prefix=prefix, partial_prefix=partial_prefix,
                     oss_reads=read_graphs is not None,
-                    **gap_options)
+                    **gap_options, **rewind)
         items = itertools.chain((first,), rows)
         if prefix and args.model == local.PREFIX_OSS:
             yield from oss_prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse",
-                                        answer_only=answer_only, read_graphs=read_graphs)
+                                        answer_only=answer_only, read_graphs=read_graphs, **rewind)
         elif prefix:
             yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse", prefix_window,
                                     partial_prefix=partial_prefix,
@@ -532,7 +554,7 @@ def main():
         'Qwen3 4B requires --reuse-prefix or --recompute-prefix. '
         'GPT-OSS requires --reuse-prefix or --recompute-prefix, 2048 tokens and 1–16 workers. '
         'For GPT-OSS reuse, count the previous prompt tokens after the last shared block and all but '
-        'the final generated token. If this exceeds 256, the new prompt is recomputed. '
+        'the final generated token. Without --extend-rewind a count above 256 triggers recomputation. '
         'GPT-OSS chat returns a complete final answer or null with an answer_status. '
         'Raw mode returns unparsed text. '
         'Other queues default to four 512-token slots and repacked weights.'))
@@ -567,6 +589,9 @@ def main():
                    help="Serve bursts on a Linux stdin pipe without waiting for another line or EOF. "
                         "Use 2, 4 or 8 independent slots. Replies stay in input order.")
     p.add_argument("--raw", action="store_true", help="Complete plain text without applying the chat template")
+    p.add_argument("--extend-rewind", action="store_true",
+                   help="With --reuse-prefix on GPT-OSS, allow up to 384 committed tokens after a shared "
+                        "multiple of 512. At most 256 can belong to the previous prompt.")
     p.add_argument("--answer-only", action="store_true",
                    help="GPT-OSS prefix modes only. Change the prompt to start in the final channel. "
                         "Returns null with an answer_status if the answer is incomplete. May affect accuracy.")

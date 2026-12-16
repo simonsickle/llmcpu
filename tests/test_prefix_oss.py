@@ -236,6 +236,71 @@ class PrefixRing(unittest.TestCase):
                 profile = {key: value for key, value in env.items() if key.startswith("LLMCPU_RAW_")}
                 self.assertEqual(profile, local.operator_profile(MODEL.name) if tuned else {})
 
+    def test_extended_rewind(self):
+        for cut in range(256, 1792, 256):
+            for tail, predicted in ((255, 2), (255, 3), (256, 129), (256, 130), (257, 1)):
+                for extend in (False, True):
+                    previous = [1]*(cut + tail)
+                    total = len(previous) + predicted - 1
+                    expected = cut if total <= cut+256 or (
+                        extend and cut % 512 == 0 and total <= cut+384 and tail <= 256) else 0
+                    item = bp.Request(2, 2, "text", 4)
+                    client = Mock()
+                    for wrong in (False, True):
+                        cached = (0 if expected else cut) if wrong else expected
+                        client.json.return_value = reply(cut+1, 1, cached)
+                        def send():
+                            return bp.complete_ids(client, item, 0, [1]*(cut+1), previous,
+                                                   ring_total=total, extend_rewind=extend)
+                        if wrong:
+                            with self.assertRaisesRegex(RuntimeError, "line 2"):
+                                send()
+                        else:
+                            self.assertEqual(send()["id"], 2)
+
+    def test_extended_rewind_markers(self):
+        client = Mock()
+        for marker in (None, True, 384, "384", "even-384", "even-385"):
+            for extend in (False, True):
+                answers = pool(MODEL, ALIAS)
+                answers[1][0]["llmcpu_prefix_rewind"] = marker
+                client.json.side_effect = answers
+                if extend and marker == "even-384":
+                    bp.verify_pool(client, 1, 2048, MODEL, prefix=True, extend_rewind=True)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "rewind"):
+                        bp.verify_pool(client, 1, 2048, MODEL, prefix=True, extend_rewind=extend)
+        client.json.side_effect = pool(MODEL, ALIAS)
+        with self.assertRaisesRegex(RuntimeError, "rewind"):
+            bp.verify_pool(client, 1, 2048, MODEL, prefix=True, extend_rewind=True)
+
+    def test_extended_rewind_command(self):
+        base = ["batch_prompts.py", ALIAS, "--extend-rewind"]
+        with patch.object(local, "resolve_model", return_value=MODEL), \
+                patch.object(local, "cpu_options", return_value=(3, None)), patch.object(local, "running") as launch:
+            for name, mode in ((ALIAS, "--recompute-prefix"), ("granite-moe", "--reuse-prefix")):
+                with patch.object(sys, "argv", [base[0], name, base[2], mode]), \
+                        patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit):
+                    bp.main()
+            launch.assert_not_called()
+            client = Mock()
+            launch.return_value.__enter__.return_value = client
+            answers = pool(MODEL, ALIAS)
+            answers[1][0]["llmcpu_prefix_rewind"] = "even-384"
+            # 257 committed positions after 512, then a repeat and an
+            # odd boundary. Returning to 512 from 769 requires a reset.
+            rows = [(767,3,0), (513,1,512), (769,1,512), (769,1,768), (513,1,0)]
+            for size, n, hit in rows:
+                answers.extend([dict(tokens=[1]*size), reply(size, n, hit)])
+            client.json.side_effect = answers
+            with patch.object(sys, "argv", [*base, "--reuse-prefix", "--raw", "--steps", "4"]), \
+                    patch.object(sys, "stdin", io.StringIO('{"prompt":"test"}\n'*len(rows))), \
+                    patch.object(sys, "stdout", io.StringIO()) as out:
+                bp.main()
+            self.assertIs(launch.call_args.kwargs["extend_rewind"], True)
+            self.assertEqual([json.loads(row)["generated_tokens"] for row in out.getvalue().splitlines()],
+                             [n for _, n, _ in rows])
+
     def test_launcher(self):
         options = dict(model=MODEL, backend="cpu", threads=3, ctx=2048, weights="mapped",
                        independent_slots=1, one_shot=True, independent_prefix=ALIAS)
@@ -243,20 +308,27 @@ class PrefixRing(unittest.TestCase):
                 patch.object(local, "tuned_host", return_value=False), \
                 patch.object(local.socket, "socket") as sock, patch.object(local.subprocess, "Popen") as process, \
                 patch.object(local.Client, "request", side_effect=lambda *a, **kw: io.StringIO('{"status":"ok"}')), \
-                patch.dict(os.environ, LLMCPU_PREFIX_OSS="wrong", LLAMA_ARG_SWA_FULL="1", LLMCPU_SLOT_OSS="1"):
-            for bad in (dict(threads=17), dict(threads=True), dict(model=Path("other.gguf")),
+                patch.dict(os.environ, LLMCPU_PREFIX_OSS="wrong", LLAMA_ARG_SWA_FULL="1", LLMCPU_SLOT_OSS="1",
+                           LLMCPU_PREFIX_REWIND="384"):
+            for bad in (dict(extend_rewind=1), dict(extend_rewind=True, independent_prefix=None),
+                        dict(extend_rewind=True, independent_prefix="granite-moe", model=Path(local.MODEL_FILES["granite-moe"])),
+                        dict(threads=17), dict(threads=True), dict(model=Path("other.gguf")),
                         dict(extra=("--swa-full",)), dict(batch_threads=4), dict(weights="repack")):
                 with self.assertRaises(ValueError), local.running(**{**options, **bad}):
                     pass
             process.assert_not_called()
             sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
             process.return_value.poll.return_value = None
+            with local.running(**options, extend_rewind=True):
+                pass
+            self.assertEqual(process.call_args.kwargs["env"]["LLMCPU_PREFIX_REWIND"], "384")
             for alias in (ALIAS, "granite-moe"):
                 with local.running(**{**options, "model": Path(local.MODEL_FILES[alias]), "independent_prefix": alias}):
                     pass
                 cmd, env = process.call_args.args[0], process.call_args.kwargs["env"]
                 self.assertNotIn("--swa-full", cmd)
                 self.assertNotIn("LLAMA_ARG_SWA_FULL", env)
+                self.assertNotIn("LLMCPU_PREFIX_REWIND", env)
                 self.assertNotIn("LLMCPU_SLOT_OSS", env)
                 self.assertEqual(env.get("LLMCPU_PREFIX_OSS"), ALIAS if alias == ALIAS else None)
                 self.assertEqual(env["LLMCPU_PREFIX_BLOCKS"], "1")

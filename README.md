@@ -68,6 +68,8 @@ On Linux, try `python3 scripts/local.py gpt-oss-20b 'What is a CPU cache?' --tun
 
 For a **cold GPT-OSS 20B queue on Linux**, try [selected expert reads with prompt reuse](results/desktop/batching/prefix-blocks/gpt-oss/layer-queue/summary.md). Add `--tuned-ops --threads 3` to the JSON Lines client with `--reuse-prefix`.
 
+If an answer makes the next GPT-OSS question recompute a shared document, try [`--extend-rewind`](DESKTOP.md#keep-a-longer-gpt-oss-prefix). The [cache test](results/desktop/batching/prefix-blocks/gpt-oss/extended/summary.md) skipped 512 prompt tokens on each of two follow-ups.
+
 For [GPT-OSS queues](DESKTOP.md#gpt-oss-queues), choose `--reuse-prefix` or `--recompute-prefix`. Ordinary chat returns only a complete final answer or `null` with `answer_status`. The optional `--answer-only` changes the prompt and can affect accuracy.
 
 On a [32-vCPU Vercel Sandbox](results/desktop/vercel-qwen4/README.md), Qwen4 35B A3B Q4_K_M generated 15.63 tokens/s with 12 workers and mapped weights. The low-latency preset produced the same tokens at 6.37 tokens/s on this prompt.

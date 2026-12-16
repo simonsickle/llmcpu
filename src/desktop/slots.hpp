@@ -37,6 +37,7 @@ inline bool worker_layout(int workers, int prompt_workers, bool granite, bool no
 bool prefix_dense(const llama_context * ctx);
 bool prefix_oss(const llama_context * ctx);
 bool prefix_oss_rewind(const llama_context * ctx, int cut, int total);
+bool prefix_oss_extended(const llama_context * ctx, int cut, int total, int prior);
 bool partial_qwen(const llama_context * ctx);
 policy supported(const llama_context * ctx);
 int32_t process(llama_context * ctx, llama_batch_ext * batch, int count);

@@ -59,23 +59,37 @@ bool prefix_oss(const llama_context * ctx) {
     return true;
 }
 
-// A rewind of at most half a ring from a 256 boundary cannot straddle
-// physical cell zero. seq_rm sets the head to cut % 512. The preceding
-// half survives, so find_slot cannot restart at zero, even for one token.
-bool prefix_oss_rewind(const llama_context * ctx, int cut, int total) {
-    if (cut<256 || cut%256 || total<=cut || total-cut>256 || total>2048) return false;
+// Check both stores in physical order. A valid rewind must leave at
+// least 'keep' consecutive positions at the end of the retained ring.
+static bool oss_rewind_layout(const llama_context * ctx, int cut, int total, int keep) {
+    if (!ctx || cut<256 || cut%256 || total<=cut || total>2048 || total-cut>512-keep) return false;
     const auto * caches=dynamic_cast<const llama_kv_cache_iswa *>(ctx->get_memory());
     if (!caches) return false;
     for (const auto * kv : {caches->get_base(),caches->get_swa()}) {
         const auto & cells=kv->get_cells(0);
         const int first=cells.seq_pos_min(0);
         const int size=kv->get_size();
-        if (first<0 || first>(size==512 ? cut-256 : 0) || cells.seq_pos_max(0)!=total-1 ||
+        if (first<0 || first>(size==512 ? cut-keep : 0) || cells.seq_pos_max(0)!=total-1 ||
             cells.get_used()!=uint32_t(total-first)) return false;
         // Verify the actual batch layout, including prior generated tokens.
         for (int pos=first; pos<total; ++pos)
             if (!cells.seq_has(pos%size,0) || cells.pos_get(pos%size)!=pos) return false;
     }
     return true;
+}
+
+// Half a ring from either 256 boundary cannot straddle physical cell
+// zero. The surviving half prevents find_slot from resetting a nonzero head.
+bool prefix_oss_rewind(const llama_context * ctx, int cut, int total) {
+    return oss_rewind_layout(ctx,cut,total,256);
+}
+
+bool prefix_oss_extended(const llama_context * ctx, int cut, int total, int prior) {
+    if (prior<=cut || prior>total || cut<256 || prior-cut>256) return false;
+    // At a multiple of 512, seq_rm frees column zero and the next write
+    // must start there. Only the 128-position attention window is needed.
+    // Keeping the old prompt's final chunk outside the prefix ensures its
+    // own reuse could not have started beyond this cut on an earlier turn.
+    return oss_rewind_layout(ctx,cut,total,cut%512==0 ? 128 : 256);
 }
 } // namespace llmcpu_slots

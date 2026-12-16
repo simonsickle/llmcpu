@@ -6,6 +6,7 @@ function(llmcpu_prefix_blocks)
     bool llmcpu_partial = false;
     bool llmcpu_oss = false;
     bool llmcpu_oss_reads = false;
+    bool llmcpu_extend_rewind = false;
     std::string llmcpu_dense;
     int llmcpu_prefilled = 0;
     bool llmcpu_plain() const {
@@ -74,6 +75,8 @@ function(llmcpu_prefix_blocks)
                         llmcpu_slots::prefix_oss(ctx_tgt);
                     slot.llmcpu_blocks = slot.llmcpu_oss;
                     slot.llmcpu_oss_reads = slot.llmcpu_oss && layer_reads;
+                    slot.llmcpu_extend_rewind = slot.llmcpu_oss &&
+                        llmcpu_slots::option("LLMCPU_PREFIX_REWIND","384");
                 } else {
                     slot.llmcpu_blocks = plain && !llama_model_n_swa(m) && llama_model_n_embd(m) == 1024 &&
                         llmcpu_prefix::supported(slot.n_ctx, llama_n_ctx_seq(ctx_tgt),
@@ -90,6 +93,7 @@ function(llmcpu_prefix_blocks)
             ? llmcpu_prefix::partial_step : llmcpu_prefix::dense_step;
         if (llmcpu_oss) res["llmcpu_prefix_oss"] = "gpt-oss-20b";
         if (llmcpu_oss_reads) res["llmcpu_prefix_reads"] = "layer";
+        if (llmcpu_extend_rewind) res["llmcpu_prefix_rewind"] = "even-384";
         if (!llmcpu_dense.empty()) res["llmcpu_prefix_dense"] = llmcpu_dense;
         const auto & ptask = task ? task : task_prev;
 ]=])
@@ -109,9 +113,13 @@ function(llmcpu_prefix_blocks)
                                             n_past = llmcpu_prefix::partial(common, prior, current);
                                         }
                                     }
-                                    if (slot.llmcpu_oss && n_past > 0 &&
-                                        !llmcpu_slots::prefix_oss_rewind(ctx_tgt, n_past, slot.prompt.n_tokens()))
-                                        n_past = 0;
+                                    if (slot.llmcpu_oss && n_past > 0) {
+                                        const int total = slot.prompt.n_tokens();
+                                        const bool safe = slot.llmcpu_extend_rewind
+                                            ? llmcpu_slots::prefix_oss_extended(ctx_tgt, n_past, total, prior)
+                                            : llmcpu_slots::prefix_oss_rewind(ctx_tgt, n_past, total);
+                                        if (!safe) n_past = 0;
+                                    }
                                     if (llmcpu_slots::option("LLMCPU_TRACE","1"))
                                         std::fprintf(stderr, "llmcpu prefix blocks %d %d %d %d\n",
                                             common, prior, slot.task->n_tokens(), n_past);
