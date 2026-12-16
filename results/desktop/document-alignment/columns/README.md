@@ -23,6 +23,8 @@ The same [server](receipts/binaries.sha256) ran direct, ordinary schema and sche
 
 The three exact arrays used 42 calls, down from 58. Team omitted Jade and Kite. All **225 delivered IDs and 34,185,600 FP32 values per arm** matched across the four questions. The server hashes each 151,936-entry vocabulary vector before sampling. The archive retains the hashes and token streams. Discarded score columns rose from 31 to 33. All 29 early guesses matched, but the later batches also changed, so the net saving was 21 calls.
 
+In [four paired rounds](raw/12-time-qwen3-0.6b.log), the probe finished the four requests sooner every time. Summing each round's request times, the median went from 5.802 to 5.112 seconds. The median of the paired ratios was **1.146×**. On the three columns with correct ordered values it was 1.170×, also four wins. No response met the one-per-line requirement, so there is no timing estimate for fully compliant output. The [complete timing record](raw/12-time-qwen3-0.6b.json.gz) includes all four questions in each round.
+
 ## Reading the evidence
 
 A call is a logged server batch that delivered at least one answer ID, including the final prompt evaluation. Each verification batch can also score guesses that the sampler later discards. Call counts alone cannot establish elapsed speed. The score runs use extra instrumentation. The separate timing protocol disables that instrumentation and compares the two schema modes, alternating arm order over four rounds. It measures a complete request in a warm process, including prompt processing and streaming. Each timed response must match its proof on IDs, visible text, finish reason, proposal counts and ordered verification events.
