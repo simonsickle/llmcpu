@@ -65,3 +65,27 @@ Ratios divide the baseline request time by JSON splice time. Values above one fa
 | Original records | Original splice | 1.459× | 6/6 | 1.427× | 1.490× | 1.452× |
 | New records | Direct | 1.621× | 6/6 | 1.649× | 1.482× | 1.578× |
 | New records | Original splice | 1.640× | 6/6 | 1.612× | 1.767× | 1.641× |
+
+## qwen3-4b on a running server
+
+[Requests](raw/examples298-q3-time.json.gz) · [Log](raw/examples298-q3-time.log.gz)
+
+Medians across six trials include prompt processing. The answer clock stops at the first visible text. The last column shows the median of each request’s longest gap between output chunks.
+
+| Task | Setting | First text, s | Complete request, s | Longest gap, ms |
+| --- | --- | ---: | ---: | ---: |
+| Original records | Direct | 2.647 | 10.109 | 102.3 |
+| Original records | Original splice | 2.581 | 10.131 | 394.7 |
+| Original records | JSON splice | 2.564 | 6.853 | 1599.9 |
+| New records | Direct | 2.666 | 9.724 | 113.5 |
+| New records | Original splice | 2.628 | 9.968 | 156.6 |
+| New records | JSON splice | 2.608 | 6.243 | 1516.4 |
+
+Ratios divide the baseline request time by JSON splice time. Values above one favor JSON splice. Order columns split the paired medians by launch order. Overall divides the sums of all six requests.
+
+| Task | Baseline | Paired ratio | JSON wins | Baseline first | JSON first | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Original records | Direct | 1.501× | 6/6 | 1.534× | 1.463× | 1.494× |
+| Original records | Original splice | 1.479× | 6/6 | 1.476× | 1.481× | 1.506× |
+| New records | Direct | 1.512× | 6/6 | 1.680× | 1.432× | 1.571× |
+| New records | Original splice | 1.589× | 6/6 | 1.592× | 1.586× | 1.617× |
