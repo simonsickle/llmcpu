@@ -60,3 +60,32 @@ Eligible for the timing total — list, labels
 | list | True | True | 125 | 18,992,000 | 114 / 119 | 64 | True |
 | plain | True | True | 2 | 303,872 | 0 / 0 | 0 | True |
 | reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 | True |
+
+## qwen2.5-1.5b · time
+
+[Report](raw/schema111-q2-time.json.gz) · [Log](raw/schema111-q2-time.log.gz)
+
+A is the existing schema setting. Each B is compared with A in all four rounds. Ratios are medians of A time divided by B time. Values below one favor A. Only eligible tasks enter the total.
+
+| Task | Eligible | B | A ms | B ms | Paired | B wins | A first | B first | Total time ratio |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| list | True | seed | 3339.51 | 2744.76 | 1.239× | 4/4 | 1.260× | 1.148× | 1.197× |
+| list | True | wide | 3339.51 | 2940.39 | 1.089× | 2/4 | 1.041× | 1.160× | 1.064× |
+| list | True | both | 3339.51 | 2472.57 | 1.362× | 4/4 | 1.429× | 1.208× | 1.307× |
+| labels | True | seed | 3395.07 | 3102.92 | 1.195× | 3/4 | 1.203× | 1.069× | 1.129× |
+| labels | True | wide | 3395.07 | 3152.48 | 1.108× | 3/4 | 1.184× | 0.947× | 1.057× |
+| labels | True | both | 3395.07 | 3078.59 | 1.085× | 2/4 | 1.085× | 1.183× | 1.122× |
+| total | True | seed | 6657.15 | 5734.65 | 1.226× | 3/4 | 1.230× | 1.109× | 1.162× |
+| total | True | wide | 6657.15 | 6392.96 | 1.095× | 3/4 | 1.100× | 1.046× | 1.061× |
+| total | True | both | 6657.15 | 5551.16 | 1.238× | 4/4 | 1.238× | 1.196× | 1.206× |
+
+| Task | Setting | Median first visible ms | Median longest gap ms | Worst gap ms |
+| --- | --- | ---: | ---: | ---: |
+| list | both | 748.83 | 895.21 | 994.74 |
+| list | schema | 933.34 | 528.12 | 605.96 |
+| list | seed | 821.31 | 325.63 | 474.66 |
+| list | wide | 867.16 | 930.17 | 1292.32 |
+| labels | both | 770.89 | 831.86 | 927.20 |
+| labels | schema | 772.07 | 432.00 | 540.92 |
+| labels | seed | 769.99 | 403.87 | 565.31 |
+| labels | wide | 835.99 | 767.22 | 1020.00 |
