@@ -258,6 +258,264 @@
           }
         }
       }
+    },
+    "q3-check": {
+      "commands": {
+        "eight": {
+          "plain": [
+            "scripts/batch_prompts.py",
+            "qwen3-4b",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "16",
+            "--weights",
+            "mapped",
+            "--reuse-prefix"
+          ],
+          "window": [
+            "scripts/batch_prompts.py",
+            "qwen3-4b",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "16",
+            "--weights",
+            "mapped",
+            "--reuse-prefix",
+            "--prefix-window",
+            "8"
+          ]
+        },
+        "tail": {
+          "plain": [
+            "scripts/batch_prompts.py",
+            "qwen3-4b",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "4096",
+            "--steps",
+            "16",
+            "--weights",
+            "mapped",
+            "--reuse-prefix"
+          ],
+          "window": [
+            "scripts/batch_prompts.py",
+            "qwen3-4b",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "4096",
+            "--steps",
+            "16",
+            "--weights",
+            "mapped",
+            "--reuse-prefix",
+            "--prefix-window",
+            "8"
+          ]
+        }
+      },
+      "maximum": {
+        "eight": 5120,
+        "tail": 2048
+      },
+      "originals": {
+        "group156-q3-check.json": "bf4135497e726e65499d87302c96bd4d42d654bee88a93e56adc935e21e18c01",
+        "group156-q3-check.log": "f31cae2b9b9169142aa10f601f46298f9e07d5d629e6d3654fb17751b5a1ccd5"
+      },
+      "summary": {
+        "eight": {
+          "answers": [
+            {
+              "generated_tokens": 2,
+              "id": "Amina",
+              "prompt_tokens": 1096,
+              "response": "Paris",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 3,
+              "id": "Clara",
+              "prompt_tokens": 1095,
+              "response": "Cedar",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 5,
+              "id": "Vera",
+              "prompt_tokens": 1095,
+              "response": "R257",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 2,
+              "id": "Jacob",
+              "prompt_tokens": 1095,
+              "response": "Denver",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 5,
+              "id": "Fatima",
+              "prompt_tokens": 1096,
+              "response": "R145",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 3,
+              "id": "Willem",
+              "prompt_tokens": 1096,
+              "response": "Willow",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 2,
+              "id": "Ingrid",
+              "prompt_tokens": 1096,
+              "response": "Dallas",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 4,
+              "id": "Bruno",
+              "prompt_tokens": 1095,
+              "response": "Birch",
+              "stop": "eos"
+            }
+          ],
+          "eos": 8,
+          "fp32": 3950336,
+          "generated": 26,
+          "plain": {
+            "cached": [
+              0,
+              256,
+              0,
+              0,
+              256,
+              0,
+              0,
+              256
+            ],
+            "order": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "total": 768
+          },
+          "prompt": 8764,
+          "window": {
+            "cached": [
+              0,
+              1024,
+              1024,
+              0,
+              1024,
+              0,
+              1024,
+              1024
+            ],
+            "order": [
+              0,
+              3,
+              6,
+              2,
+              5,
+              1,
+              4,
+              7
+            ],
+            "total": 5120
+          }
+        },
+        "tail": {
+          "answers": [
+            {
+              "generated_tokens": 2,
+              "id": "Amina",
+              "prompt_tokens": 1096,
+              "response": "Paris",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 5,
+              "id": "Vera",
+              "prompt_tokens": 1095,
+              "response": "R257",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 2,
+              "id": "Jacob",
+              "prompt_tokens": 1095,
+              "response": "Denver",
+              "stop": "eos"
+            },
+            {
+              "generated_tokens": 3,
+              "id": "Willem",
+              "prompt_tokens": 1096,
+              "response": "Willow",
+              "stop": "eos"
+            }
+          ],
+          "eos": 4,
+          "fp32": 1823232,
+          "generated": 12,
+          "plain": {
+            "cached": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "order": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "total": 0
+          },
+          "prompt": 4382,
+          "window": {
+            "cached": [
+              0,
+              1024,
+              0,
+              1024
+            ],
+            "order": [
+              0,
+              2,
+              1,
+              3
+            ],
+            "total": 2048
+          }
+        }
+      }
     }
   },
   "manifest": "7cd35fe0ad851b016e8822cefa793188bccc98b70b359373274b615e293a11f8",
