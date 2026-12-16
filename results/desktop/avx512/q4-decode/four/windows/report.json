@@ -1,0 +1,36 @@
+{
+  "adapters": 478,
+  "negative": "XMM6 clobber detected",
+  "runs": [
+    {
+      "case": "disabled",
+      "entered": 24,
+      "flags": {},
+      "kernel": "q4",
+      "markers": 0,
+      "proof": "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+    },
+    {
+      "case": "wide",
+      "entered": 25,
+      "flags": {
+        "LLMCPU_Q4_GEMV4": "1"
+      },
+      "kernel": "q4",
+      "markers": 1,
+      "proof": "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+    },
+    {
+      "case": "restricted",
+      "entered": 8,
+      "flags": {
+        "LLMCPU_AVX512": "0",
+        "LLMCPU_Q4_GEMV4": "1",
+        "LLMCPU_VNNI": "0"
+      },
+      "kernel": "q4",
+      "markers": 0,
+      "proof": "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+    }
+  ]
+}
