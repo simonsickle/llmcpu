@@ -46,3 +46,14 @@ Tasks included in the timing total — list, labels
 | object | True | True | 24 | 3,646,464 | 13 / 21 | 8 |
 | plain | True | True | 2 | 303,872 | 0 / 0 | 0 |
 | reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 |
+
+## qwen2.5-1.5b · avx2
+
+[Report](raw/stream118-q2-avx2.json.gz) · [Log](raw/stream118-q2-avx2.log.gz)
+
+| Task | Correct values | Strict | Output IDs | FP32 per setting | Early 31 accepted / offered | Widest batch |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| clipped | False | False | 27 | 4,102,272 | 20 / 22 | 13 |
+| list | True | True | 125 | 18,992,000 | 113 / 118 | 32 |
+| plain | True | True | 2 | 303,872 | 0 / 0 | 0 |
+| reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 |
