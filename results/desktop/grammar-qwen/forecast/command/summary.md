@@ -9,3 +9,9 @@ A uses the existing 15-token schema setting. B requests an early list proposal a
 [Report](raw/schema112-q3-check.json.gz) · [Log](raw/schema112-q3-check.log.gz)
 
 Each diagnostic request used 106 input IDs and produced 121 output IDs. All 18,384,256 committed vocabulary scores per setting matched direct decoding. B accepted 113 of 113 proposals. Its widest verification batch included 64 positions.
+
+## qwen2.5-1.5b · check
+
+[Report](raw/schema112-q2-check.json.gz) · [Log](raw/schema112-q2-check.log.gz)
+
+Each diagnostic request used 123 input IDs and produced 125 output IDs. All 18,992,000 committed vocabulary scores per setting matched direct decoding. B accepted 114 of 119 proposals. Its widest verification batch included 64 positions.
