@@ -1,0 +1,23 @@
+PIN src/desktop/grouped_attention.inc 34f2eb0ec938064cb64094d1806d3d2c6d93e0c21df41405bfcd06daee014a4b
+PIN src/desktop/kv512.inc 0abf799dbc69a554be12047b9cf2ad23f39256e995d0bf4f3c343b4652b33880
+PIN tests/paired_attention.inc df4bd76f997eab29808609530f3107a0caae78603f048e705c22585e2ea45db2
+PIN tests/prefetch_attention.inc c9f4c84cfce7d22de5ee34902e4d3bfc51eb71f8f74916d53090e0e2c820b4ac
+clang version 20.1.2 (https://github.com/ziglang/zig-bootstrap 7ef74e656cf8ddbd6bf891a8475892aa1afa6891)
+Target: x86_64-unknown-linux-musl
+Thread model: posix
+InstalledDir: /workspace/llmcpu/.venv/lib/python3.12/site-packages/ziglang
+INPUT wide desktop-ops.cpp 55f429929f74a6b3e74839d6cf8fab4c668f853c7e644989e9e9ab7b34f3facd
+COFF wide desktop-ops.cpp 1370108 27331cf9f67ab2f9149a5a5530edb0bcbf2ef91c6d7478cef5ece885df00386d
+LOOP scores false convert 8 fma 16 prefetcht0 0
+LOOP scores true convert 8 fma 16 prefetcht0 4
+LOOP values false convert 8 fma 16 prefetcht0 0
+LOOP values true convert 8 fma 16 prefetcht0 4
+SPECIALIZATIONS wide 4
+INPUT wide kquants.cpp b02363e49d933eeb474fa4ac3d6229e89a6f0934158cefcda8f4e53cad8a24f4
+COFF wide kquants.cpp 6206926 34aa86d565760e266983aa35c685d644ab04f68bbb80f701e48b72b29278aab9
+INPUT restricted desktop-ops.cpp 55f429929f74a6b3e74839d6cf8fab4c668f853c7e644989e9e9ab7b34f3facd
+COFF restricted desktop-ops.cpp 1327598 c2ec58e6c70d6b01e474297ae2873ac64dbd31a813403d371e294651e57f805b
+SPECIALIZATIONS restricted 0
+INPUT restricted kquants.cpp b02363e49d933eeb474fa4ac3d6229e89a6f0934158cefcda8f4e53cad8a24f4
+COFF restricted kquants.cpp 6140992 0e797bdec8d803a95c6138ca35d925be117d049ce4600793594d793c8432fe1a
+PASS four Windows x64 translation units
