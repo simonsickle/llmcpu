@@ -1,0 +1,21 @@
+PASS auto-default selected=off Q8_K quantize AVX-512 VNNI | Q4_K raw dot AVX-512 VNNI | Q4_K raw GEMV AVX-512 VNNI | Q4_K rows AVX-512 VNNI
+PASS auto-two selected=split Q8_K quantize AVX-512 VNNI | Q4_K raw dot AVX-512 VNNI | Q4_K raw GEMV AVX-512 VNNI | Q4_K rows AVX-512 VNNI | Q4_K two split AVX-512 VNNI
+PASS auto-group selected=off Q8_K quantize AVX-512 VNNI | Q4_K raw dot AVX-512 VNNI | Q4_K raw GEMV AVX-512 VNNI | Q4_K rows AVX-512 VNNI
+PASS auto-both selected=split Q8_K quantize AVX-512 VNNI | Q4_K raw dot AVX-512 VNNI | Q4_K raw GEMV AVX-512 VNNI | Q4_K rows AVX-512 VNNI | Q4_K two split AVX-512 VNNI
+PASS vl-default selected=off Q8_K quantize AVX2 | Q4_K raw dot AVX-VNNI | Q4_K raw GEMV AVX-VNNI
+PASS vl-two selected=off Q8_K quantize AVX2 | Q4_K raw dot AVX-VNNI | Q4_K raw GEMV AVX-VNNI
+PASS vl-group selected=group Q8_K quantize AVX2 | Q4_K raw dot AVX-VNNI | Q4_K raw GEMV AVX-VNNI | Q4_K raw rows AVX-VNNI
+PASS vl-both selected=group Q8_K quantize AVX2 | Q4_K raw dot AVX-VNNI | Q4_K raw GEMV AVX-VNNI | Q4_K raw rows AVX-VNNI
+PASS avx2-default selected=off Q8_K quantize AVX2 | Q4_K raw dot AVX2 | Q4_K raw GEMV AVX2
+PASS avx2-two selected=off Q8_K quantize AVX2 | Q4_K raw dot AVX2 | Q4_K raw GEMV AVX2
+PASS avx2-group selected=group Q8_K quantize AVX2 | Q4_K raw dot AVX2 | Q4_K raw GEMV AVX2 | Q4_K raw rows AVX2
+PASS avx2-both selected=group Q8_K quantize AVX2 | Q4_K raw dot AVX2 | Q4_K raw GEMV AVX2 | Q4_K raw rows AVX2
+PASS vnni-off selected=group Q8_K quantize AVX2 | Q4_K raw dot AVX2 | Q4_K raw GEMV AVX2 | Q4_K raw rows AVX2
+PASS auto-invalid selected=off Q8_K quantize AVX-512 VNNI | Q4_K raw dot AVX-512 VNNI | Q4_K raw GEMV AVX-512 VNNI | Q4_K rows AVX-512 VNNI
+PASS avx2-invalid selected=off Q8_K quantize AVX2 | Q4_K raw dot AVX2 | Q4_K raw GEMV AVX2
+PASS auto-no-sgemm selected=off Q8_K quantize AVX-512 VNNI | Q4_K raw dot AVX-512 VNNI | Q4_K raw GEMV AVX-512 VNNI | Q4_K rows AVX-512 VNNI
+PASS avx2-no-sgemm selected=off Q8_K quantize AVX2 | Q4_K raw dot AVX2 | Q4_K raw GEMV AVX2
+PASS vl-no-pairs selected=off Q8_K quantize AVX2 | Q4_K raw dot AVX-VNNI
+PASS vl-raw-off selected=off Q8_K quantize AVX2 | Q4_K raw stock
+PASS stock selected=off Q8_K quantize stock | Q4_K raw stock
+PASS 20 controls and 720 raw Q4_K graph checks against stock
