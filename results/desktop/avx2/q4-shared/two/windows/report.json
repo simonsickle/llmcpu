@@ -1,0 +1,725 @@
+{
+  "bridge": {
+    "adapters": 491,
+    "command": [
+      "--raw-q4"
+    ],
+    "indices": {
+      "llmcpu_q4m_avx2_2": 226,
+      "llmcpu_q4m_avx2_3": 227,
+      "llmcpu_q4m_avx2_4": 228,
+      "llmcpu_q4m_prepare": 229,
+      "llmcpu_q4m_vnni_2": 230,
+      "llmcpu_q4m_vnni_2_vl": 231,
+      "llmcpu_q4m_vnni_3": 232,
+      "llmcpu_q4m_vnni_3_vl": 233,
+      "llmcpu_q4m_vnni_4": 234,
+      "llmcpu_q4m_vnni_4_vl": 235,
+      "llmcpu_touch": 482
+    },
+    "negative": "Win64 ABI mismatch in abi_probe, xmm6 not preserved",
+    "runs": {
+      "avx2": {
+        "count": 13,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_VNNI": "0"
+        },
+        "hardware": [
+          0,
+          1,
+          0
+        ],
+        "markers": [
+          "llmcpu Q4_K raw rows AVX2"
+        ],
+        "panels": [
+          [
+            2,
+            2,
+            2
+          ],
+          [
+            3,
+            3,
+            3
+          ],
+          [
+            4,
+            4,
+            4
+          ],
+          [
+            5,
+            5,
+            32
+          ],
+          [
+            6,
+            6,
+            33
+          ],
+          [
+            7,
+            7,
+            43
+          ],
+          [
+            8,
+            8,
+            44
+          ]
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4m_prepare",
+          "llmcpu_q4m_avx2_2",
+          "llmcpu_q4m_avx2_3",
+          "llmcpu_q4m_avx2_4"
+        ]
+      },
+      "invalid": {
+        "count": 9,
+        "flags": {
+          "LLMCPU_AVX512": "256",
+          "LLMCPU_Q4_RAW_BATCH": "01"
+        },
+        "hardware": [
+          0,
+          1,
+          1
+        ],
+        "markers": [],
+        "panels": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0
+          ],
+          [
+            6,
+            0,
+            0
+          ],
+          [
+            7,
+            0,
+            0
+          ],
+          [
+            8,
+            0,
+            0
+          ]
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "off": {
+        "count": 9,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_VNNI": "0"
+        },
+        "hardware": [
+          0,
+          1,
+          0
+        ],
+        "markers": [],
+        "panels": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0
+          ],
+          [
+            6,
+            0,
+            0
+          ],
+          [
+            7,
+            0,
+            0
+          ],
+          [
+            8,
+            0,
+            0
+          ]
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "vnni": {
+        "count": 16,
+        "flags": {
+          "LLMCPU_AVX512": "256",
+          "LLMCPU_Q4_RAW_BATCH": "1"
+        },
+        "hardware": [
+          0,
+          1,
+          1
+        ],
+        "markers": [
+          "llmcpu Q4_K raw rows AVX-VNNI"
+        ],
+        "panels": [
+          [
+            2,
+            2,
+            2
+          ],
+          [
+            3,
+            3,
+            3
+          ],
+          [
+            4,
+            4,
+            4
+          ],
+          [
+            5,
+            5,
+            32
+          ],
+          [
+            6,
+            6,
+            33
+          ],
+          [
+            7,
+            7,
+            43
+          ],
+          [
+            8,
+            8,
+            44
+          ]
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4m_prepare",
+          "llmcpu_q4m_vnni_2",
+          "llmcpu_q4m_vnni_3",
+          "llmcpu_q4m_vnni_4",
+          "llmcpu_q4m_vnni_2_vl",
+          "llmcpu_q4m_vnni_3_vl",
+          "llmcpu_q4m_vnni_4_vl"
+        ]
+      },
+      "wide": {
+        "count": 25,
+        "flags": {
+          "LLMCPU_AVX512": "512",
+          "LLMCPU_Q4_RAW_BATCH": "1"
+        },
+        "hardware": [
+          0,
+          1,
+          1
+        ],
+        "markers": [],
+        "panels": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0
+          ],
+          [
+            6,
+            0,
+            0
+          ],
+          [
+            7,
+            0,
+            0
+          ],
+          [
+            8,
+            0,
+            0
+          ]
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "zero": {
+        "count": 9,
+        "flags": {
+          "LLMCPU_AVX512": "256",
+          "LLMCPU_Q4_RAW_BATCH": "0"
+        },
+        "hardware": [
+          0,
+          1,
+          1
+        ],
+        "markers": [],
+        "panels": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0
+          ],
+          [
+            6,
+            0,
+            0
+          ],
+          [
+            7,
+            0,
+            0
+          ],
+          [
+            8,
+            0,
+            0
+          ]
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      }
+    }
+  },
+  "coff": {
+    "kquants": {
+      "command": [
+        "cc",
+        "-target",
+        "x86_64-windows-msvc",
+        "-c",
+        "src/desktop/kquants.S",
+        "-o",
+        "kquants.obj"
+      ],
+      "entries": {
+        "llmcpu_q4m_avx2_2": {
+          "begin": 66560,
+          "code": "ec91d9d2e56da7ea62fd840e73a473c63b77da6d4edb69a11ef39e4fa681184d",
+          "dots": [],
+          "end": 67510,
+          "entry": 66560,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 16,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 66560,
+          "stores": 2,
+          "tables": "afdd94f8d900b89bfad7a7fde09563e1a7d305db88c263a05dc1ee4abd364cbb",
+          "target": null,
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 1728
+        },
+        "llmcpu_q4m_avx2_3": {
+          "begin": 68448,
+          "code": "45b36a2497e20774a6459bb4ba0f9011c7d87ae401ff5a17e1ec91d13f1e58e4",
+          "dots": [],
+          "end": 69693,
+          "entry": 68448,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 24,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 68448,
+          "stores": 3,
+          "tables": "9390f99432a9d7b1bd350230ad52ecf912acaba2b2acf0b2925ad07142f30d49",
+          "target": null,
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 1824
+        },
+        "llmcpu_q4m_avx2_4": {
+          "begin": 70880,
+          "code": "d158d975f1793b8398dc0572f77fe4b2b6ab69ea2679242a94d41df956e406f9",
+          "dots": [],
+          "end": 72311,
+          "entry": 70880,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 32,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 70880,
+          "stores": 4,
+          "tables": "8e46e9aebd13f484e409362480615d89af9d7f808efc6c0035f0bd263f196de4",
+          "target": null,
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 1920
+        },
+        "llmcpu_q4m_prepare": {
+          "begin": 66336,
+          "code": "c16f21adf52a58f9bcf03f7ecf365c41a5da574d1480e0997206029ec34de181",
+          "dots": [],
+          "end": 66538,
+          "entry": 66336,
+          "epilogue": "c5f877c3",
+          "multiply": 0,
+          "prologue": "448b542428",
+          "start": 66336,
+          "stores": 0,
+          "tables": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "target": null,
+          "unwind": "01050000",
+          "xdata": 1720
+        },
+        "llmcpu_q4m_vnni_2": {
+          "begin": 67533,
+          "code": "ca37f6492f7bb35a63e9089826880afe970a015bbff9678e386ef4cd82331e5a",
+          "dots": [
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196
+          ],
+          "end": 68448,
+          "entry": 67533,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 16,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 67520,
+          "stores": 2,
+          "tables": "afdd94f8d900b89bfad7a7fde09563e1a7d305db88c263a05dc1ee4abd364cbb",
+          "target": "llmcpu_q4m_vnni_2_vl",
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 1776
+        },
+        "llmcpu_q4m_vnni_3": {
+          "begin": 69709,
+          "code": "8c6d8db8e290941a2813499d2175804c42f2401e1a9f5453c89333113e904f47",
+          "dots": [
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196
+          ],
+          "end": 70850,
+          "entry": 69709,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 24,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 69696,
+          "stores": 3,
+          "tables": "9390f99432a9d7b1bd350230ad52ecf912acaba2b2acf0b2925ad07142f30d49",
+          "target": "llmcpu_q4m_vnni_3_vl",
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 1872
+        },
+        "llmcpu_q4m_vnni_4": {
+          "begin": 72333,
+          "code": "d84b0bf60b62e8327026b321c44c52a1cf4de49633c2f2a5e4bb055a592d8c56",
+          "dots": [
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196,
+            196
+          ],
+          "end": 73625,
+          "entry": 72333,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 32,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 72320,
+          "stores": 4,
+          "tables": "8e46e9aebd13f484e409362480615d89af9d7f808efc6c0035f0bd263f196de4",
+          "target": "llmcpu_q4m_vnni_4_vl",
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 1968
+        }
+      },
+      "normalized": "4a71f279a73026f60f1900e7d3baeb2120c6e1137fe91ae826487259917ec44f",
+      "sections": {
+        ".pdata": "a73410c68f46bca54cfd4b240830960d976926ba5abcf2f9e4d0fd5c83a53c40",
+        ".rdata": "9c825d536885245c9cefdf12c162f55420a57f6f552ea367af76675030b2eaec",
+        ".text": "69851a8a094f9c5e91c5d5e58f0ef35cf3fd8c9666de0c1deb95e73244c28593",
+        ".xdata": "d63476b12b718185feba7d541b57ca028eba50fabd4a4a75f1f7203e88a19168"
+      }
+    },
+    "kquants_vl": {
+      "command": [
+        "cc",
+        "-target",
+        "x86_64-windows-msvc",
+        "-c",
+        "src/desktop/kquants_vl.S",
+        "-o",
+        "kquants_vl.obj"
+      ],
+      "entries": {
+        "llmcpu_q4m_vnni_2_vl": {
+          "begin": 34272,
+          "code": "d9e1b754472ce604ab5eb95ce180bb2f4cdd15228627e340a110faef70621e3c",
+          "dots": [
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98
+          ],
+          "end": 35180,
+          "entry": 34272,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 16,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 34272,
+          "stores": 2,
+          "tables": "afdd94f8d900b89bfad7a7fde09563e1a7d305db88c263a05dc1ee4abd364cbb",
+          "target": null,
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 800
+        },
+        "llmcpu_q4m_vnni_3_vl": {
+          "begin": 35200,
+          "code": "4c142f0ae0a309d694f3d678e9c4505e7891835e7be06e32f290a830617aeda0",
+          "dots": [
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98
+          ],
+          "end": 36375,
+          "entry": 35200,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 24,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 35200,
+          "stores": 3,
+          "tables": "9390f99432a9d7b1bd350230ad52ecf912acaba2b2acf0b2925ad07142f30d49",
+          "target": null,
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 848
+        },
+        "llmcpu_q4m_vnni_4_vl": {
+          "begin": 36384,
+          "code": "f08c3bf2b70810016fd21ec846d4560da07952bb0ff773bc9cb6f4588504d516",
+          "dots": [
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98,
+            98
+          ],
+          "end": 37717,
+          "entry": 36384,
+          "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+          "multiply": 32,
+          "prologue": "448b5424284c8b5c24304881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+          "start": 36384,
+          "stores": 4,
+          "tables": "8e46e9aebd13f484e409362480615d89af9d7f808efc6c0035f0bd263f196de4",
+          "target": null,
+          "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+          "xdata": 896
+        }
+      },
+      "normalized": "3c808f350b6a66886ba4afaf7d634c8abdaeced59677e147152e11e5e8384091",
+      "sections": {
+        ".pdata": "cdc955ada8159893f342090145f7f9d7eac5a70d3526ac4ccb75767c8a11d0f6",
+        ".rdata": "1708c545bee203d78349e20580aca71c84de6eb1d95b6ddb6aa71399da4db91e",
+        ".text": "7e07c97aca82797f11769160f898c6f7e44faa8a3c09fd61782d96c0043422f4",
+        ".xdata": "5d013c9bde61123b9a3e0ba4a9b7e8ed35504841bb9069e66d2e662239a612a1"
+      }
+    }
+  },
+  "products": {
+    "checker": "019f319ccf1087fb9d8a8359971109e60fc987db1824f1a5b6931da26039c1c8",
+    "server": "f865c63b7e9949c6425d7d6f687420bf4a727d4ffcc001b06906c9ea74a3c858",
+    "test_object": "11014f897a15ec235d20c6f2249c8c130a3f49d06cd5d4751ff464b896d9b16a"
+  },
+  "source": {
+    "scripts/check_win64_abi.py": "84ede35a4af42974f567399ff51338265ec3b4311a532a37130212bdf01148b5",
+    "src/desktop/cpu.hpp": "840451227fec438ff08632b46d42b70ef449ac3eef2b1ca29e60422e166b6b20",
+    "src/desktop/dispatch.cpp": "430f08f8b2266e5234672d029c611fdbe00d8c0b102642a08af214c364799d24",
+    "src/desktop/kquants.S": "85ca2154668d1f4fda83cf31d2b6c794b4aed43ce52c8811df23ac2b9f6b684c",
+    "src/desktop/kquants_vl.S": "e233a9ac4d568969ad526aa61f98c5a93fd365a9e5050e7116438e9804adca57",
+    "src/desktop/q4raw_256.inc": "efad3f189296de4cac1f2a35c48c162dd1b6d09fc55326f30d4737339b9cfce1",
+    "src/desktop/rows.h": "0bdf2444eee0192da50ee9793ea9522c16d36cd25e2578e019461a91f529557e",
+    "tests/kquants.cpp": "b02363e49d933eeb474fa4ac3d6229e89a6f0934158cefcda8f4e53cad8a24f4",
+    "tests/q4raw.inc": "7c0dc8a034ccc0a99a494bb8d372c63704e12e86032107be0fdb063c25631dc1",
+    "tests/win64_abi.S": "b3e1d0ea3de976518a411b049d3b48c49c780a028bb300c2166801a009ad1e6b",
+    "tests/win64_abi.c": "a2088a112ca5941e3a6cc1dfcb2341e7f76c5c3b2f9f38df3d379adc4cc81656"
+  },
+  "zig": "0.15.2"
+}
