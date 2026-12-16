@@ -31,3 +31,18 @@ Times are medians from launch. A paired A/B ratio above one favors grouping. The
 | Exit | 48.842 | 24.623 | 1.954× | 4/4 | 1.990× | 1.954× | 1.964× |
 
 Process exit ratios in pair order were 2.193×, 1.959×, 1.948×, 1.787×.
+
+## qwen3-4b with eight questions
+
+[Timing report](raw/group156-q3-time.json.gz) · [Log](raw/group156-q3-time.log.gz)
+
+Times are medians from launch. A paired A/B ratio above one favors grouping. The last three columns split pairs by launch order and compare total times.
+
+| Until | A seconds | B seconds | Paired A/B | B wins | A first | B first | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First answer | 19.224 | 18.988 | 1.003× | 3/4 | 0.976× | 1.010× | 0.992× |
+| Second answer | 33.876 | 63.028 | 0.546× | 0/4 | 0.526× | 0.553× | 0.539× |
+| Last answer | 133.056 | 67.775 | 2.022× | 4/4 | 1.905× | 2.022× | 1.959× |
+| Exit | 133.163 | 67.911 | 2.020× | 4/4 | 1.903× | 2.020× | 1.957× |
+
+Process exit ratios in pair order were 2.044×, 2.037×, 2.003×, 1.762×.
