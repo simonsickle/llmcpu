@@ -52,3 +52,31 @@ A is plain and B is grouped. Times are medians in milliseconds. Paired divides A
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Both complete | 1.2071× | 1.2034× | 1.0415× | 1.2041× | 1.1003× | 1.1292× | 0.9838× | 1.2638× |
 | Later first to later last | 1.2897× | 1.2107× | 1.0179× | 1.2661× | 1.0787× | 1.1884× | 1.0803× | 1.4191× |
+
+## 256-bit VNNI with three workers
+
+[Raw timings](raw/narrow219-vltime.json.gz) · [Log](raw/narrow219-vltime.log.gz)
+
+All eight rounds reproduced this CPU path’s answers. Combined throughput divides 128 tokens by the median time from simultaneous release until both streams closed, including prompts. The counts exclude the warm-up.
+
+| Setting | Combined tokens/s | Two-input calls by round |
+| --- | ---: | --- |
+| plain | 23.70 | 62, 62, 62, 62, 62, 63, 62, 62 |
+| group | 26.44 | 62, 62, 62, 63, 63, 63, 63, 62 |
+
+A is plain and B is grouped. Times are medians in milliseconds. Paired divides A by B within each round before taking the median. Above one favors B. AB and BA show the four rounds in each order. Overall divides total durations.
+
+| Interval | A ms | B ms | Paired | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both complete | 5,400.74 | 4,841.33 | 1.1339× | 7/8 | 1.1339× | 1.1083× | 1.1149× |
+| Both first tokens | 1,498.44 | 1,512.22 | 0.9868× | 3/8 | 0.9753× | 0.9955× | 0.9757× |
+| Later first to later last | 3,876.25 | 3,263.60 | 1.1995× | 7/8 | 1.2183× | 1.1491× | 1.1801× |
+| Cache question | 5,382.91 | 4,841.13 | 1.1339× | 7/8 | 1.1339× | 1.1085× | 1.1160× |
+| Newsletter | 5,383.86 | 4,826.34 | 1.1308× | 7/8 | 1.1308× | 1.1104× | 1.1117× |
+
+### Duration ratios by round
+
+| Interval | 1 AB | 2 BA | 3 BA | 4 AB | 5 AB | 6 BA | 7 BA | 8 AB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both complete | 1.1404× | 1.1499× | 1.0667× | 1.1208× | 1.1274× | 1.1595× | 0.9486× | 1.2311× |
+| Later first to later last | 1.2312× | 1.1938× | 1.1043× | 1.1803× | 1.2053× | 1.2320× | 0.9904× | 1.3485× |
