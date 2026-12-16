@@ -12,6 +12,8 @@ The [Qwen3-only server](partial/qwen/README.md) checks the model, input layout a
 
 The [experimental command](partial/qwen/cli/README.md) also accepts JSON Lines. On the [eight raw prompts and eight chat questions](partial/qwen/cli/summary.md), partial reuse saved 912 and 928 prompt evaluations respectively. Both policies returned identical output bytes and matched all 15,801,344 checked scores. The raw prompts reached the eight-token answer limit every time. All eight chat answers stopped naturally.
 
+In [four timed pairs per workload](partial/qwen/times/README.md) the same eight requests to a running server finished 1.49× as fast on raw inputs, 1.39× on chat and 1.10× on the shorter field questions. All 12 pairs finished sooner. The first complete chat response took longer, with a median of 998 ms versus 779 ms. The time saved came mainly from later prompt processing.
+
 The [long-context experiment](long/README.md) extends the mapped slot beyond 2,048 tokens. On Granite, three different questions about an expanded staff directory required 3,415 prompt evaluations instead of 9,559 in total. A separate control filled the context with 4,086 prompt tokens, eight generated IDs and two spare positions.
 
 The [three-document experiment](banks/README.md) tests alternating requests without reading ahead. It can keep three separate prefixes in memory. On four requests per model, it reused 256 tokens that a single slot missed. The second and third KV streams together cost 448 MiB on Qwen3 and 192 MiB on Granite.
