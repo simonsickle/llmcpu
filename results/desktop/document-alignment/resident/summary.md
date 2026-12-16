@@ -70,6 +70,26 @@ The first partial-reuse group follows. The direct reference and both reuse polic
 | 12-Team | 176 | 67 | 13 | 7 / 7 | No | No |
 | 12-Desk | 176 | 67 | 16 | 10 / 10 | Yes | No |
 
+### [resident84-24-proof-square](raw/resident84-24-proof-square.json.gz) · [Console](raw/resident84-24-proof-square.log)
+
+| Arm | Requests | Evaluated / full prompt IDs | Target calls | Output IDs | Matched FP32 values | Accepted / offered | Discarded | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default-direct | 4 | 1,624 / 1,624 | 467 | 467 | 70,954,112 | 0 / 0 | 0 | 1 | 1 |
+| fresh-direct | 4 | 1,624 / 1,624 | 467 | 467 | 70,954,112 | 0 / 0 | 0 | 1 | 1 |
+| partial-direct | 16 | 2,464 / 6,496 | 1,868 | 1,868 | 283,816,448 | 0 / 0 | 0 | 4 | 4 |
+| fresh-probe | 4 | 1,624 / 1,624 | 72 | 467 | 70,954,112 | 395 / 422 | 27 | 1 | 1 |
+| blocks-probe | 16 | 3,424 / 6,496 | 288 | 1,868 | 283,816,448 | 1580 / 1688 | 108 | 4 | 4 |
+| partial-probe | 16 | 2,464 / 6,496 | 288 | 1,868 | 283,816,448 | 1580 / 1688 | 108 | 4 | 4 |
+
+The first partial-reuse group follows. The direct reference and both reuse policies must agree on all answers and grades.
+
+| Request | Reused | Prompt IDs left | Target calls | Early column IDs accepted / offered | Correct values | Fully compliant |
+|---|---:|---:|---:|---:|---|---|
+| 24-Name | 0 | 406 | 16 | 6 / 6 | Yes | Yes |
+| 24-City | 336 | 70 | 20 | 6 / 6 | No | No |
+| 24-Team | 336 | 70 | 18 | 7 / 7 | No | No |
+| 24-Desk | 336 | 70 | 18 | 10 / 10 | No | No |
+
 ### [resident84-controls-proof](raw/resident84-controls-proof.json.gz) · [Console](raw/resident84-controls-proof.log)
 
 | Arm | Requests | Evaluated / full prompt IDs | Target calls | Output IDs | Matched FP32 values | Accepted / offered | Discarded | Correct values | Fully compliant |
