@@ -39,3 +39,27 @@ Counts show accepted versus offered tokens across all proposal sources. The last
 | qwen2.5-1.5b | AVX2 | Print statements | 0/0 | 70/77 | 0 | 1 | 47 |
 | qwen3-4b | AVX2 | CSV | 0/0 | 78/78 | 1 | 1 | 42 |
 | qwen3-4b | AVX2 | Print statements | 0/0 | 77/77 | 0 | 1 | 47 |
+
+## qwen2.5-1.5b on a running server
+
+[Requests](raw/json196-q2-time.json.gz) · [Log](raw/json196-q2-time.log.gz)
+
+Medians across six trials include prompt processing. The answer clock stops at the first visible text. The last column shows the median of each request’s longest gap between output chunks.
+
+| Task | Setting | First text, s | Complete request, s | Longest gap, ms |
+| --- | --- | ---: | ---: | ---: |
+| CSV | Direct | 1.050 | 3.841 | 72.6 |
+| CSV | Original splice | 1.010 | 3.728 | 53.0 |
+| CSV | JSON splice | 0.988 | 2.253 | 428.5 |
+| Print statements | Direct | 1.024 | 3.941 | 55.1 |
+| Print statements | Original splice | 0.969 | 3.911 | 78.0 |
+| Print statements | JSON splice | 1.018 | 2.600 | 488.1 |
+
+Ratios divide the baseline request time by JSON splice time. Values above one favor JSON splice. Order columns split the paired medians by launch order. Overall divides the sums of all six requests.
+
+| Task | Baseline | Paired ratio | JSON wins | Baseline first | JSON first | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| CSV | Direct | 1.788× | 6/6 | 1.652× | 1.827× | 1.760× |
+| CSV | Original splice | 1.610× | 6/6 | 1.660× | 1.546× | 1.697× |
+| Print statements | Direct | 1.550× | 6/6 | 1.455× | 1.645× | 1.498× |
+| Print statements | Original splice | 1.545× | 6/6 | 1.571× | 1.342× | 1.466× |
