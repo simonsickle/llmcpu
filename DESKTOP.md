@@ -1540,6 +1540,28 @@ python3 scripts/local.py qwen3-4b "Write a Python merge of two sorted iterators.
 
 The launcher never downloads or converts weights. Both models use the same `--threads` and `--mask`. This mode defaults to `--weights repack` and `--draft-tokens 1`. Try `--weights mapped` or a cap of 1–15. To compare with direct generation, use `--bench 3` on both commands with identical prompts, threads, context and weight mode. Check each trial's output IDs, wall time and `timings.draft_n_accepted` against `timings.draft_n`. Omit `--draft-model` for the direct run.
 
+**One-token drafts on AVX-512 VNNI.** For the Qwen3 4B target and the 0.6B Q4_K_M draft above, request four rows at a time for single inputs and split weight streams for two inputs. These switches apply to both models. On Linux, try a chat prompt after rebuilding the server.
+
+~~~sh
+LLMCPU_Q4_GEMV4=1 LLMCPU_Q4_TWO=split \
+    python3 scripts/local.py qwen3-4b "Write a Python merge of two sorted iterators." \
+    --draft-model models/qwen3-0.6b/draft-Q4_K_M.gguf --draft-tokens 1 \
+    --weights mapped --threads 3 --ctx 2048 --steps 48
+~~~
+
+Omit `LLMCPU_Q4_TWO` to try the same draft with ordinary verification. Also omit both draft arguments to generate directly with the four-row path.
+
+The [eight-round comparison](results/desktop/draft-model/two/summary.md) used raw continuations on a running server. It covered database advice, a Python function and a repeated passage with 48 outputs each. Each time below is the median sum in seconds across those three requests. Generation runs from first to last token. Completion includes prompt processing through stream closure. Loading both models can add time to a fresh command.
+
+| Setting | Wait for first tokens | Generation | Completion | Generation tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 2.13 | 14.52 | 16.66 | 9.71 |
+| Direct with four rows | 2.15 | 13.27 | 15.41 | 10.62 |
+| Four rows and draft | 2.43 | 11.78 | 13.99 | 11.97 |
+| Four rows, draft and split verification | 2.34 | 10.68 | 13.07 | 13.20 |
+
+The last setting beat direct four-row generation in seven of eight rounds. The median paired generation speedup was 1.24× overall, 1.05× on advice, 1.41× on code and 1.32× on copying. Changing only the verification kernel improved generation in all eight rounds, by a median 1.054×. All four settings matched on [target scores and token IDs](results/desktop/draft-model/two/summary.md#target-verification). The [acceptance counts](results/desktop/row-forecast.md#how-much-can-one-neural-proposal-cost) help explain when a separate draft can repay its cost.
+
 **Rebuild the server if you use more than one proposal.** An earlier version could reject a valid stop when both models chose the same end token before the last proposal. The [early-stop check](results/desktop/draft-model/early-stop/summary.md) compares direct generation with draft limits of one, two and four. The target was Qwen3 4B and the draft was the original Qwen3 0.6B Q8_0 file. You can try that pair with the files from `scripts/fetch_desktop.py`.
 
 ~~~sh

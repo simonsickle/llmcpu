@@ -84,6 +84,8 @@ For the database advice, a proposal and its verification together must cost less
 
 After a match, the target has cached the accepted proposal. The small model still needs to cache it. In 59 cases, it could process this token together with the next input. The remaining three matches have no later proposal in the same request. Combining the two inputs would save a separate pass at the expense of a wider calculation. Compare the full time per committed token, including this cache update, before choosing a draft method.
 
+In the [one-token Qwen3 trial](draft-model/two/summary.md#individual-requests), the database continuation took 96.7 ms per generated token with the smaller model and ordinary two-input products, compared with 94.6 ms for direct four-row generation. With split weight streams the continuation took 90.3 ms per token with the same 16 matches. The two implementations had identical acceptance and opposite outcomes against direct decoding. The paired improvement with split streams was 1.05× on this request, compared with 1.41× on code and 1.32× on copying. [Try the settings](../../DESKTOP.md#use-a-smaller-local-model-for-proposals) on a local model.
+
 ## Reproduce
 
 After [building the desktop runtime and quantizing q15](avx512.md#reproduce-on-linux), run from the repository root. Adjust the CPU mask for your machine.
