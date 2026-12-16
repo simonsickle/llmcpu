@@ -11,3 +11,6 @@ Each two-input call computes one token per slot after the two first tokens. The 
 | [AVX2](raw/narrow219-check.json.gz) | [Log](raw/narrow219-check.log.gz) | solo | 128 | 0 | 19,447,808 | 0 |
 | [AVX2](raw/narrow219-check.json.gz) | [Log](raw/narrow219-check.log.gz) | plain | 66 | 62 | 19,447,808 | 0 |
 | [AVX2](raw/narrow219-check.json.gz) | [Log](raw/narrow219-check.log.gz) | group | 65 | 63 | 19,447,808 | 1 |
+| [256-bit VNNI](raw/narrow219-vl.json.gz) | [Log](raw/narrow219-vl.log.gz) | solo | 128 | 0 | 19,447,808 | 0 |
+| [256-bit VNNI](raw/narrow219-vl.json.gz) | [Log](raw/narrow219-vl.log.gz) | plain | 65 | 63 | 19,447,808 | 0 |
+| [256-bit VNNI](raw/narrow219-vl.json.gz) | [Log](raw/narrow219-vl.log.gz) | group | 65 | 63 | 19,447,808 | 1 |
