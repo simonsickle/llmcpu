@@ -13,3 +13,7 @@ The [Python suite](native/index-release90.log.gz) ran 385 tests with four skips.
 | [q3-eight](raw/release92-cli-q3-eight.log) | 11 | [bundle85-q3-queue-1](raw/release92-cli-q3-eight.json.gz) | `932ae48af237a4d0` |
 | [granite-eight](raw/release92-cli-granite-eight.log) | 11 | [bundle85-granite-queue-1](raw/release92-cli-granite-eight.json.gz) | `657decc53cb0047f` |
 | [oss-final](raw/release92-cli-oss-final.log) | 2 | [bundle83-oss-final-1](raw/release92-cli-oss-final.json.gz) | `0eb25234eaaf3a0b` |
+
+| Score check | Requests per arm | Score rows per arm | FP32 values per arm |
+| --- | ---: | --- | --- |
+| [3-mapped-check](raw/release90-3-mapped-check.log) | 8 | 128 | [19,447,808](raw/release90-3-mapped-check.json.gz) |
