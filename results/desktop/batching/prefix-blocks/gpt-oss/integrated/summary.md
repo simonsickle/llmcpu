@@ -29,3 +29,20 @@ Four independent pairs, alternating recompute first, reuse first, reuse first, r
 | Later generation | 2.722 | 2.865 | 0.988× | 2/4 | 0.097 | 1.107× | 0.892× |
 | First request | 12.513 | 13.335 | 0.902× | 1/4 | 0.068 | 0.878× | 0.944× |
 | Setup | 0.346 | 0.479 | 0.847× | 1/4 | 0.237 | 1.079× | 0.737× |
+
+## chat paired timings
+
+[JSON](raw/ossblocks58-time-chat.json) · [console](raw/ossblocks58-time-chat.txt)
+
+Four independent pairs, alternating recompute first, reuse first, reuse first, recompute first. Time columns give separate medians in seconds. Ratios give the median of the four recompute times divided by their paired reuse times. MAD is the median absolute deviation of these ratios.
+
+| Phase | Recompute s | Reuse s | Ratio | Wins | MAD | Recompute first | Reuse first |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sequence | 23.151 | 14.363 | 1.575× | 4/4 | 0.132 | 1.477× | 1.637× |
+| Setup plus sequence | 23.431 | 14.708 | 1.559× | 4/4 | 0.131 | 1.466× | 1.617× |
+| Later | 15.644 | 6.224 | 2.426× | 4/4 | 0.218 | 2.263× | 2.591× |
+| Later first | 12.756 | 3.449 | 3.633× | 4/4 | 0.348 | 3.333× | 3.816× |
+| Later prompts | 12.754 | 3.448 | 3.633× | 4/4 | 0.360 | 3.333× | 3.828× |
+| Later generation | 2.823 | 2.774 | 0.934× | 1/4 | 0.015 | 0.934× | 1.018× |
+| First request | 7.576 | 8.202 | 0.923× | 1/4 | 0.064 | 0.855× | 0.957× |
+| Setup | 0.296 | 0.331 | 0.898× | 0/4 | 0.052 | 0.921× | 0.850× |
