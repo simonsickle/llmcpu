@@ -907,6 +907,28 @@ At a fixed worker count and CPU path, both settings matched on vocabulary scores
 
 **Keep the worker count fixed when comparing results.** Changing it can change the model's answer. In the AVX-512 follow-up the model had to name the mode assigning 100% of misses to host computation. The [source article](results/desktop/experts.md) says Compute. With three workers both settings answered Mixed. With four workers both answered Compute. This single example cannot establish which worker count gives better answers overall.
 
+### Allocate the KV cache as needed on Linux
+
+When you need a large context but often send short questions, try the following after rebuilding the Linux x86-64 CPU runtime.
+
+~~~sh
+LLMCPU_KV_PAGES=1 python3 scripts/local.py qwen3-0.6b \
+    "What is the capital of France? Reply with the city name only." \
+    --ctx 8192 --threads 3 --steps 48 --tuned-ops
+~~~
+
+Compare with `LLMCPU_KV_PAGES=0`. Keep `--tuned-ops` in both commands because environment controls turn off automatic attention selection. The [allocator](src/desktop/kv_pages.hpp) reserves the usual key and value storage. Instead of filling every page at startup, Linux supplies zeroed pages as needed. This applies only to ordinary CPU KV buffers of at least 16 MiB. The model weights and other buffers keep their existing layouts. If a mapping or page reset fails, the runtime can fall back to ordinary allocation or a full clear.
+
+The [Qwen3 0.6B comparison](results/desktop/kv-wide/pages/summary.md) used fresh launches with three workers and recently read model files. The first two time columns are medians from launch to the first answer byte. Ratios above one favor demand paging. The exit ratio includes shutdown. The last two columns give the peak resident memory seen during a separate score check on AVX-512, including model pages.
+
+| Prompt and context | Ordinary | On demand | First byte ratio | Wins | Exit ratio | Ordinary peak | On-demand peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Short, 4,096 | 0.847 s | 0.426 s | 1.964× | 10/12 | 1.598× | 1,123 MiB | 678 MiB |
+| Short, 8,192 | 1.819 s | 0.474 s | 3.490× | 12/12 | 3.133× | 1,571 MiB | 678 MiB |
+| Article, 4,096 | 14.350 s | 14.604 s | 0.986× | 2/4 | 0.980× | 1,150 MiB | 1,012 MiB |
+
+Both settings matched on full vocabulary scores and answers with AVX-512 and the AVX2 fallback. The conversation check reused a cached prefix. Plan for the entire KV cache when filling a context. Long prompts can move page faults into prompt processing. For the article the median wait rose slightly and each setting won twice.
+
 ### Reading a long Qwen3 prompt
 
 Rebuild the bundled CPU runtime and use `--tuned-ops` for [Qwen3 0.6B](#long-context-qwen3-attention) or [Qwen3 4B](#qwen3-4b-attention). To test only the prompt operations on Linux, set `LLMCPU_FA512=1 LLMCPU_FA512_PACK=1 LLMCPU_FA512_MASK=1`. For example, use the following command with Qwen3 0.6B Q8_0 and a [file in this repository](results/desktop/row-forecast.md).

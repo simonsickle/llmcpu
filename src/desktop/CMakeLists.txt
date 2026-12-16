@@ -78,6 +78,25 @@ file(CONFIGURE OUTPUT "${PRIVATE_ALLOC}" CONTENT "@ALLOC_TEXT@" @ONLY)
 set_source_files_properties("${ALLOC}" TARGET_DIRECTORY ggml-base PROPERTIES HEADER_FILE_ONLY TRUE)
 target_sources(ggml-base PRIVATE "${PRIVATE_ALLOC}")
 
+# Use the pinned tensor allocator and change only the backing storage of
+# selected KV buffers. Keep upstream files and multi-backend builds intact.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$"
+   AND GGML_AVAILABLE_BACKENDS STREQUAL "ggml-cpu" AND NOT GGML_BACKEND_DL)
+    set(MEMORY_SOURCE "${LLAMA}/src/llama-memory.cpp")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MEMORY_SOURCE}")
+    file(READ "${MEMORY_SOURCE}" MEMORY_TEXT)
+    replace_once(MEMORY_TEXT
+        "buf.reset(ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft)); // real buffer"
+        "buf.reset(llmcpu_kv_pages::allocate(ctx, buft, name)); // real buffer")
+    set(PRIVATE_MEMORY "${CMAKE_CURRENT_BINARY_DIR}/desktop-memory.cpp")
+    file(CONFIGURE OUTPUT "${PRIVATE_MEMORY}"
+        CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/kv_pages.hpp\"\n@MEMORY_TEXT@" @ONLY)
+    set_source_files_properties("${MEMORY_SOURCE}" TARGET_DIRECTORY llama PROPERTIES HEADER_FILE_ONLY TRUE)
+    set_source_files_properties("${PRIVATE_MEMORY}" TARGET_DIRECTORY llama PROPERTIES
+        SKIP_UNITY_BUILD_INCLUSION TRUE INCLUDE_DIRECTORIES "${LLAMA}/ggml/src")
+    target_sources(llama PRIVATE "${PRIVATE_MEMORY}")
+endif()
+
 # Rename definitions only in their original translation units, leaving all
 # callers and upstream files untouched. These kernels have C linkage.
 set(CPU "${LLAMA}/ggml/src/ggml-cpu")
