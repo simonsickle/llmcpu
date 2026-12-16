@@ -28,3 +28,19 @@ In the [one-token Qwen3 trial](two/summary.md#individual-requests), the database
 A [separate six-round test](two/paired/summary.md) combined all 59 eligible cache updates in every round. It reproduced the original draft decisions and target scores on both CPU paths. The first-to-last interval improved against direct four-row generation in six of six rounds. Against the existing one-token draft, pairing won four of six with a median paired speedup of 1.111×. When the paired version ran first, the ratio was 0.996×. This missed the [timing rule](two/paired/README.md#timing-rule-fixed-in-advance). The patch remains experimental.
 
 The [independent follow-up](two/paired/chat/summary.md) used four new chat questions and natural stopping. Combining 90 cache updates improved generation in nine of twelve rounds with a median paired ratio of 1.028×, short of the 1.03× threshold. The ordinary one-token draft with split verification beat direct four-row generation in 11 of 12 rounds. It reached 1.125× during generation and 1.081× for complete requests, excluding startup. The answers matched the direct model, including the Markdown fences that failed the Python formatting check.
+
+## Choosing between one and three guesses
+
+In an [eight-round comparison](two/widths/summary.md) we asked the same four questions with direct decoding, one guess, three guesses, or three guesses plus the four-input AVX-512 kernel. All draft settings enabled the two-input kernel. The table compares one guess with three plus the four-input kernel. The model answered with exactly the same tokens and scores on both CPU paths. The 223 output IDs per round include the four end tokens. Excluding the first token of each answer leaves 219 IDs to generate.
+
+| Chat | Checks with one guess | Checks with three | Three-guess checks delivering only one token | Break-even cost per check | Generation ratio | Three wins | Complete ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bread advice | 53 | 42 | 17 | 1.26× | 0.858× | 2/8 | 0.858× |
+| Python | 14 | 8 | 1 | 1.75× | 1.149× | 6/8 | 1.164× |
+| JSON | 28 | 15 | 2 | 1.87× | 1.265× | 7/8 | 1.199× |
+| Translation | 33 | 21 | 7 | 1.57× | 0.987× | 4/8 | 1.002× |
+| All four | 128 | 86 | 27 | 1.49× | 1.027× | 5/8 | 1.026× |
+
+A check here includes making the guesses and verifying them. To break even on the JSON request, the average three-guess check could cost up to 28/15 times as much as a one-guess check. Thirteen of its 15 checks returned all four tokens. On bread advice only five of 42 did. The [startup control](two/widths/startup.log) also showed why kernel messages alone cannot count these checks. The server runs a two-token rollback test before the first question.
+
+Generation ratios compare time from the first token to the last. Complete ratios include prompt evaluation and stream closure. Both divide one-guess time by three-guess time within a round, then take the median. Above one favors three. These clocks exclude server startup. Across all four chats, adding the four-input kernel with the limit held at three improved generation by a median 1.044× and won five of eight pairs. The [preset criteria](two/widths/summary.md#decision-for-three-proposals-with-the-four-input-kernel) required at least six wins and guarded against slowdowns on individual questions. Keep one guess as the starting point. For predictable output, [try the three-guess command](two/widths/README.md#what-changes) with your own prompts.
