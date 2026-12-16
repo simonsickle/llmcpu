@@ -16,6 +16,8 @@ The [mapped pipeline experiment](pipeline/summary.md) gives one worker responsib
 
 The [server build](pipeline/native/README.md) also checks whether the output can overwrite input data still in use by another worker. It keeps the ordinary row schedule for those layers. The separate graph test checks the intermediate activations and quantized bytes and exercises 13 configurations that must decline fusion.
 
+The [first HTTP trial](pipeline/fallback/README.md) caught exactly this overlap in the final layer. In the [verified replay](pipeline/server/summary.md), every one of 187 decode steps fused layers 0 through 22. The final layer kept the ordinary operations at all 192 output positions, including the five first tokens. Default, rows-only and fused runs matched each other and the earlier mapped controls on all 9,437,760 scores per arm at both worker counts.
+
 ## What the experiment measures
 
 A GNU linker [wrapper](measure.inc) intercepts `llmcpu_direct_experts` only during one-input continuations. A forwards that call to the original implementation. B handles the selected products with [the experimental scheduler](strips.hpp). Both use the same CPU model, thread pool, numerical kernels and prompt state within one process. The [mapped and repacked call sites](../../../src/desktop/CMakeLists.txt) run before the ordinary expert dispatch. The [original direct route](../../../src/desktop/dispatch.cpp) requires as many selected experts as workers. Granite selects eight of 32 experts, while this experiment uses three workers.
