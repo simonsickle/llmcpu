@@ -1,5 +1,7 @@
 # Scheduling a final partial prefix window
 
+[Paired command timings](summary.md) compare a full window of eight with a final partial window of 16 on both models. The tables include time to each answer and time to process exit.
+
 On eight interleaved directory prompts, **ending the queue before the window filled saved one more 256-token block on both models**. The client could release the second answer after four completions, down from six. The third and fourth answers needed one additional completion each. These counts describe service order and prompt work. The score runs did not measure elapsed time.
 
 The [experimental patch](candidate.patch.gz) changes the Python queue and tests. It leaves the CPU server and the default input-order mode intact. The comparison uses the [same mapped AVX-512 VNNI server](../rebuild/README.md) and [public fictional directories](../scores/questions.py) as the earlier eight-row window study. All twelve launches passed the score and delivery checks.

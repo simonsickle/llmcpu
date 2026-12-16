@@ -1,5 +1,7 @@
 # Avoiding additional work before answer two
 
+[Paired command timings](summary.md) compare a full window of eight with a final partial window of 16 on both models. The tables include time to each answer and time to process exit.
+
 This alternative to the unrestricted final-window planner keeps the first response immediate and forbids adding any new request ahead of the second answer. It maximizes saved prompt tokens under that restriction. It changes only a final partial window discovered by the existing bounded read. Every full window, including a full window ending at EOF, uses the same fixed-endpoint planner as before.
 
 ## Model results

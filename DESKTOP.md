@@ -237,6 +237,8 @@ Choose 4 to 64 rows per window. The client sends the first answer before reading
 
 With `--prefix-window 8`, grouping this [plain-text queue](results/desktop/batching/prefix-blocks/window/commands/summary.md) cut median command time including startup from 35.08 to 18.77 seconds on Qwen3 and from 25.64 to 14.46 seconds on Granite. The second answer took longer on both. [Score checks](results/desktop/batching/prefix-blocks/window/scores/summary.md) matched fresh computation and [rebuilds](results/desktop/batching/prefix-blocks/window/rebuild/README.md) covered AVX-512 VNNI and AVX2.
 
+On the same eight questions, [setting the window to 16](results/desktop/batching/prefix-blocks/window/tail/second/summary.md) let the client see the end of the file and move the last question. The second answer arrived sooner in all eight pairs. Its median wait from launch fell from 13.30 to 8.10 seconds on Granite and from 17.93 to 11.59 on Qwen3. Later answers could take longer. The whole command finished sooner in three of four Granite pairs and two of four Qwen3 pairs. A larger window can delay answers on a pipe that stays open.
+
 #### GPT-OSS queues
 
 Use the [11.28 GiB GPT-OSS 20B model](#gpt-oss-20b) with `--reuse-prefix` or `--recompute-prefix`. Both select the required single mapped 2,048-token slot. Use 1–16 workers. Omit `--prefix-window` and `--partial-prefix`.
