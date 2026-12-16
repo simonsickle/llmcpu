@@ -144,3 +144,137 @@ Paired is the median of eight left/right duration ratios. Above one favors the r
 | Server decode | t0_8 | t1_16 | 1.0062× | 4/8 | 1.1300× | 0.9697× | 1.0671× |
 
 </details>
+
+## Weight option repack
+
+[Raw timings](raw/hint206-repack-time.json.gz) · [Log](raw/hint206-repack-time.log.gz)
+
+All three experimental settings reported their requested loops. Each timed answer reproduced the automatic score check. Times are medians in milliseconds. Rates count tokens after the first, divided by the median first-to-last duration. Each total adds both durations within a round before taking the median.
+
+| Workload | Setting | First to last | Complete | First token | Server prompt | Server decode | Tokens/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both requests | plain | 3,030.93 | 4,196.76 | 1,176.27 | 1,174.64 | 3,030.96 | 36.29 |
+| Both requests | unroll | 3,046.81 | 4,217.80 | 1,160.18 | 1,155.33 | 3,047.74 | 36.10 |
+| Both requests | t0_8 | 2,888.81 | 4,018.96 | 1,133.57 | 1,131.37 | 2,893.24 | 38.08 |
+| Both requests | t1_16 | 2,797.26 | 3,850.58 | 1,094.94 | 1,092.31 | 2,798.45 | 39.32 |
+| CPU cache question | plain | 1,162.26 | 1,305.75 | 139.51 | 138.23 | 1,162.25 | 40.44 |
+| CPU cache question | unroll | 1,127.08 | 1,252.78 | 141.21 | 137.95 | 1,127.32 | 41.70 |
+| CPU cache question | t0_8 | 1,175.48 | 1,317.11 | 132.75 | 132.07 | 1,177.52 | 39.98 |
+| CPU cache question | t1_16 | 1,168.44 | 1,304.24 | 132.05 | 130.53 | 1,168.46 | 40.22 |
+| Library newsletter | plain | 1,891.61 | 2,917.08 | 1,036.38 | 1,034.44 | 1,892.76 | 33.30 |
+| Library newsletter | unroll | 1,919.73 | 2,948.39 | 1,024.18 | 1,022.42 | 1,920.42 | 32.82 |
+| Library newsletter | t0_8 | 1,781.21 | 2,796.04 | 998.87 | 997.84 | 1,787.49 | 35.37 |
+| Library newsletter | t1_16 | 1,683.90 | 2,523.22 | 977.30 | 975.48 | 1,684.05 | 37.41 |
+
+### Both requests combined
+
+Paired is the median of eight left/right duration ratios. Above one favors the right setting. Order columns show the median of four ratios per order. Overall divides the sums. Ties count as zero wins.
+
+| Interval | Left | Right | Paired | Right wins | Left first | Right first | Overall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| First to last token | plain | unroll | 1.0208× | 4/8 | 1.0208× | 1.0146× | 1.0214× |
+| First to last token | plain | t0_8 | 1.0526× | 7/8 | 1.0332× | 1.0645× | 1.0424× |
+| First to last token | plain | t1_16 | 1.1107× | 7/8 | 1.1030× | 1.2212× | 1.0910× |
+| First to last token | unroll | t0_8 | 1.0267× | 6/8 | 1.0267× | 1.0312× | 1.0206× |
+| First to last token | unroll | t1_16 | 1.0813× | 6/8 | 1.0813× | 1.0864× | 1.0681× |
+| First to last token | t0_8 | t1_16 | 1.1033× | 6/8 | 1.1444× | 1.0574× | 1.0466× |
+| Complete request | plain | unroll | 1.0288× | 5/8 | 1.0288× | 1.0155× | 1.0281× |
+| Complete request | plain | t0_8 | 1.0482× | 7/8 | 1.0482× | 1.0613× | 1.0474× |
+| Complete request | plain | t1_16 | 1.1445× | 7/8 | 1.1195× | 1.1744× | 1.0922× |
+| Complete request | unroll | t0_8 | 1.0265× | 6/8 | 1.0265× | 1.0165× | 1.0188× |
+| Complete request | unroll | t1_16 | 1.1218× | 5/8 | 1.1218× | 1.0820× | 1.0624× |
+| Complete request | t0_8 | t1_16 | 1.0993× | 6/8 | 1.0881× | 1.0993× | 1.0428× |
+| Time to first token | plain | unroll | 1.0392× | 6/8 | 1.0699× | 1.0194× | 1.0460× |
+| Time to first token | plain | t0_8 | 1.0495× | 6/8 | 1.0835× | 1.0373× | 1.0603× |
+| Time to first token | plain | t1_16 | 1.0655× | 6/8 | 1.1508× | 1.0616× | 1.0962× |
+| Time to first token | unroll | t0_8 | 1.0219× | 6/8 | 1.0263× | 1.0125× | 1.0137× |
+| Time to first token | unroll | t1_16 | 1.0465× | 5/8 | 1.0511× | 0.9999× | 1.0480× |
+| Time to first token | t0_8 | t1_16 | 1.0410× | 4/8 | 0.9532× | 1.1542× | 1.0339× |
+| Server prompt | plain | unroll | 1.0428× | 7/8 | 1.0710× | 1.0230× | 1.0469× |
+| Server prompt | plain | t0_8 | 1.0547× | 7/8 | 1.0889× | 1.0408× | 1.0626× |
+| Server prompt | plain | t1_16 | 1.0665× | 6/8 | 1.1478× | 1.0621× | 1.0957× |
+| Server prompt | unroll | t0_8 | 1.0212× | 6/8 | 1.0250× | 1.0148× | 1.0150× |
+| Server prompt | unroll | t1_16 | 1.0424× | 5/8 | 1.0502× | 0.9956× | 1.0467× |
+| Server prompt | t0_8 | t1_16 | 1.0408× | 5/8 | 0.9545× | 1.1520× | 1.0312× |
+| Server decode | plain | unroll | 1.0220× | 4/8 | 1.0220× | 1.0133× | 1.0212× |
+| Server decode | plain | t0_8 | 1.0501× | 7/8 | 1.0309× | 1.0631× | 1.0415× |
+| Server decode | plain | t1_16 | 1.1119× | 7/8 | 1.1044× | 1.2207× | 1.0911× |
+| Server decode | unroll | t0_8 | 1.0267× | 6/8 | 1.0267× | 1.0303× | 1.0198× |
+| Server decode | unroll | t1_16 | 1.0814× | 6/8 | 1.0814× | 1.0864× | 1.0685× |
+| Server decode | t0_8 | t1_16 | 1.1035× | 6/8 | 1.1437× | 1.0578× | 1.0477× |
+
+<details>
+<summary>CPU cache question comparisons</summary>
+
+| Interval | Left | Right | Paired | Right wins | Left first | Right first | Overall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| First to last token | plain | unroll | 1.0471× | 5/8 | 0.9836× | 1.0534× | 1.0645× |
+| First to last token | plain | t0_8 | 1.0717× | 5/8 | 0.9937× | 1.0717× | 1.0309× |
+| First to last token | plain | t1_16 | 1.0712× | 5/8 | 1.0000× | 1.2666× | 1.0560× |
+| First to last token | unroll | t0_8 | 0.9689× | 2/8 | 0.9823× | 0.9589× | 0.9684× |
+| First to last token | unroll | t1_16 | 1.0027× | 4/8 | 0.9900× | 1.0266× | 0.9920× |
+| First to last token | t0_8 | t1_16 | 1.0488× | 5/8 | 1.0388× | 1.0748× | 1.0244× |
+| Complete request | plain | unroll | 1.0491× | 6/8 | 1.0029× | 1.0558× | 1.0716× |
+| Complete request | plain | t0_8 | 1.0793× | 5/8 | 1.0045× | 1.0793× | 1.0406× |
+| Complete request | plain | t1_16 | 1.0853× | 5/8 | 1.0143× | 1.2747× | 1.0656× |
+| Complete request | unroll | t0_8 | 0.9611× | 2/8 | 0.9727× | 0.9603× | 0.9710× |
+| Complete request | unroll | t1_16 | 1.0159× | 4/8 | 0.9997× | 1.0287× | 0.9944× |
+| Complete request | t0_8 | t1_16 | 1.0493× | 5/8 | 1.0319× | 1.0721× | 1.0240× |
+| Time to first token | plain | unroll | 1.0404× | 5/8 | 1.1923× | 1.0404× | 1.1324× |
+| Time to first token | plain | t0_8 | 1.0616× | 7/8 | 1.0616× | 1.0532× | 1.1250× |
+| Time to first token | plain | t1_16 | 1.0927× | 7/8 | 1.1121× | 1.0874× | 1.1487× |
+| Time to first token | unroll | t0_8 | 1.0264× | 6/8 | 1.0264× | 1.0339× | 0.9935× |
+| Time to first token | unroll | t1_16 | 1.0478× | 5/8 | 1.0051× | 1.0478× | 1.0143× |
+| Time to first token | t0_8 | t1_16 | 1.0266× | 6/8 | 1.0266× | 1.0489× | 1.0210× |
+| Server prompt | plain | unroll | 1.0581× | 5/8 | 1.1617× | 1.0581× | 1.1376× |
+| Server prompt | plain | t0_8 | 1.0486× | 6/8 | 1.0335× | 1.0617× | 1.1251× |
+| Server prompt | plain | t1_16 | 1.0927× | 7/8 | 1.1056× | 1.0880× | 1.1443× |
+| Server prompt | unroll | t0_8 | 1.0183× | 4/8 | 1.0243× | 1.0183× | 0.9890× |
+| Server prompt | unroll | t1_16 | 1.0466× | 5/8 | 0.9934× | 1.0500× | 1.0059× |
+| Server prompt | t0_8 | t1_16 | 1.0217× | 6/8 | 1.0191× | 1.0563× | 1.0171× |
+| Server decode | plain | unroll | 1.0444× | 5/8 | 0.9860× | 1.0507× | 1.0645× |
+| Server decode | plain | t0_8 | 1.0706× | 5/8 | 0.9961× | 1.0706× | 1.0308× |
+| Server decode | plain | t1_16 | 1.0741× | 5/8 | 1.0029× | 1.2666× | 1.0567× |
+| Server decode | unroll | t0_8 | 0.9688× | 2/8 | 0.9813× | 0.9570× | 0.9684× |
+| Server decode | unroll | t1_16 | 1.0029× | 4/8 | 0.9900× | 1.0267× | 0.9926× |
+| Server decode | t0_8 | t1_16 | 1.0487× | 5/8 | 1.0388× | 1.0747× | 1.0251× |
+
+</details>
+
+<details>
+<summary>Library newsletter comparisons</summary>
+
+| Interval | Left | Right | Paired | Right wins | Left first | Right first | Overall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| First to last token | plain | unroll | 1.0279× | 5/8 | 1.0279× | 0.9916× | 0.9959× |
+| First to last token | plain | t0_8 | 1.0545× | 5/8 | 1.0812× | 1.0132× | 1.0499× |
+| First to last token | plain | t1_16 | 1.1304× | 7/8 | 1.1231× | 1.1633× | 1.1144× |
+| First to last token | unroll | t0_8 | 1.0590× | 6/8 | 1.0590× | 1.0468× | 1.0542× |
+| First to last token | unroll | t1_16 | 1.0751× | 7/8 | 1.0742× | 1.1257× | 1.1191× |
+| First to last token | t0_8 | t1_16 | 1.0891× | 6/8 | 1.1624× | 1.0383× | 1.0615× |
+| Complete request | plain | unroll | 1.0138× | 4/8 | 1.0152× | 0.9987× | 1.0091× |
+| Complete request | plain | t0_8 | 1.0224× | 7/8 | 1.0734× | 1.0223× | 1.0505× |
+| Complete request | plain | t1_16 | 1.1726× | 7/8 | 1.1727× | 1.1208× | 1.1049× |
+| Complete request | unroll | t0_8 | 1.0478× | 6/8 | 1.0498× | 1.0188× | 1.0410× |
+| Complete request | unroll | t1_16 | 1.1374× | 5/8 | 1.1374× | 1.1077× | 1.0949× |
+| Complete request | t0_8 | t1_16 | 1.1026× | 6/8 | 1.0967× | 1.1026× | 1.0518× |
+| Time to first token | plain | unroll | 1.0226× | 6/8 | 1.0416× | 1.0116× | 1.0345× |
+| Time to first token | plain | t0_8 | 1.0565× | 6/8 | 1.0605× | 1.0357× | 1.0515× |
+| Time to first token | plain | t1_16 | 1.0349× | 6/8 | 1.1536× | 1.0289× | 1.0889× |
+| Time to first token | unroll | t0_8 | 1.0253× | 6/8 | 1.0309× | 1.0119× | 1.0164× |
+| Time to first token | unroll | t1_16 | 1.0317× | 5/8 | 1.0706× | 0.9792× | 1.0526× |
+| Time to first token | t0_8 | t1_16 | 1.0384× | 5/8 | 0.9515× | 1.1634× | 1.0356× |
+| Server prompt | plain | unroll | 1.0250× | 6/8 | 1.0426× | 1.0128× | 1.0350× |
+| Server prompt | plain | t0_8 | 1.0612× | 6/8 | 1.0643× | 1.0383× | 1.0541× |
+| Server prompt | plain | t1_16 | 1.0360× | 6/8 | 1.1536× | 1.0293× | 1.0891× |
+| Server prompt | unroll | t0_8 | 1.0246× | 7/8 | 1.0318× | 1.0133× | 1.0185× |
+| Server prompt | unroll | t1_16 | 1.0316× | 5/8 | 1.0714× | 0.9770× | 1.0523× |
+| Server prompt | t0_8 | t1_16 | 1.0382× | 5/8 | 0.9530× | 1.1596× | 1.0331× |
+| Server decode | plain | unroll | 1.0274× | 5/8 | 1.0274× | 0.9909× | 0.9955× |
+| Server decode | plain | t0_8 | 1.0520× | 5/8 | 1.0811× | 1.0109× | 1.0483× |
+| Server decode | plain | t1_16 | 1.1309× | 7/8 | 1.1239× | 1.1624× | 1.1142× |
+| Server decode | unroll | t0_8 | 1.0586× | 6/8 | 1.0586× | 1.0438× | 1.0530× |
+| Server decode | unroll | t1_16 | 1.0752× | 7/8 | 1.0744× | 1.1255× | 1.1192× |
+| Server decode | t0_8 | t1_16 | 1.0895× | 6/8 | 1.1648× | 1.0390× | 1.0628× |
+
+</details>
