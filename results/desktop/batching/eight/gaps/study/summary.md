@@ -1,5 +1,25 @@
 # Fragmented CPU slots
 
+## Paired HTTP results
+
+Each time covers one complete workload on an already running eight-slot server. A ratio above one means the enabled arm finished sooner. Ratios use matched pairs. The two times and graph counts use separate medians.
+
+| Build | Model | Queue | IDs | Default s | Gaps s | Ratio | Wins | Calls A / B | A first | B first |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Rows v3](raw/gap62-rows-q3-time6-v3.json.gz) | qwen3-0.6b | sparse | 190 | 7.087 | 4.787 | 1.493 | 6/6 | 190 / 90.5 | 1.502 | 1.394 |
+| [Rows v3](raw/gap62-rows-q3-time6-v3.json.gz) | qwen3-0.6b | contiguous | 73 | 1.611 | 1.402 | 1.125 | 4/6 | 25 / 19 | 1.125 | 1.124 |
+| [Rows v3](raw/gap62-rows-q3-time6-v3.json.gz) | qwen3-0.6b | refill | 67 | 2.167 | 1.170 | 1.808 | 6/6 | 67 / 25 | 1.677 | 2.308 |
+
+### Request latency
+
+Each cell is default / gaps in milliseconds. The table shows the median across launches of each launch’s request median or 95th percentile.
+
+| Build | Model | Queue | First ID | Complete | First ID p95 | Complete p95 |
+|---|---|---|---:|---:|---:|---:|
+| Rows v3 | qwen3-0.6b | sparse | 244.1 / 249.6 | 988.5 / 675.1 | 474.1 / 451.4 | 1345.8 / 919.7 |
+| Rows v3 | qwen3-0.6b | contiguous | 493.0 / 493.1 | 1484.4 / 1331.4 | 955.2 / 893.7 | 1609.7 / 1401.2 |
+| Rows v3 | qwen3-0.6b | refill | 250.2 / 195.7 | 1999.7 / 1091.1 | 362.9 / 404.7 | 2167.0 / 1170.0 |
+
 ## Full-vocabulary checks
 
 Calls count executed graphs across the entire score trial, including reset probes. The three columns distinguish one slot, eight slots with the flag unset, and eight with it enabled. Gap widths count only graphs that actually used separated slot IDs. Graph counts alone cannot establish a speedup.
