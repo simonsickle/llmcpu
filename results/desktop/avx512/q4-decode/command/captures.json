@@ -678,6 +678,260 @@
           ]
         }
       }
+    },
+    "q3-time": {
+      "commands": {
+        "brief": {
+          "plain": [
+            "scripts/local.py",
+            "qwen3-4b",
+            "Use at most 75 words. Write a short update for the library newsletter from the notes below. Explain which\nservices will be available each day and how a visitor can still borrow a book. Put the most\nimportant dates first. Use complete sentences and keep the tone friendly.\n\nMonday: The east entrance closes for repairs at 8 am. The branch opens at 10 am as usual.\nVisitors can enter through the west door next to the bus shelter. That door has a ramp.\nTuesday: The work moves to the ground floor. Computers and printers will be unavailable.\nThe children's room and upstairs reading desks stay open. Staff can help visitors reserve a\ncomputer at the central branch. Printed reservation slips will be available at the help desk.\nWednesday: The whole building closes so that the new floor can set. A mobile library will\npark across the street in front of the community garden from 11 am to 4 pm. It will carry\nreserved titles and a small collection of new books. Visitors should bring their library cards.\nThursday: Both doors, all reading rooms and the computer area are scheduled to reopen at 10 am.\nThe outdoor returns box stays open throughout the work. Loans due during the closure will be\nextended automatically until Friday evening. The digital catalogue and online renewals will\ncontinue to work all week.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192"
+          ],
+          "tuned": [
+            "scripts/local.py",
+            "qwen3-4b",
+            "Use at most 75 words. Write a short update for the library newsletter from the notes below. Explain which\nservices will be available each day and how a visitor can still borrow a book. Put the most\nimportant dates first. Use complete sentences and keep the tone friendly.\n\nMonday: The east entrance closes for repairs at 8 am. The branch opens at 10 am as usual.\nVisitors can enter through the west door next to the bus shelter. That door has a ramp.\nTuesday: The work moves to the ground floor. Computers and printers will be unavailable.\nThe children's room and upstairs reading desks stay open. Staff can help visitors reserve a\ncomputer at the central branch. Printed reservation slips will be available at the help desk.\nWednesday: The whole building closes so that the new floor can set. A mobile library will\npark across the street in front of the community garden from 11 am to 4 pm. It will carry\nreserved titles and a small collection of new books. Visitors should bring their library cards.\nThursday: Both doors, all reading rooms and the computer area are scheduled to reopen at 10 am.\nThe outdoor returns box stays open throughout the work. Loans due during the closure will be\nextended automatically until Friday evening. The digital catalogue and online renewals will\ncontinue to work all week.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192",
+            "--tuned-ops"
+          ]
+        },
+        "cache": {
+          "plain": [
+            "scripts/local.py",
+            "qwen3-4b",
+            "What is a CPU cache? Use an everyday example to explain why it can speed up a program. Answer in two sentences.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192"
+          ],
+          "tuned": [
+            "scripts/local.py",
+            "qwen3-4b",
+            "What is a CPU cache? Use an everyday example to explain why it can speed up a program. Answer in two sentences.",
+            "--weights",
+            "mapped",
+            "--threads",
+            "3",
+            "--mask",
+            "0x15",
+            "--ctx",
+            "2048",
+            "--steps",
+            "192",
+            "--tuned-ops"
+          ]
+        }
+      },
+      "intervals": [
+        {
+          "arm": "A",
+          "case": "cache",
+          "first_ns": 2378143904,
+          "pair": 1,
+          "whole_ns": 8615876175
+        },
+        {
+          "arm": "B",
+          "case": "cache",
+          "first_ns": 1200149948,
+          "pair": 1,
+          "whole_ns": 7951456202
+        },
+        {
+          "arm": "A",
+          "case": "brief",
+          "first_ns": 4331691899,
+          "pair": 1,
+          "whole_ns": 12445260037
+        },
+        {
+          "arm": "B",
+          "case": "brief",
+          "first_ns": 4251347529,
+          "pair": 1,
+          "whole_ns": 12270270296
+        },
+        {
+          "arm": "B",
+          "case": "brief",
+          "first_ns": 4025182983,
+          "pair": 2,
+          "whole_ns": 12569434388
+        },
+        {
+          "arm": "A",
+          "case": "brief",
+          "first_ns": 5146087639,
+          "pair": 2,
+          "whole_ns": 13169877825
+        },
+        {
+          "arm": "B",
+          "case": "cache",
+          "first_ns": 1253420498,
+          "pair": 2,
+          "whole_ns": 7256065937
+        },
+        {
+          "arm": "A",
+          "case": "cache",
+          "first_ns": 1337927206,
+          "pair": 2,
+          "whole_ns": 7722970920
+        },
+        {
+          "arm": "B",
+          "case": "cache",
+          "first_ns": 1123032259,
+          "pair": 3,
+          "whole_ns": 6937707384
+        },
+        {
+          "arm": "A",
+          "case": "cache",
+          "first_ns": 1082466325,
+          "pair": 3,
+          "whole_ns": 8011400125
+        },
+        {
+          "arm": "B",
+          "case": "brief",
+          "first_ns": 4507599956,
+          "pair": 3,
+          "whole_ns": 13039314553
+        },
+        {
+          "arm": "A",
+          "case": "brief",
+          "first_ns": 3677291848,
+          "pair": 3,
+          "whole_ns": 12139509676
+        },
+        {
+          "arm": "A",
+          "case": "brief",
+          "first_ns": 4116205093,
+          "pair": 4,
+          "whole_ns": 13315476054
+        },
+        {
+          "arm": "B",
+          "case": "brief",
+          "first_ns": 4468293034,
+          "pair": 4,
+          "whole_ns": 12046175081
+        },
+        {
+          "arm": "A",
+          "case": "cache",
+          "first_ns": 1304580355,
+          "pair": 4,
+          "whole_ns": 7947533215
+        },
+        {
+          "arm": "B",
+          "case": "cache",
+          "first_ns": 1316450723,
+          "pair": 4,
+          "whole_ns": 6445130339
+        }
+      ],
+      "originals": {
+        "apply153-q3-time.json": "d3b2fa0a85138c47510daad0e17cfce8e045a80db94627c4d09682810ce89469",
+        "apply153-q3-time.log": "5df72b8535e003d7aedd88fd6dc3c24c0e7907326d7a20050ee8f2608a202463"
+      },
+      "summary": {
+        "brief": {
+          "first_ms": {
+            "combined": 1.0010927726761294,
+            "paired": 0.9700507990283966,
+            "plain": 4223.948496,
+            "plain_first": 0.9700507990283966,
+            "ratios": [
+              1.0188985655611407,
+              1.2784729689889975,
+              0.8157981817142426,
+              0.9212030324956526
+            ],
+            "tuned": 4359.8202815,
+            "tuned_first": 1.04713557535162,
+            "wins": 2
+          },
+          "whole_ms": {
+            "combined": 1.0229328956980586,
+            "paired": 1.0310157011183474,
+            "plain": 12807.568931,
+            "plain_first": 1.0598154526252452,
+            "ratios": [
+              1.0142612784216372,
+              1.0477701238150574,
+              0.9309929311588715,
+              1.105369626828853
+            ],
+            "tuned": 12419.852342,
+            "tuned_first": 0.9893815274869644,
+            "wins": 3
+          }
+        },
+        "cache": {
+          "first_ms": {
+            "combined": 1.2473025033970668,
+            "paired": 1.0292019639026813,
+            "plain": 1321.2537805,
+            "plain_first": 1.4862610159717367,
+            "ratios": [
+              1.9815389801608356,
+              1.0674208760227248,
+              0.9638782112669482,
+              0.9909830517826378
+            ],
+            "tuned": 1226.785223,
+            "tuned_first": 1.0156495436448365,
+            "wins": 2
+          },
+          "whole_ms": {
+            "combined": 1.1296737988222247,
+            "paired": 1.119160714332318,
+            "plain": 7979.46667,
+            "plain_first": 1.1583331022677734,
+            "ratios": [
+              1.083559533766014,
+              1.0643468495261552,
+              1.1547618948986218,
+              1.2331066707695328
+            ],
+            "tuned": 7096.8866605,
+            "tuned_first": 1.1095543722123886,
+            "wins": 4
+          }
+        }
+      }
     }
   },
   "manifest": "cfadf02b94a6bd96c7f7424b879120b2e986252e1ef68cb37a17dd7cc08fd2b1",

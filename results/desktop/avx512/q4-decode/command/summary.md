@@ -85,3 +85,37 @@ Each row below is one launch. Both intervals start before Python runs.
 | 4 | Library news | B | 1,735.24 | 8,821.58 |
 | 4 | CPU cache | A | 600.70 | 2,479.04 |
 | 4 | CPU cache | B | 554.22 | 2,259.39 |
+
+## qwen3-4b command times
+
+[Raw timings](raw/apply153-q3-time.json.gz) · [Log](raw/apply153-q3-time.log.gz)
+
+Times are medians from launch. A paired A/B ratio above one favors B. The order columns split median ratios by which command ran first. Overall divides the sums.
+
+| Prompt | Until | A ms | B ms | Paired A/B | B wins | A first | B first | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU cache | First byte | 1,321.25 | 1,226.79 | 1.0292× | 2/4 | 1.4863× | 1.0156× | 1.2473× |
+| CPU cache | Exit | 7,979.47 | 7,096.89 | 1.1192× | 4/4 | 1.1583× | 1.1096× | 1.1297× |
+| Library news | First byte | 4,223.95 | 4,359.82 | 0.9701× | 2/4 | 0.9701× | 1.0471× | 1.0011× |
+| Library news | Exit | 12,807.57 | 12,419.85 | 1.0310× | 3/4 | 1.0598× | 0.9894× | 1.0229× |
+
+Each row below is one launch. Both intervals start before Python runs.
+
+| Pair | Prompt | Setting | First byte ms | Exit ms |
+| ---: | --- | --- | ---: | ---: |
+| 1 | CPU cache | A | 2,378.14 | 8,615.88 |
+| 1 | CPU cache | B | 1,200.15 | 7,951.46 |
+| 1 | Library news | A | 4,331.69 | 12,445.26 |
+| 1 | Library news | B | 4,251.35 | 12,270.27 |
+| 2 | Library news | B | 4,025.18 | 12,569.43 |
+| 2 | Library news | A | 5,146.09 | 13,169.88 |
+| 2 | CPU cache | B | 1,253.42 | 7,256.07 |
+| 2 | CPU cache | A | 1,337.93 | 7,722.97 |
+| 3 | CPU cache | B | 1,123.03 | 6,937.71 |
+| 3 | CPU cache | A | 1,082.47 | 8,011.40 |
+| 3 | Library news | B | 4,507.60 | 13,039.31 |
+| 3 | Library news | A | 3,677.29 | 12,139.51 |
+| 4 | Library news | A | 4,116.21 | 13,315.48 |
+| 4 | Library news | B | 4,468.29 | 12,046.18 |
+| 4 | CPU cache | A | 1,304.58 | 7,947.53 |
+| 4 | CPU cache | B | 1,316.45 | 6,445.13 |
