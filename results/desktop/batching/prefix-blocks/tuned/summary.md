@@ -49,3 +49,16 @@ Times are separate medians in milliseconds. Ratios divide A's time by B's. Above
 | First question to first token | 21,946.05 | 15,678.98 | 1.3762× | 4/4 | 1.3762× | 1.3294× | 1.3475× |
 | Two follow-up waits to first token, summed | 2,489.88 | 2,579.59 | 0.9394× | 1/4 | 1.0233× | 0.9246× | 0.9727× |
 | Server prompt processing, summed | 24,425.67 | 18,326.24 | 1.3151× | 4/4 | 1.3276× | 1.2709× | 1.2958× |
+
+## qwen3-0.6b at 8,192 positions
+
+[Raw timings](raw/batch110-8192-time.json.gz) · [Log](raw/batch110-8192-time.log.gz)
+
+Times are separate medians in milliseconds. Ratios divide A's time by B's. Above one favors B. AB and BA show the paired medians in each order. Overall divides the sums of the four intervals.
+
+| Interval | A ms | B ms | Median paired | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Complete queue | 57,279.65 | 34,367.04 | 1.5990× | 4/4 | 1.5744× | 1.7071× | 1.6376× |
+| First question to first token | 51,310.08 | 31,126.91 | 1.5897× | 4/4 | 1.5638× | 1.6795× | 1.6182× |
+| Two follow-up waits to first token, summed | 4,215.66 | 2,145.79 | 1.9711× | 4/4 | 1.8885× | 2.1652× | 2.0308× |
+| Server prompt processing, summed | 55,454.76 | 33,123.22 | 1.6082× | 4/4 | 1.5832× | 1.7126× | 1.6447× |
