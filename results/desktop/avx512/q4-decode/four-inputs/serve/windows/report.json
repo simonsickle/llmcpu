@@ -1,0 +1,463 @@
+{
+  "bridge": {
+    "adapters": 494,
+    "command": [
+      "--raw-q4"
+    ],
+    "indices": {
+      "llmcpu_q4dual_split": 186,
+      "llmcpu_q4dual_t0_2": 187,
+      "llmcpu_q4m_avx2_4": 230,
+      "llmcpu_q4m_vnni_4": 236,
+      "llmcpu_q4quad_split": 238,
+      "llmcpu_q4rows_pack4": 259,
+      "llmcpu_touch": 485
+    },
+    "kernel": {
+      "branches": [
+        [
+          2480,
+          "jne",
+          224
+        ],
+        [
+          2901,
+          "jne",
+          141
+        ]
+      ],
+      "instructions": {
+        "vextractps": 12,
+        "vfmadd231ps": 12,
+        "vmovss": 4,
+        "vpdpbusd": 64,
+        "vpdpwssd": 16
+      },
+      "sha256": "fbeecb595ce31b4df8c5bba05636fd40c20a84ed55d1c8b701f3c9401aef2223",
+      "size": 2983,
+      "table_reads": 17,
+      "tables_sha256": "277a64c2cedf534fb7f7aad256da1ec5291e235c4e2ff221175c3a0f3975d60d"
+    },
+    "negative": "Win64 ABI mismatch in abi_probe, xmm6 not preserved",
+    "runs": {
+      "avx2": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 13,
+        "dispatch": [
+          0,
+          0
+        ],
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_Q4_TWO": "split",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [
+          "llmcpu Q4_K raw rows AVX2"
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4m_avx2_4"
+        ]
+      },
+      "four": {
+        "calls": {
+          "attempts": 1620,
+          "products": 96,
+          "sha256": "aacc71a3f36be1b0fa25dec6d9cf8c197c47ccdede2d0293855ca9d6f411fd6d"
+        },
+        "count": 26,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_Q4_FOUR": "1"
+        },
+        "markers": [
+          "llmcpu Q4_K four split AVX-512 VNNI"
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack4",
+          "llmcpu_q4quad_split"
+        ]
+      },
+      "hinted": {
+        "calls": {
+          "attempts": 1620,
+          "products": 96,
+          "sha256": "aacc71a3f36be1b0fa25dec6d9cf8c197c47ccdede2d0293855ca9d6f411fd6d"
+        },
+        "count": 27,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_Q4_TWO": "t0_2"
+        },
+        "markers": [
+          "llmcpu Q4_K four split AVX-512 VNNI",
+          "llmcpu Q4_K two t0_2 AVX-512 VNNI"
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack4",
+          "llmcpu_q4quad_split",
+          "llmcpu_q4dual_t0_2"
+        ]
+      },
+      "invalid": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 25,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_Q4_FOUR": "01"
+        },
+        "markers": [],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack4"
+        ]
+      },
+      "mixed": {
+        "calls": {
+          "attempts": 1620,
+          "products": 96,
+          "sha256": "aacc71a3f36be1b0fa25dec6d9cf8c197c47ccdede2d0293855ca9d6f411fd6d"
+        },
+        "count": 27,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [
+          "llmcpu Q4_K four split AVX-512 VNNI",
+          "llmcpu Q4_K two split AVX-512 VNNI"
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack4",
+          "llmcpu_q4quad_split",
+          "llmcpu_q4dual_split"
+        ]
+      },
+      "narrow": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 13,
+        "dispatch": [
+          0,
+          1
+        ],
+        "flags": {
+          "LLMCPU_AVX512": "256",
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [
+          "llmcpu Q4_K raw rows AVX-VNNI"
+        ],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4m_vnni_4"
+        ]
+      },
+      "off": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 25,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {},
+        "markers": [],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack4"
+        ]
+      },
+      "pairs-off": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 9,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_NO_PAIRS": "1",
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "raw-off": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 2,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_Q4_TWO": "split",
+          "LLMCPU_RAW_Q4": "0"
+        },
+        "markers": [],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "sgemm-off": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 25,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_NO_SGEMM": "1",
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_Q4_TWO": "split"
+        },
+        "markers": [],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack4"
+        ]
+      },
+      "silent": {
+        "calls": {
+          "attempts": 1620,
+          "products": 96,
+          "sha256": "aacc71a3f36be1b0fa25dec6d9cf8c197c47ccdede2d0293855ca9d6f411fd6d"
+        },
+        "count": 26,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_TRACE": "0"
+        },
+        "markers": [],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack4",
+          "llmcpu_q4quad_split"
+        ]
+      },
+      "stock": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 1,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_Q4_FOUR": "1",
+          "LLMCPU_Q4_RAW_BATCH": "1",
+          "LLMCPU_Q4_TWO": "split",
+          "LLMCPU_STOCK": "1"
+        },
+        "markers": [],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "zero": {
+        "calls": {
+          "attempts": 1620,
+          "products": 0,
+          "sha256": "414c0abcccd917e4231e81dd385d59f568aaef52308ef78a130a04ad1e880615"
+        },
+        "count": 25,
+        "dispatch": [
+          1,
+          1
+        ],
+        "flags": {
+          "LLMCPU_Q4_FOUR": "0"
+        },
+        "markers": [],
+        "proof": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock.",
+          "Q4_K matches compiled tiled FP32 outputs with padded rows, extreme sums and partial tiles."
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_q4rows_pack4"
+        ]
+      }
+    }
+  },
+  "coff": {
+    "command": [
+      "cc",
+      "-target",
+      "x86_64-windows-msvc",
+      "-c",
+      "src/desktop/kquants_vl.S",
+      "-o",
+      "kquants_vl.obj"
+    ],
+    "frame": {
+      "end": 262599,
+      "start": 259616,
+      "unwind": "014d16004df8090044e808003bd8070035c806002fb8050029a80400239803001d88020017780100116800000c011500",
+      "xdata": 8728
+    },
+    "kernel": {
+      "branches": [
+        [
+          2480,
+          "jne",
+          224
+        ],
+        [
+          2901,
+          "jne",
+          141
+        ]
+      ],
+      "instructions": {
+        "vextractps": 12,
+        "vfmadd231ps": 12,
+        "vmovss": 4,
+        "vpdpbusd": 64,
+        "vpdpwssd": 16
+      },
+      "sha256": "fbeecb595ce31b4df8c5bba05636fd40c20a84ed55d1c8b701f3c9401aef2223",
+      "size": 2983,
+      "table_reads": 17,
+      "tables_sha256": "277a64c2cedf534fb7f7aad256da1ec5291e235c4e2ff221175c3a0f3975d60d"
+    },
+    "normalized": "6f31d79ccd685348afcfa9d1ff43774794ed960d0f63af6620d9ea6b26aab5ac",
+    "sections": {
+      ".pdata": "a658510d744b8d1bdfe08e19ad107105876a91db2ae68ba02161e4d3b2f200b3",
+      ".rdata": "bd3214b8772f1d4ef577a169c2274573b9e328fb47b2da26798a73a96e5d945c",
+      ".text": "6755aea479c13aaa3a7430e383d0894b4520e67777f1a7ad4569db49c1b3504e",
+      ".xdata": "882024a9c307ad04b549972ad790402adaf94fdf5cce4939b0b413fc771cfce0"
+    }
+  },
+  "products": {
+    "checker": "ddcc68e4c24cd603f403585e575b7e9cd1bd03922306e95e0aa10b49c7fa14a4",
+    "server": "9e6690d2674316a1c1069bbd62b87c69d8b46b32621a4f2e98cf1dc9c7ca8ea3",
+    "test_object": "665f30b67209de2519b4f751ef5371701e382a8c4d952210f9197521cf8a291f"
+  },
+  "source": {
+    "scripts/check_win64_abi.py": "84ede35a4af42974f567399ff51338265ec3b4311a532a37130212bdf01148b5",
+    "src/desktop/cpu.hpp": "840451227fec438ff08632b46d42b70ef449ac3eef2b1ca29e60422e166b6b20",
+    "src/desktop/dispatch.cpp": "154fc58ad9327bc7b6e8283d8bcd0a9194c2e7e94518d2e8ddda5e5638aacbc9",
+    "src/desktop/kquants.S": "85ca2154668d1f4fda83cf31d2b6c794b4aed43ce52c8811df23ac2b9f6b684c",
+    "src/desktop/kquants_vl.S": "e233a9ac4d568969ad526aa61f98c5a93fd365a9e5050e7116438e9804adca57",
+    "src/desktop/matrix.cpp": "adaa33089ffc3e8f02257291ed7f2cf6753539d938a9cabe165495f399de3ca3",
+    "src/desktop/q4rows_512.hpp": "c390715e0406492568addec26dcc11d04753638a3ede50e9f79b4787291ceac0",
+    "src/desktop/q4rows_512.inc": "6f8a40daf916f8ba8cca26346f70a0d6db18c65d98f5b9cf185cc19b1a15ac27",
+    "src/desktop/rows.h": "78394cc76d02cbe30e22fef6fc75bcb835910993cb186e4778e83a1cfb7fea6f",
+    "tests/fold4.inc": "b3cfe642a7326e4469c09d9298a45ecb72d1ac1a2574896af97f84a840d0dbf9",
+    "tests/kquants.cpp": "b02363e49d933eeb474fa4ac3d6229e89a6f0934158cefcda8f4e53cad8a24f4",
+    "tests/q4raw.inc": "790374cc1c6b82a61964791e687f345aa8c2069454c13fcedcd88ceefc1f6c33",
+    "tests/win64_abi.S": "b3e1d0ea3de976518a411b049d3b48c49c780a028bb300c2166801a009ad1e6b",
+    "tests/win64_abi.c": "a2088a112ca5941e3a6cc1dfcb2341e7f76c5c3b2f9f38df3d379adc4cc81656"
+  },
+  "zig": "0.15.2"
+}
