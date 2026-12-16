@@ -67,6 +67,23 @@ The optional [lookup controller](../../src/desktop/lookup_budget.hpp) uses the e
 
 This experiment applies to single-sequence, greedy CPU lookup with ordered verification. It leaves aligned candidates unchanged. In the Qwen2.5 run it trimmed the copy and reverse-sort windows. The respective median speedups relative to the new planner were **0.90×** and **1.02×**. Timing changed even on runs that retained every candidate. The controller stays off by default. Set `LLMCPU_LOOKUP_BUDGET=1` before launch to try it.
 
+### How much can one neural proposal cost?
+
+The same [cost per confirmed token](draft-model/two/README.md#cost-per-confirmed-token) applies when a second model supplies the guess. In a [Qwen3 check](draft-model/two/summary.md), a 0.6B model suggested one token at a time to a 4B model. Each verification commits the target's choice. A match lets the target also commit the next token in the same pass. The average number committed per pass is therefore one plus the acceptance rate.
+
+| Continuation | Accepted / offered | Tokens per check | Target calls / direct | Matches followed by another check |
+| --- | ---: | ---: | ---: | ---: |
+| Database advice | 16 / 30 | 1.53 | 32 / 48 | 15 |
+| Python function | 23 / 23 | 2.00 | 25 / 48 | 22 |
+| Repeated passage | 23 / 23 | 2.00 | 25 / 48 | 22 |
+| All three | 62 / 76 | 1.82 | 82 / 144 | 59 |
+
+The table leaves out the warm-up and reset in the [recorded decisions](draft-model/two/captures.json). Target calls include each prompt's first prediction and a final token generated alone. The three continuations matched direct generation on all 21,878,784 vocabulary scores per setting. AVX-512 and forced AVX2 gave the same decisions with and without the two-input optimization. The three short, fixed-length continuations measure agreement on these inputs only.
+
+For the database advice, a proposal and its verification together must cost less on average than **1.53 ordinary token steps** to save time on the proposed positions. The two other continuations allow almost a third more time per check. Processing the prompt in the smaller model adds a separate cost.
+
+After a match, the target has cached the accepted proposal. The small model still needs to cache it. In 59 cases, it could process this token together with the next input. The remaining three matches have no later proposal in the same request. Combining the two inputs would save a separate pass at the expense of a wider calculation. Compare the full time per committed token, including this cache update, before choosing a draft method.
+
 ## Reproduce
 
 After [building the desktop runtime and quantizing q15](avx512.md#reproduce-on-linux), run from the repository root. Adjust the CPU mask for your machine.
