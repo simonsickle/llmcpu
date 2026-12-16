@@ -15,6 +15,19 @@ Each check compares output IDs and score digests within one CPU setting.
 On qwen3-4b, the automatic and AVX2 trajectories matched.
 On qwen2.5-1.5b, the automatic and AVX2 trajectories matched.
 
+## qwen3-4b at 2,048 positions
+
+[Raw timings](raw/partial116-q3-time.json.gz) · [Log](raw/partial116-q3-time.log.gz)
+
+Times are separate medians in milliseconds. Ratios divide A’s time by B’s. Above one favors B. AB and BA show paired medians for each order. Overall divides the sums of the four intervals.
+
+| Interval | A ms | B ms | Median paired | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Complete queue | 19,522.82 | 16,135.41 | 1.2227× | 4/4 | 1.2227× | 1.2134× | 1.2147× |
+| First question to first token | 11,267.94 | 11,775.51 | 0.9368× | 1/4 | 0.9208× | 0.9664× | 0.9409× |
+| Two follow-up waits to first token, summed | 7,520.59 | 3,322.26 | 2.3095× | 4/4 | 2.3812× | 2.2059× | 2.2849× |
+| Server prompt processing, summed | 18,537.11 | 15,086.35 | 1.2381× | 4/4 | 1.2381× | 1.2353× | 1.2332× |
+
 ## qwen2.5-1.5b at 2,048 positions
 
 [Raw timings](raw/partial116-q2-time.json.gz) · [Log](raw/partial116-q2-time.log.gz)
