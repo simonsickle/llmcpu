@@ -649,7 +649,7 @@ Keep the same number of workers when checking scores. The [one-, two- and four-w
 
 In those tests, the paired kernel finished sooner in 44 of 48 comparisons. At 2,048 and 3,584 prompt tokens the median paired speedups were 1.11× and 1.25× with one worker, 1.11× and 1.14× with two, and 1.17× and 1.18× with four. The largest gain on one worker reduced the median time per token from 128.4 to 103.0 ms. These timings cover the decode graph. Server startup and prompt processing fall outside the measurement.
 
-A [separate server build](results/desktop/kv-wide/spread/README.md) allows the same opt-in kernel on one to four workers. With two workers it selected the paired path when the 2,049th key became visible. All [19,447,808 scores](results/desktop/kv-wide/spread/summary.md) matched the control, including cache replays. A separate short-prompt run stayed on the original path with identical scores.
+A [separate server build](results/desktop/kv-wide/spread/README.md) allows the same opt-in kernel on one to four workers. At each additional placement of one, two and four workers, the server selected the paired path when the 2,049th key became visible. All [19,447,808 scores per placement](results/desktop/kv-wide/spread/summary.md) matched the corresponding control, including cache replays. A separate short-prompt run stayed on the original path with identical scores.
 
 In the [two-worker server timings](results/desktop/kv-wide/spread/summary.md), the next 15 tokens at a 3,585-token prompt took 890 ms with paired attention and 1,022 ms by default. The paired kernel won all eight comparisons at 1.143×. With a 2,049-token prompt the gain was smaller at 1.044× across eight pairs, with five wins. Both comparisons kept mapped weights and a warm cache.
 
