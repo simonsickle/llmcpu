@@ -28,6 +28,19 @@ kernel llmcpu_q4raw_prep_avx2,0,0
 end_kernel llmcpu_q4raw_prep_avx2,0
 #endif
 
+.macro q4d_header src,sc,tmp,mask
+    // Decode the packed high bits, retaining scales before minima.
+    vmovdqu xmm\src,[r8]
+    vpshufd xmm\sc,xmm\src,0xa5
+    vpshufd xmm\tmp,xmm\src,0xff
+    vpsrlvd xmm\sc,xmm\sc,[rip+.Lq4d_top]
+    vpsrlvd xmm\tmp,xmm\tmp,[rip+.Lq4d_low]
+    vpand xmm\sc,xmm\sc,[rip+.Lq4d_mask]
+    vpand xmm\tmp,xmm\tmp,xmm\mask
+    vpor xmm\sc,xmm\sc,xmm\tmp
+    vinserti128 ymm\sc,ymm\sc,xmm\sc,1
+.endm
+
 // Q4_K retains four minimum chains. Q5_K sums all four products as
 // integers before updating one FP32 scalar, with contraction chosen
 // to match the linked x86 reference. Both use wrapping signed VPHADDW.
@@ -125,16 +138,7 @@ end_kernel llmcpu_q4raw_prep_avx2,0
     .endif
 .p2align 5
 .Lq4d_loop\@:
-    // Decode the packed high bits, retaining scales before minima.
-    vmovdqu xmm2,[r8]
-    vpshufd xmm13,xmm2,0xa5
-    vpshufd xmm3,xmm2,0xff
-    vpsrlvd xmm13,xmm13,[rip+.Lq4d_top]
-    vpsrlvd xmm3,xmm3,[rip+.Lq4d_low]
-    vpand xmm13,xmm13,[rip+.Lq4d_mask]
-    vpand xmm3,xmm3,xmm12
-    vpor xmm13,xmm13,xmm3
-    vinserti128 ymm13,ymm13,xmm13,1
+    q4d_header 2,13,3,12
     .if \q5
         vmovdqu ymm6,[r8+16]
     .endif
@@ -248,6 +252,211 @@ q4d_kernel llmcpu_q5raw_strip_vnni_fma,1,1,1,1
 .purgem q4d_kernel
 .purgem q5d_bit
 
+// For two to four input columns, share the same decoded Q4_K header,
+// nibbles and eight scales. Keep each column's eight product sums in
+// a YMM, and each pair's four minimum sums in separate 128-bit halves.
+// Larger groups use multiple tiles in the same worker buffer.
+#ifndef LLMCPU_VL
+// (blocks, codes, Q8_K activation, pair sums, tile width)
+// One panel per superblock. Each token contributes 256 code bytes,
+// 16 bytes of adjacent signed sums and four copies of its delta.
+kernel llmcpu_q4m_prepare,1,0
+    mov eax,r10d
+    shl eax,4
+    imul r10d,r10d,288
+.p2align 5
+.Lq4m_prep:
+    .irp j,0,1,2,3,4,5,6,7
+        vmovdqu ymm0,[r8+4+32*\j]
+        vmovdqu [rdx+32*\j],ymm0
+    .endr
+    vmovdqu xmm4,[r8+260]
+    vphaddw xmm4,xmm4,[r8+276]
+    vbroadcastss xmm5,[r8]
+    vmovdqu [r9],xmm4
+    vmovups [r9+rax],xmm5
+    add r8,292
+    add rdx,r10
+    add r9,r10
+    dec ecx
+    jne .Lq4m_prep
+end_kernel llmcpu_q4m_prepare,0
+#endif
+
+// A four-product subgroup is at most 4*15*128 in magnitude. Multiply
+// its two signed pair sums by the same six-bit scale in each dword.
+.macro q4m_dot vnni,i,t,sum,first
+    vpmaddubsw ymm15,ymm13,[r9+256*\t+32*(\i)]
+    .if \first
+        vpmaddwd ymm\sum,ymm15,ymm14
+    .elseif \vnni
+        {vex} vpdpwssd ymm\sum,ymm15,ymm14
+    .else
+        vpmaddwd ymm15,ymm15,ymm14
+        vpaddd ymm\sum,ymm\sum,ymm15
+    .endif
+.endm
+.macro q4m_scale vnni,n,i
+    vpshufb ymm14,ymm11,[rip+.Lq4d_sel+32*(\i)]
+    // A spare pair of accumulators shortens the two-column VNNI chain.
+    .if \n == 2 && ((\i)&1)
+        q4m_dot \vnni,\i,0,8,(\i)==1
+        q4m_dot \vnni,\i,1,9,(\i)==1
+    .else
+        q4m_dot \vnni,\i,0,6,(\i)==0
+        q4m_dot \vnni,\i,1,7,(\i)==0
+        .if \n>=3
+            q4m_dot \vnni,\i,2,8,(\i)==0
+        .endif
+        .if \n==4
+            q4m_dot \vnni,\i,3,9,(\i)==0
+        .endif
+    .endif
+.endm
+
+// Products stay independent of the four signed minimum corrections.
+// Keep D and Dmin in ymm14 and ymm12. Negate Q8.d before multiplying.
+.macro q4m_update n,t,sum
+    vbroadcastss ymm13,[r9+272*\n+16*\t]
+    vcvtdq2ps ymm\sum,ymm\sum
+    vmulps ymm13,ymm13,ymm14
+    vfmadd231ps ymm\t,ymm13,ymm\sum
+.endm
+.macro q4m_mins n,p,acc,reg
+    vpmaddwd \reg\()6,\reg\()11,[r9+256*\n+32*\p]
+    vmovups \reg\()7,[r9+272*\n+32*\p]
+    vxorps \reg\()7,\reg\()7,[rip+.Lq4m_neg]
+    vmulps \reg\()7,\reg\()7,\reg\()12
+    vcvtdq2ps \reg\()6,\reg\()6
+    vfmadd231ps \reg\()\acc,\reg\()7,\reg\()6
+.endm
+
+// Fold each pair of product sums over lanes four apart. Together with
+// the minima, add lanes two apart, then adjacent lanes, then the totals.
+.macro q4m_reduce a,b,m,idx,both
+    vperm2f128 ymm6,ymm\a,ymm\b,0x20
+    vperm2f128 ymm7,ymm\a,ymm\b,0x31
+    vaddps ymm6,ymm7,ymm6
+    vshufps ymm7,ymm6,ymm\m,0x44
+    vshufps ymm6,ymm6,ymm\m,0xee
+    vaddps ymm7,ymm7,ymm6
+    vpermilps ymm6,ymm7,0xb1
+    vaddps ymm7,ymm7,ymm6
+    vpermilps ymm6,ymm7,0x4e
+    vaddps ymm7,ymm6,ymm7
+    mov rcx,[rdx+16*\idx+8]
+    vmovss [rcx+rax],xmm7
+    .if \both
+        vextractf128 xmm7,ymm7,1
+        mov rcx,[rdx+16*\idx+24]
+        vmovss [rcx+rax],xmm7
+    .endif
+.endm
+
+// (blocks, vectors, weights, panel, rows, weight stride)
+.macro q4m_strip name,vnni,n
+    .if \vnni
+        vnni_entry \name,2
+    .else
+        kernel \name,2
+    .endif
+    mov eax,ecx
+    shl rax,32
+    or r10,rax
+    imul eax,ecx,144
+    sub r11,rax
+    xor eax,eax
+    vmovdqa ymm10,[rip+.Lq4d_nib]
+.Lq4m_row\@:
+    .irp t,0,1,2,3
+        .if \n>\t
+            vxorps ymm\t,ymm\t,ymm\t
+        .endif
+    .endr
+    vxorps ymm4,ymm4,ymm4
+    .if \n>2
+        vxorps ymm5,ymm5,ymm5
+    .endif
+.p2align 5
+.Lq4m_block\@:
+    q4d_header 12,11,13,10
+    .irp i,0,1,2,3
+        vmovdqu ymm12,[r8+16+32*\i]
+        vpand ymm13,ymm12,ymm10
+        q4m_scale \vnni,\n,(2*\i)
+        vpsrld ymm13,ymm12,4
+        vpand ymm13,ymm13,ymm10
+        q4m_scale \vnni,\n,(2*\i+1)
+    .endr
+    .if \n==2
+        vpaddd ymm6,ymm6,ymm8
+        vpaddd ymm7,ymm7,ymm9
+    .endif
+    vpbroadcastd xmm12,[r8]
+    vcvtph2ps ymm12,xmm12
+    vmovsldup ymm14,ymm12
+    vmovshdup ymm12,ymm12
+    vpshufb ymm11,ymm11,[rip+.Lq4d_mins]
+    q4m_update \n,0,6
+    q4m_update \n,1,7
+    .if \n>=3
+        q4m_update \n,2,8
+    .endif
+    .if \n==4
+        q4m_update \n,3,9
+    .endif
+    q4m_mins \n,0,4,ymm
+    .if \n==3
+        q4m_mins \n,1,5,xmm
+    .elseif \n==4
+        q4m_mins \n,1,5,ymm
+    .endif
+    add r8,144
+    add r9,288*\n
+    dec ecx
+    jne .Lq4m_block\@
+    q4m_reduce 0,1,4,0,1
+    .if \n==3
+        q4m_reduce 2,2,5,2,0
+    .elseif \n==4
+        q4m_reduce 2,3,5,2,1
+    .endif
+    dec r10
+    test r10d,r10d
+    jz .Lq4m_end\@
+    mov rcx,r10
+    shr rcx,32
+    imul rcx,rcx,288*\n
+    sub r9,rcx
+    mov rcx,r10
+    shr rcx,32
+    add r8,r11
+    add rax,4
+    jmp .Lq4m_row\@
+.Lq4m_end\@:
+    .if \vnni
+        finish \name
+    .else
+        end_kernel \name
+    .endif
+.endm
+
+.irp n,2,3,4
+#ifndef LLMCPU_VL
+    q4m_strip llmcpu_q4m_avx2_\n,0,\n
+#endif
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    q4m_strip llmcpu_q4m_vnni_\n,1,\n
+#endif
+.endr
+.purgem q4m_dot
+.purgem q4m_scale
+.purgem q4m_update
+.purgem q4m_mins
+.purgem q4m_reduce
+.purgem q4m_strip
+.purgem q4d_header
+
 #ifdef _WIN32
 .section .rdata,"dr"
 #else
@@ -262,7 +471,11 @@ q4d_kernel llmcpu_q5raw_strip_vnni_fma,1,1,1,1
 .Lq4d_top: .long 0,2,0,2
 .Lq4d_low: .long 32,0,32,4
 .Lq4d_mask: .long 0x3f3f3f3f,0x30303030,0x3f3f3f3f,0x30303030
-.Lq4d_mins: .byte 8,255,9,255,10,255,11,255,12,255,13,255,14,255,15,255
+.Lq4d_mins:
+    .rept 2
+        .byte 8,255,9,255,10,255,11,255,12,255,13,255,14,255,15,255
+    .endr
+.Lq4m_neg: .fill 8,4,0x80000000
 .Lq4d_neg: .long 0,0x80000000,0,0
 .Lq5d_high: .long 0x10101010
 .text

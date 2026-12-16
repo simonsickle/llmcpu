@@ -84,6 +84,77 @@ static void check_raw_q45(decltype(stock_q4raw) * reference) {
         if constexpr (q5) for (auto & x : b.qh) x=uint8_t(gen());
         for (auto & x : b.qs) x=uint8_t(gen());
     };
+    if constexpr (!q5) {
+        // Exercise all group widths, the boundaries between panel
+        // capacities, and a padded final strip with a single input.
+        const char * mode=std::getenv("LLMCPU_Q4_RAW_BATCH");
+        const bool enabled=mode && !std::strcmp(mode,"1") && !llmcpu_avx512() &&
+                           !std::getenv("LLMCPU_NO_SGEMM") && fast;
+        const unsigned saved=_mm_getcsr();
+        std::mt19937 sample(219);
+        constexpr int rows=9, pitch=rows+2;
+        for (int k : {1,4,35,128,129,170,171,256,257}) {
+            const int width=k*256;
+            const size_t stride=(k+1)*sizeof(Block);
+            std::vector<Block> w((k+1)*rows);
+            std::vector<block_q8_K> x(k*8);
+            for (auto & b : w) {
+                const uint16_t d[]={uint16_t(0x2400+sample()%2048),uint16_t(0x1800+sample()%2048)};
+                std::memcpy(&b,d,sizeof(d));
+                for (auto & v : b.scales) v=uint8_t(sample());
+                for (auto & v : b.qs) v=uint8_t(sample());
+            }
+            const uint16_t zero[]={0x8000,0};
+            for (int i=0; i<k; ++i) std::memcpy(&w[i],zero,sizeof(zero));
+            std::memset(w[k+1].qs,255,sizeof(w[k+1].qs));
+            std::memset(w[k+1].scales,255,sizeof(w[k+1].scales));
+            for (auto & b : x) {
+                b.d=float(int(sample()%2049)-1024)/512.f;
+                for (auto & v : b.qs) v=int8_t(sample());
+                for (auto & v : b.bsums) v=int16_t(sample());
+            }
+            for (int j=0; j<8; ++j) {
+                auto & b=x[j*k];
+                std::memset(b.qs,j%2 ? 127 : 128,sizeof(b.qs));
+                std::fill_n(b.bsums,16,int16_t(j%2 ? 32767 : -32768));
+            }
+            x[2*k].d=-0.f;
+            const auto * weights=reinterpret_cast<const char *>(w.data());
+            for (unsigned rounding : {0u,0x2000u,0x4000u,0x6000u}) {
+                _mm_setcsr((saved&~0x6000u)|rounding);
+                std::vector<float> want(8*pitch,-17.f), out=want;
+                llmcpu_row v[8];
+                for (int j=0; j<8; ++j)
+                    v[j]={reinterpret_cast<const char *>(x.data()+j*k),out.data()+(7-j)*pitch+1};
+                auto run=[&](int64_t length,size_t step,int64_t m,int n) {
+                    return llmcpu_q4_batch(length,weights,step,m,v,n);
+                };
+                if (run(width+1,stride,rows,2) || run(width,k*bytes-1,rows,2) ||
+                    run(width,SIZE_MAX,rows,2) || run(width,stride,INT64_MAX,2) ||
+                    run(width,stride,7,2) || run(width,stride,rows,1) ||
+                    run(width,stride,rows,9)) std::exit(2);
+                // A conflict with the very last input must decline
+                // without emitting the scores for the earlier groups.
+                const auto last=v[7];
+                v[7].input=reinterpret_cast<const char *>(v[0].output+rows-1);
+                if (run(width,stride,rows,8)) std::exit(2);
+                v[7]=last;
+                v[7].output=v[0].output+rows-1;
+                if (run(width,stride,rows,8)) std::exit(2);
+                v[7]=last;
+                compare("Q4_K grouped decline",k,want,out);
+                for (int n=2; n<=8; ++n) {
+                    std::fill(out.begin(),out.end(),-17.f);
+                    const bool use=enabled && k<=256;
+                    if (run(width,stride,rows,n)!=use) std::exit(2);
+                    if (use) for (int j=0; j<n; ++j) for (int i=0; i<rows; ++i)
+                        reference(width,want.data()+(7-j)*pitch+1+i,0,w.data()+i*(k+1),0,v[j].input,0,1);
+                    compare("Q4_K grouped narrow",k,want,out);
+                }
+            }
+            _mm_setcsr(saved);
+        }
+    }
     // Panel capacity, splitting, scalar tails and pitches with padding.
     constexpr int order[]={7,0,3,5,2,1,4,6};
     for (int k : {1,2,4,6,10,16,35,60,61,128,209,210,512,513}) {

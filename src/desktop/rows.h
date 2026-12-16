@@ -234,6 +234,9 @@ bool llmcpu_signed_q8_exception(int blocks, const void * input, size_t stride, i
 bool llmcpu_q4_two(int64_t width, const char * weights, size_t stride, int64_t rows,
                    const struct llmcpu_row * vectors, int count);
 bool llmcpu_use_pairs(enum ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count);
+// Consume the entire group of raw Q4_K rows or decline before writing any scores.
+bool llmcpu_q4_batch(int64_t width, const char * weights, size_t stride, int64_t rows,
+                     const struct llmcpu_row * vectors, int count);
 void llmcpu_pairs(enum ggml_type type, int64_t width, const char * weights, size_t stride,
                   int64_t rows, const struct llmcpu_row * vectors, int count);
 

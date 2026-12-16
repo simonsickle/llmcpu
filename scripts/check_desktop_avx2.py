@@ -23,7 +23,7 @@ def dispatch(lines):
         r"|Q[45]_0 raw GEMV AVX2|Q[45]_0 raw prompt AVX2-FMA"
         r"|folded Q6_K tiled prompt AVX2 \d+x\d+ (?:fma|separate) tail \d+|Q6_K routed tiled AVX2"
         r"|Q8_0 (?:GEMV|prompt) AVX2-FMA"
-        r"|Q[45]_K raw (?:dot|GEMV) AVX2|Q8_K quantize AVX2)", line)))
+        r"|Q[45]_K raw (?:dot|GEMV) AVX2|Q4_K raw rows AVX2|Q8_K quantize AVX2)", line)))
     if not selected:
         raise ValueError("No fallback quantized kernels were observed")
     return selected

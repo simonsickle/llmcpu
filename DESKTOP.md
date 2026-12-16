@@ -977,6 +977,19 @@ The plain split loop won all six comparisons with the default through completion
 
 The times are medians. Combined throughput includes prompt processing and excludes startup. Paired ratios divide the default time to complete both requests by the corresponding time with the option enabled. The two streams can finish in either order. Every run combined at least 60 of the 63 decode steps after the initial predictions. Both options reproduced all 19,447,808 scores from the one-slot check on each CPU path. AVX2 kept its original kernel. The [Windows calling convention checks](results/desktop/avx512/q4-decode/two/streams/serve/windows/README.md) ran on Linux.
 
+### Sharing Q4_K weights on AVX2 and 256-bit VNNI
+
+Set `LLMCPU_Q4_RAW_BATCH=1` on the server to let two to eight inputs share an unpacked row of mapped Q4_K weights. Each input keeps its own accumulation. The default is off. The full-width AVX-512 path, single inputs and repacked weights keep their existing kernels. The [test driver](results/desktop/avx2/q4-shared/two/pairs.py) sets the option at server launch. The JSON Lines client filters inherited kernel settings.
+
+In a [Qwen2.5 1.5B test](results/desktop/avx2/q4-shared/two/summary.md) with two simultaneous clients, both asked for 64 tokens on a warm server. We compared separate weight reads to grouped reads on the same three Linux workers. The arrows show median times in seconds. Ratios compare paired intervals, with larger values favoring grouping. Generation runs from the later first token to the later final token.
+
+| CPU path | Both first tokens | Both complete | Generation ratio | Wins | Full ratio | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AVX2 | 1.55 → 1.44 | 5.59 → 5.00 | 1.200× | 8/8 | 1.166× | 7/8 |
+| 256-bit VNNI | 1.50 → 1.51 | 5.40 → 4.84 | 1.200× | 7/8 | 1.134× | 7/8 |
+
+Each setting matched its one-slot reference on 19,447,808 scores, including a separate check of the unchanged full-width path. These measurements use one AMD EPYC 9V74 host. The 256-bit VNNI run used AVX-512VL. Results on other CPUs can differ. The [Windows x64 checks](results/desktop/avx2/q4-shared/two/windows/README.md) used adapters and object inspection on Linux. Under [Haswell emulation](results/desktop/avx2/q4-shared/two/emulation/README.md) the same executable passed all 36 Q4_K graph checks with the option off and on.
+
 ### Other mapped layouts
 
 **Use the smaller Q4_0 downloads.** Run `python3 scripts/fetch_desktop.py qwen2.5-1.5b-q4-0`, then `python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights mapped`. Both this file and `smollm2-135m-q4-0` support direct generation and prompt processing on AVX2, 256-bit VNNI and AVX-512 VNNI. The [Q4_0 and Q5_0 comparison](results/desktop/mapped-q40.md) includes the mixed `smollm2-135m` file. Use `check-kquants --raw-q40` and `check-kquants --raw-q50` for the product tests. For full-model timings add `--no-repack --include-avx2` and either `--compare-q40` or `--compare-q50` to the benchmark command.

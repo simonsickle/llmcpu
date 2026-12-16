@@ -97,9 +97,13 @@ using q4raw_dot_fn = void(int, float *, const void *, const void *);
 using q4raw_strip_fn = void(int, float *, const void *, const void *, int, size_t);
 q4raw_dot_fn llmcpu_q4raw_avx2;
 q4raw_strip_fn llmcpu_q4raw_strip_avx2;
+void llmcpu_q4m_prepare(int, void *, const void *, void *, int);
+using q4m_fn = void(int, const llmcpu_row *, const void *, const void *, int, size_t);
+q4m_fn llmcpu_q4m_avx2_2, llmcpu_q4m_avx2_3, llmcpu_q4m_avx2_4;
 #ifndef LLMCPU_TEST_AVX2_ONLY
 q4raw_dot_fn llmcpu_q4raw_vnni;
 q4raw_strip_fn llmcpu_q4raw_strip_vnni;
+q4m_fn llmcpu_q4m_vnni_2, llmcpu_q4m_vnni_3, llmcpu_q4m_vnni_4;
 #endif
 void stock_q6k(int, float *, size_t, const void *, size_t, const void *, size_t, int);
 void stock_q5(int, float *, size_t, const void *, size_t, const void *, size_t, int);
@@ -578,6 +582,79 @@ extern "C" bool llmcpu_use_pairs(ggml_type type, int64_t width, size_t stride, i
     return use;
 }
 
+extern "C" bool llmcpu_q4_batch(int64_t width, const char * weights, size_t stride, int64_t rows,
+                                 const llmcpu_row * vectors, int count) {
+    static const bool batch=[] {
+        const char * mode=std::getenv("LLMCPU_Q4_RAW_BATCH");
+        return mode && !std::strcmp(mode,"1") && !std::getenv("LLMCPU_NO_SGEMM") && !llmcpu_avx512();
+    }();
+    if (!batch || count<2 || count>8 || rows>INT32_MAX ||
+        !llmcpu_use_pairs(GGML_TYPE_Q4_K,width,stride,rows,count)) return false;
+    // llmcpu_use_pairs bounds rows*stride and requires complete Q4_K
+    // blocks. Every prepared Q8_K block takes 256+16+16 bytes.
+    const int blocks=int(width/QK_K);
+    if (size_t(blocks)>sizeof(row_panel)/(2*288)) return false;
+    static_assert(offsetof(llmcpu_row,output)==8);
+    struct Range {
+        const void * p;
+        size_t bytes;
+        uintptr_t start() const { return reinterpret_cast<uintptr_t>(p); }
+        bool valid() const { return p && start()<=UINTPTR_MAX-bytes; }
+        bool overlaps(Range b) const {
+            return start()<b.start()+b.bytes && b.start()<start()+bytes;
+        }
+    };
+    const Range w{weights,size_t(rows-1)*stride+size_t(blocks)*sizeof(block_q4_K)};
+    const Range descriptors{vectors,size_t(count)*sizeof(*vectors)};
+    if (!w.valid() || !descriptors.valid() || descriptors.start()%alignof(llmcpu_row)) return false;
+    const size_t read=size_t(blocks)*sizeof(block_q8_K), written=size_t(rows)*sizeof(float);
+    Range x[8], y[8];
+    for (int j=0; j<count; ++j) {
+        x[j]={vectors[j].input,read};
+        y[j]={vectors[j].output,written};
+        if (!x[j].valid() || !y[j].valid() || y[j].overlaps(w) || y[j].overlaps(descriptors))
+            return false;
+        // An input can be shared. Protect all later groups from
+        // modifications even when outputs are in a different order.
+        if (y[j].overlaps(x[j])) return false;
+        for (int i=0; i<j; ++i)
+            if (y[j].overlaps(y[i]) || y[j].overlaps(x[i]) || y[i].overlaps(x[j])) return false;
+    }
+
+    static q4m_fn * const avx2[]={llmcpu_q4m_avx2_2,llmcpu_q4m_avx2_3,llmcpu_q4m_avx2_4};
+    auto kernels=avx2;
+    auto strip=llmcpu_q4raw_strip_avx2;
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    static q4m_fn * const vnni[]={llmcpu_q4m_vnni_2,llmcpu_q4m_vnni_3,llmcpu_q4m_vnni_4};
+    if (llmcpu_vnni()) {
+        kernels=vnni;
+        strip=llmcpu_q4raw_strip_vnni;
+    }
+#endif
+    // Balance the groups, e.g. five inputs become 3+2. A singleton
+    // can remain only when two inputs fill the worker's panel.
+    const int limit=std::min(4,int(sizeof(row_panel)/(288*blocks)));
+    int first=0;
+    for (int groups=(count+limit-1)/limit; first+1<count; --groups) {
+        const int n=(count-first+groups-1)/groups;
+        for (int j=0; j<n; ++j)
+            llmcpu_q4m_prepare(blocks,row_panel+256*j,vectors[first+j].input,row_panel+256*n+16*j,n);
+        kernels[n-2](blocks,vectors+first,weights,row_panel,int(rows),stride);
+        first+=n;
+    }
+    if (first<count) {
+        llmcpu_q4raw_prep_avx2(blocks,row_panel,vectors[first].input);
+        strip(blocks,vectors[first].output,weights,row_panel,int(rows),stride);
+    }
+    static const bool trace=[] {
+        const char * flag=std::getenv("LLMCPU_TRACE");
+        return flag && !std::strcmp(flag,"1") &&
+               std::fprintf(stderr,"llmcpu Q4_K raw rows %s\n",llmcpu_vnni() ? "AVX-VNNI" : "AVX2")>0;
+    }();
+    (void)trace;
+    return true;
+}
+
 // Gate the three prompt paths independently when tuning a particular CPU.
 extern "C" bool llmcpu_joint_enabled(int count) {
     static const int mode = [] {
@@ -1039,6 +1116,7 @@ void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, siz
         if (!llmcpu_avx512() && use_q4raw() && rows>=8 && rows<=INT32_MAX &&
                 blocks>0 && size_t(blocks)<=sizeof(row_panel)/288 &&
                 stride>=size_t(blocks)*144 && size_t(rows)<=SIZE_MAX/stride) {
+            if (count>=2 && llmcpu_q4_batch(width,weights,stride,rows,vectors,count)) return;
             auto strip=llmcpu_q4raw_strip_avx2;
 #ifndef LLMCPU_TEST_AVX2_ONLY
             if (llmcpu_vnni()) strip=llmcpu_q4raw_strip_vnni;

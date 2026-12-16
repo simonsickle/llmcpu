@@ -25,7 +25,7 @@ EXE = ".exe" if os.name == "nt" else ""
 # encoding here. Its trace alone does not establish a full-width kernel ran.
 KERNEL = re.compile(r"llmcpu [a-zA-Z0-9_ -]+ (stock|AVX2-FMA|AVX-VNNI|AVX-512 VNNI)\b")
 MAPPED_AVX2 = re.compile(r"llmcpu (?:Q[45]_K (?:routed )?tiled|Q6_K routed tiled|folded Q6_K tiled prompt) AVX2\b")
-AVX2_EVENTS = {"llmcpu Q8_K quantize AVX2", "llmcpu Q4_K raw dot AVX2", "llmcpu Q4_K raw GEMV AVX2",
+AVX2_EVENTS = {"llmcpu Q8_K quantize AVX2", "llmcpu Q4_K raw dot AVX2", "llmcpu Q4_K raw GEMV AVX2", "llmcpu Q4_K raw rows AVX2",
                "llmcpu Q5_K raw dot AVX2", "llmcpu Q5_K raw GEMV AVX2",
                "llmcpu Q4_0 raw GEMV AVX2", "llmcpu Q5_0 raw GEMV AVX2"}
 TILES = re.compile(r"llmcpu (?:Q[45]_K tiled|folded Q6_K tiled prompt) (?:AVX2|AVX-VNNI|AVX-512 VNNI)"

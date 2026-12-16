@@ -32,6 +32,8 @@ For **Qwen2.5 1.5B or Qwen3 4B** chat on AVX-512 VNNI, try [`--tuned-ops`](DESKT
 
 The [two-client test](results/desktop/avx512/q4-decode/two/streams/serve/summary.md) measures AVX-512 decoding when two Qwen2.5 1.5B users generate text at the same time.
 
+The [AVX2 and 256-bit VNNI test](results/desktop/avx2/q4-shared/two/summary.md) compares sharing Q4_K weights across simultaneous Qwen2.5 requests with reading them separately.
+
 For five-bit weights, use `danube3-0.5b-q5` or `qwen2.5-1.5b-q5`. In the [Q5_K_M comparison](results/desktop/mapped-q5.md), AVX-512 processed prompts 1.90× and 1.79× as fast as the same build with the Q5_K kernels disabled. AVX2 also improved prompt throughput on both models. Generation gains were smaller.
 
 For **short independent prompts**, the [JSON Lines client](DESKTOP.md#independent-prompts) defaults to four slots. With three CPU workers, four slots improved queue throughput over one by [24% on Granite and 49% on Qwen3 0.6B](results/desktop/batching/README.md) and [54% on Qwen2.5 1.5B](results/desktop/batching/qwen25/README.md). For a busy queue on Granite or Qwen3, try `--slots 8 --ctx 256`. In a [16-request test](results/desktop/batching/eight/release/summary.md) with fixed output lengths and a running server, eight slots improved throughput over four by 17% on Granite and 11% on Qwen3. First tokens took longer.
