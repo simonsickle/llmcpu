@@ -1,0 +1,48 @@
++ cc -c /dev/shm/pair152-bench/output/probe.S -o /dev/shm/pair152-bench/output/probe.o
++ objdump -d --insn-width=16 -Mintel /dev/shm/pair152-bench/output/probe.o
++ c++ -O3 -std=c++17 -Wall -Wextra -Werror -mavx2 -mfma -mf16c -ffp-contract=off -frounding-math -fno-fast-math /workspace/llmcpu/local-runs/slot152/vector/check.cpp /dev/shm/pair152-bench/output/probe.o -o /dev/shm/pair152-bench/output/probe
++ /dev/shm/pair152-bench/output/probe --time
+PASS 1176 guarded cases, 23016 AVX2 score pairs, 3360 scalar checks
+Synthetic repeated AVX2 strips, one core, activation preparation included, 24 calls per arm
+K=6 rows=8960 order=x1,x2 x1=5.7806974 x2=5.6922239 ns/block ratio=1.015543
+K=6 rows=8960 order=x2,x1 x1=5.8308493 x2=6.2686593 ns/block ratio=0.930159
+K=6 rows=8960 order=x2,x1 x1=6.0058237 x2=5.9110251 ns/block ratio=1.016038
+K=6 rows=8960 order=x1,x2 x1=5.8622163 x2=6.1779429 ns/block ratio=0.948895
+K=6 rows=8960 order=x2,x1 x1=5.9268593 x2=5.6112715 ns/block ratio=1.056242
+K=6 rows=8960 order=x1,x2 x1=5.8151460 x2=5.6318034 ns/block ratio=1.032555
+K=6 rows=8960 order=x1,x2 x1=5.7363444 x2=5.6027879 ns/block ratio=1.023838
+K=6 rows=8960 order=x2,x1 x1=6.4864359 x2=5.9137416 ns/block ratio=1.096841
+K=6 rows=8960 median x1=5.8465 x2=5.8016 ns/block paired=1.0199x wins=6/8
+K=35 rows=1536 order=x1,x2 x1=5.3247078 x2=5.6959108 ns/block ratio=0.934830
+K=35 rows=1536 order=x2,x1 x1=5.6287760 x2=5.6615707 ns/block ratio=0.994207
+K=35 rows=1536 order=x2,x1 x1=5.5824583 x2=5.7006541 ns/block ratio=0.979266
+K=35 rows=1536 order=x1,x2 x1=5.6289466 x2=5.1820002 ns/block ratio=1.086250
+K=35 rows=1536 order=x2,x1 x1=6.0872032 x2=5.1548704 ns/block ratio=1.180864
+K=35 rows=1536 order=x1,x2 x1=5.2240087 x2=5.3575567 ns/block ratio=0.975073
+K=35 rows=1536 order=x1,x2 x1=5.5908730 x2=5.8798433 ns/block ratio=0.950854
+K=35 rows=1536 order=x2,x1 x1=6.7128821 x2=5.2155320 ns/block ratio=1.287094
+K=35 rows=1536 median x1=5.6098 x2=5.5096 ns/block paired=0.9867x wins=3/8
+K=10 rows=9728 order=x1,x2 x1=6.3174693 x2=7.5974053 ns/block ratio=0.831530
+K=10 rows=9728 order=x2,x1 x1=6.2554452 x2=7.8185744 ns/block ratio=0.800075
+K=10 rows=9728 order=x2,x1 x1=9.1025682 x2=9.6176158 ns/block ratio=0.946447
+K=10 rows=9728 order=x1,x2 x1=6.6517086 x2=9.3959537 ns/block ratio=0.707933
+K=10 rows=9728 order=x2,x1 x1=7.8167468 x2=29.9580322 ns/block ratio=0.260923
+K=10 rows=9728 order=x1,x2 x1=6.5570278 x2=10.7431448 ns/block ratio=0.610345
+K=10 rows=9728 order=x1,x2 x1=8.0517672 x2=12.1347669 ns/block ratio=0.663529
+K=10 rows=9728 order=x2,x1 x1=7.2597254 x2=10.7445878 ns/block ratio=0.675663
+K=10 rows=9728 median x1=6.9557 x2=10.1804 ns/block paired=0.6918x wins=0/8
+K=38 rows=2560 order=x1,x2 x1=5.4731797 x2=7.7347635 ns/block ratio=0.707608
+K=38 rows=2560 order=x2,x1 x1=8.6273155 x2=8.2294181 ns/block ratio=1.048351
+K=38 rows=2560 order=x2,x1 x1=5.5630688 x2=15.6951270 ns/block ratio=0.354446
+K=38 rows=2560 order=x1,x2 x1=5.8015681 x2=10.0665814 ns/block ratio=0.576320
+K=38 rows=2560 order=x2,x1 x1=6.1441248 x2=10.8609572 ns/block ratio=0.565707
+K=38 rows=2560 order=x1,x2 x1=5.9988650 x2=6.9285015 ns/block ratio=0.865824
+K=38 rows=2560 order=x1,x2 x1=10.0875578 x2=42.1553295 ns/block ratio=0.239295
+K=38 rows=2560 order=x2,x1 x1=5.8190738 x2=8.9775939 ns/block ratio=0.648177
+K=38 rows=2560 median x1=5.9090 x2=9.5221 ns/block paired=0.6122x wins=1/8
++ python-zig cc -target x86_64-windows-gnu -c /dev/shm/pair152-bench/output/probe.S -o /dev/shm/pair152-bench/output/probe.obj
++ objdump -h /dev/shm/pair152-bench/output/probe.obj
++ cc -D_WIN32 -c /dev/shm/pair152-bench/output/bridge.S -o /dev/shm/pair152-bench/output/bridge.o
++ c++ -O3 -std=c++17 -Wall -Wextra -Werror -mavx2 -mfma -mf16c -ffp-contract=off -frounding-math -fno-fast-math -DWIN_BRIDGE /workspace/llmcpu/local-runs/slot152/vector/check.cpp /dev/shm/pair152-bench/output/bridge.o -o /dev/shm/pair152-bench/output/bridge
++ /dev/shm/pair152-bench/output/bridge
+PASS 1176 guarded cases, 23016 AVX2 score pairs, 3360 scalar checks
