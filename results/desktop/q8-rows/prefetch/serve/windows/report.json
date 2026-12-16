@@ -1,0 +1,740 @@
+{
+  "bridge": {
+    "adapters": 481,
+    "indices": {
+      "llmcpu_rows8_1": 430,
+      "llmcpu_rows8_1_t0_8": 431,
+      "llmcpu_rows8_1_t1_16": 432,
+      "llmcpu_rows8_1_unroll": 433,
+      "llmcpu_touch": 472
+    },
+    "negative": "Win64 ABI mismatch in abi_probe, xmm6 not preserved",
+    "runs": {
+      "avx2-t0_8-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q8_PREFETCH": "t0_8",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "avx2-t1_16-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q8_PREFETCH": "t1_16",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "avx2-unroll-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q8_PREFETCH": "unroll",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "empty-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 6,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": ""
+        },
+        "markers": [],
+        "reference": [
+          "PASS dense, routed, padded, signed and tail checks"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "empty-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 3,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": ""
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "groups-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_NO_GROUPS": "1",
+          "LLMCPU_Q8_PREFETCH": "unroll"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "guard": {
+        "command": [
+          "pages",
+          "0",
+          "1"
+        ],
+        "count": 6,
+        "flags": {},
+        "markers": [],
+        "reference": [
+          "PASS 165 guarded views with bounded final calls"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1",
+          "llmcpu_rows8_1_t0_8",
+          "llmcpu_rows8_1_t1_16",
+          "llmcpu_rows8_1_unroll"
+        ]
+      },
+      "invalid-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 6,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t0_16"
+        },
+        "markers": [],
+        "reference": [
+          "PASS dense, routed, padded, signed and tail checks"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "invalid-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 3,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t0_16"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "offsets-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_NO_OFFSETS": "1",
+          "LLMCPU_Q8_PREFETCH": "t1_16"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "pairs-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_NO_PAIRS": "1",
+          "LLMCPU_Q8_PREFETCH": "t1_16"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "sgemm-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_NO_SGEMM": "1",
+          "LLMCPU_Q8_PREFETCH": "t0_8"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "stock-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 1,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t0_8",
+          "LLMCPU_STOCK": "1"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "stream-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 3,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t0_8",
+          "LLMCPU_STREAM_ROWS": "1"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "suffix-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 6,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t0_8 "
+        },
+        "markers": [],
+        "reference": [
+          "PASS dense, routed, padded, signed and tail checks"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "suffix-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 3,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t0_8 "
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "t0_8-direct": {
+        "command": [
+          "direct",
+          "1",
+          "1"
+        ],
+        "count": 7,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t0_8"
+        },
+        "markers": [
+          "llmcpu Q8_0 prefetch t0_8 AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS dense, routed, padded, signed and tail checks"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1",
+          "llmcpu_rows8_1_t0_8"
+        ]
+      },
+      "t0_8-graphs": {
+        "command": [
+          "graphs",
+          "1",
+          "1"
+        ],
+        "count": 4,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t0_8"
+        },
+        "markers": [
+          "llmcpu Q8_0 prefetch t0_8 AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1",
+          "llmcpu_rows8_1_t0_8"
+        ]
+      },
+      "t1_16-direct": {
+        "command": [
+          "direct",
+          "2",
+          "1"
+        ],
+        "count": 7,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t1_16"
+        },
+        "markers": [
+          "llmcpu Q8_0 prefetch t1_16 AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS dense, routed, padded, signed and tail checks"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1",
+          "llmcpu_rows8_1_t1_16"
+        ]
+      },
+      "t1_16-graphs": {
+        "command": [
+          "graphs",
+          "2",
+          "1"
+        ],
+        "count": 4,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "t1_16"
+        },
+        "markers": [
+          "llmcpu Q8_0 prefetch t1_16 AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1",
+          "llmcpu_rows8_1_t1_16"
+        ]
+      },
+      "unroll-direct": {
+        "command": [
+          "direct",
+          "3",
+          "1"
+        ],
+        "count": 7,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "unroll"
+        },
+        "markers": [
+          "llmcpu Q8_0 prefetch unroll AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS dense, routed, padded, signed and tail checks"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1",
+          "llmcpu_rows8_1_unroll"
+        ]
+      },
+      "unroll-graphs": {
+        "command": [
+          "graphs",
+          "3",
+          "1"
+        ],
+        "count": 4,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "unroll"
+        },
+        "markers": [
+          "llmcpu Q8_0 prefetch unroll AVX-512 VNNI"
+        ],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1",
+          "llmcpu_rows8_1_unroll"
+        ]
+      },
+      "unset-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 6,
+        "flags": {},
+        "markers": [],
+        "reference": [
+          "PASS dense, routed, padded, signed and tail checks"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "unset-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 3,
+        "flags": {},
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "vl-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 3,
+        "flags": {
+          "LLMCPU_AVX512": "256",
+          "LLMCPU_Q8_PREFETCH": "t1_16"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "vnni-off-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "0"
+        ],
+        "count": 2,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "unroll",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch"
+        ]
+      },
+      "zero-direct": {
+        "command": [
+          "direct",
+          "0",
+          "1"
+        ],
+        "count": 6,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS dense, routed, padded, signed and tail checks"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      },
+      "zero-graphs": {
+        "command": [
+          "graphs",
+          "0",
+          "1"
+        ],
+        "count": 3,
+        "flags": {
+          "LLMCPU_Q8_PREFETCH": "0"
+        },
+        "markers": [],
+        "reference": [
+          "PASS 6 GGML graphs with exact singleton counts"
+        ],
+        "symbols": [
+          "llmcpu_touch",
+          "llmcpu_rows8_1"
+        ]
+      }
+    }
+  },
+  "coff": {
+    "command": [
+      "cc",
+      "-target",
+      "x86_64-windows-msvc",
+      "-c",
+      "src/desktop/kquants_vl.S",
+      "-o",
+      "kquants_vl.obj"
+    ],
+    "entries": {
+      "llmcpu_rows8_1": {
+        "code": "d1fa3e7582ac82a4cc62a85c3014110aeb48aa406448d7cda62122be906654a9",
+        "end": 176190,
+        "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+        "hints": [],
+        "operations": {
+          "vcvtph2ps": 4,
+          "vfmadd231ps": 4,
+          "vmulps": 4,
+          "vpdpbusd": 4,
+          "vsubps": 4
+        },
+        "prologue": "4c8b5424284881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+        "start": 175488,
+        "unwind": "014d16004df8090044e808003bd8070035c806002fb8050029a80400239803001d88020017780100116800000c011500",
+        "xdata": 6488
+      },
+      "llmcpu_rows8_1_t0_8": {
+        "code": "8e9a782875c21d2ad6959c147cfe983ce34c360054d89fabd3e5eedcaa79097a",
+        "end": 212540,
+        "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+        "hints": [
+          [
+            "prefetcht0",
+            "r8+0x110"
+          ],
+          [
+            "prefetcht0",
+            "r8+r10+0x110"
+          ],
+          [
+            "prefetcht0",
+            "rax+0x110"
+          ],
+          [
+            "prefetcht0",
+            "rax+r10+0x110"
+          ],
+          [
+            "prefetcht0",
+            "rax+0x110"
+          ],
+          [
+            "prefetcht0",
+            "rax+r10+0x110"
+          ],
+          [
+            "prefetcht0",
+            "rax+0x110"
+          ],
+          [
+            "prefetcht0",
+            "rax+r10+0x110"
+          ]
+        ],
+        "operations": {
+          "vcvtph2ps": 8,
+          "vfmadd231ps": 8,
+          "vmulps": 8,
+          "vpdpbusd": 8,
+          "vsubps": 8
+        },
+        "prologue": "4c8b5424284881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+        "start": 211392,
+        "unwind": "014d16004df8090044e808003bd8070035c806002fb8050029a80400239803001d88020017780100116800000c011500",
+        "xdata": 7832
+      },
+      "llmcpu_rows8_1_t1_16": {
+        "code": "3b605043be85b4eb02bd83eb5099cd0aff55a98611e116bd7a0d437db80710e5",
+        "end": 213692,
+        "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+        "hints": [
+          [
+            "prefetcht1",
+            "r8+0x220"
+          ],
+          [
+            "prefetcht1",
+            "r8+r10+0x220"
+          ],
+          [
+            "prefetcht1",
+            "rax+0x220"
+          ],
+          [
+            "prefetcht1",
+            "rax+r10+0x220"
+          ],
+          [
+            "prefetcht1",
+            "rax+0x220"
+          ],
+          [
+            "prefetcht1",
+            "rax+r10+0x220"
+          ],
+          [
+            "prefetcht1",
+            "rax+0x220"
+          ],
+          [
+            "prefetcht1",
+            "rax+r10+0x220"
+          ]
+        ],
+        "operations": {
+          "vcvtph2ps": 8,
+          "vfmadd231ps": 8,
+          "vmulps": 8,
+          "vpdpbusd": 8,
+          "vsubps": 8
+        },
+        "prologue": "4c8b5424284881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+        "start": 212544,
+        "unwind": "014d16004df8090044e808003bd8070035c806002fb8050029a80400239803001d88020017780100116800000c011500",
+        "xdata": 7880
+      },
+      "llmcpu_rows8_1_unroll": {
+        "code": "ac8b1ebdb9c28e4f259b5021e219fe2f58ca6ff2cb7df95a93ec5106dd96576d",
+        "end": 214779,
+        "epilogue": "c5f8283424c5f8287c2410c57828442420c578284c2430c57828542440c578285c2450c57828642460c578286c2470c57828b42480000000c57828bc2490000000c5f8774881c4a8000000c3",
+        "hints": [],
+        "operations": {
+          "vcvtph2ps": 8,
+          "vfmadd231ps": 8,
+          "vmulps": 8,
+          "vpdpbusd": 8,
+          "vsubps": 8
+        },
+        "prologue": "4c8b5424284881eca8000000c5f8293424c5f8297c2410c57829442420c578294c2430c57829542440c578295c2450c57829642460c578296c2470c57829b42480000000c57829bc2490000000",
+        "start": 213696,
+        "unwind": "014d16004df8090044e808003bd8070035c806002fb8050029a80400239803001d88020017780100116800000c011500",
+        "xdata": 7928
+      }
+    },
+    "normalized": "a39f286b4f87eb100692fddc4c251d30e2b73071efba90e2eb52e7f4123a193a",
+    "sections": {
+      ".pdata": "5c54d6164cf4362a014ec6ca8376f36ab223ba7f9669514f03cf79b564bbeef8",
+      ".rdata": "3a6c5f07dc536c019606b0046fb7e2b646d21929629c6d6517e897eb009a0ec9",
+      ".text": "687c68a6a8f1476625b44893be5e91ba3e10859b961c3b692f6b36448d1861ee",
+      ".xdata": "e25f325a81cccdb6642aecdb27844629cc39ccc58b03a26f40f87bc08d0c7be3"
+    }
+  },
+  "fixture": "6354512e75536b4ae2212d30c87763b8d8d00e9c7af135ba9a12e9db02e28ec8",
+  "products": {
+    "checker": "7567c7dd183cb19fec50327e133bebb8cae995ac5174235f7d40a9fa75c443b4",
+    "server": "da1d7e2d57d86f4a9477b92a4f56e5c41ae9d88eb827548c3ed98488e4aff0ec",
+    "test_object": "440005ce619c814811ba4f084bcc1e2e96e96c0c7f8fb7b37d051fefec42f754"
+  },
+  "source": {
+    "scripts/check_win64_abi.py": "84ede35a4af42974f567399ff51338265ec3b4311a532a37130212bdf01148b5",
+    "src/desktop/cpu.hpp": "840451227fec438ff08632b46d42b70ef449ac3eef2b1ca29e60422e166b6b20",
+    "src/desktop/dispatch.cpp": "8404348fe9e3eb8a55d432987b2b0606fb7310084e75f5177b3e47bbbb6e01e7",
+    "src/desktop/kquants.S": "85ca2154668d1f4fda83cf31d2b6c794b4aed43ce52c8811df23ac2b9f6b684c",
+    "src/desktop/kquants_vl.S": "81e663558e8d037ee45770db94d8b41727d4b8301a017192b96e43f150e46959",
+    "src/desktop/rows.h": "00532f6c84ca0600a0a472e2917abcd9dba3a764ebfe95b599c5fdaee94d9c71",
+    "src/desktop/rows_512.hpp": "5fe57eb50805496dc65105082b7065902f57d1c88591b6f5219e3a1b57f52cf8",
+    "src/desktop/rows_512.inc": "a1a16123055061368941e67243ce34046b27d1da5a26f034986ccc41a1aa52a2",
+    "tests/kquants.cpp": "b02363e49d933eeb474fa4ac3d6229e89a6f0934158cefcda8f4e53cad8a24f4",
+    "tests/rows_512.inc": "2998e94a89f9b83f3e3d30f3d6d02093ae30b0735ea4f37fa61cdcfd11cf1b19",
+    "tests/win64_abi.S": "b3e1d0ea3de976518a411b049d3b48c49c780a028bb300c2166801a009ad1e6b",
+    "tests/win64_abi.c": "a2088a112ca5941e3a6cc1dfcb2341e7f76c5c3b2f9f38df3d379adc4cc81656"
+  },
+  "zig": "0.15.2"
+}

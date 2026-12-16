@@ -4,6 +4,23 @@ Qwen3 0.6B generated **39.75 tokens/s with AVX2 and 39.66 with AVX-512** on thre
 
 A [single-worker AVX-512 experiment](q8-rows/prefetch/README.md) unrolled two weight blocks together and added software prefetch to each of the eight streams. The T0 hint eight blocks ahead won [49 of 60 streaming pairs](q8-rows/prefetch/summary.md) with a geometric mean of 1.128× across six shapes. At the 1,024 × 151,936 vocabulary projection, it won all ten pairs at a median 1.252×. A T1 hint sixteen blocks ahead also qualified for a model test. These are synthetic matrix measurements. They include the effect of loop unrolling.
 
+## Prefetch during Qwen3 generation
+
+The [four-way test](q8-rows/prefetch/serve/summary.md) compared the original loop with two-block unrolling alone and with two software hints. The table gives median paired ratios over eight rounds. Each round measures a 48-token answer about CPU caches and a 64-token library newsletter on three Linux workers. Ratios above one favor the experimental loop. The last column divides the total request time across all rounds for the original loop by that for the experiment.
+
+| Weight option | Loop | Generation | Generation wins | Both requests | Request wins | Ratio of totals |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Mapped | Unrolled | 0.9501× | 3/8 | 0.9730× | 3/8 | 1.0010× |
+| Mapped | T0, eight ahead | 1.0252× | 5/8 | 1.0392× | 6/8 | 0.9998× |
+| Mapped | T1, sixteen ahead | 0.9773× | 3/8 | 0.9840× | 3/8 | 1.0177× |
+| Repack allowed | Unrolled | 1.0208× | 4/8 | 1.0288× | 5/8 | 1.0281× |
+| Repack allowed | T0, eight ahead | 1.0526× | 7/8 | 1.0482× | 7/8 | 1.0474× |
+| Repack allowed | T1, sixteen ahead | 1.1107× | 7/8 | 1.1445× | 7/8 | 1.0922× |
+
+Both runs used the same Q8_0 decoder and neither reported a repacked weight buffer. The mapped trial ran first. The T0 hint improved the median generation ratio in both trials, but it lost when it ran first in the mapped trial. The T1 hint gave the fastest median paired result in the second trial and lost the first. These measurements cannot establish a benefit from changing how the server loads weights.
+
+All 16 diagnostic launches, including the AVX2 controls, agreed on 130 generated IDs and the hashes of all 19,751,680 vocabulary scores. The [Windows assembly checks](q8-rows/prefetch/serve/windows/README.md) exercised the calling convention on Linux. The original loop remains the default.
+
 ## Generating 64 tokens
 
 In the [nine-way comparison](q8-rows/qwen3-0.6b.json), each row below uses the same prompt kernel for three generation settings. **Prior** uses the old single-token product and assignment. **Static** uses the new product with fixed row assignments. **Queue** uses that product with shared jobs. AVX-512 already had the wide product, so prior and static are identical there. The separate stock control disabled llmcpu optimizations and reached 37.46 tokens/s.
