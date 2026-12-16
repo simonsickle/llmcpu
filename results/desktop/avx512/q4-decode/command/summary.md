@@ -8,6 +8,8 @@ A uses mapped weights. B uses the same file and adds `--tuned-ops`. On Qwen3 4B 
 | --- | --- | --- | --- | ---: | ---: | --- | ---: |
 | qwen2.5-1.5b | [AVX-512](raw/apply153-q2-check.json.gz) | [Log](raw/apply153-q2-check.log.gz) | CPU cache | 54 | 49 | stop | 7,444,864 |
 | qwen2.5-1.5b | [AVX-512](raw/apply153-q2-check.json.gz) | [Log](raw/apply153-q2-check.log.gz) | Library news | 303 | 192 | length | 29,171,712 |
+| qwen3-4b | [AVX-512](raw/apply153-q3-check.json.gz) | [Log](raw/apply153-q3-check.log.gz) | CPU cache | 33 | 77 | stop | 11,699,072 |
+| qwen3-4b | [AVX-512](raw/apply153-q3-check.json.gz) | [Log](raw/apply153-q3-check.log.gz) | Library news | 282 | 95 | stop | 14,433,920 |
 
 ## AVX-512 replies
 
@@ -37,3 +39,11 @@ These are the model outputs, including any truncated text. Their accuracy was no
 
 **Thursday:**
 - Both doors, all</pre>
+
+### qwen3-4b · CPU cache
+
+<pre>A CPU cache is a small, fast memory located inside the processor that stores frequently used data to reduce the time needed to access it. Think of it like keeping a copy of your favorite book in your pocket instead of always going back to the shelf—when you need it, you can read it instantly, just like the CPU retrieves data from the cache instead of slower main memory.</pre>
+
+### qwen3-4b · Library news
+
+<pre>We’re back in action! Thursday, both doors and reading rooms reopen at 10 am. Computers and printers return. All digital services remain available. Monday–Wednesday: East entrance closes at 8 am; use the west door (ramp available). A mobile library serves Wed from 11 am–4 pm. Bring your card. Book loans due during closure are extended to Friday. Reserve computers at the central branch or pick up slips at the desk.</pre>
