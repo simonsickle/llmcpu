@@ -113,6 +113,39 @@ A row's `steps` overrides `--steps`, which defaults to 64. Reserve the output bu
 
 Omit the file for standard input. **If the producer waits for each answer, use `--slots 1` or plain prefix reuse.** Multiple slots and `--prefix-window` can stall while waiting for more rows.
 
+### Selecting rows from a CSV
+
+If a question names a record, send the matching rows to the model. For example, use [`table_prompts.py`](scripts/table_prompts.py) on this sample of 144 staff records. Run from the project root with `qwen2.5-1.5b` installed.
+
+~~~sh
+python3 -BS results/desktop/batching/prefix-blocks/dense/long/focus/table.py example --dest directory-example
+python3 scripts/table_prompts.py directory-example/staff.csv directory-example/questions.jsonl \
+    --delimiter ';' --key Name \
+    --instruction 'Use this staff directory. Match both the name and the branch. Answer with just the requested field.' \
+    > directory-example/selected.jsonl
+python3 scripts/batch_prompts.py qwen2.5-1.5b directory-example/selected.jsonl \
+    --reuse-prefix --ctx 4096 --threads 3 --steps 16
+~~~
+
+The formatter indexes one column of a UTF-8 CSV. It looks for complete key phrases in each question, ignoring case. It retains the header, all matching rows in file order and the original question. For example, `Willem Hill` selects his complete row, including the city, team and desk. The model still has to answer the question. Review the generated prompts for unwanted matches. Missing keys stop the command. Omit the questions file to read JSON Lines from standard input.
+
+**This changes what the model sees.** Use `--all-rows` in place of `--key Name` for totals, comparisons across the whole table or a full-context control. Both modes accept quoted fields and embedded newlines. The resulting prompts must fit the chosen context.
+
+The [three-question comparison](results/desktop/batching/prefix-blocks/dense/long/focus/summary.md) includes CSV processing, model startup, generation and shutdown. Both settings allowed prefix reuse. Qwen3 4B also requested `--tuned-ops` in both modes. These are medians of four fresh runs per setting on three Linux workers.
+
+| Model | Full table | Selected rows | Exact answers with full table | Exact answers with selection |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | 17.56 s | 2.41 s | 1/3 | 3/3 |
+| Qwen3 4B | 41.35 s | 4.99 s | 2/3 | 3/3 |
+
+On 12 other questions with selected rows, Qwen3 returned all 12 fields exactly. Qwen2.5 returned nine exactly and added a field label to the other three.
+
+For exact values, try this alternative `--instruction` in the selection command.
+
+> Find the requested field in the matching row. Return only its exact value, without a field name, label, or explanation.
+
+In a separate [untimed check](results/desktop/batching/prefix-blocks/dense/long/focus/value/summary.md), this fixed all three extra labels. Both models returned 15/15 exact directory values. Those questions informed the wording. On a separate inventory sheet, both models returned 10/10 exact values with this instruction. Only the directory had a comparison between instructions.
+
 ### Short queues
 
 Slots share one model and CPU pool. Each has its own attention cache. The default is four slots, 512 tokens per slot and `--weights repack`. One, two and four slots support 256 or 512 tokens and can also use `--weights mapped` to read the GGUF in place.
