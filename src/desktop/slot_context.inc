@@ -39,7 +39,7 @@ static bool dense_qwen(const llama_context * ctx, const char * selector="LLMCPU_
 
 // Only the two pinned single-file Q4_K_M layouts may request dense prefix reuse.
 // Check the actual mapping and attention context once during slot creation.
-bool prefix_dense(const llama_context * ctx) {
+static bool dense_prefix_layout(const llama_context * ctx, bool four) {
     if (!ctx || !option("LLMCPU_INDEPENDENT","kv") ||
         std::getenv("LLMCPU_PREFIX_OSS") || std::getenv("LLMCPU_PREFIX_BANKS") ||
         std::getenv("LLMCPU_SLOT_OSS")) return false;
@@ -48,11 +48,22 @@ bool prefix_dense(const llama_context * ctx) {
     if (m.hparams.n_swa || m.n_gpu_layers() || m.load_mode()!=LLAMA_LOAD_MODE_MMAP ||
         p.ctx_type!=LLAMA_CONTEXT_TYPE_DEFAULT || p.training || p.embeddings || p.embeddings_nextn ||
         !p.causal_attn || p.kv_unified || p.kv_quantized || p.moe_random_routing ||
-        p.n_seq_max!=1 || (p.n_ctx_seq!=2048 && p.n_ctx_seq!=4096) ||
-        p.n_ubatch!=256 || p.n_batch!=p.n_ctx_seq ||
+        p.n_seq_max!=(four ? 4u : 1u) || (p.n_ctx_seq!=2048 && p.n_ctx_seq!=4096) ||
+        p.n_ubatch!=256 || p.n_batch!=(four ? 8192u : p.n_ctx_seq) ||
         p.n_outputs_max_per_seq!=1 || !worker_layout(p.n_threads,p.n_threads_batch,false,false) ||
         std::getenv("LLMCPU_SLOT_DENSE") || std::getenv("LLMCPU_SLOT_POLICY") ||
         !dense_qwen(ctx,"LLMCPU_PREFIX_DENSE")) return false;
+
+    // Four independent histories use the ordinary three-worker CPU
+    // layout. Their complete blocks stay in the original KV streams.
+    if (four) {
+        if (p.n_ctx_seq!=2048 || p.n_threads!=3 || p.n_threads_batch!=3 ||
+            std::getenv("LLMCPU_PREFIX_PARTIAL") || std::getenv("LLMCPU_ORDERED") ||
+            std::getenv("LLMCPU_PANEL") || std::getenv("LLMCPU_Q4_GEMV4") ||
+            std::getenv("LLMCPU_Q6_GEMV")) return false;
+        if ((std::getenv("LLMCPU_AVX512") || std::getenv("LLMCPU_VNNI")) &&
+            !(option("LLMCPU_AVX512","0") && option("LLMCPU_VNNI","0"))) return false;
+    }
 
     // The longer queue keeps complete 256-token blocks and equal pools
     // of three workers. The partial-block experiment stays at 2048.
@@ -96,6 +107,10 @@ bool prefix_dense(const llama_context * ctx) {
             !mapped(l.ffn_up,cols,ff) || !mapped(l.ffn_down,ff,cols)) return false;
     }
     return true;
+}
+
+bool prefix_dense(const llama_context * ctx) {
+    return !std::getenv("LLMCPU_PREFIX_SLOTS") && dense_prefix_layout(ctx,false);
 }
 
 // Only the tested Qwen3 0.6B model and single-slot attention layout.
@@ -155,12 +170,13 @@ bool prefix_slots(const llama_context * ctx) {
     if (!ctx || !option("LLMCPU_PREFIX_SLOTS","4") || !option("LLMCPU_KV_PAGES","1") ||
         !option("LLMCPU_INDEPENDENT","kv") || !option("LLMCPU_BATCH_MIN","2") ||
         !option("LLMCPU_MATRIX_ROWS","0") || std::getenv("LLMCPU_PREFIX_PARTIAL") ||
-        std::getenv("LLMCPU_PREFIX_OSS") || std::getenv("LLMCPU_PREFIX_DENSE") ||
-        std::getenv("LLMCPU_PREFIX_BANKS") || std::getenv("LLMCPU_PREFETCH") ||
+        std::getenv("LLMCPU_PREFIX_OSS") || std::getenv("LLMCPU_PREFIX_BANKS") ||
+        std::getenv("LLMCPU_PREFETCH") ||
         std::getenv("LLMCPU_SLOT_POLICY") || std::getenv("LLMCPU_SLOT_DENSE") ||
         std::getenv("LLMCPU_SLOT_GAPS") || std::getenv("LLMCPU_SLOT_OSS") ||
         std::getenv("LLMCPU_KV512") || std::getenv("LLMCPU_FA512") ||
         std::getenv("LLMCPU_GROUPED_KV") || std::getenv("LLMCPU_NO_F32")) return false;
+    if (std::getenv("LLMCPU_PREFIX_DENSE")) return dense_prefix_layout(ctx,true);
     const auto & m=ctx->get_model();
     const auto & p=ctx->get_cparams();
     const auto & h=m.hparams;

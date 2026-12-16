@@ -55,12 +55,14 @@ def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False
                 s.get("n_ctx") != ctx for s in rows)):
         raise RuntimeError("Unexpected CPU slot count, state or context size.")
     if prefix and slots == 4:
+        alias = next((k for k in local.PREFIX_SLOT_MODELS if model.name == local.MODEL_FILES[k]), None)
         required = {"llmcpu_prefix_slots": slots, "llmcpu_prefix_block": local.PREFIX_BLOCK}
-        if (ctx != local.PREFIX_CTX or partial_prefix or slot_gaps or oss_reads or
-                model.name not in (local.MODEL_FILES[k] for k in local.EIGHT_SLOT_MODELS) or
+        if alias in local.PREFIX_DENSE_WORKERS:
+            required["llmcpu_prefix_dense"] = alias
+        if (alias is None or ctx != local.PREFIX_CTX or partial_prefix or slot_gaps or oss_reads or extend_rewind or
                 any(type(row["id"]) is not int or
                     {k for k in row if k.startswith("llmcpu_")} != required.keys() or
-                    any(type(row[k]) is not int or row[k] != value for k, value in required.items())
+                    any(type(row[k]) is not type(value) or row[k] != value for k, value in required.items())
                     for row in rows)):
             raise RuntimeError("Missing four independent prefix caches. Rebuild the bundled desktop server.")
         return
@@ -460,11 +462,12 @@ def process(client, items, slots, ctx, raw):
 def prefix_options_error(args, mode, window):
     if mode is not None and args.slots == 4 and (
             type(args.slots) is not int or not local.prefix_slots_host() or mode != "reuse" or
-            args.model not in local.EIGHT_SLOT_MODELS or args.weights != "mapped" or
+            args.model not in local.PREFIX_SLOT_MODELS or args.weights != "mapped" or
             type(args.ctx) is not int or args.ctx != local.PREFIX_CTX or
             args.threads is not None and (type(args.threads) is not int or args.threads != 3) or
             window not in (None, 1) or vars(args).get("live")):
-        return ("Four prefix slots need --reuse-prefix on granite-moe or qwen3-0.6b on Linux x86-64, "
+        return ("Four prefix slots need --reuse-prefix on granite-moe, qwen3-0.6b, "
+                "qwen2.5-1.5b or qwen3-4b on Linux x86-64, "
                 "--ctx 2048 --threads 3 --weights mapped. Omit --prefix-window and --live.")
     gaps = vars(args).get("slot_gaps", False)
     if type(gaps) is not bool or gaps and (
@@ -557,7 +560,10 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     if args.model == "granite-moe" and args.slots > 1 and threads > 16:
         raise ValueError("Granite's 32-row router needs at least two rows per worker. "
                          "Use --threads 16 or fewer, or --slots 1.")
-    dense = args.model if args.slots > 1 and args.model in local.DENSE_SLOT_WORKERS else None
+    # Qwen2.5 also supports concurrent requests. Prefix slots keep
+    # histories for a single active request and use the prefix policy.
+    dense = (args.model if prefix_mode is None and args.slots > 1 and
+             args.model in local.DENSE_SLOT_WORKERS else None)
     gap_options = {"slot_gaps": True} if vars(args).get("slot_gaps") else {}
     prefix = prefix_mode is not None
     read_graphs = [] if tuned and args.model == local.PREFIX_OSS else None
@@ -623,8 +629,9 @@ def main():
     modes = p.add_mutually_exclusive_group()
     modes.add_argument("--reuse-prefix", dest="prefix_mode", action="store_const", const="reuse",
                        help="Reuse complete 256-token blocks shared with the preceding prompt. "
-                            "On Linux x86-64 add --slots 4 for four prompt histories on granite-moe "
-                            "or qwen3-0.6b with --ctx 2048 and three workers. Replies are sequential.")
+                            "On Linux x86-64 add --slots 4 for four prompt histories on granite-moe, "
+                            "qwen3-0.6b, qwen2.5-1.5b or qwen3-4b. Use --ctx 2048 and three workers. "
+                            "Replies are sequential.")
     modes.add_argument("--recompute-prefix", dest="prefix_mode", action="store_const", const="recompute",
                        help="Recompute every prompt using the same 256-token blocks.")
     p.add_argument("--tuned-ops", action="store_true",
@@ -650,8 +657,9 @@ def main():
                    help="GPT-OSS prefix modes only. Change the prompt to start in the final channel. "
                         "Returns null with an answer_status if the answer is incomplete. May affect accuracy.")
     p.add_argument("--threads", type=int,
-                   help="Shared workers, up to 16 for parallel Granite and 64 for parallel or 2048-token "
-                        "prefix Qwen2.5. Dense Qwen prefix modes at 4096 select three workers.")
+                   help="Shared workers, up to 16 for parallel Granite and 64 for parallel or single-slot "
+                        "2048-token prefix Qwen2.5. Four prefix slots and 4096-token dense Qwen prefix modes "
+                        "use three workers.")
     p.add_argument("--mask", help="Hex CPU affinity mask")
     args = p.parse_args()
     prefix = args.prefix_mode is not None

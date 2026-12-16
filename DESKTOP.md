@@ -367,7 +367,7 @@ Both schedules matched on output bytes, token IDs and vocabulary scores at 2,048
 
 #### Four prompt histories
 
-If you switch among documents and need each answer before asking the next question, use `--reuse-prefix --slots 4` on Linux x86-64. This works with `granite-moe` and `qwen3-0.6b`. Rebuild the bundled server and try the example below. Use `--slots 1` for comparison.
+If you switch among documents and need each answer before asking the next question, use `--reuse-prefix --slots 4` on Linux x86-64. This works with `granite-moe`, `qwen3-0.6b`, `qwen2.5-1.5b` and `qwen3-4b`. Rebuild the bundled server and try the example below. Use `--slots 1` for comparison.
 
 ~~~sh
 python3 -BS results/desktop/batching/prefix-blocks/interleaved/holds.py questions | \
@@ -389,6 +389,21 @@ The [eight-question comparison](results/desktop/batching/prefix-blocks/interleav
 The first three questions each introduced a document. The second reply took longer with four histories, from 8.16 to 8.44 seconds on Granite and from 10.44 to 12.21 seconds on Qwen3. The savings came when later questions returned to those documents.
 
 **Check answer quality separately.** In the [field check](results/desktop/batching/field-accuracy.md#one-question-at-a-time), Granite returned none of the eight requested fields exactly. Qwen3 0.6B returned two. Both cache sizes preserved the same errors. For lookups by name, try [selecting matching rows](#selecting-rows-from-a-csv) first.
+
+##### Four histories on dense Qwen
+
+For either mapped Q4_K_M file, repeat the preceding example with `qwen2.5-1.5b` or `qwen3-4b`. Use three workers and 2,048 positions per history. Four full KV caches can take 224 MiB on Qwen2.5 and 1,152 MiB on Qwen3 4B, in addition to model and working memory.
+
+In the [dense Qwen test](results/desktop/batching/prefix-blocks/interleaved/dense/summary.md), four histories reused 5,120 input tokens across eight questions, up from 768 with one history. The program waited for each complete reply before sending the next question. Times include startup and show the medians of four pairs. Each arrow compares one slot with four. Peak memory covers the entire server during the separate AVX-512 checks.
+
+| Model | First reply | Second reply | Through exit | Paired ratio | Four faster through exit | Peak memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | 7.72 → 7.03 s | 13.48 → 13.28 s | 51.29 → 25.54 s | 1.992× | 4/4 | 1,101 → 1,142 MiB |
+| Qwen3 4B | 19.81 → 20.39 s | 33.84 → 38.43 s | 135.85 → 67.64 s | 1.982× | 4/4 | 2,771 → 2,953 MiB |
+
+The paired ratio divides the time through exit with one slot by the time with four slots in each pair, then takes the median. Four histories took longer to deliver the second reply in three of four pairs on each model. They saved time on later questions when a document came up again.
+
+Both settings matched the [earlier single-slot answers](results/desktop/batching/field-accuracy.md#grouped-questions) and vocabulary scores. The checks cover AVX-512 and AVX2 separately. Qwen2.5 returned five of eight fields exactly and Qwen3 returned all eight. If the documents rarely repeat, one slot can save memory.
 
 #### GPT-OSS queues
 

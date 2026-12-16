@@ -40,7 +40,7 @@ PREFIX_OSS = "gpt-oss-20b"
 PREFIX_CTX = 2048
 PREFIX_DENSE_LONG = 4096
 TUNED_PREFIX_MODELS = ("qwen3-0.6b", "qwen3-4b", PREFIX_OSS)
-# Complete blocks use one mapped slot, independent of parallel slot support.
+# Complete-block prefix histories are independent of parallel request support.
 # Keep at least four rows of the narrowest K/V projection on each worker.
 PREFIX_DENSE_WORKERS = {"qwen2.5-1.5b": 64, "qwen3-4b": 256}
 PREFIX_CONTEXTS = {
@@ -50,6 +50,7 @@ PREFIX_CONTEXTS = {
     PREFIX_OSS: (PREFIX_CTX,),
 }
 EIGHT_SLOT_MODELS = ("granite-moe", "qwen3-0.6b")
+PREFIX_SLOT_MODELS = (*EIGHT_SLOT_MODELS, *PREFIX_DENSE_WORKERS)
 PREFIX_BLOCK = 256
 PREFIX_TILE = 16
 PREFIX_DENSE_TILE = 32
@@ -835,14 +836,14 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     prefix_slots = independent_prefix is not None and independent_slots == 4
     if independent_prefix is not None:
         if prefix_slots and (
-                not prefix_slots_host() or independent_prefix not in EIGHT_SLOT_MODELS or
+                not prefix_slots_host() or independent_prefix not in PREFIX_SLOT_MODELS or
                 type(threads) is not int or threads != 3 or ctx != PREFIX_CTX or
                 independent_alias is not None or independent_partial or tuned_ops or slot_gaps or
                 batch_threads is not None and type(batch_threads) is not int or
                 batch_min is not None or expert_rows is not None or matrix_rows is not None or
                 expert_strip is not None or bench or profile or park_idle or create or pack_dir or
                 (env.get("LLMCPU_AVX512"), env.get("LLMCPU_VNNI")) not in ((None, None), ("0", "0"))):
-            raise ValueError("Four prefix slots need plain Granite or Qwen3 0.6B on Linux x86-64, "
+            raise ValueError("Four prefix slots need a supported Granite or Qwen model on Linux x86-64, "
                              "2048 positions, three workers and automatic or AVX2 dispatch.")
         if independent_prefix == PREFIX_OSS and (type(threads) is not int or not 1 <= threads <= 16):
             raise ValueError("Use 1–16 workers for GPT-OSS prefix blocks.")

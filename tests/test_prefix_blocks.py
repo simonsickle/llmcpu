@@ -67,31 +67,40 @@ class PrefixBlocks(unittest.TestCase):
             run.assert_not_called()
 
     def test_four_prefix_cli(self):
+        aliases = ("granite-moe", "qwen3-0.6b", "qwen2.5-1.5b", "qwen3-4b")
+        self.assertEqual(set(local.PREFIX_SLOT_MODELS), set(aliases))
         with patch.object(local, "prefix_slots_host", return_value=True) as host, \
                 patch.object(bp, "run", return_value=[]) as run:
-            for alias in local.EIGHT_SLOT_MODELS:
+            for alias in aliases:
                 cmd = ["batch_prompts.py", alias, "--reuse-prefix", "--slots", "4"]
                 with patch.object(sys, "argv", cmd):
                     bp.main()
                     args = run.call_args.args[0]
                     self.assertEqual((args.slots, args.ctx, args.weights, args.threads), (4, 2048, "mapped", 3))
                     self.assertEqual(run.call_args.kwargs, dict(prefix_mode="reuse", prefix_window=1))
-            run.reset_mock()
-            for extra in ("--weights repack", "--ctx 4096", "--ctx 256", "--tuned-ops",
-                          "--slot-gaps", "--partial-prefix", "--prefix-window 4", "--threads 2",
-                          "--threads 4", "--answer-only"):
-                with self.subTest(extra=extra), patch.object(sys, "argv", cmd + extra.split()), \
-                        patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as stop:
+                run.reset_mock()
+                for extra in ("--weights repack", "--ctx 4096", "--ctx 256", "--tuned-ops", "--live",
+                              "--slot-gaps", "--partial-prefix", "--prefix-window 4", "--threads 2",
+                              "--threads 4", "--answer-only", "--extend-rewind"):
+                    with self.subTest(alias=alias, extra=extra), patch.object(sys, "argv", cmd + extra.split()), \
+                            patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as stop:
+                        bp.main()
+                    self.assertEqual(stop.exception.code, 2)
+                cmd[2] = "--recompute-prefix"
+                with patch.object(sys, "argv", cmd), patch.object(sys, "stderr", io.StringIO()), \
+                        self.assertRaises(SystemExit):
                     bp.main()
-                self.assertEqual(stop.exception.code, 2)
-            for alias in ("qwen2.5-1.5b", "qwen3-4b", "gpt-oss-20b"):
+                cmd[2] = "--reuse-prefix"
+                host.return_value = False
+                with patch.object(sys, "argv", cmd), patch.object(sys, "stderr", io.StringIO()), \
+                        self.assertRaises(SystemExit):
+                    bp.main()
+                host.return_value = True
+                run.assert_not_called()
+            for alias in ("qwen2.5-1.5b-q5", "gpt-oss-20b"):
                 with patch.object(sys, "argv", [cmd[0], alias, *cmd[2:]]), \
                         patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit):
                     bp.main()
-            host.return_value = False
-            with patch.object(sys, "argv", cmd), patch.object(sys, "stderr", io.StringIO()), \
-                    self.assertRaises(SystemExit):
-                bp.main()
             run.assert_not_called()
 
     def test_prefix_slot_choice(self):
@@ -130,10 +139,40 @@ class PrefixBlocks(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             bp.verify_pool(client, 1, 2048, model, prefix=True)
 
+    def test_dense_four_prefix_markers(self):
+        client = Mock()
+        for name in ("qwen2.5-1.5b", "qwen3-4b"):
+            model = Path(local.MODEL_FILES[name])
+            props, rows = pool(model)
+            props["total_slots"] = 4
+            valid = [dict(rows[0], id=i, llmcpu_prefix_slots=4, llmcpu_prefix_dense=name) for i in range(4)]
+            other = "qwen2.5-1.5b" if name == "qwen3-4b" else "qwen3-4b"
+            for i in range(4):
+                for change in (None, dict(llmcpu_prefix_dense=other), dict(llmcpu_prefix_dense=True),
+                               dict(llmcpu_prefix_slots=4.0), dict(llmcpu_prefix_block=256.0),
+                               dict(llmcpu_prefix_partial=32), dict(llmcpu_slot_policy="exact"),
+                               dict(llmcpu_prefix_rewind="even-384")):
+                    rows = [r.copy() for r in valid]
+                    if change is None:
+                        del rows[i]["llmcpu_prefix_dense"]
+                    else:
+                        rows[i].update(change)
+                    client.json.side_effect = [props, rows]
+                    with self.subTest(name=name, slot=i, change=change), self.assertRaises(RuntimeError):
+                        bp.verify_pool(client, 4, 2048, model, prefix=True)
+            client.json.side_effect = [props, valid]
+            with self.assertRaises(RuntimeError):
+                bp.verify_pool(client, 4, 2048, model, prefix=True, extend_rewind=True)
+
     def test_four_prefix_online(self):
-        name = "qwen3-0.6b"
+        for name in local.PREFIX_SLOT_MODELS:
+            for raw in (True, False):
+                with self.subTest(name=name, raw=raw):
+                    self._four_prefix_online(name, raw)
+
+    def _four_prefix_online(self, name, raw):
         model = Path(local.MODEL_FILES[name])
-        args = argparse.Namespace(model=name, slots=4, ctx=2048, weights="mapped", raw=True,
+        args = argparse.Namespace(model=name, slots=4, ctx=2048, weights="mapped", raw=raw,
                                   steps=4, threads=None, mask=None)
         docs = [1, 2, 3, 4, 2, 1, 5, 4, 3, 1]
         slots = [0, 1, 2, 3, 1, 0, 2, 3, 1, 0]
@@ -150,8 +189,11 @@ class PrefixBlocks(unittest.TestCase):
             client = launch.return_value.__enter__.return_value
             props, rows = pool(model)
             props["total_slots"] = 4
-            replies = [props, [dict(rows[0], id=i, llmcpu_prefix_slots=4) for i in range(4)]]
+            dense = dict(llmcpu_prefix_dense=name) if name in local.PREFIX_DENSE_WORKERS else {}
+            replies = [props, [dict(rows[0], id=i, llmcpu_prefix_slots=4, **dense) for i in range(4)]]
             for i, ids in enumerate(prompts):
+                if not raw:
+                    replies.append(dict(prompt=f"chat {i}"))
                 replies.extend([dict(tokens=ids), dict(answer(len(ids), cached[i]), id_slot=slots[i], content=str(i))])
             client.json.side_effect = replies
             results = bp.run(args, lines(), prefix_mode="reuse")
@@ -167,9 +209,14 @@ class PrefixBlocks(unittest.TestCase):
             self.assertEqual(launch.call_args.args[2], 3)
             self.assertEqual(launch.call_args.kwargs["independent_prefix"], name)
             self.assertEqual(launch.call_args.kwargs["independent_slots"], 4)
+            self.assertIsNone(launch.call_args.kwargs["independent_alias"])
 
     def test_four_prefix_environment(self):
-        name = "granite-moe"
+        for name in local.PREFIX_SLOT_MODELS:
+            with self.subTest(name=name):
+                self._four_prefix_environment(name)
+
+    def _four_prefix_environment(self, name):
         class Package(type(Path())):
             def stat(self):
                 return Mock(st_size=local.fetch_desktop.SINGLE_FILE_BYTES[name])
@@ -182,6 +229,7 @@ class PrefixBlocks(unittest.TestCase):
                 patch.object(local.socket, "socket") as sock, patch.object(local.subprocess, "Popen") as proc, \
                 patch.object(local.Client, "request", side_effect=lambda *a, **kw: io.StringIO('{"status":"ok"}')), \
                 patch.dict(os.environ, {"LLMCPU_SLOT_POLICY":"exact", "LLMCPU_KV_PAGES":"0",
+                                        "LLMCPU_SLOT_DENSE":name, "LLMCPU_PREFIX_DENSE":"stale",
                                         "LLMCPU_PREFIX_PARTIAL":name, "LLMCPU_PREFIX_SLOTS":"2"}, clear=True):
             sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
             proc.return_value.poll.return_value = None
@@ -191,16 +239,28 @@ class PrefixBlocks(unittest.TestCase):
             cmd = proc.call_args.args[0]
             for key, value in (("PREFIX_BLOCKS", "1"), ("KV_PAGES", "1"), ("PREFIX_SLOTS", "4")):
                 self.assertEqual(env["LLMCPU_"+key], value)
-            for key in ("SLOT_POLICY", "SLOT_GAPS", "PREFIX_PARTIAL", "PREFETCH"):
+            self.assertEqual(env.get("LLMCPU_PREFIX_DENSE"),
+                             name if name in local.PREFIX_DENSE_WORKERS else None)
+            for key in ("SLOT_POLICY", "SLOT_DENSE", "SLOT_GAPS", "PREFIX_PARTIAL", "PREFETCH"):
                 self.assertNotIn("LLMCPU_"+key, env)
             for key, value in (("--parallel", 4), ("-c", 8192), ("--ubatch-size", 256), ("--batch-size", 8192)):
                 self.assertEqual(cmd[cmd.index(key)+1], str(value))
+            with patch.dict(os.environ, {"LLMCPU_AVX512":"0", "LLMCPU_VNNI":"0"}), local.running(**opts):
+                pass
+            fallback = proc.call_args.kwargs["env"]
+            self.assertEqual((fallback["LLMCPU_AVX512"], fallback["LLMCPU_VNNI"]), ("0", "0"))
+            for key in ("PREFIX_BLOCKS", "KV_PAGES", "PREFIX_SLOTS", "PREFIX_DENSE"):
+                self.assertEqual(fallback.get("LLMCPU_"+key), env.get("LLMCPU_"+key))
             proc.reset_mock()
             for bad in (dict(threads=2), dict(independent_partial=True), dict(ctx=4096), dict(tuned_ops=True),
                         dict(slot_gaps=True), dict(weights="repack"), dict(batch_threads=4), dict(bench=True),
-                        dict(independent_prefix="qwen3-4b"), dict(matrix_rows=64)):
+                        dict(independent_prefix="qwen3-4b" if name != "qwen3-4b" else "granite-moe"),
+                        dict(independent_alias=name), dict(matrix_rows=64)):
                 with self.subTest(bad=bad), self.assertRaises(ValueError), local.running(**{**opts, **bad}):
                     pass
+            with patch.dict(os.environ, {"LLMCPU_AVX512":"0"}), self.assertRaises(ValueError), \
+                    local.running(**opts):
+                pass
             with patch.object(Package, "stat", return_value=Mock(st_size=1)), self.assertRaises(ValueError), \
                     local.running(**opts):
                 pass
