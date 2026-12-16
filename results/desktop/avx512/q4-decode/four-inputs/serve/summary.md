@@ -2,6 +2,12 @@
 
 [Method and criteria](README.md) · [Comparisons](captures.json) · [Native checks](native.log) · [Build](build.json)
 
+Each CPU path compares the same four active slots with plain kernels (A) and tuned kernels (B). Rates divide 256 generated tokens by the median time from simultaneous release through the last stream closing. The speed ratios are medians of eight paired A/B durations. Values above one favor B. Eligibility applies only to a separate command-line trial.
+
+| CPU path | A tokens/s | B tokens/s | All complete | Generation | Eligible |
+| --- | ---: | ---: | ---: | ---: | --- |
+| AVX-512 VNNI | 34.76 | 36.59 | 1.0586× | 1.1088× | Yes |
+
 ## Score checks
 
 Within each CPU path, both concurrent settings matched the serial prompt IDs, output IDs, text, stop reasons and all FP32 vocabulary score digests. Each setting processed 307 prompt tokens and generated 256 tokens across four requests.
@@ -26,3 +32,33 @@ The serial traces also allow a comparison across CPU settings. Each concurrent r
 | --- | --- | --- |
 | AVX2 | Match | Match |
 | 256-bit VNNI | Match | Match |
+
+## AVX-512 VNNI with three workers
+
+[Raw timings](raw/quad233-time.json.gz) · [Log](raw/quad233-time.log.gz)
+
+Both settings reproduced this CPU path’s answers in every round. The table excludes warm-up. The minimum number of four-input calls is a lower bound for each round.
+
+| Setting | Combined tokens/s | Minimum four-input calls by round |
+| --- | ---: | --- |
+| plain | 34.76 | 60, 60, 57, 57, 54, 60, 57, 57 |
+| tuned | 36.59 | 60, 63, 54, 57, 57, 60, 60, 57 |
+
+A and B are median durations. AB and BA split paired ratios by order. Overall divides the sum of A times by the sum of B times. Generation starts when all four clients have seen a token and ends when the last token arrives.
+
+| Interval | A ms | B ms | Paired | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All complete | 7,364.88 | 6,996.02 | 1.0586× | 6/8 | 1.1447× | 1.0273× | 1.0560× |
+| All first tokens | 2,093.07 | 2,201.32 | 1.0165× | 5/8 | 1.0647× | 0.9310× | 0.9985× |
+| Latest first to latest last | 5,169.50 | 4,835.41 | 1.1088× | 6/8 | 1.1834× | 1.0424× | 1.0818× |
+| Cache | 7,311.68 | 6,945.64 | 1.0567× | 7/8 | 1.1367× | 1.0263× | 1.0541× |
+| Newsletter | 7,362.52 | 6,995.23 | 1.0529× | 6/8 | 1.1458× | 1.0183× | 1.0544× |
+| Count | 7,283.68 | 6,975.67 | 1.0529× | 7/8 | 1.1378× | 1.0259× | 1.0521× |
+| Plan | 7,312.96 | 6,936.94 | 1.0600× | 7/8 | 1.1418× | 1.0308× | 1.0584× |
+
+### Duration ratios by round
+
+| Interval | 1 AB | 2 BA | 3 BA | 4 AB | 5 AB | 6 BA | 7 BA | 8 AB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All complete | 1.0262× | 0.8471× | 0.9961× | 1.2108× | 1.0787× | 1.0586× | 1.0586× | 1.2163× |
+| Latest first to latest last | 1.0271× | 0.8392× | 0.9776× | 1.2564× | 1.1104× | 1.1073× | 1.1231× | 1.2700× |
