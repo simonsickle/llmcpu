@@ -18,6 +18,8 @@ The [server build](pipeline/native/README.md) also checks whether the output can
 
 The [first HTTP trial](pipeline/fallback/README.md) caught exactly this overlap in the final layer. In the [verified replay](pipeline/server/summary.md), every one of 187 decode steps fused layers 0 through 22. The final layer kept the ordinary operations at all 192 output positions, including the five first tokens. Default, rows-only and fused runs matched each other and the earlier mapped controls on all 9,437,760 scores per arm at both worker counts.
 
+The [two-worker server comparison](pipeline/server/summary.md#2-cpu-workers) favored the existing row schedule. Across five requests the median total rose from 4.903 to 5.086 seconds with fusion. The median paired ratio was 0.962× and only three of eight pairs finished sooner. Including startup and the intervals between requests gave 0.972×. The earlier gain on a fixed sequence of replay steps did not carry over to this request mix.
+
 ## What the experiment measures
 
 A GNU linker [wrapper](measure.inc) intercepts `llmcpu_direct_experts` only during one-input continuations. A forwards that call to the original implementation. B handles the selected products with [the experimental scheduler](strips.hpp). Both use the same CPU model, thread pool, numerical kernels and prompt state within one process. The [mapped and repacked call sites](../../../src/desktop/CMakeLists.txt) run before the ordinary expert dispatch. The [original direct route](../../../src/desktop/dispatch.cpp) requires as many selected experts as workers. Granite selects eight of 32 experts, while this experiment uses three workers.
