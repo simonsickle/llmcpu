@@ -1,0 +1,8 @@
+# Qwen3 partial-prefix CLI checks
+
+The serial schedule keeps the two directories grouped. Window runs interleave them on input, group work within eight rows and restore output order. The block and partial columns count evaluated prompt IDs. Exact answers compare the full visible response with the requested value.
+
+| Task | Schedule | Blocks | Partial | Saved | Outputs | FP32 per arm | Exact | Console |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| [chat](raw/partialcli70-chat.json.gz) | Serial | 2,352 | 1,424 | 928 | 40 | 6,077,440 | 2/8 | [Log](raw/partialcli70-chat.log) |
+| [raw](raw/partialcli70-raw.json.gz) | Serial | 2,256 | 1,344 | 912 | 64 | 9,723,904 | 0/8 | [Log](raw/partialcli70-raw.log) |

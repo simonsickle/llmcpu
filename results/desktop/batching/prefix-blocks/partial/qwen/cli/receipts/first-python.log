@@ -1,0 +1,24 @@
+Traceback (most recent call last):
+  File "/workspace/llmcpu/local-runs/index-check/partialcli68/tests/test_batch_prompts.py", line 116, in test_dense_alias
+    list(bp.run(args, ['{"prompt":"OK"}']))
+  File "/workspace/llmcpu/local-runs/index-check/partialcli68/scripts/batch_prompts.py", line 221, in run
+    raise ValueError("--partial-prefix requires --reuse-prefix on one mapped Qwen3 0.6B slot with three workers.")
+ValueError: --partial-prefix requires --reuse-prefix on one mapped Qwen3 0.6B slot with three workers.
+
+======================================================================
+FAIL: test_granite_pool_limit (test_batch_prompts.Prompts.test_granite_pool_limit)
+----------------------------------------------------------------------
+ValueError: --partial-prefix requires --reuse-prefix on one mapped Qwen3 0.6B slot with three workers.
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/workspace/llmcpu/local-runs/index-check/partialcli68/tests/test_batch_prompts.py", line 102, in test_granite_pool_limit
+    with self.assertRaisesRegex(ValueError, "16 or fewer"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "16 or fewer" does not match "--partial-prefix requires --reuse-prefix on one mapped Qwen3 0.6B slot with three workers."
+
+----------------------------------------------------------------------
+Ran 359 tests in 12.049s
+
+FAILED (failures=1, errors=1, skipped=4)

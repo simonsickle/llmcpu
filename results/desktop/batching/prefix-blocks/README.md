@@ -10,6 +10,8 @@ The [partial-block controls](partial/README.md) ask whether the last 256-token c
 
 The [Qwen3-only server](partial/qwen/README.md) checks the model, input layout and execution path before taking a shorter cut. Ten runs matched all 86,299,648 checked scores per policy, including the AVX2 repetitions. On eight chat questions the server evaluated 1,424 prompt tokens compared with 2,352 under complete-block reuse. The [answer checks](partial/qwen/summary.md) also show why model quality matters. Only two answers matched the requested fields exactly, including in the fresh reference.
 
+The [experimental command](partial/qwen/cli/README.md) also accepts JSON Lines. On the [eight raw prompts and eight chat questions](partial/qwen/cli/summary.md), partial reuse saved 912 and 928 prompt evaluations respectively. Both policies returned identical output bytes and matched all 15,801,344 checked scores. The raw prompts reached the eight-token answer limit every time. All eight chat answers stopped naturally.
+
 The [long-context experiment](long/README.md) extends the mapped slot beyond 2,048 tokens. On Granite, three different questions about an expanded staff directory required 3,415 prompt evaluations instead of 9,559 in total. A separate control filled the context with 4,086 prompt tokens, eight generated IDs and two spare positions.
 
 The [three-document experiment](banks/README.md) tests alternating requests without reading ahead. It can keep three separate prefixes in memory. On four requests per model, it reused 256 tokens that a single slot missed. The second and third KV streams together cost 448 MiB on Qwen3 and 192 MiB on Granite.
