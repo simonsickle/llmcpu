@@ -233,5 +233,5 @@ void llmcpu_pairs(enum ggml_type type, int64_t width, const char * weights, size
 }
 // A single remaining column can also be the tail of a long prompt.
 void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, size_t stride,
-                        int64_t rows, const llmcpu_row * vectors, int count, bool q8_one);
+                        int64_t rows, const llmcpu_row * vectors, int count, bool dense_one);
 #endif

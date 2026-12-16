@@ -892,7 +892,7 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
 }
 
 void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, size_t stride,
-                        int64_t rows, const llmcpu_row * vectors, int count, bool q8_one) {
+                        int64_t rows, const llmcpu_row * vectors, int count, bool dense_one) {
     if (type==GGML_TYPE_Q4_0) {
 #ifndef LLMCPU_TEST_AVX2_ONLY
         if (llmcpu_use_q40raw() && llmcpu_rows512(type,int(width/32),weights,stride,rows,vectors,count,row_panel))
@@ -921,9 +921,26 @@ void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, siz
                 static const bool trace=std::getenv("LLMCPU_TRACE") &&
                     std::fprintf(stderr,"llmcpu Q4_K raw GEMV AVX-512 VNNI\n");
                 (void)trace;
+                static const bool four=[] {
+                    const char * flag=std::getenv("LLMCPU_Q4_GEMV4");
+                    return flag && !std::strcmp(flag,"1") && !std::getenv("LLMCPU_NO_PAIRS") &&
+                           !std::getenv("LLMCPU_NO_SGEMM");
+                }();
+                // The new product reads four disjoint streams of ordinary
+                // Q4_K rows. Use the same activation for any x1 suffix.
+                const bool split=four && dense_one && count==1 && rows<=INT32_MAX &&
+                                 stride==size_t(blocks)*sizeof(block_q4_K) && size_t(rows)<=SIZE_MAX/stride;
                 for (int j=0; j<count; ++j) {
                     llmcpu_q4raw_prep_512(blocks,row_panel,vectors[j].input);
-                    for (int64_t i=0; i<rows; ++i)
+                    int64_t i=0;
+                    if (split) {
+                        i=rows/4*4;
+                        llmcpu_q4raw4_512(blocks,vectors[j].output,weights,row_panel,int(i),stride);
+                        static const bool wide=std::getenv("LLMCPU_TRACE") &&
+                            std::fprintf(stderr,"llmcpu Q4_K dense x4 AVX-512 VNNI\n");
+                        (void)wide;
+                    }
+                    for (; i<rows; ++i)
                         llmcpu_q4raw_prepared_512(blocks,vectors[j].output+i,weights+i*stride,row_panel);
                 }
                 return;
@@ -1096,7 +1113,7 @@ void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, siz
     }
 #ifndef LLMCPU_TEST_AVX2_ONLY
     if (grouped && use_offsets && llmcpu_rows512(type, blocks, weights, stride, rows, vectors, count, packed)) {
-        if (q8_one) {
+        if (dense_one) {
             static const bool traced=std::getenv("LLMCPU_TRACE") &&
                 std::fprintf(stderr,"llmcpu Q8_0 GEMV AVX-512 VNNI\n");
             (void)traced;
@@ -1192,7 +1209,7 @@ void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, siz
         } else {
             for (int64_t i = 0; i < rows; ++i)
                 single(blocks, v.output+i, weights + i*stride, v.input);
-            if (q8_one && !llmcpu_avx512()) {
+            if (dense_one && !llmcpu_avx512()) {
                 static const bool traced=std::getenv("LLMCPU_TRACE") &&
                     std::fprintf(stderr,"llmcpu Q8_0 GEMV sequential AVX-VNNI\n");
                 (void)traced;

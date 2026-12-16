@@ -587,6 +587,9 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
         return llamafile_sgemm(params,m,n,k,a,lda,b,ldb,c,ldc,atype,btype,ctype);
 #endif
     const bool q8_one = n==1 && type==GGML_TYPE_Q8_0 && !packed && k>=16 && k<=256 && lda==k;
+    // Only the entire dense projection can qualify. A final column of
+    // a larger prompt and the separate expert path both stay on x1.
+    const bool q4_one = n==1 && type==GGML_TYPE_Q4_K && !packed && !params->use_ref && lda==k;
     const bool q50 = type==GGML_TYPE_Q5_0 && n>=5 && !packed &&
                      !llmcpu_ordered_enabled(type,false) && llmcpu_use_q50_prompt();
     const bool use_tiles = packed && type == GGML_TYPE_Q8_0 && n > 1 && n <= 65536 &&
@@ -738,7 +741,7 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
                 vectors[j].output = static_cast<float *>(c) + (first+j)*ldc + row;
             }
             llmcpu_matrix_rows(type, k*block, static_cast<const char *>(a) + row*stride,
-                               stride, rows, vectors, count, q8_one);
+                               stride, rows, vectors, count, q8_one || q4_one);
         }
     };
 #ifdef LLMCPU_HAVE_Q8_AVX2

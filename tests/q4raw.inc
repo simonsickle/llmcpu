@@ -113,6 +113,48 @@ static void check_raw_q45(decltype(stock_q4raw) * reference) {
 
 static void check_raw_q4() {
     check_raw_q45<GGML_TYPE_Q4_K,block_q4_K>(stock_q4raw);
+
+    // Dense singletons exercise a different entry than experts or
+    // prompt tails. Compare every bit, including both output guards.
+    if (!llmcpu_use_pairs(GGML_TYPE_Q4_K,256,sizeof(block_q4_K),8,1)) return;
+    const unsigned saved=_mm_getcsr();
+    std::mt19937 gen(131);
+    constexpr int rows=11;
+    for (int blocks : {1,2,4,6,10,35,38,64,512,513}) {
+        std::vector<block_q4_K> w(rows*(blocks+1));
+        std::vector<block_q8_K> x(blocks);
+        for (auto & b : w) {
+            const uint16_t d[]={uint16_t(0x2400+gen()%2048),uint16_t(0x1800+gen()%2048)};
+            std::memcpy(&b,d,sizeof(d));
+            for (auto & v : b.scales) v=uint8_t(gen());
+            for (auto & v : b.qs) v=uint8_t(gen());
+        }
+        const uint16_t zero[]={0x8000,0};
+        for (int i=0; i<blocks; ++i) std::memcpy(&w[i],zero,sizeof(zero));
+        std::memset(w[blocks].scales,255,sizeof(w[0].scales));
+        std::memset(w[blocks].qs,255,sizeof(w[0].qs));
+        for (auto & b : x) {
+            b.d=float(int(gen()%2049)-1024)/512.f;
+            for (auto & v : b.qs) v=int8_t(gen());
+            for (auto & v : b.bsums) v=int16_t(gen());
+        }
+        std::memset(x[0].qs,128,sizeof(x[0].qs));
+        x[0].bsums[0]=x[0].bsums[1]=32767;
+        x[0].bsums[2]=x[0].bsums[3]=-32768;
+        for (unsigned mode : {0u,0x2000u,0x4000u,0x6000u}) for (int pitch : {blocks,blocks+1}) {
+            _mm_setcsr((saved&~0x6000u)|mode);
+            for (int m=8; m<=rows; ++m) {
+                std::vector<float> expected(rows+2,-7.f), out=expected;
+                for (int r=0; r<m; ++r)
+                    stock_q4raw(blocks*256,expected.data()+1+r,0,w.data()+r*pitch,0,x.data(),0,1);
+                llmcpu_row v{reinterpret_cast<const char *>(x.data()),out.data()+1};
+                llmcpu_matrix_rows(GGML_TYPE_Q4_K,blocks*256,reinterpret_cast<const char *>(w.data()),
+                                   pitch*sizeof(block_q4_K),m,&v,1,true);
+                compare("Q4_K dense singleton",blocks,expected,out);
+            }
+        }
+        _mm_setcsr(saved);
+    }
 }
 
 // Exercise first selection under a non-default MXCSR and repeated

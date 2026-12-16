@@ -714,6 +714,30 @@ Run `check-kquants` with default settings for the full suite. Some tests require
 
 **Read Q4_K directly.** Use `--weights mapped` for the original GGUF layout. The [four-model comparison](results/desktop/mapped-q4.md) covers AVX2, 256-bit VNNI and AVX-512. Repacking is still faster on some models and can change the order of floating-point operations. Choose the same layout when checking outputs. Run `check-kquants --raw-q4` for the direct products and `check-kquants --q8k-quant` to isolate activation conversion. The [benchmark runner](scripts/bench_avx512.py) accepts `--no-repack --include-avx2` to time all three paths on an AVX-512 VNNI CPU, or `--no-repack --only-avx2` on an AVX2 CPU.
 
+### Four-row decoding for mapped Q4_K
+
+For longer answers on AVX-512 VNNI, try the following on Linux. Replace `qwen3-4b` with `qwen2.5-1.5b` to use the smaller model.
+
+~~~sh
+LLMCPU_Q4_GEMV4=1 python3 scripts/local.py qwen3-4b "Explain how a CPU cache works." \
+    --weights mapped --ctx 2048 --threads 3 --batch-threads 3 --steps 128
+~~~
+
+The [four-row kernel](src/desktop/q4rows_512.inc) shares the prepared input vector across four streams of consecutive Q4_K rows. It runs on dense, contiguous projections of a single input with at least eight rows per strip. It keeps the original dot product and rounding order. Any remaining rows use the single-row kernel. Prompt groups, routed experts, repacked matrices and AVX2 keep their existing paths. Omit `LLMCPU_Q4_GEMV4` to compare.
+
+In [six pairs per model](results/desktop/avx512/q4-decode/four/summary.md) on three Linux CPU workers, the first-to-last token interval improved in every pair. Each trial sums the times for two requests on a running server, with 48 and 64 output tokens. The table gives median intervals in seconds and median paired speedups.
+
+| Model | Generation before | Four rows | Generation speedup | Full request speedup | Full request wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | 4.74 | 4.04 | 1.127× | 1.075× | 4/6 |
+| Qwen3 4B | 11.42 | 9.45 | 1.205× | 1.131× | 6/6 |
+
+Full requests include the first-token wait. Its median sum rose from 1.86 to 2.07 seconds on Qwen2.5 and from 4.52 to 4.79 on Qwen3 4B. The Qwen2.5 result also varied with test order.
+
+Both settings matched all 17,320,704 vocabulary scores per model. A separate AVX2 check confirmed the fallback. The [Windows assembly entry](results/desktop/avx512/q4-decode/four/windows/README.md) was tested on Linux using the Microsoft x64 calling convention. Native Windows timing is still open.
+
+### Other mapped layouts
+
 **Use the smaller Q4_0 downloads.** Run `python3 scripts/fetch_desktop.py qwen2.5-1.5b-q4-0`, then `python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights mapped`. Both this file and `smollm2-135m-q4-0` support direct generation and prompt processing on AVX2, 256-bit VNNI and AVX-512 VNNI. The [Q4_0 and Q5_0 comparison](results/desktop/mapped-q40.md) includes the mixed `smollm2-135m` file. Use `check-kquants --raw-q40` and `check-kquants --raw-q50` for the product tests. For full-model timings add `--no-repack --include-avx2` and either `--compare-q40` or `--compare-q50` to the benchmark command.
 
 For Q4_0 with at least eight input positions, the [AVX2 and 256-bit VNNI prompt kernels](results/desktop/q40-prompts/README.md) are on by default for eligible mapped matrices. Set `LLMCPU_Q40_PROMPT_256=0` to keep single-token acceleration and disable these prompt kernels. Use `--no-repack --compare-q40-prompt` with `scripts/bench_avx512.py` to compare on and off at each width. On an AVX2-only CPU, add `--only-avx2`. The [warm request test](results/desktop/q40-prompts/requests.md) measures first-token and completion latency with the same weights and single-token kernel in each pair.
