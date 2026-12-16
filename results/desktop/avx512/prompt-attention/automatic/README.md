@@ -1,8 +1,8 @@
 # Automatic attention in Qwen3 0.6B chat
 
-[Results](summary.md) · [Original records](captures.json) · [Two-file change](release.patch.gz) · [Launch manifest](launch.sha256)
+[Results](summary.md) · [Short-question follow-up](short/README.md) · [Original records](captures.json) · [Two-file change](release.patch.gz) · [Launch manifest](launch.sha256)
 
-This comparison asks how quickly a reader sees an answer when the Linux [launcher](../../../../../scripts/local.py) can request the AVX-512 attention kernels automatically. It uses the bundled Qwen3 0.6B Q8_0 GGUF with a 4,096-token context, up to 48 generated tokens, three or four workers and the default weight setting without a prepared pack. Both modes repack the same weights. The [server](../../../batching/eight/gaps/command/launch.sha256) stays fixed. The patch changes the launcher and its tests only.
+This comparison asks how quickly a reader sees an answer when the Linux [launcher](../../../../../scripts/local.py) can request the AVX-512 attention kernels automatically. It uses the bundled Qwen3 0.6B Q8_0 GGUF with a 4,096-token context, up to 48 generated tokens, three or four workers and the default weight setting without a prepared pack. Both use the same `repack` loading policy. This permits repacking where the CPU supports it. On this x86 build the Q8_0 weights keep their original layout. The [server](../../../batching/eight/gaps/command/launch.sha256) stays fixed. The patch changes the launcher and its tests only.
 
 The plain control adds `--plain-ops` to the same chat command. The automatic command can request the operators used by `--tuned-ops`. Each kernel still checks the CPU and input shape. To keep explicit controls intact, automatic selection skips environments with `LLMCPU_`, `GGML_` or `LLAMA_` settings.
 
