@@ -589,7 +589,8 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
     const bool q8_one = n==1 && type==GGML_TYPE_Q8_0 && !packed && k>=16 && k<=256 && lda==k;
     // Only the entire dense projection can qualify. A final column of
     // a larger prompt and the separate expert path both stay on x1.
-    const bool q4_one = n==1 && type==GGML_TYPE_Q4_K && !packed && !params->use_ref && lda==k;
+    const bool q45_one = n==1 && (type==GGML_TYPE_Q4_K || type==GGML_TYPE_Q5_K) &&
+                         !packed && !params->use_ref && lda==k;
     // Only complete, contiguous dense projections. A pair or quartet
     // left over from a wider prompt stays on the ordinary row path.
     const bool q4_split = (n==2 || n==4) && type==GGML_TYPE_Q4_K && !packed && !params->use_ref &&
@@ -752,7 +753,7 @@ extern "C" bool llmcpu_dense_packed(const ggml_compute_params * params, int64_t 
                                llmcpu_q4_four(k*block,w,stride,rows,vectors,count)) continue;
             }
             llmcpu_matrix_rows(type, k*block, static_cast<const char *>(a) + row*stride,
-                               stride, rows, vectors, count, q8_one || q4_one);
+                               stride, rows, vectors, count, q8_one || q45_one);
         }
     };
 #ifdef LLMCPU_HAVE_Q8_AVX2

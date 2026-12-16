@@ -36,6 +36,8 @@ The [AVX2 and 256-bit VNNI test](results/desktop/avx2/q4-shared/two/summary.md) 
 
 For mapped Q4_K prompts, [compare two AVX-512 tile shapes](results/desktop/avx512/q4-prompt/wide/summary.md). The [16-row option](DESKTOP.md#processing-16-weight-rows-at-a-time) changes the way the CPU reads multiple input tokens.
 
+On Qwen2.5 1.5B Q5_K_M, try [four-row AVX-512 decoding](DESKTOP.md#four-row-decoding-for-mapped-q5_k) with `LLMCPU_Q5_GEMV4=1` and `--weights mapped`. Generation rose from 27.25 to 33.68 tokens/s on three workers. Both requests finished sooner in all eight pairs, with a longer wait for the first tokens.
+
 For five-bit weights, use `danube3-0.5b-q5` or `qwen2.5-1.5b-q5`. In the [Q5_K_M comparison](results/desktop/mapped-q5.md), AVX-512 processed prompts 1.90× and 1.79× as fast as the same build with the Q5_K kernels disabled. AVX2 also improved prompt throughput on both models. Generation gains were smaller.
 
 For **short independent prompts**, the [JSON Lines client](DESKTOP.md#independent-prompts) defaults to four slots. With three CPU workers, four slots improved queue throughput over one by [24% on Granite and 49% on Qwen3 0.6B](results/desktop/batching/README.md) and [54% on Qwen2.5 1.5B](results/desktop/batching/qwen25/README.md). For a busy queue on Granite or Qwen3, try `--slots 8 --ctx 256`. In a [16-request test](results/desktop/batching/eight/release/summary.md) with fixed output lengths and a running server, eight slots improved throughput over four by 17% on Granite and 11% on Qwen3. First tokens took longer.

@@ -1103,7 +1103,7 @@ void llmcpu_matrix_rows(ggml_type type, int64_t width, const char * weights, siz
         return;
     }
     if (type==GGML_TYPE_Q5_K) {
-        if (raw_q5_rows(width,weights,stride,rows,vectors,count)) return;
+        if (raw_q5_rows(width,weights,stride,rows,vectors,count,dense_one)) return;
         for (int j=0; j<count; ++j) for (int64_t i=0; i<rows; ++i)
             ggml_vec_dot_q5_K_q8_K(int(width),vectors[j].output+i,0,weights+i*stride,0,vectors[j].input,0,1);
         return;

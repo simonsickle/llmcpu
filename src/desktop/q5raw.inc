@@ -11,6 +11,7 @@ q4raw_dot_fn llmcpu_q5raw_vnni_split, llmcpu_q5raw_vnni_fma;
 q4raw_strip_fn llmcpu_q5raw_strip_vnni_split, llmcpu_q5raw_strip_vnni_fma;
 q4raw_dot_fn llmcpu_q5raw_512_split, llmcpu_q5raw_512_fma;
 q4raw_dot_fn llmcpu_q5raw_prepared_512_split, llmcpu_q5raw_prepared_512_fma;
+q4raw_strip_fn llmcpu_q5raw4_512_split, llmcpu_q5raw4_512_fma;
 #define LLMCPU_Q5ROWS_DECL(n) q4raw_dot_fn llmcpu_q5rows_split_##n, llmcpu_q5rows_fma_##n
 LLMCPU_Q5ROWS_DECL(2);
 LLMCPU_Q5ROWS_DECL(3);
@@ -29,6 +30,7 @@ struct RawQ5 {
     q4raw_strip_fn * strip;
     q4raw_dot_fn * prepared;
     q4raw_dot_fn * const * panel;
+    q4raw_strip_fn * four=nullptr;
 };
 
 static const char * raw_q5_isa() {
@@ -73,9 +75,13 @@ static RawQ5 raw_q5_kernels() {
         static q4raw_dot_fn * const fma[] = {
             llmcpu_q5rows_fma_2, llmcpu_q5rows_fma_3, llmcpu_q5rows_fma_4, llmcpu_q5rows_fma_5,
             llmcpu_q5rows_fma_6, llmcpu_q5rows_fma_7, llmcpu_q5rows_fma_8};
+        const char * mode=std::getenv("LLMCPU_Q5_GEMV4");
+        const bool four=mode && !std::strcmp(mode,"1") && !std::getenv("LLMCPU_NO_PAIRS") &&
+                        !std::getenv("LLMCPU_NO_SGEMM");
         return {fused ? llmcpu_q5raw_512_fma : llmcpu_q5raw_512_split, nullptr,
                 fused ? llmcpu_q5raw_prepared_512_fma : llmcpu_q5raw_prepared_512_split,
-                fused ? fma : split};
+                fused ? fma : split,
+                four ? (fused ? llmcpu_q5raw4_512_fma : llmcpu_q5raw4_512_split) : nullptr};
     }
     if (llmcpu_vnni())
         return {fused ? llmcpu_q5raw_vnni_fma : llmcpu_q5raw_vnni_split,
@@ -91,13 +97,15 @@ static const RawQ5 & raw_q5() {
 }
 
 static bool raw_q5_rows(int64_t width, const char * weights, size_t stride, int64_t rows,
-                        const llmcpu_row * vectors, int count) {
+                        const llmcpu_row * vectors, int count, bool dense_one) {
     const auto & k=raw_q5();
     const int blocks=int(width/QK_K);
     if (!k.dot || rows<8 || rows>INT32_MAX || blocks<1 || size_t(blocks)>sizeof(row_panel)/288 ||
         stride<size_t(blocks)*sizeof(block_q5_K) || size_t(rows)>SIZE_MAX/stride) return false;
 #ifndef LLMCPU_TEST_AVX2_ONLY
     if (k.panel && llmcpu_q4rows512(blocks,weights,stride,rows,vectors,count,row_panel,k.panel)) return true;
+#else
+    (void)dense_one;
 #endif
     static const bool trace=std::getenv("LLMCPU_TRACE") &&
         std::fprintf(stderr,"llmcpu Q5_K raw GEMV %s\n",raw_q5_isa());
@@ -106,7 +114,17 @@ static bool raw_q5_rows(int64_t width, const char * weights, size_t stride, int6
 #ifndef LLMCPU_TEST_AVX2_ONLY
         if (k.prepared) {
             llmcpu_q4raw_prep_512(blocks,row_panel,vectors[j].input);
-            for (int64_t i=0; i<rows; ++i)
+            // Share the prepared input across four contiguous row streams.
+            // Reuse it for any remaining rows on the single-dot path.
+            int64_t i=0;
+            if (k.four && dense_one && count==1 && stride==size_t(blocks)*sizeof(block_q5_K)) {
+                i=rows/4*4;
+                k.four(blocks,vectors[j].output,weights,row_panel,int(i),stride);
+                static const bool wide=std::getenv("LLMCPU_TRACE") &&
+                    std::fprintf(stderr,"llmcpu Q5_K dense x4 AVX-512 VNNI\n");
+                (void)wide;
+            }
+            for (; i<rows; ++i)
                 k.prepared(blocks,vectors[j].output+i,weights+i*stride,row_panel);
             continue;
         }

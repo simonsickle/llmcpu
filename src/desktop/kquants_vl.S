@@ -549,6 +549,7 @@ end_kernel llmcpu_q40n_3x8_vl
 #include "q4packed_512.inc"
 #include "q4raw_512.inc"
 #include "q4rows_512.inc"
+#include "q5four_512.inc"
 #include "read_router_512.inc"
 #include "mxfp4_512.inc"
 #include "mxrows_512.inc"

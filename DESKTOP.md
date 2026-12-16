@@ -1149,6 +1149,27 @@ All runs used one slot and three workers on Linux. The clocks exclude model load
 
 The clearest gains were on the shortest prompts. The 8-token case ran about 1.65× as fast on each model. At 512 tokens Qwen2.5 was about 3% slower, and at 697 tokens Qwen3 won only three of six pairs. Check your prompt lengths before enabling this setting for a whole server.
 
+### Four-row decoding for mapped Q5_K
+
+For longer replies on Qwen2.5 1.5B Q5_K_M, rebuild the desktop runtime and try four rows at a time on AVX-512 VNNI. From the repository root on Linux, run the following commands.
+
+~~~sh
+python3 scripts/fetch_desktop.py qwen2.5-1.5b-q5
+LLMCPU_Q5_GEMV4=1 python3 scripts/local.py qwen2.5-1.5b-q5 "What is a CPU cache?" \
+    --weights mapped --threads 3 --ctx 2048 --steps 64
+~~~
+
+Omit `LLMCPU_Q5_GEMV4` for the single-row decoder. The [kernel](src/desktop/q5four_512.inc) shares one prepared activation across four weight rows and preserves the rounding of the linked dot product. It applies to single-input dense projections with consecutive Q5_K blocks. Leftover rows still use the original dot product. The switch has no effect on AVX2.
+
+In the [eight-pair comparison](results/desktop/avx512/q5-decode/four/summary.md), each server ran a fixed 48-token question and a 64-token newsletter task on three workers. Generation covers the 110 tokens after the first token of each answer. The rates divide 110 by the median generation time. Ratios compare times within pairs before taking the median. Complete requests include prompt processing. All clocks exclude server launch, tokenization and the warm-up.
+
+| Model | Single row, tokens/s | Four rows, tokens/s | Generation ratio | Wins | Complete ratio | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | 27.25 | 33.68 | 1.218× | 8/8 | 1.171× | 8/8 |
+| Danube3 500M | 80.76 | 82.27 | 1.036× | 5/8 | 1.002× | 4/8 |
+
+The median combined wait for the first tokens on Qwen2.5 rose from 1.65 to 1.73 seconds. The complete requests fell from 5.86 to 4.94 seconds. Danube3 showed little change in total time. Within each CPU path, both settings matched all 23,543,808 checked vocabulary scores across the models. The [Windows x64 calling-convention tests](results/desktop/avx512/q5-decode/four/windows/README.md) ran on Linux.
+
 ### Other mapped layouts
 
 **Use the smaller Q4_0 downloads.** Run `python3 scripts/fetch_desktop.py qwen2.5-1.5b-q4-0`, then `python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights mapped`. Both this file and `smollm2-135m-q4-0` support direct generation and prompt processing on AVX2, 256-bit VNNI and AVX-512 VNNI. The [Q4_0 and Q5_0 comparison](results/desktop/mapped-q40.md) includes the mixed `smollm2-135m` file. Use `check-kquants --raw-q40` and `check-kquants --raw-q50` for the product tests. For full-model timings add `--no-repack --include-avx2` and either `--compare-q40` or `--compare-q50` to the benchmark command.

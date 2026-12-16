@@ -192,6 +192,23 @@ static void check_raw_q45(decltype(stock_q4raw) * reference) {
             for (auto & v : b.bsums) v=int16_t(gen());
         }
         std::memset(x[7*pitch+k-1].qs,128,sizeof(x[0].qs));
+        if constexpr (q5) {
+            // Exercise all dense x4 tails, both output guards and a padded fallback.
+            const unsigned saved=_mm_getcsr();
+            for (unsigned round : {0u,0x2000u,0x4000u,0x6000u}) {
+                _mm_setcsr((saved&~0x6000u)|round);
+                if (fast) for (int step : {k,pitch}) for (int m=8; m<=11; ++m) {
+                    std::vector<float> want(rows+2,-7.f), got=want;
+                    llmcpu_row v{reinterpret_cast<const char *>(x.data()+7*pitch),got.data()+1};
+                    for (int i=0; i<m; ++i)
+                        reference(k*256,want.data()+i+1,0,w.data()+i*step,0,v.input,0,1);
+                    llmcpu_matrix_rows(Type,k*256,reinterpret_cast<const char *>(w.data()),
+                                       step*bytes,m,&v,1,true);
+                    compare("Q5_K dense singleton",k,want,got);
+                }
+            }
+            _mm_setcsr(saved);
+        }
         for (int n=1; n<=8; ++n) {
             std::vector<float> want(8*ldc+1,-7.f), got=want;
             llmcpu_row inputs[8];
@@ -365,6 +382,12 @@ static void check_raw_q5() {
             llmcpu_pairs(GGML_TYPE_Q5_K,512,reinterpret_cast<const char *>(w),
                          blocks*sizeof(block_q5_K),rows,vectors,count);
             compare("Q5_K prepared minimum",blocks,want,got);
+            if (count==1) {
+                std::fill_n(got.begin(),rows,-7.f);
+                llmcpu_matrix_rows(GGML_TYPE_Q5_K,512,reinterpret_cast<const char *>(w),
+                                   blocks*sizeof(block_q5_K),rows,vectors,1,true);
+                compare("Q5_K dense minimum",blocks,want,got);
+            }
         }
         _mm_setcsr(saved);
     }
