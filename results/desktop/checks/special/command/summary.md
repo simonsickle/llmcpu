@@ -21,3 +21,5 @@ A disables the index and B enables it. Both clocks start before launching Python
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | [qwen3-0.6b](raw/start200-small-time.json.gz) | First byte | 351.20 | 309.04 | 1.120× | 7/8 | 1.141× | 1.120× | 1.110× | [Log](raw/start200-small-time.log.gz) |
 | [qwen3-0.6b](raw/start200-small-time.json.gz) | Exit | 437.36 | 399.45 | 1.089× | 6/8 | 1.071× | 1.089× | 1.072× | [Log](raw/start200-small-time.log.gz) |
+| [qwen2.5-1.5b](raw/start200-q2-time.json.gz) | First byte | 465.90 | 465.89 | 1.021× | 5/8 | 0.962× | 1.034× | 1.026× | [Log](raw/start200-q2-time.log.gz) |
+| [qwen2.5-1.5b](raw/start200-q2-time.json.gz) | Exit | 582.73 | 580.96 | 1.023× | 5/8 | 0.969× | 1.045× | 1.023× | [Log](raw/start200-q2-time.log.gz) |
