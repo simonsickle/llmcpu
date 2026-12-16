@@ -1,4 +1,4 @@
-"""Check field answers against the directory supplied to each model in two queue studies."""
+"""Check field answers against the directory supplied to each model in grouped and online queue studies."""
 import gzip
 from hashlib import sha256
 import json
@@ -65,5 +65,6 @@ def check(folder, key, cases, arms):
 if __name__ == "__main__":
     for model in ("q2", "q3"):
         check("dense/window", "group156-" + model, {"eight": 8, "tail": 4}, ("plain", "window"))
+        check("interleaved/dense", "desk208-" + model, {"eight": 8, "edges": 7}, ("one", "four"))
     for model in ("granite", "q3"):
         check("interleaved", "holds175-" + model, {"eight": 8, "edges": 7}, ("one", "four"))

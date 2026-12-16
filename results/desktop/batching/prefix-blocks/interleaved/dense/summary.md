@@ -14,6 +14,8 @@ For each check, A and B matched on prompt and output IDs, text, stops and full v
 | Qwen3 4B | [AVX-512](raw/desk208-q3-check.json.gz) | [Log](raw/desk208-q3-check.log.gz) | Eviction | 7/7 | 2,797 | 16 | 2,430,976 |
 | Qwen2.5 1.5B | [AVX2](raw/desk208-q2-avx2.json.gz) | [Log](raw/desk208-q2-avx2.log.gz) | Revisits | 5/8 | 8,932 | 35 | 5,317,760 |
 | Qwen2.5 1.5B | [AVX2](raw/desk208-q2-avx2.json.gz) | [Log](raw/desk208-q2-avx2.log.gz) | Eviction | 0/7 | 2,944 | 74 | 11,243,264 |
+| Qwen3 4B | [AVX2](raw/desk208-q3-avx2.json.gz) | [Log](raw/desk208-q3-avx2.log.gz) | Revisits | 8/8 | 8,764 | 26 | 3,950,336 |
+| Qwen3 4B | [AVX2](raw/desk208-q3-avx2.json.gz) | [Log](raw/desk208-q3-avx2.log.gz) | Eviction | 7/7 | 2,797 | 16 | 2,430,976 |
 
 ## Prompt tokens and peak server memory
 
@@ -25,6 +27,8 @@ For each check, A and B matched on prompt and output IDs, text, stops and full v
 | Qwen3 4B | AVX-512 | Eviction | 0 | 256 | 2,797 | 2,541 | 2,770.1 | 2,713.9 |
 | Qwen2.5 1.5B | AVX2 | Revisits | 768 | 5,120 | 8,164 | 3,812 | 1,100.8 | 1,141.8 |
 | Qwen2.5 1.5B | AVX2 | Eviction | 0 | 256 | 2,944 | 2,688 | 1,099.3 | 1,094.0 |
+| Qwen3 4B | AVX2 | Revisits | 768 | 5,120 | 7,996 | 3,644 | 2,770.8 | 2,953.4 |
+| Qwen3 4B | AVX2 | Eviction | 0 | 256 | 2,797 | 2,541 | 2,769.7 | 2,713.7 |
 
 ## Answers that missed the exact field
 

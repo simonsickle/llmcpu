@@ -21,16 +21,20 @@ The [directory generator](prefix-blocks/window/scores/questions.py) gives each b
 
 ## One question at a time
 
-In the [four-history experiment](prefix-blocks/interleaved/summary.md), each model gave exactly the same responses with one and four prompt histories. We applied the same strict rule after inspecting the answers.
+In the [first four-history experiment](prefix-blocks/interleaved/summary.md) and its [dense Qwen follow-up](prefix-blocks/interleaved/dense/summary.md), each model gave exactly the same responses with one and four prompt histories. We applied the same strict rule after inspecting the answers.
 
 | Model | Eight questions above | Seven questions with an eviction |
 | --- | ---: | ---: |
 | Granite | 0/8 | 1/7 |
 | Qwen3 0.6B | 2/8 | 2/7 |
+| Qwen2.5 1.5B | 5/8 | 0/7 |
+| Qwen3 4B | 8/8 | 7/7 |
 
 Granite returned `Paris.` for Amina, adding punctuation. It used the right team in a sentence for Bruno and the right city in a truncated sentence for Jacob. It also made substantive errors, such as answering Bern for Ingrid. Qwen3 returned Vera's and Fatima's desk codes exactly but answered several other questions with unrelated desk codes. Both models struggled to extract the requested field from 72 entries.
 
 The seven-question check uses a smaller directory for each of five branches. It asks only for cities. The [request order](prefix-blocks/interleaved/README.md#what-was-measured) tests returning to a cached document and revisiting one that has been removed. These data overlap the original directory. The two queues serve as checks on model behavior and cache consistency.
+
+Qwen2.5 answered all seven city questions in full sentences, so none met the exact-field requirement. Five sentences contained the correct city. It gave Miami for Willem instead of Bern and Osaka for Ingrid instead of Dallas. Qwen3 4B returned the requested field alone on all 15 questions.
 
 ## Check every response
 
@@ -39,5 +43,6 @@ Run the following commands from the repository root with Python 3.11 or newer. N
 ~~~sh
 python3 -BS results/desktop/batching/prefix-blocks/dense/window/collect.py
 python3 -BS results/desktop/batching/prefix-blocks/interleaved/collect.py
+python3 -BS results/desktop/batching/prefix-blocks/interleaved/dense/collect.py
 python3 -BS results/desktop/batching/check_fields.py
 ~~~
