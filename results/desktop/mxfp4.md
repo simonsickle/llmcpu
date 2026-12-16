@@ -8,7 +8,7 @@ The [AVX-512 register lookup](mxfp4-scales/kernel/README.md) matched all 2,851,2
 
 The [compact activation experiment](mxfp4-panel/compact/README.md) moved integer corrections from each input to the shared weight rows. This cut the eight-input working panel from 48,960 to 25,920 bytes. In [336 single-worker timing pairs](mxfp4-panel/compact/summary.md), the smaller panel lost throughput on every repeated-weight setting. Five inputs with 512 streamed matrices gained 6.7% and won 11 of 12 pairs, but the eight-input follow-up ranged from 0.933× to 0.996× across eight settings. The runtime keeps the original panel. These are synthetic strips with GPT-OSS dimensions.
 
-The [sixteen-input experiment](mxfp4-panel/triple/README.md) shared three decoded weight rows between two panels. It won 45 of 48 pairs with repeated weights and inputs, then 22 of 48 with [distinct weights and inputs](mxfp4-panel/triple/summary.md). The larger panel stays experimental.
+The [sixteen-input experiment](mxfp4-panel/triple/README.md) shared three decoded weight rows between two panels. It won 45 of 48 pairs with repeated weights and inputs, then 22 of 48 with [distinct weights and inputs](mxfp4-panel/triple/summary.md). The runtime keeps the original kernel for assignments that short.
 
 With [32 to 128 different inputs per strip](mxfp4-panel/triple/groups/README.md), the same prototype won 136 of 144 pairs at a geometric mean of 1.193×. These [synthetic timings](mxfp4-panel/triple/groups/summary.md) include the cost of preparing each group. At sixteen inputs it still lost most pairs.
 
@@ -42,6 +42,12 @@ Two servers stayed open on the same Linux VM. They took turns handling one uncac
 | 767 | 26.82 → 29.63 | 1.147× | 5/6 | 28.60 → 25.89 s | 1.117× | 5/6 |
 
 The [Linux memory samples](mxfp4-panel/triple/memory.json) bracket the [timing run](mxfp4-panel/triple/prompt/raw/mx205-time.json.gz). Of the 16 GiB limit, shared memory including temporary build files accounted for 6.94 GiB before the run and 6.94 GiB afterward. That left at most 9.06 GiB before launch for both processes, filesystem cache and all other users of this limit. The 11.28 GiB model could not stay entirely in memory. Neither sample measures peak process usage or a specific disk's throughput. File reads can obscure differences between the two kernels.
+
+#### Three repeats with more file cache
+
+The [first repeat](mxfp4-panel/triple/prompt/resident/summary.md) freed space by compressing temporary build files. The [second repeat](mxfp4-panel/triple/prompt/resident/repeat/summary.md) moved that archive out of shared memory. A [third repeat](mxfp4-panel/triple/prompt/resident/mapping/README.md) kept a read-only view of the model open in the driver. Every run used the same binary and verified the same requests and answers. All three repeats started with every page present. Each subsequently lost some pages and recorded major faults. The [initial file check](mxfp4-panel/triple/prompt/resident/load/README.md) and a later attempt with one page missing stopped before launching either server.
+
+Across the [24 timing pairs per prompt length](mxfp4-panel/triple/prompt/resident/mapping/summary.md#paired-results-across-four-runs), the 767-token prompt ran faster in **22 pairs**, with a median paired speed ratio of **1.124×**. Complete requests finished sooner in 20 pairs at 1.118×. The individual prompt ratios ranged from 1.080× to 1.151× across the four runs. At 128 tokens, prompt processing won 15 of 24 pairs at 1.061×, with a slowdown in the first repeat. The interval after the first token favored the candidate in only 8 of 24 short-prompt pairs and 11 of 24 long-prompt pairs. The new kernel only applies to grouped prompt positions. The results support [trying it on long prompts](../../DESKTOP.md#sharing-expert-weights-across-prompt-positions). They give no evidence of faster single-token generation.
 
 The [Windows x64 adapter tests](mxfp4-panel/triple/prompt/windows/README.md) exercised the three new assembly functions on Linux, including the signed-byte fallback and forced AVX2 controls. Native Windows timing remains open.
 

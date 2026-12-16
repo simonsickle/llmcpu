@@ -1497,6 +1497,8 @@ The [model trial](results/desktop/mxfp4-panel/triple/prompt/summary.md) used fix
 
 All 4,826,112 vocabulary scores matched between both settings on the AVX-512 check. A shorter AVX2 control matched 804,352 scores without invoking the kernel. [Windows calling convention tests](results/desktop/mxfp4-panel/triple/prompt/windows/README.md) ran on Linux. The mapping competed with build files for memory in a 16 GiB VM. Disk reads and the number of positions each expert receives can affect these results.
 
+Across the original trial and [three repeats with more memory available](results/desktop/mxfp4.md#three-repeats-with-more-file-cache), the 767-token prompt ran faster in 22 of 24 pairs, with a median paired speed ratio of 1.124×. At 128 tokens it won 15 of 24 and slowed down in one repeat. None of the runs established that the entire model stayed in RAM throughout.
+
 For packed prompts of at least 32 tokens, `LLMCPU_MX_QUANT=1` divides single-slot activation conversion across workers and `LLMCPU_MX_ROUTE_ROWS=128` distributes strips of packed rows across them. These packed scheduling experiments are opt-in.
 
 ### Linux x86-64
