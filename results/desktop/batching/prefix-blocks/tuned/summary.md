@@ -24,6 +24,19 @@ At 8,192 positions the automatic and AVX2 trajectories matched.
 | qwen3-0.6b | 4,096 | products, transpose, masks, paired, prefetch |
 | qwen3-0.6b | 8,192 | products, transpose, masks, paired, prefetch, long |
 
+## qwen3-4b at 2,048 positions
+
+[Raw timings](raw/batch110-2048-time.json.gz) · [Log](raw/batch110-2048-time.log.gz)
+
+Times are separate medians in milliseconds. Ratios divide A's time by B's. Above one favors B. AB and BA show the paired medians in each order. Overall divides the sums of the four intervals.
+
+| Interval | A ms | B ms | Median paired | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Complete queue | 21,682.06 | 20,130.74 | 1.1056× | 4/4 | 1.1033× | 1.1056× | 1.1048× |
+| First question to first token | 12,144.31 | 11,094.80 | 1.0985× | 4/4 | 1.0985× | 1.1214× | 1.1079× |
+| Two follow-up waits to first token, summed | 8,608.32 | 7,856.97 | 1.0922× | 4/4 | 1.1369× | 1.0922× | 1.1140× |
+| Server prompt processing, summed | 20,480.15 | 19,043.85 | 1.1077× | 4/4 | 1.1126× | 1.1077× | 1.1103× |
+
 ## qwen3-0.6b at 4,096 positions
 
 [Raw timings](raw/batch110-4096-time.json.gz) · [Log](raw/batch110-4096-time.log.gz)
