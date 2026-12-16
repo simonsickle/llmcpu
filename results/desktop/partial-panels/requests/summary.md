@@ -8,8 +8,8 @@ Each scored pair compares 32 generated token IDs and 4,861,952 FP32 values per a
 | --- | ---: | --- | --- | --- | --- | ---: |
 | qwen3-0.6b | 1 | [scores](raw/pad59-serve-scores-q8.json) | [pilot](../scores/raw/pad59-check-pilot-q8.json) | [pilot](raw/pad59-serve-pilot-q8.json) | [complete](raw/pad59-serve-complete-q8.json) | 28 |
 | qwen2.5-1.5b-q4-0 | 3 | [scores](raw/pad59-serve-scores-q4.json) | [pilot](../scores/raw/pad59-check-pilot-q4.json) | [pilot](raw/pad59-serve-pilot-q4.json) | [complete](raw/pad59-serve-complete-q4.json) | 28 |
-| qwen2.5-1.5b-q4-0 | 1 | [scores](raw/pad59-serve-scores-q4-1.json) | [pilot](../scores/raw/pad59-check-pilot-q4-1.json) | — | — | 28 |
-| qwen2.5-1.5b-q4-0 | 2 | [scores](raw/pad59-serve-scores-q4-2.json) | [pilot](../scores/raw/pad59-check-pilot-q4-2.json) | — | — | 28 |
+| qwen2.5-1.5b-q4-0 | 1 | [scores](raw/pad59-serve-scores-q4-1.json) | [pilot](../scores/raw/pad59-check-pilot-q4-1.json) | — | [complete](raw/pad59-serve-complete-q4-1.json) | 28 |
+| qwen2.5-1.5b-q4-0 | 2 | [scores](raw/pad59-serve-scores-q4-2.json) | [pilot](../scores/raw/pad59-check-pilot-q4-2.json) | — | [complete](raw/pad59-serve-complete-q4-2.json) | 28 |
 
 Off and on times are separate medians in milliseconds. Each ratio is the median of off time divided by on time within a pair. Above one favors padding. The two order columns each use six pairs. Active and control totals sum request intervals per launch before division. The English completion runs last and separately.
 
@@ -94,3 +94,85 @@ Off and on times are separate medians in milliseconds. Each ratio is the median 
 | English | Whole request | 423.06 | 403.73 | 0.9832× | 6/12 | 0.9704× | 0.9971× |
 | English | Prompt | 298.98 | 277.35 | 1.0655× | 7/12 | 0.9731× | 1.1276× |
 | English | After first | 113.76 | 115.68 | 0.9531× | 5/12 | 0.9653× | 0.9503× |
+
+## qwen2.5-1.5b-q4-0 · mode 1
+
+| Input | Interval | Off ms | On ms | Median ratio | On wins | Off first | On first |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All 28–31 | First token | 1051.67 | 1064.02 | 1.0189× | 7/12 | 1.0053× | 1.0318× |
+| All 28–31 | Whole request | 1472.54 | 1471.59 | 1.0121× | 8/12 | 0.9754× | 1.0214× |
+| All 28–31 | Prompt | 1042.98 | 1043.84 | 1.0362× | 8/12 | 1.0051× | 1.0415× |
+| All 28–31 | After first | 400.70 | 407.29 | 0.9867× | 5/12 | 0.9730× | 1.0115× |
+| 28 | First token | 256.70 | 232.94 | 1.0911× | 8/12 | 0.9595× | 1.1323× |
+| 28 | Whole request | 355.64 | 332.09 | 1.0449× | 7/12 | 0.8627× | 1.0921× |
+| 28 | Prompt | 249.72 | 231.72 | 1.0919× | 8/12 | 0.9536× | 1.1094× |
+| 28 | After first | 100.50 | 95.04 | 1.0094× | 7/12 | 0.9708× | 1.0094× |
+| 29 | First token | 264.46 | 253.47 | 1.0062× | 7/12 | 0.9906× | 1.0687× |
+| 29 | Whole request | 364.51 | 351.67 | 0.9870× | 6/12 | 0.9640× | 1.0407× |
+| 29 | Prompt | 256.28 | 250.86 | 0.9899× | 6/12 | 0.9762× | 1.0731× |
+| 29 | After first | 100.04 | 102.97 | 0.9733× | 5/12 | 0.9748× | 0.9733× |
+| 30 | First token | 270.16 | 278.14 | 1.0292× | 7/12 | 1.0729× | 0.9971× |
+| 30 | Whole request | 364.19 | 377.09 | 0.9825× | 5/12 | 0.9812× | 0.9825× |
+| 30 | Prompt | 267.37 | 276.69 | 1.0249× | 7/12 | 1.0656× | 0.9938× |
+| 30 | After first | 97.95 | 99.61 | 0.9449× | 6/12 | 0.8832× | 0.9698× |
+| 31 | First token | 258.52 | 251.94 | 1.0044× | 6/12 | 0.9301× | 1.0547× |
+| 31 | Whole request | 359.90 | 358.93 | 0.9797× | 5/12 | 0.9632× | 1.0096× |
+| 31 | Prompt | 252.50 | 248.05 | 1.0512× | 7/12 | 0.9846× | 1.0655× |
+| 31 | After first | 94.63 | 100.37 | 0.9480× | 4/12 | 0.9928× | 0.9480× |
+| 15 and 32 | First token | 380.22 | 392.90 | 0.9743× | 5/12 | 1.0311× | 0.9373× |
+| 15 and 32 | Whole request | 588.07 | 585.68 | 0.9747× | 6/12 | 0.9747× | 1.0069× |
+| 15 and 32 | Prompt | 371.02 | 383.20 | 0.9807× | 6/12 | 1.0337× | 0.9220× |
+| 15 and 32 | After first | 198.72 | 202.53 | 0.9693× | 5/12 | 0.9749× | 0.9584× |
+| 15 | First token | 135.41 | 144.98 | 0.9410× | 5/12 | 0.8281× | 1.0280× |
+| 15 | Whole request | 231.91 | 244.72 | 0.9630× | 5/12 | 0.9326× | 1.0116× |
+| 15 | Prompt | 131.07 | 141.78 | 0.9507× | 5/12 | 0.8128× | 1.0163× |
+| 15 | After first | 94.02 | 96.53 | 0.9844× | 5/12 | 1.0317× | 0.9670× |
+| 32 | First token | 236.50 | 242.69 | 0.9733× | 5/12 | 1.1092× | 0.9018× |
+| 32 | Whole request | 341.51 | 348.68 | 0.9561× | 5/12 | 0.9634× | 0.9244× |
+| 32 | Prompt | 231.80 | 235.26 | 0.9986× | 6/12 | 1.1322× | 0.9054× |
+| 32 | After first | 101.45 | 99.33 | 0.9698× | 5/12 | 0.9698× | 0.9612× |
+| English | First token | 249.83 | 233.99 | 1.0906× | 10/12 | 1.1226× | 1.0565× |
+| English | Whole request | 348.00 | 352.15 | 1.0400× | 8/12 | 1.0184× | 1.0626× |
+| English | Prompt | 247.28 | 229.85 | 1.0915× | 9/12 | 1.1207× | 1.0587× |
+| English | After first | 102.06 | 107.24 | 0.9040× | 4/12 | 0.8697× | 0.9614× |
+
+## qwen2.5-1.5b-q4-0 · mode 2
+
+| Input | Interval | Off ms | On ms | Median ratio | On wins | Off first | On first |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All 28–31 | First token | 1243.45 | 1093.42 | 1.0867× | 8/12 | 1.1180× | 1.0405× |
+| All 28–31 | Whole request | 1684.46 | 1525.48 | 1.0890× | 8/12 | 1.1137× | 1.0380× |
+| All 28–31 | Prompt | 1234.03 | 1084.89 | 1.0752× | 8/12 | 1.1130× | 1.0314× |
+| All 28–31 | After first | 435.45 | 415.40 | 1.0306× | 7/12 | 1.0710× | 1.0035× |
+| 28 | First token | 276.54 | 258.22 | 1.0726× | 7/12 | 1.1318× | 0.9777× |
+| 28 | Whole request | 367.69 | 358.14 | 1.0666× | 8/12 | 1.1197× | 0.9726× |
+| 28 | Prompt | 266.41 | 256.75 | 1.0723× | 7/12 | 1.1319× | 0.9762× |
+| 28 | After first | 105.09 | 98.60 | 1.0248× | 7/12 | 1.0763× | 0.9522× |
+| 29 | First token | 263.32 | 294.89 | 0.9648× | 6/12 | 1.0837× | 0.8200× |
+| 29 | Whole request | 369.06 | 399.32 | 0.9731× | 6/12 | 1.0699× | 0.8484× |
+| 29 | Prompt | 260.90 | 281.76 | 0.9755× | 6/12 | 1.0832× | 0.8326× |
+| 29 | After first | 110.56 | 102.61 | 1.0291× | 7/12 | 1.0473× | 0.9422× |
+| 30 | First token | 304.02 | 255.15 | 1.2093× | 9/12 | 1.2585× | 1.1472× |
+| 30 | Whole request | 414.47 | 348.62 | 1.1757× | 9/12 | 1.2217× | 1.1177× |
+| 30 | Prompt | 302.76 | 253.89 | 1.2166× | 9/12 | 1.2607× | 1.1560× |
+| 30 | After first | 111.73 | 99.11 | 1.0719× | 11/12 | 1.1273× | 1.0472× |
+| 31 | First token | 315.51 | 273.24 | 1.0589× | 8/12 | 1.1361× | 0.9931× |
+| 31 | Whole request | 419.22 | 382.81 | 1.0466× | 8/12 | 1.1168× | 1.0025× |
+| 31 | Prompt | 313.73 | 270.63 | 1.0292× | 8/12 | 1.1402× | 0.9902× |
+| 31 | After first | 103.41 | 100.12 | 1.0254× | 8/12 | 1.0394× | 1.0248× |
+| 15 and 32 | First token | 450.73 | 459.72 | 0.9605× | 5/12 | 1.0134× | 0.9160× |
+| 15 and 32 | Whole request | 673.72 | 660.79 | 0.9721× | 5/12 | 1.0570× | 0.9384× |
+| 15 and 32 | Prompt | 437.92 | 452.90 | 0.9604× | 5/12 | 1.0114× | 0.9142× |
+| 15 and 32 | After first | 206.58 | 205.72 | 1.0115× | 7/12 | 1.0226× | 1.0115× |
+| 15 | First token | 158.98 | 160.65 | 0.9875× | 5/12 | 1.0086× | 0.9514× |
+| 15 | Whole request | 262.25 | 256.06 | 0.9688× | 4/12 | 1.0485× | 0.9688× |
+| 15 | Prompt | 156.11 | 157.48 | 0.9877× | 5/12 | 1.0061× | 0.9543× |
+| 15 | After first | 105.85 | 102.17 | 1.0024× | 6/12 | 0.9695× | 1.0024× |
+| 32 | First token | 280.79 | 269.87 | 1.0167× | 6/12 | 1.0167× | 1.0112× |
+| 32 | Whole request | 386.54 | 371.67 | 1.0201× | 7/12 | 1.0201× | 0.9935× |
+| 32 | Prompt | 270.33 | 268.58 | 1.0066× | 6/12 | 1.0066× | 1.0063× |
+| 32 | After first | 100.31 | 98.37 | 1.0340× | 7/12 | 1.0138× | 1.0340× |
+| English | First token | 295.16 | 285.07 | 0.9981× | 5/12 | 1.2013× | 0.9259× |
+| English | Whole request | 393.24 | 393.49 | 0.9906× | 6/12 | 1.1500× | 0.9500× |
+| English | Prompt | 285.05 | 279.84 | 1.0040× | 6/12 | 1.1674× | 0.9282× |
+| English | After first | 102.21 | 104.03 | 0.9821× | 4/12 | 0.9677× | 0.9824× |
