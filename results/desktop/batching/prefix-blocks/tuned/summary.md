@@ -1,0 +1,15 @@
+# Qwen3 shared documents with tuned CPU attention
+
+[Method](README.md) · [Full statistics](captures.json) · [Launcher patch](release.patch.gz) · [Launch manifest](launch.sha256)
+
+Both settings reuse complete blocks in one mapped slot. A uses ordinary attention. B requests tuned attention. Each row covers three questions per setting. The first question has no cached input.
+
+| Check | Log | Model | Context | Input IDs | Reused | Evaluated | Output IDs | FP32 scores per setting |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Automatic](raw/batch110-4096-check.json.gz) | [Log](raw/batch110-4096-check.log.gz) | qwen3-0.6b | 4,096 | 8,561 | 5,632 | 2,929 | 24 | 3,646,464 |
+
+Each check compares prompt work, output IDs and score digests within one CPU setting.
+
+| Model | Context | Tuned operations observed with automatic CPU selection |
+| --- | ---: | --- |
+| qwen3-0.6b | 4,096 | products, transpose, masks, paired, prefetch |
