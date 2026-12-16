@@ -46,3 +46,14 @@ Eligible for the timing total — none
 | object | True | True | 24 | 3,646,464 | 13 / 21 | 8 | — |
 | plain | True | True | 2 | 303,872 | 0 / 0 | 0 | — |
 | reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 | — |
+
+## qwen2.5-1.5b · avx2
+
+[Report](raw/schema108-q2-avx2.json.gz) · [Log](raw/schema108-q2-avx2.log.gz)
+
+| Task | Values | Strict | Output IDs | FP32 per arm | Accepted / offered | Widest batch | Same as automatic |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| clipped | False | False | 27 | 4,102,272 | 15 / 17 | 8 | True |
+| list | True | True | 125 | 18,992,000 | 109 / 114 | 64 | True |
+| plain | True | True | 2 | 303,872 | 0 / 0 | 0 | True |
+| reverse | False | False | 36 | 5,469,696 | 2 / 18 | 3 | True |
