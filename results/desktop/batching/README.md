@@ -23,6 +23,8 @@ A separate [eight-slot experiment](eight/README.md) exercised every graph width 
 
 The [timed queues](eight/README.md#end-to-end-queue-throughput) used 16 requests with 184 generated IDs in total. Eight slots beat four in every round on both models. The median paired gains were **1.187× on Qwen3** and **1.154× on Granite**. This favored finishing the queue at the expense of an individual request's latency. Median time to the first ID rose from 241 to 369 ms on Qwen3 and from 163 to 284 ms on Granite. The servers stayed up for each queue. These timings exclude setup and use fixed output lengths.
 
+When requests finish at different times, the remaining slots can have gaps. A [four-slot experiment](eight/gaps/four/study/summary.md) grouped those remaining requests and needed 3,007 model calls instead of 3,694 across the score runs. All 15 nonempty slot combinations were exercised. Granite and Qwen3 matched 4,972 generated IDs and 500,940,036 scores per arm against their respective single-slot controls across both cache sizes, weight layouts and CPU dispatch settings. The 18.6% reduction measures calls. Wall time needs a separate comparison.
+
 For [Qwen2.5 1.5B](qwen25/README.md), we checked each weight layout against its own one-slot reference and tested the attention boundary with repacked weights. Use the same layout for all runs when checking an answer.
 
 ## Why keep the rows ordered?
