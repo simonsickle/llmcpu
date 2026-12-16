@@ -233,6 +233,11 @@ bool llmcpu_signed_q8_exception(int blocks, const void * input, size_t stride, i
 // A complete dense pair only. Declines before preparing the panel or writing scores.
 bool llmcpu_q4_two(int64_t width, const char * weights, size_t stride, int64_t rows,
                    const struct llmcpu_row * vectors, int count);
+// Check the four-input selector once per dense matrix. The strip
+// entry also checks raw row eligibility and all source and score spans.
+bool llmcpu_q4_four_enabled(void);
+bool llmcpu_q4_four(int64_t width, const char * weights, size_t stride, int64_t rows,
+                    const struct llmcpu_row * vectors, int count);
 bool llmcpu_use_pairs(enum ggml_type type, int64_t width, size_t stride, int64_t rows, int64_t count);
 // Consume the entire group of raw Q4_K rows or decline before writing any scores.
 bool llmcpu_q4_batch(int64_t width, const char * weights, size_t stride, int64_t rows,

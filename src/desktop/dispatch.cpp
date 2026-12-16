@@ -582,18 +582,12 @@ extern "C" bool llmcpu_use_pairs(ggml_type type, int64_t width, size_t stride, i
     return use;
 }
 
-extern "C" bool llmcpu_q4_batch(int64_t width, const char * weights, size_t stride, int64_t rows,
-                                 const llmcpu_row * vectors, int count) {
-    static const bool batch=[] {
-        const char * mode=std::getenv("LLMCPU_Q4_RAW_BATCH");
-        return mode && !std::strcmp(mode,"1") && !std::getenv("LLMCPU_NO_SGEMM") && !llmcpu_avx512();
-    }();
-    if (!batch || count<2 || count>8 || rows>INT32_MAX ||
-        !llmcpu_use_pairs(GGML_TYPE_Q4_K,width,stride,rows,count)) return false;
-    // llmcpu_use_pairs bounds rows*stride and requires complete Q4_K
-    // blocks. Every prepared Q8_K block takes 256+16+16 bytes.
-    const int blocks=int(width/QK_K);
-    if (size_t(blocks)>sizeof(row_panel)/(2*288)) return false;
+// llmcpu_use_pairs checks the block width and bounds rows*stride.
+// Validate every range before packing any input or writing any score.
+template<int Capacity>
+static bool q4_buffers(int blocks, const char * weights, size_t stride, int64_t rows,
+                       const llmcpu_row * vectors, int count) {
+    if (count<2 || count>Capacity) return false;
     static_assert(offsetof(llmcpu_row,output)==8);
     struct Range {
         const void * p;
@@ -608,7 +602,7 @@ extern "C" bool llmcpu_q4_batch(int64_t width, const char * weights, size_t stri
     const Range descriptors{vectors,size_t(count)*sizeof(*vectors)};
     if (!w.valid() || !descriptors.valid() || descriptors.start()%alignof(llmcpu_row)) return false;
     const size_t read=size_t(blocks)*sizeof(block_q8_K), written=size_t(rows)*sizeof(float);
-    Range x[8], y[8];
+    Range x[Capacity], y[Capacity];
     for (int j=0; j<count; ++j) {
         x[j]={vectors[j].input,read};
         y[j]={vectors[j].output,written};
@@ -620,6 +614,22 @@ extern "C" bool llmcpu_q4_batch(int64_t width, const char * weights, size_t stri
         for (int i=0; i<j; ++i)
             if (y[j].overlaps(y[i]) || y[j].overlaps(x[i]) || y[i].overlaps(x[j])) return false;
     }
+    return true;
+}
+
+extern "C" bool llmcpu_q4_batch(int64_t width, const char * weights, size_t stride, int64_t rows,
+                                 const llmcpu_row * vectors, int count) {
+    static const bool batch=[] {
+        const char * mode=std::getenv("LLMCPU_Q4_RAW_BATCH");
+        return mode && !std::strcmp(mode,"1") && !std::getenv("LLMCPU_NO_SGEMM") && !llmcpu_avx512();
+    }();
+    if (!batch || count<2 || count>8 || rows>INT32_MAX ||
+        !llmcpu_use_pairs(GGML_TYPE_Q4_K,width,stride,rows,count)) return false;
+    // llmcpu_use_pairs bounds rows*stride and requires complete Q4_K
+    // blocks. Every prepared Q8_K block takes 256+16+16 bytes.
+    const int blocks=int(width/QK_K);
+    if (size_t(blocks)>sizeof(row_panel)/(2*288)) return false;
+    if (!q4_buffers<8>(blocks,weights,stride,rows,vectors,count)) return false;
 
     static q4m_fn * const avx2[]={llmcpu_q4m_avx2_2,llmcpu_q4m_avx2_3,llmcpu_q4m_avx2_4};
     auto kernels=avx2;
@@ -1004,6 +1014,20 @@ extern "C" void llmcpu_pairs(ggml_type type, int64_t width, const char * weights
     llmcpu_matrix_rows(type,width,weights,stride,rows,vectors,count,false);
 }
 
+// Each stream owns rows/4 consecutive, unpadded GGUF rows. The
+// packer stores 256 bytes per input and three shared cache lines per
+// block, so a complete pair or quartet must fit before the first store.
+template<int N>
+static bool q4_split_ok(int64_t width, const char * weights, size_t stride, int64_t rows,
+                        const llmcpu_row * vectors, int count) {
+    static_assert(N==2 || N==4);
+    if (count!=N || rows<8 || rows>INT32_MAX || rows%4 ||
+        !llmcpu_use_pairs(GGML_TYPE_Q4_K,width,stride,rows,count)) return false;
+    const int blocks=int(width/QK_K);
+    return size_t(blocks)<=sizeof(row_panel)/(N*256+192) && stride==size_t(blocks)*sizeof(block_q4_K) &&
+           q4_buffers<N>(blocks,weights,stride,rows,vectors,N);
+}
+
 extern "C" bool llmcpu_q4_two(int64_t width, const char * weights, size_t stride, int64_t rows,
                                const llmcpu_row * vectors, int count) {
 #ifdef LLMCPU_TEST_AVX2_ONLY
@@ -1017,32 +1041,8 @@ extern "C" bool llmcpu_q4_two(int64_t width, const char * weights, size_t stride
         if (!std::strcmp(mode,"t0_2")) return llmcpu_q4dual_t0_2;
         return nullptr;
     }();
-    if (!kernel || count!=2 || rows<8 || rows>INT32_MAX || rows%4 ||
-        !llmcpu_use_pairs(GGML_TYPE_Q4_K,width,stride,rows,count)) return false;
+    if (!kernel || !q4_split_ok<2>(width,weights,stride,rows,vectors,count)) return false;
     const size_t blocks=size_t(width/QK_K);
-    if (blocks>sizeof(row_panel)/704 || stride!=blocks*sizeof(block_q4_K)) return false;
-
-    // Each strip reads four disjoint streams. The two output ranges
-    // must be disjoint from one another and from all source ranges.
-    struct Range {
-        const void * p;
-        size_t bytes;
-        uintptr_t start() const { return reinterpret_cast<uintptr_t>(p); }
-        bool valid() const { return p && start()<=UINTPTR_MAX-bytes; }
-        bool overlaps(Range b) const {
-            return start()<b.start()+b.bytes && b.start()<start()+bytes;
-        }
-    };
-    const Range w{weights,size_t(rows)*stride}, descriptors{vectors,2*sizeof(*vectors)};
-    if (!w.valid() || !descriptors.valid() || descriptors.start()%alignof(llmcpu_row)) return false;
-    const size_t read=blocks*sizeof(block_q8_K), written=size_t(rows)*sizeof(float);
-    const Range x{vectors[0].input,read}, y{vectors[1].input,read};
-    const Range a{vectors[0].output,written}, b{vectors[1].output,written};
-    if (!x.valid() || !y.valid() || !a.valid() || !b.valid() || a.overlaps(b)) return false;
-    for (const auto out : {a,b}) {
-        if (out.overlaps(w) || out.overlaps(x) || out.overlaps(y) || out.overlaps(descriptors)) return false;
-    }
-
     llmcpu_q4rows_pack2(int(blocks),row_panel,vectors);
     kernel(int(blocks),vectors[0].output,weights,row_panel,int(rows),vectors[1].output);
     static const bool trace=[] {
@@ -1051,6 +1051,38 @@ extern "C" bool llmcpu_q4_two(int64_t width, const char * weights, size_t stride
         return std::fputs(kernel==llmcpu_q4dual_split ?
                 "llmcpu Q4_K two split AVX-512 VNNI\n" :
                 "llmcpu Q4_K two t0_2 AVX-512 VNNI\n",stderr)>=0;
+    }();
+    (void)trace;
+    return true;
+#endif
+}
+
+extern "C" bool llmcpu_q4_four_enabled() {
+#ifdef LLMCPU_TEST_AVX2_ONLY
+    return false;
+#else
+    static const bool use=[] {
+        const char * flag=std::getenv("LLMCPU_Q4_FOUR");
+        return flag && !std::strcmp(flag,"1") && !std::getenv("LLMCPU_NO_SGEMM") && llmcpu_avx512();
+    }();
+    return use;
+#endif
+}
+
+extern "C" bool llmcpu_q4_four(int64_t width, const char * weights, size_t stride, int64_t rows,
+                                const llmcpu_row * vectors, int count) {
+#ifdef LLMCPU_TEST_AVX2_ONLY
+    (void)width; (void)weights; (void)stride; (void)rows; (void)vectors; (void)count;
+    return false;
+#else
+    if (!llmcpu_q4_four_enabled() || !q4_split_ok<4>(width,weights,stride,rows,vectors,count)) return false;
+    const int blocks=int(width/QK_K);
+    llmcpu_q4rows_pack4(blocks,row_panel,vectors);
+    llmcpu_q4quad_split(blocks,vectors,weights,row_panel,int(rows));
+    static const bool trace=[] {
+        const char * flag=std::getenv("LLMCPU_TRACE");
+        return flag && !std::strcmp(flag,"1") &&
+               std::fputs("llmcpu Q4_K four split AVX-512 VNNI\n",stderr)>=0;
     }();
     (void)trace;
     return true;

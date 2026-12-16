@@ -1017,6 +1017,20 @@ In a [Qwen2.5 1.5B test](results/desktop/avx2/q4-shared/two/summary.md) with two
 
 Each setting matched its one-slot reference on 19,447,808 scores, including a separate check of the unchanged full-width path. These measurements use one AMD EPYC 9V74 host. The 256-bit VNNI run used AVX-512VL. Results on other CPUs can differ. The [Windows x64 checks](results/desktop/avx2/q4-shared/two/windows/README.md) used adapters and object inspection on Linux. Under [Haswell emulation](results/desktop/avx2/q4-shared/two/emulation/README.md) the same executable passed all 36 Q4_K graph checks with the option off and on.
 
+### Four simultaneous Qwen2.5 requests
+
+Set `LLMCPU_Q4_FOUR=1` on the server to read each Q4_K weight block once for four active inputs on AVX-512 VNNI. This opt-in kernel handles complete dense projections with exactly four inputs and contiguous, unpacked weights. Repacked weights, expert calls, other widths and partial prompt groups retain their existing paths. On AVX2 and 256-bit VNNI, the [shared row kernel](#sharing-q4_k-weights-on-avx2-and-256-bit-vnni) can handle four inputs.
+
+The [four-client trial](results/desktop/avx512/q4-decode/four-inputs/serve/summary.md) measured a running server with the mapped Qwen2.5 1.5B Q4_K_M file, three workers and four 256-token slots. Requests had 38, 46, 49 and 174 prompt tokens. Each returned exactly 64 tokens with early stopping disabled. The [driver](results/desktop/avx512/q4-decode/four-inputs/serve/four.py) sets both switches. The CPU selects which kernel runs.
+
+| CPU path | All first tokens (s) | All complete (s) | Generation ratio | Wins | Full ratio | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AVX-512 VNNI | 2.09 → 2.20 | 7.36 → 7.00 | 1.109× | 6/8 | 1.059× | 6/8 |
+| AVX2 | 2.58 → 2.47 | 10.52 → 8.11 | 1.427× | 8/8 | 1.346× | 8/8 |
+| 256-bit VNNI | 1.97 → 1.90 | 7.65 → 6.28 | 1.282× | 8/8 | 1.210× | 8/8 |
+
+Arrows compare median times with both switches off and on. Ratios above one favor tuning and use paired times within each round. Generation runs from the last client receiving its first token to the last token arriving. All three paths ran on one EPYC 9V74. The 256-bit VNNI path used AVX-512VL. Each setting reproduced its one-slot reference on all 38,895,616 scores. [Windows x64 checks](results/desktop/avx512/q4-decode/four-inputs/serve/windows/README.md) ran on Linux.
+
 ### Other mapped layouts
 
 **Use the smaller Q4_0 downloads.** Run `python3 scripts/fetch_desktop.py qwen2.5-1.5b-q4-0`, then `python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights mapped`. Both this file and `smollm2-135m-q4-0` support direct generation and prompt processing on AVX2, 256-bit VNNI and AVX-512 VNNI. The [Q4_0 and Q5_0 comparison](results/desktop/mapped-q40.md) includes the mixed `smollm2-135m` file. Use `check-kquants --raw-q40` and `check-kquants --raw-q50` for the product tests. For full-model timings add `--no-repack --include-avx2` and either `--compare-q40` or `--compare-q50` to the benchmark command.
