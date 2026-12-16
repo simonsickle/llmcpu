@@ -144,3 +144,137 @@ Paired divides the left time by the right time in each round and takes the media
 | Server prompt, C / D | 0.9946× | 3/8 | 0.9733× | 1.0356× | 0.9964× |
 
 </details>
+
+## qwen3-4b on three workers
+
+[Original timings](raw/gemv134-q3-time.json.gz) · [Console](raw/gemv134-q3-time.log.gz)
+
+These are median times in milliseconds. The combined rows sum times within each launch before taking medians. Tokens/s covers the intervals after each first token, using 47 tokens for the CPU cache question and 63 for the library newsletter.
+
+| Request | Setting | First to last | Complete | First token | Server decode | Server prompt | Tokens/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both requests | A | 11,506.97 | 16,008.97 | 4,482.78 | 11,507.83 | 4,478.43 | 9.56 |
+| Both requests | B | 10,320.82 | 14,652.58 | 4,669.92 | 10,322.34 | 4,666.75 | 10.66 |
+| Both requests | C | 11,755.87 | 16,496.78 | 4,949.42 | 11,758.30 | 4,945.05 | 9.36 |
+| Both requests | D | 10,132.14 | 14,798.23 | 4,541.85 | 10,133.24 | 4,538.90 | 10.86 |
+| CPU cache question | A | 4,899.51 | 5,521.97 | 564.69 | 4,898.34 | 561.84 | 9.59 |
+| CPU cache question | B | 4,239.22 | 4,855.87 | 626.64 | 4,239.27 | 625.81 | 11.09 |
+| CPU cache question | C | 4,762.66 | 5,389.68 | 649.85 | 4,764.09 | 647.43 | 9.87 |
+| CPU cache question | D | 4,129.61 | 4,707.15 | 621.28 | 4,130.71 | 620.52 | 11.38 |
+| Library newsletter | A | 6,470.50 | 10,510.08 | 3,925.44 | 6,472.12 | 3,922.97 | 9.74 |
+| Library newsletter | B | 6,055.82 | 9,946.28 | 4,072.69 | 6,055.74 | 4,069.19 | 10.40 |
+| Library newsletter | C | 6,901.38 | 11,131.90 | 4,344.55 | 6,901.59 | 4,340.82 | 9.13 |
+| Library newsletter | D | 6,126.90 | 10,104.97 | 3,956.72 | 6,127.92 | 3,953.49 | 10.28 |
+
+### Both requests combined
+
+Paired divides the left time by the right time in each round and takes the median. Above one favors the right setting. The order columns show the four-round medians for each relative order. Overall divides sums across all eight rounds. Ties count as zero wins.
+
+| Interval, left / right | Paired | Right wins | Left first | Right first | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First to last token, A / B | 1.1203× | 7/8 | 1.1688× | 1.0613× | 1.1151× |
+| Complete request, A / B | 1.0947× | 5/8 | 1.1192× | 1.0259× | 1.0730× |
+| Time to first token, A / B | 0.9919× | 3/8 | 1.0069× | 0.9540× | 0.9804× |
+| Server decode, A / B | 1.1201× | 7/8 | 1.1688× | 1.0613× | 1.1151× |
+| Server prompt, A / B | 0.9921× | 3/8 | 1.0068× | 0.9539× | 0.9801× |
+| First to last token, A / C | 0.9912× | 3/8 | 1.0633× | 0.9406× | 0.9622× |
+| Complete request, A / C | 0.9887× | 3/8 | 1.0104× | 0.9421× | 0.9514× |
+| Time to first token, A / C | 0.9395× | 2/8 | 0.8930× | 0.9474× | 0.9252× |
+| Server decode, A / C | 0.9912× | 3/8 | 1.0631× | 0.9406× | 0.9623× |
+| Server prompt, A / C | 0.9394× | 2/8 | 0.8933× | 0.9475× | 0.9251× |
+| First to last token, A / D | 1.1413× | 7/8 | 1.1413× | 1.1820× | 1.1311× |
+| Complete request, A / D | 1.0803× | 7/8 | 1.0803× | 1.1070× | 1.0817× |
+| Time to first token, A / D | 0.9957× | 4/8 | 0.9957× | 0.9554× | 0.9752× |
+| Server decode, A / D | 1.1411× | 7/8 | 1.1411× | 1.1817× | 1.1310× |
+| Server prompt, A / D | 0.9959× | 4/8 | 0.9959× | 0.9558× | 0.9751× |
+| First to last token, B / C | 0.8848× | 0/8 | 0.8898× | 0.8436× | 0.8629× |
+| Complete request, B / C | 0.8913× | 1/8 | 0.9216× | 0.8307× | 0.8867× |
+| Time to first token, B / C | 0.9507× | 2/8 | 1.0427× | 0.8816× | 0.9438× |
+| Server decode, B / C | 0.8850× | 0/8 | 0.8901× | 0.8435× | 0.8630× |
+| Server prompt, B / C | 0.9505× | 2/8 | 1.0421× | 0.8815× | 0.9439× |
+| First to last token, B / D | 1.0019× | 5/8 | 1.0359× | 0.9859× | 1.0143× |
+| Complete request, B / D | 1.0156× | 5/8 | 1.0429× | 0.9456× | 1.0081× |
+| Time to first token, B / D | 1.0131× | 5/8 | 1.0601× | 0.9388× | 0.9948× |
+| Server decode, B / D | 1.0017× | 5/8 | 1.0362× | 0.9860× | 1.0143× |
+| Server prompt, B / D | 1.0137× | 5/8 | 1.0595× | 0.9388× | 0.9948× |
+| First to last token, C / D | 1.1675× | 8/8 | 1.1876× | 1.1647× | 1.1755× |
+| Complete request, C / D | 1.1340× | 8/8 | 1.1267× | 1.1394× | 1.1370× |
+| Time to first token, C / D | 1.0463× | 6/8 | 0.9707× | 1.1338× | 1.0540× |
+| Server decode, C / D | 1.1673× | 8/8 | 1.1876× | 1.1641× | 1.1754× |
+| Server prompt, C / D | 1.0472× | 6/8 | 0.9704× | 1.1337× | 1.0540× |
+
+<details>
+<summary>CPU cache question comparisons</summary>
+
+| Interval, left / right | Paired | Right wins | Left first | Right first | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First to last token, A / B | 1.1694× | 7/8 | 1.2291× | 1.0550× | 1.1481× |
+| Complete request, A / B | 1.1374× | 7/8 | 1.1920× | 1.0259× | 1.1210× |
+| Time to first token, A / B | 0.8840× | 3/8 | 0.9531× | 0.8756× | 0.9404× |
+| Server decode, A / B | 1.1692× | 7/8 | 1.2291× | 1.0553× | 1.1481× |
+| Server prompt, A / B | 0.8839× | 3/8 | 0.9527× | 0.8765× | 0.9390× |
+| First to last token, A / C | 0.9686× | 3/8 | 1.0813× | 0.9499× | 0.9928× |
+| Complete request, A / C | 0.9569× | 3/8 | 1.0540× | 0.9489× | 0.9822× |
+| Time to first token, A / C | 0.8665× | 2/8 | 0.8665× | 0.9429× | 0.9032× |
+| Server decode, A / C | 0.9686× | 3/8 | 1.0811× | 0.9501× | 0.9929× |
+| Server prompt, A / C | 0.8675× | 2/8 | 0.8675× | 0.9405× | 0.9025× |
+| First to last token, A / D | 1.2028× | 7/8 | 1.2028× | 1.2524× | 1.1747× |
+| Complete request, A / D | 1.1684× | 7/8 | 1.1684× | 1.2238× | 1.1496× |
+| Time to first token, A / D | 1.0302× | 4/8 | 1.1292× | 0.9055× | 0.9791× |
+| Server decode, A / D | 1.2022× | 7/8 | 1.2022× | 1.2524× | 1.1748× |
+| Server prompt, A / D | 1.0313× | 4/8 | 1.1305× | 0.9047× | 0.9774× |
+| First to last token, B / C | 0.8766× | 1/8 | 0.8952× | 0.8420× | 0.8648× |
+| Complete request, B / C | 0.9170× | 1/8 | 0.9209× | 0.8566× | 0.8761× |
+| Time to first token, B / C | 0.9451× | 3/8 | 0.9451× | 0.9431× | 0.9604× |
+| Server decode, B / C | 0.8767× | 1/8 | 0.8953× | 0.8421× | 0.8648× |
+| Server prompt, B / C | 0.9500× | 3/8 | 0.9500× | 0.9390× | 0.9611× |
+| First to last token, B / D | 1.0314× | 5/8 | 1.0464× | 1.0012× | 1.0232× |
+| Complete request, B / D | 1.0319× | 5/8 | 1.0644× | 1.0034× | 1.0255× |
+| Time to first token, B / D | 1.0460× | 5/8 | 1.2061× | 1.0160× | 1.0411× |
+| Server decode, B / D | 1.0311× | 5/8 | 1.0461× | 1.0012× | 1.0233× |
+| Server prompt, B / D | 1.0470× | 5/8 | 1.2064× | 1.0171× | 1.0409× |
+| First to last token, C / D | 1.1595× | 7/8 | 1.1113× | 1.2258× | 1.1832× |
+| Complete request, C / D | 1.1583× | 7/8 | 1.1129× | 1.2079× | 1.1705× |
+| Time to first token, C / D | 0.9966× | 4/8 | 0.9966× | 1.0882× | 1.0841× |
+| Server decode, C / D | 1.1591× | 7/8 | 1.1116× | 1.2248× | 1.1833× |
+| Server prompt, C / D | 0.9946× | 4/8 | 0.9946× | 1.0948× | 1.0830× |
+
+</details>
+
+<details>
+<summary>Library newsletter comparisons</summary>
+
+| Interval, left / right | Paired | Right wins | Left first | Right first | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First to last token, A / B | 1.1012× | 7/8 | 1.1277× | 1.0625× | 1.0924× |
+| Complete request, A / B | 1.0890× | 5/8 | 1.0890× | 1.0381× | 1.0501× |
+| Time to first token, A / B | 1.0144× | 5/8 | 1.0293× | 0.9587× | 0.9866× |
+| Server decode, A / B | 1.1011× | 7/8 | 1.1277× | 1.0624× | 1.0923× |
+| Server prompt, A / B | 1.0144× | 5/8 | 1.0293× | 0.9586× | 0.9865× |
+| First to last token, A / C | 0.9689× | 3/8 | 1.0082× | 0.8958× | 0.9412× |
+| Complete request, A / C | 0.9395× | 3/8 | 0.9816× | 0.9153× | 0.9364× |
+| Time to first token, A / C | 0.9453× | 2/8 | 0.9045× | 0.9524× | 0.9286× |
+| Server decode, A / C | 0.9688× | 3/8 | 1.0082× | 0.8956× | 0.9412× |
+| Server prompt, A / C | 0.9450× | 2/8 | 0.9040× | 0.9527× | 0.9285× |
+| First to last token, A / D | 1.0995× | 7/8 | 1.0849× | 1.1071× | 1.1014× |
+| Complete request, A / D | 1.0492× | 5/8 | 1.0492× | 1.0458× | 1.0502× |
+| Time to first token, A / D | 0.9975× | 4/8 | 0.9975× | 0.9627× | 0.9747× |
+| Server decode, A / D | 1.1000× | 7/8 | 1.0850× | 1.1067× | 1.1013× |
+| Server prompt, A / D | 0.9975× | 4/8 | 0.9975× | 0.9632× | 0.9747× |
+| First to last token, B / C | 0.8806× | 0/8 | 0.8925× | 0.8774× | 0.8616× |
+| Complete request, B / C | 0.8977× | 1/8 | 0.9466× | 0.8393× | 0.8918× |
+| Time to first token, B / C | 0.9536× | 3/8 | 1.0357× | 0.8700× | 0.9413× |
+| Server decode, B / C | 0.8806× | 0/8 | 0.8927× | 0.8774× | 0.8617× |
+| Server prompt, B / C | 0.9540× | 3/8 | 1.0354× | 0.8699× | 0.9412× |
+| First to last token, B / D | 0.9978× | 4/8 | 1.0317× | 0.9756× | 1.0083× |
+| Complete request, B / D | 1.0112× | 4/8 | 1.0338× | 0.9456× | 1.0001× |
+| Time to first token, B / D | 1.0013× | 4/8 | 1.0606× | 0.9494× | 0.9880× |
+| Server decode, B / D | 0.9982× | 4/8 | 1.0322× | 0.9757× | 1.0082× |
+| Server prompt, B / D | 1.0013× | 4/8 | 1.0605× | 0.9497× | 0.9881× |
+| First to last token, C / D | 1.1340× | 8/8 | 1.1596× | 1.1340× | 1.1702× |
+| Complete request, C / D | 1.1157× | 8/8 | 1.0834× | 1.1403× | 1.1214× |
+| Time to first token, C / D | 1.0302× | 6/8 | 0.9670× | 1.1463× | 1.0496× |
+| Server decode, C / D | 1.1334× | 8/8 | 1.1593× | 1.1334× | 1.1700× |
+| Server prompt, C / D | 1.0309× | 6/8 | 0.9669× | 1.1463× | 1.0497× |
+
+</details>
