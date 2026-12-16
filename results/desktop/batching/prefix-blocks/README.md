@@ -34,6 +34,8 @@ With shorter rewinds of ten and nine positions, the same 512-cell sliding cache 
 
 The [guarded GPT-OSS experiment](gpt-oss/integrated/README.md) replayed the failing input. It recomputed the request after 257 positions and successfully reused 768 tokens on both following questions. All 16 score rows matched the earlier release. The [verified records](gpt-oss/integrated/summary.md) distinguish score checks from timed requests.
 
+A [six-request boundary test](gpt-oss/integrated/raw/ossblocks58-limits.json) exercised all three rewind distances on the same slot. The server reused 768 prompt tokens after 255 and 256 positions, recomputed after 257, reused 768 again after one position and reset for an unrelated prompt. All 21 generated IDs and 4,222,848 vocabulary scores matched the reference.
+
 On the [five-question directory workload](gpt-oss/integrated/summary.md), GPT-OSS 20B took 65.67 seconds with recomputation and 21.92 seconds with guarded reuse on three CPU workers. Reuse won all four pairs. The median paired ratio was **2.98×** for the requests and **2.94×** with server setup included. Each follow-up skipped 512 prompt tokens. Across the four follow-ups, the total wait for first tokens fell from 50.88 to 5.90 seconds. Generation time was similar. The initial question had no cached prompt and took 13.34 seconds with reuse enabled, compared with 12.51 seconds in the control.
 
 On [five questions with different prompt lengths](gpt-oss/integrated/raw/ossblocks58-directory.json), each of the four follow-ups reused 512 IDs. That reduced the number of prompt IDs processed from 2,790 to 742. All 40 sampled IDs and the corresponding 8,043,520 FP32 scores matched fresh inference. This comparison counts repeated work saved.
