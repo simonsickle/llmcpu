@@ -32,6 +32,41 @@ Tasks included in the timing total — list, labels
 | plain | True | True | 2 | 303,872 | 0 / 0 | 0 |
 | reverse | False | False | 41 | 6,229,376 | 14 / 30 | 13 |
 
+## qwen3-0.6b · time
+
+[Report](raw/stream118-q3-time.json.gz) · [Log](raw/stream118-q3-time.log.gz)
+
+Request times exclude startup. First visible text and the longest pause between chunks are measured per request. The worst pause is the maximum over all four rounds.
+
+| Task | Draft limit | Median ms | Median first text ms | Median longest pause ms | Worst pause ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| list | 15 | 1355.18 | 334.84 | 136.13 | 203.33 |
+| list | Early 15 | 1266.50 | 419.79 | 127.67 | 142.39 |
+| list | Early 31 | 1112.39 | 355.07 | 207.57 | 285.74 |
+| list | Early 63 | 1092.64 | 362.08 | 320.50 | 446.88 |
+| labels | 15 | 1610.93 | 346.01 | 179.20 | 246.84 |
+| labels | Early 15 | 1462.02 | 347.69 | 127.37 | 284.25 |
+| labels | Early 31 | 1391.94 | 385.71 | 217.76 | 392.92 |
+| labels | Early 63 | 1383.10 | 412.41 | 359.63 | 414.21 |
+| total | 15 | 2966.12 | — | — | — |
+| total | Early 15 | 2735.66 | — | — | — |
+| total | Early 31 | 2490.99 | — | — | — |
+| total | Early 63 | 2504.01 | — | — | — |
+
+Each pair compares Early 31 with one other setting. A ratio above one favors Early 31. Order columns give the median ratio for each order. Overall divides summed times. Pause savings are the median paired reduction in the longest gap. Negative savings mean longer pauses.
+
+| Task | Other | Paired | Faster | Other first | Early 31 first | Overall | Shorter pauses | Pause savings ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| list | 15 | 1.109× | 3/4 | 1.109× | 1.215× | 1.132× | 1/4 | -90.46 |
+| list | Early 15 | 1.024× | 2/4 | 0.977× | 1.254× | 1.085× | 0/4 | -88.71 |
+| list | Early 63 | 1.052× | 3/4 | 0.819× | 1.103× | 0.928× | 4/4 | 119.71 |
+| labels | 15 | 1.100× | 4/4 | 1.088× | 1.284× | 1.181× | 1/4 | -83.30 |
+| labels | Early 15 | 1.051× | 3/4 | 1.063× | 1.051× | 1.040× | 1/4 | -85.17 |
+| labels | Early 63 | 0.993× | 2/4 | 0.985× | 0.993× | 0.975× | 3/4 | 128.54 |
+| total | 15 | 1.097× | 4/4 | 1.097× | 1.250× | 1.159× | — | — |
+| total | Early 15 | 1.099× | 2/4 | 1.025× | 1.138× | 1.061× | — | — |
+| total | Early 63 | 1.041× | 3/4 | 0.907× | 1.041× | 0.953× | — | — |
+
 ## qwen2.5-1.5b · proof
 
 [Report](raw/stream118-q2-proof.json.gz) · [Log](raw/stream118-q2-proof.log.gz)
