@@ -17,6 +17,10 @@ Across the five list requests with source prediction, Qwen3 accepted 520 of 520 
 
 The two other prompts test a city and count extracted into an object and a plain question after a constrained request. No source predictions fired on those prompts. On the object, source mode took 0.868 s and 1.331 s respectively, close to the literal-only 0.859 s and 1.320 s. On the plain question Qwen3 took 0.464 s with schema drafting enabled versus 0.412 s direct. Qwen2.5 took 0.790 s in both modes. The list result is specific to predictable inputs.
 
+## What changed on Qwen3 4B
+
+In a separate [Qwen3 4B test](grammar-qwen/forecast/four/summary.md), all four settings returned the 24 names in order on both AVX-512 and AVX2. Even direct generation missed the requested one-name-per-line format. The two experimental settings each had 62 of 62 proposals accepted, including 59 from wide batches and none from the early prediction. Every committed score matched direct generation on the same CPU path. The experiment required both the exact format and accepted early predictions before timing, so it supplies no speed estimate for 4B.
+
 ## Validation and setup
 
 All **162 measured and checking requests** passed the answer checks and matched their direct CPU token digests. These include one extra full-vocabulary mask check per task for each of direct and schema generation, outside the timing rotation. The [runner](../../scripts/bench_grammar.py) checks the input and output hashes, termination, timing, active head, legal masks, proposal counts and ordered target batches. The saved runs record ordered events and per-request totals. New runs additionally record target batch widths at the delivery boundaries.
