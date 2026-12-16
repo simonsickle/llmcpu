@@ -4,6 +4,7 @@
 #include "range_forecast.hpp"
 #include "consensus.hpp"
 #include "splice.hpp"
+#include "schema_forecast.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -160,6 +161,28 @@ void llmcpu::Splice::refit(llama_context * ctx, const Tokens & ids, int32_t last
     }
     if (std::getenv("LLMCPU_TRACE"))
         std::fprintf(stderr,"llmcpu %s %zu candidate tokens\n",learn ? "row forecast" : "range update",fresh.size());
+}
+
+// Called only by the existing active Qwen schema path. All IDs,
+// including a source prefix beyond a fixed literal, remain guesses.
+void llmcpu::SchemaForecast::extend(Splice & s, llama_context * ctx, const Tokens & ids,
+                                    int32_t last, size_t minimum, size_t cap, Tokens & literal) {
+    const auto * vocab=seed && !tried ? llama_model_get_vocab(llama_get_model(ctx)) : nullptr;
+    auto append=[&](int32_t id,std::string & text) {
+        if (!vocab || id<0 || llama_vocab_is_control(vocab,id) || llama_vocab_is_eog(vocab,id))
+            return false;
+        char piece[1024];
+        const int n=llama_token_to_piece(vocab,id,piece,sizeof piece,0,false);
+        if (n<=0 || text.size()+n>1024) return false;
+        text.append(piece,n);
+        return true;
+    };
+    auto encode=[&](const std::string & text) { return splice_tokens(vocab,text); };
+    const auto kind=offer(s,ids,last,minimum,cap,literal,append,encode);
+    if (kind==Source::literal || !std::getenv("LLMCPU_TRACE")) return;
+    if (kind==Source::seed) std::fprintf(stderr,"llmcpu schema seed %zu\n",literal.size());
+    if (kind==Source::wide) std::fprintf(stderr,"llmcpu schema wide %zu\n",literal.size());
+    std::fprintf(stderr,"llmcpu schema source %zu\n",literal.size());
 }
 
 void llmcpu_prepare_series(llama_context * ctx) {

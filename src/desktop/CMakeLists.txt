@@ -690,11 +690,13 @@ file(READ "${DRAFT}" DRAFT_TEXT)
 # repeated suffix. Keep the guess on this speculator and discard it
 # at the next request. Only the normal target sampler accepts tokens.
 string(PREPEND DRAFT_TEXT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/lookup_budget.hpp\"\n")
+string(PREPEND DRAFT_TEXT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/schema_forecast.hpp\"\n")
 replace_once(DRAFT_TEXT "    common_ngram_simple_config config;" [=[
     common_ngram_simple_config config;
     llama_context * splice_ctx = nullptr;
     llmcpu::Splice splice;
     bool schema_source = false;
+    llmcpu::SchemaForecast schema_forecast;
     llmcpu::LookupBudget lookup;
     bool cost_lookup = false;
 ]=])
@@ -718,6 +720,8 @@ replace_once(DRAFT_TEXT "        , params(params.ngram_simple)
         const bool only_lookup = std::all_of(params.types.begin(),params.types.end(),[](auto type) {
             return type==COMMON_SPECULATIVE_TYPE_NONE || type==COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE;
         });
+        if (schema_source && splice_ctx)
+            schema_forecast = llmcpu::SchemaForecast::configured(only_lookup);
         cost_lookup = splice_ctx && !schema_source && only_lookup &&
                       cost && !std::strcmp(cost,"1") && stock && !std::strcmp(stock,"0") &&
                       stable && !std::strcmp(stable,"15");
@@ -733,6 +737,7 @@ replace_once(DRAFT_TEXT [=[                this->params.size_n, this->params.siz
 
     void begin(llama_seq_id /*seq_id*/, const llama_tokens & prompt) override {
         if (splice_ctx) splice.begin(splice_ctx,prompt);
+        if (schema_source) schema_forecast.begin();
         if (cost_lookup) lookup={};
     }]=])
 replace_once(DRAFT_TEXT "*dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);" [=[
@@ -744,10 +749,8 @@ replace_once(DRAFT_TEXT "*dp.result = common_ngram_simple_draft(config, *dp.prom
                     extern thread_local llama_tokens llmcpu_schema_guess;
                     if (llmcpu_schema_active && splice.needs_refit()) {
                         splice.refit(splice_ctx,*dp.prompt,dp.id_last);
-                        if (splice.extend_literal(llmcpu_schema_guess,
-                                splice.propose(*dp.prompt,dp.id_last,config.size_ngram,std::min<size_t>(15,config.size_mgram))) &&
-                                std::getenv("LLMCPU_TRACE"))
-                            std::fprintf(stderr,"llmcpu schema source %zu\n",llmcpu_schema_guess.size());
+                        schema_forecast.extend(splice,splice_ctx,*dp.prompt,dp.id_last,
+                                               config.size_ngram,config.size_mgram,llmcpu_schema_guess);
                     }
                     *dp.result=common_ngram_simple_draft(config,*dp.prompt,dp.id_last);
                     continue;

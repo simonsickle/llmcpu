@@ -319,6 +319,108 @@ class ConstrainedAnswers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench_grammar.trace(base+extra,kind)
 
+    def test_schema_forecast_cli(self):
+        def reply(*args, **kwargs):
+            self.assertEqual(kwargs["schema"], {"type": "array", "items": {"type": "string"}})
+            print("[]")
+            return {"visible_s": 0.1}
+
+        with patch.object(local, "resolve_model") as resolve, patch.object(local, "running") as launch, \
+                patch.object(local, "cpu_options", return_value=(3, None)), patch.object(local, "chat", side_effect=reply), \
+                patch.dict(os.environ, {}, clear=True):
+            client = launch.return_value.__enter__.return_value
+            client.setup, client.started, client.weights = 0.1, 0., "mapped"
+            path = str(Path(__file__).parent / "qwen/string-list.json")
+            for alias in ("qwen3-0.6b", "qwen2.5-1.5b"):
+                resolve.return_value = Path(local.MODEL_FILES[alias])
+                for args, width in [(["--draft", "schema"], 15), (["--schema-forecast"], 63),
+                                    (["--schema-forecast", "--draft", "schema", "--draft-tokens", "63",
+                                      "--weights", "mapped"], 63)]:
+                    active = width == 63
+                    client.evidence = (["llmcpu schema seed 12", "llmcpu schema wide 63"] if active
+                                       else ["llmcpu schema draft 5"])
+                    argv = ["local.py", alias, "List", "--schema", path, *args]
+                    with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
+                            patch.object(sys, "stdout", io.StringIO()) as out, \
+                            patch.object(sys, "stderr", io.StringIO()) as err:
+                        local.main()
+                    options = launch.call_args.kwargs
+                    self.assertIs(options["schema_forecast"], active)
+                    self.assertEqual((options["draft"], options["draft_tokens"]), ("schema", width))
+                    self.assertEqual(options["weights"], "mapped" if active else "auto")
+                    self.assertEqual(options["ubatch_size"], 512 if active else None)
+                    self.assertEqual(out.getvalue(), "[]\n")
+                    self.assertEqual("Schema forecast proposed" in err.getvalue(), active)
+
+    def test_schema_forecast_cli_conflicts(self):
+        invalid = ("--backend stock", "--backend cuda", "--server alt", "--draft-model other.gguf",
+                   "--low-latency", "--draft suffix", "--draft-tokens 15", "--weights repack", "--think",
+                   "--grammar-rows", "--grammar-scan", "--screen-vocab", "--screen-vocab-3", "--exact-pack",
+                   "--screen-quad", "--screen-balance", "--keep-models granite-moe", "--bench 1",
+                   "--ubatch-size 63", "--ctx 63")
+        with patch.object(local, "resolve_model") as resolve, patch.object(local, "running") as launch, \
+                patch.object(local, "read_schema") as read:
+            for name, args in [("qwen3-0.6b", []), ("qwen3-4b", ["--schema", "list.json"]),
+                               *(("qwen3-0.6b", ["--schema", "list.json", *bad.split()]) for bad in invalid)]:
+                resolve.return_value = Path(local.MODEL_FILES[name])
+                argv = ["local.py", name, "List", "--schema-forecast", *args]
+                with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
+                        patch.object(sys, "stderr", io.StringIO()) as err, self.assertRaises(SystemExit) as stop:
+                    local.main()
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn("--schema-forecast", err.getvalue().splitlines()[-1])
+            launch.assert_not_called()
+            read.assert_not_called()
+
+    def test_schema_forecast_launch(self):
+        class Stop(Exception):
+            pass
+
+        with patch.object(local, "runtime", return_value=Path("server")), \
+                patch.object(local, "tuned_host", return_value=False), patch.object(local.socket, "socket") as sock, \
+                patch.object(cache, "options", return_value=("mapped", [])), \
+                patch.object(local.subprocess, "Popen", side_effect=Stop) as launch, \
+                patch.dict(os.environ, {"LLMCPU_AVX512": "0", "LLMCPU_VNNI": "0"}, clear=True):
+            sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
+            for alias in ("qwen3-0.6b", "qwen2.5-1.5b"):
+                model = Path(local.MODEL_FILES[alias])
+                def options(**kw):
+                    return local.running(model, "cpu", 3, 2048, draft="schema", weights="mapped",
+                                         draft_tokens=63, ubatch_size=512, **kw)
+                with self.assertRaises(Stop), options(schema_forecast=True):
+                    self.fail("Server started")
+                cmd = launch.call_args.args[0]
+                env = launch.call_args.kwargs["env"]
+                self.assertEqual(cmd[cmd.index("--spec-ngram-simple-size-m")+1], "63")
+                self.assertEqual(env["LLMCPU_STABLE"], "15")
+                self.assertEqual(env["LLMCPU_SUFFIX"], "schema")
+                self.assertEqual(env["LLMCPU_QWEN_GRAMMAR"], alias)
+                self.assertEqual((env["LLMCPU_AVX512"], env["LLMCPU_VNNI"]), ("0", "0"))
+                for key in ("LLMCPU_SCHEMA_SEED", "LLMCPU_SCHEMA_WIDE", "LLMCPU_SCHEMA_SOURCE",
+                            "LLMCPU_SOURCE", "LLMCPU_ROW_PROBE", "LLMCPU_GREEDY"):
+                    self.assertEqual(env[key], "1")
+                    self.assertNotIn(key, os.environ)
+                    with patch.dict(os.environ, {key: "0"}), self.assertRaisesRegex(ValueError, key), \
+                            options(schema_forecast=True):
+                        self.fail("Conflicting control")
+                with patch.dict(os.environ, {"LLMCPU_STABLE": "0"}), self.assertRaisesRegex(ValueError, "ordered"), \
+                        options(schema_forecast=True):
+                    self.fail("Unordered checks")
+                with self.assertRaises(Stop), options():
+                    self.fail("Server started")
+                ordinary = launch.call_args.kwargs["env"]
+                self.assertNotIn("LLMCPU_SCHEMA_SEED", ordinary)
+                self.assertNotIn("LLMCPU_SCHEMA_WIDE", ordinary)
+
+    def test_schema_forecast_status(self):
+        status = local.schema_forecast_status
+        seed, wide = "llmcpu schema seed 15", "llmcpu schema wide 16"
+        self.assertEqual(status([seed]), "Schema forecast proposed an early list prefix.")
+        self.assertEqual(status([wide]), "Schema forecast proposed wider batches.")
+        self.assertEqual(status([wide, seed, wide]), "Schema forecast proposed an early list prefix and wider batches.")
+        for events in ([], [seed+"x", "llmcpu schema draft 10"], ["llmcpu schema seed 16", "llmcpu schema wide 64"]):
+            self.assertEqual(status(events), "Schema forecast proposed no early or wide batches.")
+
     def test_target_verified_schema_and_delivery_trace(self):
         model=Path(local.MODELS["qwen4"])
         self.assertEqual(local.default_proposals(model,"schema"),15)

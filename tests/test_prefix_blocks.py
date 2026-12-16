@@ -247,6 +247,92 @@ class PrefixBlocks(unittest.TestCase):
                               "LLAMA_ARG_CACHE_PROMPT", "GGML_SCHED_COPIES"):
                         self.assertNotIn(k, env)
 
+    def test_tuned_prefix_cli(self):
+        reply = dict(id=1, response="hello", stop="eos", prompt_tokens=64, generated_tokens=2)
+        with patch.object(local, "resolve_model") as resolve, patch.object(local, "running") as launch, \
+                patch.object(local, "tuned_host", return_value=False), patch.object(bp, "verify_pool"), \
+                patch.object(bp, "prefix_queue", return_value=[reply]) as queue:
+            for name in ("qwen3-0.6b", "qwen3-4b"):
+                model = resolve.return_value = Path(local.MODEL_FILES[name])
+                for flag in ("--reuse-prefix", "--recompute-prefix"):
+                    trace = ["llmcpu tiled attention AVX-512"] if flag == "--reuse-prefix" else []
+                    launch.return_value.__enter__.return_value.evidence = trace
+                    argv = ["batch_prompts.py", name, flag, "--tuned-ops", "--mask", "0x15"]
+                    with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
+                            patch.object(sys, "stdin", io.StringIO('{"prompt":"hello"}\n')), \
+                            patch.object(sys, "stdout", io.StringIO()) as out, \
+                            patch.object(sys, "stderr", io.StringIO()) as err:
+                        bp.main()
+                    self.assertEqual(launch.call_args.args, (model, "cpu", 3, 2048))
+                    opts = launch.call_args.kwargs
+                    self.assertIs(opts["tuned_ops"], True)
+                    self.assertEqual((opts["mask"], opts["weights"], opts["independent_prefix"]), ("0x15", "mapped", name))
+                    self.assertEqual(queue.call_args.args[4:6], (flag == "--reuse-prefix", 1))
+                    self.assertEqual(out.getvalue(), json.dumps(reply)+"\n")
+                    self.assertEqual(err.getvalue().splitlines(), [
+                        name+" "+local.prompt_attention_status(trace),
+                        name+" "+local.paired_attention_status(trace, four_queries=name=="qwen3-4b")])
+
+    def test_tuned_prefix_rejections(self):
+        small = "qwen3-0.6b"
+        invalid = [[small], ["granite-moe", "--reuse-prefix"], ["qwen2.5-1.5b", "--reuse-prefix"],
+                   ["gpt-oss-20b", "--recompute-prefix"], ["qwen3-4b", "--reuse-prefix", "--ctx", "4096"]]
+        for extra in (["--threads", "2"], ["--threads", "4"], ["--slots", "2"], ["--weights", "repack"],
+                      ["--partial-prefix"], ["--prefix-window", "4"]):
+            invalid.append([small, "--reuse-prefix", *extra])
+        with patch.object(local, "resolve_model") as resolve:
+            for options in invalid:
+                argv = ["batch_prompts.py", *options, "--tuned-ops"]
+                with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
+                        patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as stop:
+                    bp.main()
+                self.assertEqual(stop.exception.code, 2)
+            args = argparse.Namespace(model=small, slots=1, ctx=2048, weights="mapped", threads=3, tuned_ops=True)
+            for changes in (dict(threads=True), dict(threads=3.0), dict(tuned_ops=1), dict(partial_prefix=True)):
+                with self.assertRaisesRegex(ValueError, "tuned-ops"):
+                    list(bp.run(argparse.Namespace(**(vars(args) | changes)), [], prefix_mode="reuse"))
+            with self.assertRaisesRegex(ValueError, "tuned-ops"):
+                list(bp.run(args, [], prefix_mode="reuse", prefix_window=4))
+            resolve.assert_not_called()
+
+    def test_tuned_prefix_environment(self):
+        with patch.object(local, "runtime", return_value=Path(__file__)), \
+                patch.object(local, "tuned_host", return_value=False), \
+                patch.object(local.socket, "socket") as sock, patch.object(local.subprocess, "Popen") as process, \
+                patch.object(local.Client, "request", side_effect=lambda *a, **kw: io.StringIO('{"status":"ok"}')), \
+                patch.dict(os.environ, LLMCPU_GROUPED_KV="1", LLMCPU_KV512_LONG="1", LLMCPU_FA512="0",
+                           LLMCPU_FA512_MAX="1", LLMCPU_FA512_SOFTMAX="1", LLMCPU_FA512_SCORES="1",
+                           LLMCPU_TEST_SLOT_LOGITS="1", LLMCPU_AVX512="0", LLMCPU_VNNI="0"):
+            sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
+            process.return_value.poll.return_value = None
+            for name in ("qwen3-0.6b", "qwen3-4b"):
+                model = Path(local.MODEL_FILES[name])
+                for ctx in local.PREFIX_CONTEXTS[name]:
+                    for tuned in (False, True):
+                        with local.running(model, "cpu", 3, ctx, weights="mapped", one_shot=True, tuned_ops=tuned,
+                                           independent_slots=1, independent_prefix=name):
+                            pass
+                        cmd = process.call_args.args[0]
+                        env = process.call_args.kwargs["env"]
+                        features = {k:v for k,v in env.items() if k.startswith(("LLMCPU_KV512", "LLMCPU_FA512",
+                                                                                "LLMCPU_GROUPED_KV"))}
+                        self.assertEqual(features, local.operator_profile(model.name) if tuned else {})
+                        self.assertEqual((env["LLMCPU_AVX512"], env["LLMCPU_VNNI"]), ("0", "0"))
+                        self.assertNotIn("LLMCPU_TEST_SLOT_LOGITS", env)
+                        self.assertEqual((env["LLMCPU_PREFIX_BLOCKS"], env["LLMCPU_INDEPENDENT"]), ("1", "kv"))
+                        self.assertEqual(cmd[cmd.index("--ubatch-size")+1], "256")
+                        self.assertEqual(cmd[cmd.index("--batch-size")+1], str(ctx))
+
+    def test_tuned_prefix_launcher_guards(self):
+        alias = "qwen3-0.6b"
+        base = dict(model=Path(local.MODEL_FILES[alias]), backend="cpu", threads=3, ctx=2048, weights="mapped",
+                    independent_prefix=alias, independent_slots=1, one_shot=True, tuned_ops=True)
+        for bad in (dict(threads=2), dict(threads=3.0), dict(independent_partial=True),
+                    dict(ctx=512, independent_prefix=None), dict(independent_slots=2),
+                    dict(independent_prefix="qwen2.5-1.5b", model=Path(local.MODEL_FILES["qwen2.5-1.5b"]))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError), local.running(**(base | bad)):
+                pass
+
     def test_bad_launch(self):
         options = dict(model=Path(local.MODEL_FILES["granite-moe"]), backend="cpu", threads=3, ctx=2048,
                        weights="mapped", independent_slots=1, one_shot=True, independent_prefix="granite-moe")

@@ -38,6 +38,7 @@ REPLAY_LIMIT = 255
 ONE_SHOT_ARGS = ("--ctx-checkpoints", "0", "--cache-ram", "0")
 PREFIX_OSS = "gpt-oss-20b"
 PREFIX_CTX = 2048
+TUNED_PREFIX_MODELS = ("qwen3-0.6b", "qwen3-4b")
 # Complete blocks use one mapped slot, independent of parallel slot support.
 # Keep at least four rows of the narrowest K/V projection on each worker.
 PREFIX_DENSE_WORKERS = {"qwen2.5-1.5b": 64, "qwen3-4b": 256}
@@ -71,6 +72,18 @@ DENSE_SLOT_WORKERS = {"qwen2.5-1.5b": 64}
 QWEN_GRAMMAR = {name: MODEL_FILES[name] for name in ("qwen2.5-1.5b", "qwen3-0.6b", "qwen3-4b")}
 QWEN_GRAMMAR["q15"] = "q4_k_m.gguf"
 GRAMMAR_MODELS = {**MODELS, **QWEN_GRAMMAR}
+FORECAST_MODELS = (MODEL_FILES["qwen3-0.6b"], MODEL_FILES["qwen2.5-1.5b"])
+FORECAST_TOKENS = 63
+
+
+def schema_forecast_status(lines):
+    """The server reports proposed lengths before clipping and target verification."""
+    used = []
+    if any(re.fullmatch(r"llmcpu schema seed (?:[1-9]|1[0-5])", s) for s in lines):
+        used.append("an early list prefix")
+    if any(re.fullmatch(r"llmcpu schema wide (?:1[6-9]|[2-5][0-9]|6[0-3])", s) for s in lines):
+        used.append("wider batches")
+    return "Schema forecast proposed " + (" and ".join(used) or "no early or wide batches") + "."
 
 
 def grammar_request(env, model, rows, scan, draft):
@@ -687,7 +700,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             profile=False, trace_matrices=False, trace_zeros=False, one_shot=False, match_workers=False, grouped=False,
             ubatch_size=None, draft_p_min=None, draft_rank=None, draft_candidates=None, draft_keep=None, draft_recent=False,
             draft_joint=None, draft_adaptive=False, draft_budget=False, draft_block=False, draft_trim=False, draft_scan=False, draft_extend=False, draft_span=None, screen_vocab=False, check_screen=False, screen_balance=False, screen_quad=False, screen_batch=None, fast_prefill=False,
-            lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False,
+            lossless_floats=False, palette_experts=False, dense_layout=None, grammar_rows=False, grammar_scan=False, record_ids=False, schema_forecast=False,
             tuned_ops=False, share_cores=None, draft_lookup_min=None, draft_model=None, park_idle=False,
             independent_slots=None, independent_alias=None, independent_prefix=None, independent_partial=False):
     start = time.perf_counter()
@@ -705,6 +718,10 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             batch_min not in (None, 2) or matrix_rows not in (None, 0) or
             (env.get("LLMCPU_AVX512"), env.get("LLMCPU_VNNI")) not in ((None, None), ("0", "0"))):
         raise ValueError("Partial prefix reuse requires three Qwen3 0.6B CPU workers, 2048 positions and default or AVX2 dispatch.")
+    if tuned_ops and independent_slots is not None and (
+            independent_prefix not in TUNED_PREFIX_MODELS or independent_partial or
+            type(threads) is not int or threads != 3):
+        raise ValueError("Tuned queues need a complete Qwen3 prefix and three CPU workers.")
     if independent_prefix is not None:
         if independent_prefix == PREFIX_OSS and (type(threads) is not int or not 1 <= threads <= 16):
             raise ValueError("Use 1–16 workers for GPT-OSS prefix blocks.")
@@ -715,7 +732,7 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if (independent_prefix not in PREFIX_CONTEXTS or model.name != MODEL_FILES[independent_prefix] or
                 independent_slots != 1 or type(ctx) is not int or ctx not in PREFIX_CONTEXTS[independent_prefix] or
                 weights != "mapped" or
-                grammar_rows or grammar_scan or screen_vocab or check_screen or fast_prefill or tuned_ops):
+                grammar_rows or grammar_scan or screen_vocab or check_screen or fast_prefill):
             raise ValueError("Prefix blocks need one plain mapped slot and a supported model context.")
     if independent_slots == 8:
         alias = next((k for k in EIGHT_SLOT_MODELS if model.name == MODEL_FILES[k]), None)
@@ -825,6 +842,17 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if not draft or not screen_vocab:
             raise ValueError("A custom screening batch requires verification with a vocabulary screen.")
         screen_limit=str(screen_batch)
+    if schema_forecast:
+        if (model.name not in FORECAST_MODELS or backend != "cpu" or server or weights != "mapped" or
+                draft != "schema" or draft_model or draft_tokens != FORECAST_TOKENS or
+                grammar_rows or grammar_scan or think or independent_slots is not None or
+                (ubatch_size is not None and ubatch_size <= FORECAST_TOKENS)):
+            raise ValueError("--schema-forecast needs mapped Qwen3 0.6B or Qwen2.5 1.5B with 63 CPU schema proposals.")
+        # Only the server gets these switches. Keep explicit hardware restrictions intact.
+        for key in ("LLMCPU_SCHEMA_SEED", "LLMCPU_SCHEMA_WIDE", "LLMCPU_SCHEMA_SOURCE",
+                    "LLMCPU_SOURCE", "LLMCPU_ROW_PROBE", "LLMCPU_GREEDY"):
+            if env.setdefault(key, "1") != "1":
+                raise ValueError(f"{key} conflicts with --schema-forecast.")
     grammar_request(env, model, grammar_rows, grammar_scan, draft)
     env.pop("LLMCPU_GRAMMAR_ROWS", None)
     env.pop("LLMCPU_GRAMMAR_SCAN", None)
@@ -1438,6 +1466,9 @@ def main():
     effort.add_argument("--answer-only", action="store_true", help="Start Inkling directly in a text block")
     p.add_argument("--context-file", type=Path, help="Prepend a local UTF-8 document to the conversation")
     p.add_argument("--schema", type=Path, help="Constrain chat output to a local JSON Schema")
+    p.add_argument("--schema-forecast", action="store_true",
+                   help="Try earlier and longer guesses for JSON lists on Qwen3 0.6B or Qwen2.5 1.5B. "
+                        "Requires --schema. Selects mapped CPU weights and up to 63 target-verified proposals.")
     p.add_argument("--grammar-scan", action="store_true",
                    help="Check high scores against the grammar first and fall back if none wins")
     p.add_argument("--grammar-rows", action="store_true",
@@ -1451,6 +1482,21 @@ def main():
     p.add_argument("--bench", type=int, metavar="TRIALS", help="Benchmark raw completion with the given prompt")
     args = p.parse_args()
     model = resolve_model(args.model)
+    if args.schema_forecast:
+        if (not args.schema or model.name not in FORECAST_MODELS or args.backend != "cpu" or
+                args.server or args.keep_models or args.think or args.low_latency or args.bench is not None):
+            p.error("Use --schema-forecast with --schema on Qwen3 0.6B or Qwen2.5 1.5B in bundled CPU chat, "
+                    "without --keep-models, --think, --low-latency or --bench.")
+        if (args.draft_model or args.draft not in (None, "schema") or args.draft_tokens not in (None, FORECAST_TOKENS)
+                or args.weights not in ("auto", "mapped") or args.exact_pack):
+            p.error("--schema-forecast selects --draft schema --draft-tokens 63 --weights mapped.")
+        if args.grammar_rows or args.grammar_scan or args.screen_vocab or args.screen_balance or args.screen_quad:
+            p.error("--schema-forecast requires full vocabulary scoring. Omit grammar shortcuts and screens.")
+        if args.ctx <= FORECAST_TOKENS or (args.ubatch_size is not None and args.ubatch_size <= FORECAST_TOKENS):
+            p.error("--schema-forecast needs room for 64 tokens in both --ctx and --ubatch-size.")
+        args.draft, args.draft_tokens, args.weights = "schema", FORECAST_TOKENS, "mapped"
+        if args.ubatch_size is None:
+            args.ubatch_size = 512
     if args.draft_model and (not args.prompt or args.schema or args.think or args.answer_only or args.keep_models or
                              args.cache_document or args.low_latency or args.exact_pack or args.draft_min is not None):
         p.error("Use --draft-model with one plain CPU prompt or --bench, without a preset or other draft settings.")
@@ -1528,7 +1574,7 @@ def main():
                 draft_rank=args.draft_rank, draft_candidates=args.draft_candidates, draft_keep=args.draft_keep,
                 draft_recent=args.draft_recent, draft_budget=args.draft_budget, draft_block=args.draft_block, draft_trim=args.draft_trim, draft_scan=args.draft_scan, draft_extend=args.draft_extend, draft_span=args.draft_span,
                 one_shot=bool(args.prompt) and not args.cache_document, screen_vocab=screen, screen_balance=args.screen_balance, screen_quad=args.screen_quad,
-                grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan,
+                grammar_rows=args.grammar_rows, grammar_scan=args.grammar_scan, schema_forecast=args.schema_forecast,
                 draft_adaptive=args.draft_adaptive, draft_lookup_min=args.draft_lookup_min,
                 fast_prefill=args.fast_prefill, tuned_ops=args.tuned_ops, share_cores=args.share_cores,
                 lossless_floats=upper, palette_experts=palette, dense_layout=dense,
@@ -1583,7 +1629,9 @@ def main():
                 print(f"{name} ready in {session.setup:.2f}s ({args.backend}, {session.weights}).", file=sys.stderr)
             interactive(sessions, args.model, args, document, schema)
 
-    if args.grammar_rows or args.grammar_scan or args.draft == "schema":
+    if args.schema_forecast:
+        print(f"{args.model} {schema_forecast_status(client.evidence)}", file=sys.stderr)
+    elif args.grammar_rows or args.grammar_scan or args.draft == "schema":
         for name, instance in clients.items():
             for reason in grammar_fallbacks(instance.evidence, args.grammar_rows, args.grammar_scan, args.draft):
                 print(f"{name} {reason}", file=sys.stderr)

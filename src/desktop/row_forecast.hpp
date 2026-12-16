@@ -190,6 +190,27 @@ public:
         return table;
     }
 
+    // Try only the first three values of a one-column source. A value
+    // that needs escaping or UTF-8 handling waits for the normal learner.
+    std::string schema_prefix(View emitted) const {
+        // Some chat templates emit a JSON fence before the opening
+        // bracket. Inspect only the remaining view. The grammar and
+        // committed token sequence still include the entire opening.
+        constexpr View fence="```json\n";
+        if (emitted.substr(0,fence.size())==fence) emitted.remove_prefix(fence.size());
+        if (cols!=1 || cells.size()<4 || cells[0]==cells[1] || cells[1]==cells[2] ||
+            cells[0]==cells[2] || emitted.substr(0,2)!="[\n") return {};
+        const size_t quote=emitted.find_first_not_of(' ',2);
+        if (quote==View::npos || quote<=2 || quote>18 || emitted[quote]!='"') return {};
+        const auto first=emitted.substr(quote+1);
+        if (first.size()>cells[0].size() || cells[0].compare(0,first.size(),first)) return {};
+        for (size_t row=0; row<3; ++row)
+            for (const unsigned char c : cells[row])
+                if (c<32 || c>=127 || c=='"' || c=='\\') return {};
+        const std::string join="\","+std::string(emitted.substr(1,quote));
+        return cells[0].substr(first.size())+join+cells[1]+join+cells[2];
+    }
+
     // Test one more row after just one observed transition. Stop at
     // the third anchor. Only remaining() can authorize a longer guess,
     // and it still needs two complete spans from the actual output.

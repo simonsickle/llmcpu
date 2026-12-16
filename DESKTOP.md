@@ -175,6 +175,29 @@ python3 scripts/batch_prompts.py granite-moe questions.jsonl --reuse-prefix --ct
 python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --reuse-prefix --ctx 8192 --steps 16
 ```
 
+#### Tuned attention for shared documents
+
+For long documents on AVX-512 VNNI CPUs, try the following with the same JSON Lines file.
+
+```sh
+python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl \
+  --reuse-prefix --tuned-ops --threads 3 --ctx 8192 --steps 16
+```
+
+Use one mapped slot and three workers. Choose 2,048, 4,096 or 8,192 positions for `qwen3-0.6b`, or 2,048 for `qwen3-4b`. The client can also use `--tuned-ops` with `--recompute-prefix`. Omit `--prefix-window` and `--partial-prefix`. The output stays in input order. At shutdown, standard error lists the operations that ran. The prompt and decode kernels check the CPU and input shape separately. Paired decoding needs at least 2,049 visible keys.
+
+The [three-question comparison](results/desktop/batching/prefix-blocks/tuned/summary.md) measured queue time on a running Linux server. Both settings reused the same 256-token blocks. Each queue included the first uncached request, with eight generated tokens per question on 0.6B and four on 4B. Times are medians of four runs.
+
+| Model | Context | Reuse | Reuse with tuned attention | Tuned wins |
+|---|---:|---:|---:|---:|
+| Qwen3 0.6B | 4,096 | 25.87 s | 19.38 s | 4/4 |
+| Qwen3 0.6B | 8,192 | 57.28 s | 34.37 s | 4/4 |
+| Qwen3 4B | 2,048 | 21.68 s | 20.13 s | 4/4 |
+
+At 8,192 positions, the two follow-up waits for the first token fell from a combined 4.22 seconds to 2.15. At 4,096 positions, the speedup came from the first question. The follow-up waits increased slightly, from 2.49 to 2.58 seconds in total.
+
+In separate score checks, both settings returned identical IDs and vocabulary scores on all three workloads with automatic CPU selection and again with AVX2. These are fixed-length tests. The [combined launcher check](results/desktop/qwen-commands/README.md) also runs the ordinary 4B client.
+
 #### Partial blocks on Qwen3
 
 For a prefix ending between blocks, try `--partial-prefix`. It requires the bundled Qwen3 0.6B Q8_0 file, `--reuse-prefix` and 2,048 positions. It selects three workers. Leave `LLMCPU_AVX512` and `LLMCPU_VNNI` unset for automatic dispatch or set both to `0` for AVX2. The [eligibility rules](results/desktop/batching/prefix-blocks/partial/qwen/README.md#eligibility) allow extra groups of 16 matching tokens when both remaining chunks fit one block and keep the same attention calculation.
@@ -315,7 +338,7 @@ LLMCPU_RAW_DEMAND=1 python3 scripts/local.py gpt-oss-20b "What is a CPU cache?" 
 
 The [preset check](results/desktop/read-ahead/launcher/summary.md) compares the generated token IDs and the routing trace from the two commands. The status on standard error reports coverage. Already resident pages need no read. The [earlier cold comparison](results/desktop/read-ahead.md#reading-gpt-oss-without-a-pack) measured 1.40× to 1.54× faster launch-to-completion times than plain mapping for three eight-token requests. For warm repeats, test `--weights mapped` without `--tuned-ops`. For per-projection hints use `--weights stream-gguf` alone.
 
-The preset rejects different weight modes and conflicting operator settings. It leaves the next-layer predictor and priority metadata loading off. These [STBLarge experiments](results/desktop/read-ahead/rotation/README.md) measured the extra speed and I/O costs of predictions separately.
+The preset rejects different weight modes and conflicting operator settings. It leaves the next-layer predictor and priority metadata loading off. These [STBLarge experiments](results/desktop/read-ahead/rotation/README.md) measured the extra speed and I/O costs of predictions separately. [Sharing read requests across workers](results/desktop/read-ahead/team/serve/summary.md) also stayed experimental. It lost five of eight cold launches on the two prompts that used helpers, and the control with no helper activity also varied widely.
 
 On Linux with at least two workers, the optional [next-layer predictor](results/desktop/read-ahead.md#loading-router-data-earlier) can use this wait to estimate which expert pages to read next. Add `LLMCPU_RAW_META=1 LLMCPU_RAW_NEXT=issue` before `python3` in the command above. Leave out `LLMCPU_RAW_NEXT` to prioritize only the small router inputs. The model always computes its own routing. In 12 cold comparisons, 97.2% of predicted windows were needed. Launch through completion improved by a median factor of 1.037× over ordinary layer reads, with losses on four requests. Both options are off by default.
 
@@ -573,6 +596,25 @@ Hugo' --schema tests/qwen/string-list.json --draft schema --ctx 1024 --steps 96
 The bundled loader checks the architecture, dimensions and output matrix for `qwen3-0.6b`, `qwen3-4b`, `qwen2.5-1.5b` and the [local Q4_K_M conversion](results/desktop/avx512.md#reproduce-on-linux) at `models/q15/q4_k_m.gguf`. These models also support `--grammar-rows` and `--grammar-scan`. Unsupported shortcuts fall back to the full operation. A mismatched model under a preset name fails the loader check. Set `LLMCPU_SCHEMA_SOURCE=0` for literal predictions alone. For an ordinary constrained request, pass just `--schema`.
 
 [Five rounds on two small Qwen models](results/desktop/grammar-qwen.md) showed faster list conversion with these predictions. Open-ended values and short answers may have little to reuse.
+
+### Forecast a JSON list
+
+When the input is a column of names or labels, use `--schema-forecast` in place of `--draft schema` to minimize the wait for the whole list. For example, after downloading `qwen3-0.6b`, put one name per line in `names.txt` and run this in Bash.
+
+```sh
+python3 scripts/local.py qwen3-0.6b "Turn this list into a JSON array of strings, one string per line. Preserve spelling and order. Return only the JSON.
+
+$(cat names.txt)" --schema tests/qwen/string-list.json --schema-forecast \
+  --ctx 2048 --threads 3 --batch-threads 3 --steps 256
+```
+
+This preset also supports `qwen2.5-1.5b`. It selects mapped weights and full vocabulary scoring on the bundled CPU server. The [early guess](results/desktop/grammar-qwen/forecast/README.md) needs at least four lines. The first three values must be distinct printable ASCII strings that need no escaping. The model must first open a quoted value in an indented array. A [Markdown opening](results/desktop/grammar-qwen/forecast/fence/README.md) can precede the array.
+
+After the source matches the answer format, guesses can grow to 31 and then 63 tokens. The larger limit also applies to literal grammar guesses. Standard error reports which source guesses the server proposed. The model checks every token and can reject the whole guess. In the [reverse-order test](results/desktop/grammar-qwen/forecast/fence/serve/summary.md), Qwen3 rejected all 12 early tokens and made the same mistake as direct decoding.
+
+On a running server, the median combined time for a names list and a labels list fell from [3.05 to 2.40 seconds on Qwen3](results/desktop/grammar-qwen/forecast/serve/summary.md) and [6.66 to 5.55 on Qwen2.5](results/desktop/grammar-qwen/forecast/fence/serve/summary.md). The Qwen3 timing predates the Markdown change. Its forward lists used the same proposals in both versions.
+
+In [fresh commands](results/desktop/grammar-qwen/forecast/command/summary.md) for 24 names with three Linux workers, each model finished sooner in three of four pairs against `--draft schema --draft-tokens 15 --weights mapped`. The median longest pause rose from 217 to 450 ms on Qwen3 and from 309 to 746 ms on Qwen2.5. For smoother streaming, keep the 15-token setting.
 
 ## Comparing individual CPU changes
 
