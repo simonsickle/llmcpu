@@ -23,6 +23,9 @@ Each pair replays the same sixteen token IDs. A ratio above one favors grouped A
 | [Default](raw/kvdirect65-time-qwen3-0.6b.json.gz) | qwen3-0.6b | 517 | 22.015 | 21.678 | 1.0457× | 6/8 | 0.0531 | 1.0825× | 1.0457× | 1.0428× |
 | [Default](raw/kvdirect65-time-qwen3-0.6b.json.gz) | qwen3-0.6b | 2,048 | 43.475 | 39.137 | 1.1196× | 6/8 | 0.0930 | 1.1287× | 1.1196× | 1.1243× |
 | [Default](raw/kvdirect65-time-qwen3-0.6b.json.gz) | qwen3-0.6b | 3,584 | 51.258 | 45.474 | 1.1563× | 7/8 | 0.0600 | 1.1251× | 1.1594× | 1.1567× |
+| [Grouped F16C](raw/kvbench65-time-qwen3-4b.json.gz) | qwen3-4b | 517 | 74.985 | 66.889 | 1.1101× | 6/8 | 0.0584 | 1.1101× | 1.1048× | 1.1103× |
+| [Grouped F16C](raw/kvbench65-time-qwen3-4b.json.gz) | qwen3-4b | 2,048 | 89.640 | 96.859 | 0.9657× | 4/8 | 0.1331 | 0.9657× | 1.0044× | 0.9679× |
+| [Grouped F16C](raw/kvbench65-time-qwen3-4b.json.gz) | qwen3-4b | 3,584 | 112.197 | 117.110 | 0.9793× | 2/8 | 0.0386 | 0.9843× | 0.9623× | 0.9776× |
 
 The grouped F16C comparison switches kernels within one warmed process. The default comparison alternates two synchronized resident processes. Compare arms within the same row. The same implementation can have different absolute times in separate runs on this shared host.
 
