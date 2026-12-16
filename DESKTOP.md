@@ -667,6 +667,8 @@ Qwen3 4B shares each cache row across four queries. For this model the [two-head
 
 At 2,048 and 3,584 prompt tokens, the [four-head Qwen3 4B replay](results/desktop/kv-wide/quad/summary.md#integrated-score-comparisons) matched all 5,165,824 FP32 values per path. The independent b13171 reference covers 4,861,952 of those values, the 16 continuation steps at both lengths. It excludes each final prompt vector.
 
+The [server experiment](results/desktop/kv-wide/hint/serve/README.md) isolates prefetching on top of paired AVX-512 attention. With three workers and a warm mapped model, median time for the next 15 tokens dropped from 513 to 423 ms at 2,049 prompt tokens and from 646 to 576 ms at 3,585. The median paired speedups were 1.201× with eight wins in eight pairs and 1.133× with seven wins in eight. All [19,447,808 scores per mode](results/desktop/kv-wide/hint/serve/summary.md) agreed across ordinary attention, paired attention and paired attention with prefetch. The timing excludes the initial document load and first output token.
+
 ## What the assembly changes
 
 - [The 512-bit path](src/desktop/kquants_vl.S) reads all eight Q4_K rows with one 64-byte load. It packs two independent tokens into each ZMM accumulator. The prompt kernel applies scales every 64 terms. The single-token and routed kernels keep integer sums for all 256 terms first. The Q6_K dot combines two groups of 32 in integers before restoring the original eight FP32 lanes. All use the existing weight layouts.

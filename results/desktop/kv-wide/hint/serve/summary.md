@@ -10,4 +10,13 @@ Each arm used the same executable, CPU placement and layout. The checks matched 
 | --- | --- | --- | ---: | ---: | --- | --- |
 | [3-mapped-check](raw/kvhint87-3-mapped-check.json.gz) | 0, 2, 4 | server/check-mapped | 19,447,808 | 7,424 | 0 / 1 / 1 | 0 / 0 / 1 |
 
-These checks establish score parity. No timing result is included.
+## Warm decode
+
+Each interval spans 15 decode steps between the first and sixteenth streamed IDs. Each pair divides paired AVX-512 time by paired time with prefetch. Ratios above one favor prefetch. Each order split uses four pairs.
+
+| Timing | IDs | Wide ms | Hint ms | Median ratio | Wins | Wide first | Hint first | Combined | Server ratio | Whole request ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [3-mapped-time](raw/kvhint87-3-mapped-time.json.gz) | 2,049 | 513.16 | 423.10 | 1.2006× | 8/8 | 1.2549× | 1.1653× | 1.1970× | 1.2006× | 1.2056× |
+| [3-mapped-time](raw/kvhint87-3-mapped-time.json.gz) | 3,585 | 646.38 | 575.61 | 1.1335× | 7/8 | 1.1253× | 1.1335× | 1.1327× | 1.1360× | 1.1503× |
+
+Milliseconds are within-arm medians. Combined divides total wide time by total hint time. The compressed transcripts include every ratio, first-token latency and prompt processing time.
