@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from functools import partial
 import itertools
 import json
+import os
 from pathlib import Path
+import select
+import stat
 import sys
 
 import local
@@ -20,8 +23,8 @@ class Request:
     steps: int
 
 
-def requests(lines, steps, ctx):
-    for line, text in enumerate(lines, 1):
+def requests(lines, steps, ctx, *, start=1):
+    for line, text in enumerate(lines, start):
         if not text.strip():
             continue
         try:
@@ -281,6 +284,94 @@ def oss_prefix_queue(client, items, ctx, raw, reuse, *, answer_only=False, read_
         yield result
 
 
+# The pipe reader yields a notification when the output side is ready.
+# No input thread can remain blocked on an open pipe during shutdown.
+_COMPLETED = object()
+
+
+def live_rows(lines, poller, steps, ctx):
+    fd = lines.fileno()
+    if not stat.S_ISFIFO(os.fstat(fd).st_mode):
+        raise ValueError("--live needs a pipe on standard input.")
+    poller.register(fd, select.POLLIN)
+    fragment = bytearray()
+    line = 1
+    while True:
+        # Completions take priority even when the input is a continuous
+        # stream of blank lines or an unfinished request.
+        ready = poller.poll()
+        if any(key != fd for key, _ in ready):
+            yield _COMPLETED
+            continue
+        if not ready:
+            continue
+        chunk = os.read(fd, 8192)
+        if not chunk:
+            if fragment:
+                yield from requests([fragment.decode("utf-8")], steps, ctx, start=line)
+            return
+
+        # Decode after framing so UTF-8 code points can span reads. Avoid
+        # scanning the full fragment on each read of a long line.
+        parts = chunk.split(b"\n")
+        fragment.extend(parts[0])
+        if len(parts) == 1:
+            continue
+        parts[0] = fragment
+        fragment = bytearray(parts.pop())
+        yield from requests((part.decode("utf-8") for part in parts), steps, ctx, start=line)
+        line += len(parts)
+
+
+def process_live(client, items, slots, ctx, raw, poller):
+    free = deque(range(slots))
+    pending, finished = {}, {}
+    first = submitted = 0
+    exhausted = False
+    receive, send = os.pipe()
+    try:
+        poller.register(receive, select.POLLIN)
+        with ThreadPoolExecutor(max_workers=slots) as pool:
+            while pending or not exhausted:
+                if not exhausted and free and submitted - first < slots * 2:
+                    item = next(items, None)
+                    if item is None:
+                        exhausted = True
+                        continue
+                    if item is not _COMPLETED:
+                        slot = free.popleft()
+                        job = pool.submit(complete, client, item, slot, ctx, raw)
+                        pending[slot] = (submitted, job)
+                        submitted += 1
+                        # One byte per slot. No slot can be reused until
+                        # its byte is consumed, so writers cannot fill the pipe.
+                        job.add_done_callback(lambda _, s=slot: os.write(send, bytes([s])))
+                        continue
+
+                # At capacity, wait only for completions. Otherwise live_rows
+                # has already seen the notification while waiting for input.
+                for slot in os.read(receive, slots):
+                    i, job = pending.pop(slot)
+                    finished[i] = job.result()
+                    free.append(slot)
+                while first in finished:
+                    yield finished.pop(first)
+                    first += 1
+    finally:
+        # Executor shutdown joins all callbacks before either fd closes.
+        os.close(send)
+        os.close(receive)
+
+
+def live_error(args, prefix_mode):
+    live = vars(args).get("live", False)
+    if type(live) is not bool or live and (
+            sys.platform != "linux" or vars(args).get("input", "-") != "-" or prefix_mode is not None or
+            type(args.slots) is not int or args.slots not in (2, 4, 8)):
+        return "--live needs a Linux stdin pipe, 2, 4 or 8 slots and no prefix mode."
+    return None
+
+
 def process(client, items, slots, ctx, raw):
     # A finished slot can accept a new request immediately. Bound the
     # number waiting for a slow earlier row before writing in input order.
@@ -370,7 +461,14 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     if answer_only and (args.model != local.PREFIX_OSS or args.raw or not prefix_mode):
         raise ValueError("--answer-only requires GPT-OSS chat with --reuse-prefix or --recompute-prefix.")
     partial_prefix = vars(args).get("partial_prefix", False)
-    rows = requests(lines, args.steps, args.ctx)
+    problem = live_error(args, prefix_mode)
+    if problem:
+        raise ValueError(problem)
+    poller = select.poll() if vars(args).get("live") else None
+    if poller is None:
+        rows = requests(lines, args.steps, args.ctx)
+    else:
+        rows = live_rows(lines, poller, args.steps, args.ctx)
     first = next(rows, None)
     if first is None:
         if partial_prefix:
@@ -405,6 +503,8 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
             yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse", prefix_window,
                                     partial_prefix=partial_prefix,
                                     dense_partial=partial_prefix and args.model in local.PREFIX_DENSE_WORKERS)
+        elif poller is not None:
+            yield from process_live(client, items, args.slots, args.ctx, args.raw, poller)
         else:
             yield from process(client, items, args.slots, args.ctx, args.raw)
     if gap_options:
@@ -459,6 +559,9 @@ def main():
                    help="Group 4 to 64 rows with --reuse-prefix on Granite or Qwen3 0.6B. "
                         "Output stays in order. Later rows can wait for the window to fill. "
                         "A short final window can move its last request, including with --partial-prefix.")
+    p.add_argument("--live", action="store_true",
+                   help="Serve bursts on a Linux stdin pipe without waiting for another line or EOF. "
+                        "Use 2, 4 or 8 independent slots. Replies stay in input order.")
     p.add_argument("--raw", action="store_true", help="Complete plain text without applying the chat template")
     p.add_argument("--answer-only", action="store_true",
                    help="GPT-OSS prefix modes only. Change the prompt to start in the final channel. "
@@ -477,6 +580,9 @@ def main():
         if args.threads is None:
             args.threads = 3
     args.slots = args.slots or (1 if prefix else 4)
+    problem = live_error(args, args.prefix_mode)
+    if problem:
+        p.error(problem)
     args.ctx = args.ctx or (local.PREFIX_CTX if prefix else 512)
     args.weights = args.weights or ("mapped" if prefix else "repack")
     if args.slots == 8 and (args.model not in local.EIGHT_SLOT_MODELS or args.ctx != 256 or

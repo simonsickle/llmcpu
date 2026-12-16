@@ -111,7 +111,44 @@ Each line of output contains `id`, `response`, `stop`, `prompt_tokens` and `gene
 
 A row's `steps` overrides `--steps`, which defaults to 64. Reserve the output budget and two spare positions in each context. With `--ctx 256 --steps 64` the prompt including chat formatting can use up to 190 tokens. An oversized row stops the command. Earlier answers may already have been written.
 
-Omit the file for standard input. **If the producer waits for each answer, use `--slots 1` or plain prefix reuse.** Multiple slots and `--prefix-window` can stall while waiting for more rows.
+Omit the file for standard input. **If a producer waits for answers with its pipe still open**, use `--live` on Linux, `--slots 1` or plain prefix reuse. Otherwise multiple slots and `--prefix-window` can stall while waiting for more input.
+
+### Live input on Linux
+
+Use `--live` for a Linux pipe with two, four or eight independent slots. For example, on a machine with `granite-moe` installed, run this in a Python program from the repository root.
+
+~~~python
+import json
+import subprocess
+import sys
+
+cmd = [sys.executable, "scripts/batch_prompts.py", "granite-moe",
+       "--live", "--slots", "4", "--ctx", "256", "--threads", "3"]
+with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                      text=True, encoding="utf-8") as client:
+    for group in [["What is 6 times 7?"], ["What is a CPU cache?", "What is RAM?"]]:
+        for prompt in group:
+            print(json.dumps({"prompt": prompt, "steps": 32}), file=client.stdin)
+        client.stdin.flush()
+        for prompt in group:
+            print(json.loads(client.stdout.readline()))
+    client.stdin.close()
+    if client.wait():
+        raise RuntimeError("The batch client failed")
+~~~
+
+Flush each complete request or group. Replies stay in input order. A slow early answer can hold up later replies. The reader accepts a last line without a newline at EOF. For an input file, terminal or shared document, omit `--live`.
+
+The [pipe test](results/desktop/batching/live/summary.md) sent 11 questions in five groups. After each of the first four groups, the producer waited for every reply before finishing the next input line. Both AVX-512 and AVX2 matched their respective single-slot output byte for byte. The timing comparison used three Linux workers and included startup and shutdown. Times are medians. Ratios are the median of six paired comparisons, with values above one favoring live input.
+
+| Model | Slots | Serial command | Live command | Command ratio | Live wins | First reply, serial → live |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Granite | 4 | 2.60 s | 2.39 s | 1.052× | 4/6 | 566 → 583 ms |
+| Granite | 8 | 2.60 s | 2.45 s | 1.043× | 4/6 | 566 → 693 ms |
+| Qwen3 0.6B | 4 | 4.26 s | 3.69 s | 1.141× | 6/6 | 473 → 508 ms |
+| Qwen3 0.6B | 8 | 4.26 s | 3.70 s | 1.182× | 6/6 | 473 → 678 ms |
+
+For bursts, start with four slots. Both live settings finished the remaining work after the first reply faster in all six rounds on both models. One slot gave the lowest median time from launch to the first complete reply on both models.
 
 ### Selecting rows from a CSV
 
