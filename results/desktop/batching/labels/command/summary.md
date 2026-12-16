@@ -64,3 +64,7 @@ Times are medians in milliseconds from launching Python. Replies are complete ou
 | [granite-moe](raw/label199-granite-time.json.gz) | [Log](raw/label199-granite-time.log.gz) | Twelve routes | 3,167.58 | 2,749.17 | 1.092× | 3/4 | 1.013× | 1.172× | 1.081× |
 | [granite-moe](raw/label199-granite-time.json.gz) | [Log](raw/label199-granite-time.log.gz) | All replies | 4,009.05 | 3,461.88 | 1.075× | 3/4 | 1.016× | 1.142× | 1.068× |
 | [granite-moe](raw/label199-granite-time.json.gz) | [Log](raw/label199-granite-time.log.gz) | Process exit | 4,061.07 | 3,507.69 | 1.074× | 3/4 | 1.018× | 1.136× | 1.067× |
+| [qwen3-0.6b](raw/label199-q3-time.json.gz) | [Log](raw/label199-q3-time.log.gz) | First reply | 759.57 | 645.36 | 1.158× | 3/4 | 1.488× | 1.036× | 1.249× |
+| [qwen3-0.6b](raw/label199-q3-time.json.gz) | [Log](raw/label199-q3-time.log.gz) | Twelve routes | 4,195.23 | 3,556.30 | 1.227× | 3/4 | 1.280× | 1.104× | 1.183× |
+| [qwen3-0.6b](raw/label199-q3-time.json.gz) | [Log](raw/label199-q3-time.log.gz) | All replies | 5,303.11 | 4,544.08 | 1.207× | 3/4 | 1.246× | 1.097× | 1.164× |
+| [qwen3-0.6b](raw/label199-q3-time.json.gz) | [Log](raw/label199-q3-time.log.gz) | Process exit | 5,384.22 | 4,625.64 | 1.203× | 3/4 | 1.241× | 1.094× | 1.160× |
