@@ -18,3 +18,4 @@ Queue time starts on a running server. Each arm includes the initial prompt and 
 | Model | Recompute s | Reuse s | Median ratio | Reuse wins | Recompute first | Reuse first | Follow-up first-token ratio |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [qwen2.5-1.5b](raw/dense98-q2-time.json.gz) · [Log](raw/dense98-q2-time.log.gz) | 11.229 | 6.296 | 1.780× | 4/4 | 1.872× | 1.720× | 2.795× |
+| [qwen3-4b](raw/dense98-q4-time.json.gz) · [Log](raw/dense98-q4-time.log.gz) | 29.860 | 18.337 | 1.621× | 4/4 | 1.621× | 1.661× | 2.725× |
