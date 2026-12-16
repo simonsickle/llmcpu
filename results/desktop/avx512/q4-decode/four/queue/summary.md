@@ -35,3 +35,28 @@ A and B are separate medians. Paired is the median A/B ratio across six pairs. A
 | Library newsletter | Server decode | 2,342.55 | 2,082.31 | 1.0038× | 5/6 | 1.0016× | 1.0060× | 1.0581× |
 | Both requests | p95 gap | 45.91 | 42.60 | 1.0747× | 4/6 | 1.0792× | 0.9856× | 1.0882× |
 | Both requests | Longest gap | 55.79 | 55.24 | 1.0487× | 3/6 | 1.1007× | 0.3734× | 0.6576× |
+
+## qwen3-4b on three workers
+
+[Raw timings](raw/work150-q3-time.json.gz) · [Log](raw/work150-q3-time.log.gz)
+
+Across the two responses, A delivered 12.97 and B delivered 12.58 tokens/s after the first tokens. This divides 110 by the median sum of first-to-last intervals. Complete requests include the first wait and stream close. The final two rows measure gaps between streamed tokens across both responses.
+
+A and B are separate medians. Paired is the median A/B ratio across six pairs. AB and BA split it by launch order. Overall divides the A and B sums. Above one favors B. A tie counts as zero wins.
+
+| Workload | Interval | A ms | B ms | Paired | B wins | AB | BA | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both requests | Time to first token | 3,959.57 | 4,135.32 | 0.9737× | 1/6 | 0.9753× | 0.9720× | 0.9644× |
+| Both requests | First to last token | 8,481.29 | 8,743.76 | 0.9967× | 3/6 | 1.0132× | 0.9803× | 0.9854× |
+| Both requests | Complete request | 12,397.21 | 12,826.66 | 0.9891× | 3/6 | 1.0006× | 0.9776× | 0.9786× |
+| Both requests | Server decode | 8,482.96 | 8,744.66 | 0.9966× | 3/6 | 1.0132× | 0.9801× | 0.9855× |
+| CPU cache question | Time to first token | 550.11 | 535.31 | 1.0622× | 4/6 | 1.2105× | 1.0062× | 1.0262× |
+| CPU cache question | First to last token | 3,094.89 | 3,622.55 | 0.9222× | 1/6 | 0.9949× | 0.8557× | 0.9407× |
+| CPU cache question | Complete request | 3,632.38 | 4,170.07 | 0.9253× | 2/6 | 1.0225× | 0.8594× | 0.9520× |
+| CPU cache question | Server decode | 3,094.92 | 3,622.55 | 0.9222× | 1/6 | 0.9949× | 0.8557× | 0.9405× |
+| Library newsletter | Time to first token | 3,437.39 | 3,567.79 | 0.9461× | 1/6 | 0.9412× | 0.9858× | 0.9550× |
+| Library newsletter | First to last token | 5,341.23 | 5,121.21 | 1.0019× | 3/6 | 0.9591× | 1.0694× | 1.0164× |
+| Library newsletter | Complete request | 8,733.11 | 8,601.98 | 0.9967× | 3/6 | 0.9456× | 1.0351× | 0.9910× |
+| Library newsletter | Server decode | 5,342.34 | 5,122.11 | 1.0022× | 3/6 | 0.9591× | 1.0690× | 1.0167× |
+| Both requests | p95 gap | 102.90 | 97.86 | 1.0415× | 4/6 | 1.0784× | 1.0341× | 1.0098× |
+| Both requests | Longest gap | 117.11 | 181.62 | 0.7637× | 1/6 | 0.9133× | 0.5811× | 0.8336× |
