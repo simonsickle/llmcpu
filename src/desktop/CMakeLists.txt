@@ -114,7 +114,7 @@ else()
     set(ASM_VL "${CMAKE_CURRENT_SOURCE_DIR}/kquants_vl.S")
 endif()
 if(WIN32)
-    # Use Zig for COFF assembly and the isolated AVX-512 attention object.
+    # Use Zig for COFF assembly and the isolated AVX-512 attention objects.
     find_program(ZIG zig HINTS "${ROOT}/.venv-win/Lib/site-packages/ziglang" REQUIRED)
     function(assemble name source)
         set(obj "${CMAKE_CURRENT_BINARY_DIR}/${name}.obj")
@@ -147,19 +147,20 @@ if(WIN32)
     endif()
     if(NOT LLMCPU_TEST_AVX2_ONLY)
         # Keep the generated ggml operator at the normal MSVC ISA baseline.
-        set(kv_source "${CMAKE_CURRENT_SOURCE_DIR}/kv512_external.cpp")
-        set(kv_object "${CMAKE_CURRENT_BINARY_DIR}/kv512_external.obj")
-        add_custom_command(OUTPUT "${kv_object}"
-            COMMAND "${ZIG}" cc -target x86_64-windows-msvc -std=c++17 -ffreestanding
-                -fno-exceptions -fno-rtti -fno-stack-protector -fno-function-sections
-                -fno-data-sections -ffp-contract=off -Wno-unused-command-line-argument -g0 -O3
-                -c "${kv_source}" -o "${kv_object}"
-            DEPENDS "${kv_source}" "${CMAKE_CURRENT_SOURCE_DIR}/kv512_external.h"
-                "${CMAKE_CURRENT_SOURCE_DIR}/kv512_math.inc" VERBATIM)
-        set_source_files_properties("${kv_object}" TARGET_DIRECTORY ggml-cpu
-            PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
-        target_sources(ggml-cpu PRIVATE "${kv_object}")
-        list(APPEND asm_objects "${kv_object}")
+        foreach(attn IN ITEMS kv512 fa512)
+            set(leaf "${CMAKE_CURRENT_SOURCE_DIR}/${attn}")
+            set(obj "${CMAKE_CURRENT_BINARY_DIR}/${attn}_external.obj")
+            add_custom_command(OUTPUT "${obj}"
+                COMMAND "${ZIG}" cc -target x86_64-windows-msvc -std=c++17 -ffreestanding
+                    -fno-exceptions -fno-rtti -fno-stack-protector -fno-function-sections
+                    -fno-data-sections -ffp-contract=off -Wno-unused-command-line-argument -g0 -O3
+                    -c "${leaf}_external.cpp" -o "${obj}"
+                DEPENDS "${leaf}_external.cpp" "${leaf}_external.h" "${leaf}_math.inc" VERBATIM)
+            set_source_files_properties("${obj}" TARGET_DIRECTORY ggml-cpu
+                PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+            target_sources(ggml-cpu PRIVATE "${obj}")
+            list(APPEND asm_objects "${obj}")
+        endforeach()
     endif()
     add_custom_target(kquants DEPENDS ${asm_objects})
     add_dependencies(ggml-cpu kquants)
@@ -285,8 +286,56 @@ replace_once(OPS_TEXT "static void ggml_compute_forward_flash_attn_ext_tiled("
 replace_once(OPS_TEXT [=[    int ir = ir0;
     while (ir < ir1) {]=] [=[    const bool use_fa512 = fa512::eligible(params, dst);
     const bool use_fa512_pack = use_fa512 && fa512::packing();
+    const bool use_fa512_mask = use_fa512 && fa512::masking();
     int ir = ir0;
     while (ir < ir1) {]=])
+# Both wide products stop at the same worker and head boundary. Only
+# their valid rows need scaling, softmax and the masked-row clear.
+replace_once(OPS_TEXT [=[        GGML_ASSERT(tile_rows > 0);]=]
+[=[        GGML_ASSERT(tile_rows > 0);
+        const int processed_rows = use_fa512 ? tile_rows : Q_TILE_SZ;]=])
+replace_once(OPS_TEXT [=[ggml_vec_scale_f32(Q_TILE_SZ * KV_TILE_SZ, KQ, scale);]=]
+    [=[ggml_vec_scale_f32(processed_rows * KV_TILE_SZ, KQ, scale);]=])
+replace_once(OPS_TEXT [=[            for (int tq = 0; tq < Q_TILE_SZ; tq++) {
+                float * kq_row = KQ + tq * KV_TILE_SZ;]=]
+[=[            for (int tq = 0; tq < processed_rows; tq++) {
+                float * kq_row = KQ + tq * KV_TILE_SZ;]=])
+replace_once(OPS_TEXT [=[            for (int tq = 0; tq < Q_TILE_SZ; tq++) {
+                if (skip[tq]) {]=]
+[=[            for (int tq = 0; tq < processed_rows; tq++) {
+                if (skip[tq]) {]=])
+# Wide eligibility requires unindexed full KV tiles. Every non-skipped
+# tile fills both panels completely before its respective product.
+replace_once(OPS_TEXT [=[        memset(K_f32, 0, DK * KV_TILE_SZ * sizeof(float));
+        memset(V32,   0, KV_TILE_SZ * DV * sizeof(float));]=]
+[=[        if (!use_fa512) {
+            memset(K_f32, 0, DK * KV_TILE_SZ * sizeof(float));
+            memset(V32,   0, KV_TILE_SZ * DV * sizeof(float));
+        }]=])
+# Mixed masks write every valid row. Uniform masks never read mask32.
+replace_once(OPS_TEXT [=[        memset(mask32, 0, Q_TILE_SZ * KV_TILE_SZ * sizeof(float));]=]
+[=[        if (!use_fa512_mask) memset(mask32, 0, Q_TILE_SZ * KV_TILE_SZ * sizeof(float));]=])
+replace_once(OPS_TEXT [=[            if (mask) {
+                bool can_skip = true;]=]
+[=[            auto kind = fa512::mask_kind::mixed;
+            if (use_fa512_mask && kv_tile == 64) {
+                const char * first = (const char *)mask->data + iq1*mask->nb[1] + ic*mask->nb[0];
+                kind = fa512::classify(first, mask->nb[1], tile_rows);
+                if (kind == fa512::mask_kind::hidden) continue;
+            }
+            if (mask && kind == fa512::mask_kind::mixed) {
+                bool can_skip = true;]=])
+replace_once(OPS_TEXT [=[            if (mask) {
+                ggml_vec_add_f32(tile_rows * KV_TILE_SZ, KQ, KQ, mask32);]=]
+[=[            if (kind == fa512::mask_kind::visible) {
+                // Preserve the original addition, including its effect on signed zeros.
+                alignas(64) static constexpr float zero[KV_TILE_SZ] = {};
+                for (int tq = 0; tq < tile_rows; ++tq) {
+                    float * row = KQ + tq * KV_TILE_SZ;
+                    ggml_vec_add_f32(KV_TILE_SZ, row, row, zero);
+                }
+            } else if (mask) {
+                ggml_vec_add_f32(tile_rows * KV_TILE_SZ, KQ, KQ, mask32);]=])
 replace_once(OPS_TEXT [=[            for (int tk = 0; tk < kv_tile; tk++) {
                 const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;]=]
 [=[            if (use_fa512_pack && kv_tile == 64) {
@@ -327,7 +376,7 @@ if(LLMCPU_TEST_AVX2_ONLY)
         PROPERTIES COMPILE_DEFINITIONS LLMCPU_TEST_AVX2_ONLY)
 elseif(WIN32)
     set_source_files_properties("${PRIVATE_OPS}" TARGET_DIRECTORY ggml-cpu
-        PROPERTIES COMPILE_DEFINITIONS LLMCPU_KV512_EXTERNAL)
+        PROPERTIES COMPILE_DEFINITIONS "LLMCPU_KV512_EXTERNAL;LLMCPU_FA512_EXTERNAL")
 endif()
 
 # Reuse the upstream expert router, activation quantizer and row mapping.

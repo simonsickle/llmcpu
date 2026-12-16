@@ -164,7 +164,8 @@ def operator_profile(filename):
     if filename == MODEL_FILES["qwen3-0.6b"]:
         # The older grouped path takes precedence when explicitly enabled.
         return dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1",
-                    LLMCPU_KV512_PREFETCH="1", LLMCPU_KV512_LONG="1")
+                    LLMCPU_KV512_PREFETCH="1", LLMCPU_KV512_LONG="1",
+                    LLMCPU_FA512="1", LLMCPU_FA512_PACK="1", LLMCPU_FA512_MASK="1")
     if filename == MODEL_FILES["qwen3-4b"]:
         return dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1")
     if filename == MODELS["qwen4"]:
@@ -189,6 +190,24 @@ def select_operators(model, backend, server, env):
             raise ValueError(f"{key} conflicts with --tuned-ops.")
     env.update(profile)
     return profile
+
+
+def prompt_attention_status(evidence):
+    """Report prompt features seen during the session, independently of decoding."""
+    packed = "llmcpu tiled attention K pack AVX-512" in evidence
+    masked = "llmcpu tiled attention mask AVX-512" in evidence
+    if "llmcpu tiled attention AVX-512" not in evidence:
+        # A fully hidden tile can skip both matrix products.
+        if masked and not packed:
+            return "Prompt attention used the AVX-512 uniform mask shortcut alone."
+        return ("Prompt attention stayed off. It needs AVX-512 VNNI, a compatible FP16 cache, "
+                "one to four batch workers and at least 64 queries in a batch.")
+    features = ["AVX-512"]
+    if packed:
+        features.append("key transpose")
+    if masked:
+        features.append("uniform masks")
+    return "Prompt attention used " + ", ".join(features) + "."
 
 
 def paired_attention_status(evidence, *, four_queries=False):
@@ -1300,10 +1319,10 @@ def main():
     p.add_argument("--low-latency", action="store_true",
                    help="Use tuned CPU kernels, prepared local tables and target-verified drafting when available")
     p.add_argument("--tuned-ops", action="store_true",
-                   help="Use model-specific CPU kernels. For long Qwen3 0.6B or 4B conversations on "
-                        "AVX-512 VNNI, try --threads 3 with --weights mapped. For 4B, auto selects "
-                        "mapped weights. Pairing requires three workers, key 2,049 visible and at most "
-                        "4,096 positions including padding.")
+                   help="Use model-specific CPU kernels. For long Qwen3 conversations on AVX-512 VNNI, "
+                        "try --threads 3 --batch-threads 3 --weights mapped. The 0.6B preset requests "
+                        "prompt and paired attention. For 4B, auto selects mapped weights and pairing "
+                        "needs three workers, key 2,049 visible and at most 4,096 positions including padding.")
     p.add_argument("--fast-prefill", action="store_true",
                    help="Regroup Q8/Q5 prompt dots for speed. Floating-point rounding may change outputs.")
     screen = p.add_mutually_exclusive_group()
@@ -1536,6 +1555,8 @@ def main():
 
     if args.tuned_ops:
         for name, instance in clients.items():
+            if instance.operators and instance.operators.get("LLMCPU_FA512") == "1":
+                print(f"{name} {prompt_attention_status(instance.evidence)}", file=sys.stderr)
             if instance.operators and instance.operators.get("LLMCPU_KV512") == "1":
                 four = models[name].name == MODEL_FILES["qwen3-4b"]
                 status = paired_attention_status(instance.evidence, four_queries=four)

@@ -2355,7 +2355,7 @@ class ReversibleWeights(unittest.TestCase):
     def test_paired_qwen_operator_profile(self):
         model = Path(local.MODEL_FILES["qwen3-0.6b"])
         expected = dict(LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1", LLMCPU_KV512_LONG="1",
-                        LLMCPU_GROUPED_KV="0")
+                        LLMCPU_GROUPED_KV="0", LLMCPU_FA512="1", LLMCPU_FA512_PACK="1", LLMCPU_FA512_MASK="1")
         env = {"LLMCPU_AVX512":"0", "LLMCPU_VNNI":"0"}
         profile = local.select_operators(model, "cpu", None, env)
         self.assertEqual(profile, expected)
@@ -2379,6 +2379,20 @@ class ReversibleWeights(unittest.TestCase):
         self.assertEqual(status([marker]), "Paired attention used AVX-512.")
         self.assertEqual(status([marker,hint]), "Paired attention used AVX-512, prefetch.")
         self.assertEqual(status([marker,hint,long]), "Paired attention used AVX-512, prefetch, extended range.")
+
+    def test_prompt_attention_trace(self):
+        status = local.prompt_attention_status
+        mark = "llmcpu tiled attention AVX-512"
+        pack = "llmcpu tiled attention K pack AVX-512"
+        mask = "llmcpu tiled attention mask AVX-512"
+        for trace in ([], [pack, mark+" text"], ["llmcpu paired KV AVX-512"]):
+            self.assertIn("stayed off", status(trace))
+        self.assertIn("uniform mask shortcut alone", status([mask]))
+        self.assertEqual(status([mark]), "Prompt attention used AVX-512.")
+        self.assertEqual(status([pack, mark]), "Prompt attention used AVX-512, key transpose.")
+        self.assertEqual(status([mark, mask]), "Prompt attention used AVX-512, uniform masks.")
+        for trace in ([mask, pack, mark], [pack, mark, mask]):
+            self.assertEqual(status(trace), "Prompt attention used AVX-512, key transpose, uniform masks.")
 
     def test_four_query_operator_profile(self):
         model = Path(local.MODEL_FILES["qwen3-4b"])
