@@ -7,3 +7,4 @@ A runs the existing single-row code. B requests groups of four rows. Each check 
 | Model | CPU path | Console | Requests | Prompt IDs | Output IDs | EOS | FP32 scores | x4 marker |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | danube3-0.5b-q5 | [Automatic](raw/gemv301-danube-check.json.gz) | [Log](raw/gemv301-danube-check.log.gz) | 3 | 368 | 128 | 0 | 4,096,000 | 1 |
+| qwen2.5-1.5b-q5 | [Automatic](raw/gemv301-q2-check.json.gz) | [Log](raw/gemv301-q2-check.log.gz) | 3 | 386 | 128 | 0 | 19,447,808 | 1 |
