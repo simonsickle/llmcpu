@@ -21,6 +21,20 @@ Both runs used the same Q8_0 decoder and neither reported a repacked weight buff
 
 All 16 diagnostic launches, including the AVX2 controls, agreed on 130 generated IDs and the hashes of all 19,751,680 vocabulary scores. The [Windows assembly checks](q8-rows/prefetch/serve/windows/README.md) exercised the calling convention on Linux. The original loop remains the default.
 
+### Rule for the repeat
+
+Repeat the measurements with the same three workers, server binary and diagnostic records. Start with repacking allowed and then run the mapped case. Keep all 16 new pairs. Compare each loop with the original.
+
+A loop qualifies for consideration only if it passes the following checks for **both generation and complete requests**.
+
+* Each new set of eight pairs has a median ratio above 1.
+* Across the 16 new pairs, the median ratio exceeds 1.03, the loop wins at least 11 times and both launch-order medians exceed 1.
+* Across all 32 pairs, it wins at least 21 times and the ratio of total durations exceeds 1.02.
+
+For time to the first token, the median ratio across the 16 new pairs must also reach 0.97. These thresholds reflect the desired size and consistency of a gain on this host. The repeat tests the same prompts again. Its results cannot establish a benefit on other prompts or processors.
+
+The SHA-256 of the checker written before repeating the trial is `9ec7b47eaf5d818f8ef63edff628b974b5c6310598e00d58579cc47b0f4b2333`.
+
 ## Generating 64 tokens
 
 In the [nine-way comparison](q8-rows/qwen3-0.6b.json), each row below uses the same prompt kernel for three generation settings. **Prior** uses the old single-token product and assignment. **Static** uses the new product with fixed row assignments. **Queue** uses that product with shared jobs. AVX-512 already had the wide product, so prior and static are identical there. The separate stock control disabled llmcpu optimizations and reached 37.46 tokens/s.
