@@ -6,6 +6,7 @@ Three questions use one mapped slot and three CPU workers. The first prompt has 
 
 | CPU | Log | Model | Input IDs | Reused IDs | Evaluated with reuse | Output IDs | FP32 per setting | Tuned operations |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [Automatic](raw/long120-q3-check.json.gz) | [Log](raw/long120-q3-check.log.gz) | qwen3-4b | 6,449 | 4,096 | 2,353 | 12 | 1,823,232 | products, transpose, masks, paired, prefetch, four |
 | [Automatic](raw/long120-q2-check.json.gz) | [Log](raw/long120-q2-check.log.gz) | qwen2.5-1.5b | 6,449 | 4,096 | 2,353 | 12 | 1,823,232 | — |
 | [AVX2](raw/long120-q2-avx2.json.gz) | [Log](raw/long120-q2-avx2.log.gz) | qwen2.5-1.5b | 6,449 | 4,096 | 2,353 | 12 | 1,823,232 | — |
 
