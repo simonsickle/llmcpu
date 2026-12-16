@@ -16,3 +16,17 @@ Each check matched the prompt IDs, answer text, generated IDs and vocabulary sco
 | Qwen3 0.6B | [AVX-512](raw/holds175-q3-check.json.gz) | [Log](raw/holds175-q3-check.log.gz) | 7 | 2,825 | 27 | 4,102,272 | 0 | 256 | 908.5 | 866.5 |
 | Qwen3 0.6B | [AVX2](raw/holds175-q3-avx2.json.gz) | [Log](raw/holds175-q3-avx2.log.gz) | 8 | 8,796 | 34 | 5,165,824 | 768 | 5,120 | 910.4 | 1,052.3 |
 | Qwen3 0.6B | [AVX2](raw/holds175-q3-avx2.json.gz) | [Log](raw/holds175-q3-avx2.log.gz) | 7 | 2,825 | 27 | 4,102,272 | 0 | 256 | 908.8 | 866.7 |
+
+## Granite with eight questions
+
+[Command clocks](raw/holds175-granite-time.json.gz) · [Log](raw/holds175-granite-time.log.gz)
+
+Times start at launch except for the interval from the first reply to the last. Reply clocks mark complete output lines. Times are medians in milliseconds. The paired ratio is the median of the four A/B ratios. Above one favors B. AB and BA split the pairs by launch order. Overall divides summed times.
+
+| Interval | A ms | B ms | Paired ratio | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First reply | 4,507.11 | 4,148.36 | 1.0958× | 3/4 | 1.0608× | 1.0960× | 1.0701× |
+| Second reply | 8,159.43 | 8,440.04 | 0.9793× | 2/4 | 0.9199× | 0.9856× | 0.9470× |
+| Last reply | 32,148.35 | 19,185.62 | 1.6864× | 4/4 | 1.6758× | 1.6996× | 1.6874× |
+| Through exit | 32,240.02 | 19,300.96 | 1.6786× | 4/4 | 1.6706× | 1.6917× | 1.6808× |
+| First to last reply | 27,618.32 | 14,872.04 | 1.8723× | 4/4 | 1.8594× | 1.8723× | 1.8632× |
