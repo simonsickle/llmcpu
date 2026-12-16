@@ -487,8 +487,8 @@ def prefix_options_error(args, mode, window):
     if tuned is True and mode is None:
         threads = 3 if args.threads is None else args.threads
         if (window not in (None, 1) or vars(args).get("partial_prefix", False) or
-                not local.q4_two_slots(model, args.slots, args.ctx, args.weights, threads)):
-            return ("Independent --tuned-ops needs qwen2.5-1.5b with --slots 2 --ctx 256 "
+                not local.q4_queue(model, args.slots, args.ctx, args.weights, threads)):
+            return ("Independent --tuned-ops needs qwen2.5-1.5b with --slots 2 or 4, --ctx 256, "
                     "--weights mapped and three workers.")
     elif type(tuned) is not bool or tuned and (
             model not in local.TUNED_PREFIX_MODELS or mode is None or window not in (None, 1) or
@@ -603,7 +603,7 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     if read_graphs is not None:
         print(f"{args.model} {local.expert_read_status(client.evidence, graphs=read_graphs)}", file=sys.stderr)
     elif tuned and not prefix:
-        print(f"{args.model} {local.q4_two_status(client.evidence)}", file=sys.stderr)
+        print(f"{args.model} {local.q4_queue_status(args.slots, client.evidence)}", file=sys.stderr)
     elif tuned:
         print(f"{args.model} {local.prompt_attention_status(client.evidence)}", file=sys.stderr)
         four = args.model == "qwen3-4b"
@@ -643,7 +643,8 @@ def main():
     modes.add_argument("--recompute-prefix", dest="prefix_mode", action="store_const", const="recompute",
                        help="Recompute every prompt using the same 256-token blocks.")
     p.add_argument("--tuned-ops", action="store_true",
-                   help="Try two-input Q4_K on qwen2.5-1.5b with --slots 2 --ctx 256 --weights mapped. "
+                   help="Try grouped Q4_K on qwen2.5-1.5b with --ctx 256 --weights mapped "
+                        "and --slots 2 or 4 (default 4 for independent prompts). "
                         "With complete prefix blocks in input order, request AVX-512 attention on Qwen3 "
                         "or selected expert reads on GPT-OSS 20B (Linux). "
                         "Uses three workers and reports actual use on stderr.")

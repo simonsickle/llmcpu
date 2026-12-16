@@ -40,6 +40,8 @@ For **short independent prompts**, the [JSON Lines client](DESKTOP.md#independen
 
 For two simultaneous Qwen2.5 1.5B prompts, try [`--tuned-ops` with two mapped slots](DESKTOP.md#two-qwen25-prompts-at-once). The [whole-command results](results/desktop/batching/qwen25/two/summary.md) compare one slot, two slots and tuning with two slots on each CPU path.
 
+For four longer Qwen2.5 1.5B replies, [compare two and four slots](DESKTOP.md#four-qwen25-prompts-at-once). In the [whole-command test](results/desktop/batching/qwen25/four/summary.md), four ordinary slots on AVX-512 VNNI finished the queue in 6.04 seconds versus 12.47 for one. The first answer arrived later. On AVX2 or 256-bit VNNI, add `--tuned-ops` to try grouped weight reads.
+
 For four simultaneous Qwen2.5 requests, compare the [four-input server kernels](DESKTOP.md#four-simultaneous-qwen25-requests). The [measured intervals](results/desktop/avx512/q4-decode/four-inputs/serve/summary.md) separate time to first tokens, generation and time until all four streams close.
 
 If shorter replies leave gaps between busy slots, try [`--slot-gaps`](DESKTOP.md#grouping-active-slots) with Granite or Qwen3 0.6B. It groups active requests on three workers. The [32-chat comparison](results/desktop/batching/eight/gaps/command/cli/summary.md) includes startup and delivery of the answers in order.

@@ -140,6 +140,32 @@ Ratios divide the ordinary time by tuned time in each round, then take the media
 
 Use two slots when finishing **both** longer answers matters. On AVX-512, tuning reduced the median time for both answers from 6.73 seconds with one slot to 4.60 seconds, including shutdown. The first complete answer took 4.47 seconds with two tuned slots and 3.28 with one. Compared with two regular slots, tuning won 15 of 18 longer pairs across the three CPU settings. The AVX2 gain varied with launch order. On the shorter queue it won 10 of 18 pairs, with median gains under 2% on every path.
 
+### Four Qwen2.5 prompts at once
+
+For four longer Qwen2.5 1.5B replies, start with four ordinary slots on AVX-512 VNNI. For AVX2 or 256-bit VNNI add `--tuned-ops`. Rebuild the bundled server first. All four requests share the same mapped model and three CPU workers. Each slot can use 256 positions including the prompt and response.
+
+~~~sh
+python3 scripts/batch_prompts.py qwen2.5-1.5b tasks.jsonl \
+    --slots 4 --ctx 256 --weights mapped --threads 3 --steps 64
+~~~
+
+With `--tuned-ops` the client requests [four-input projection](#four-simultaneous-qwen25-requests) on AVX-512 VNNI. When exactly two requests remain, the [two-input path](#two-simultaneous-qwen25-requests) can take over. On AVX2 and 256-bit VNNI the CPU can share a row of weights with two to four requests. The client reports grouped generation and kernel use on standard error. A brief answer can finish before another request starts.
+
+The [whole-command comparison](results/desktop/batching/qwen25/four/summary.md) reports median seconds from launching Python to exit on a single Linux EPYC 9V74. The longer answers reached 64 tokens each. The shorter queue produced 48 tokens in total, including four end tokens. All commands matched the one-slot output bytes and 46,188,544 vocabulary scores in separate checks on each CPU path.
+
+| CPU path | Queue | One | Two tuned | Four | Four tuned | Two tuned vs four tuned | Four vs four tuned | Tuning wins at four |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| AVX-512 VNNI | Four longer | 12.47 | 7.51 | 6.04 | 6.02 | 1.287× | 0.993× | 4/8 |
+| AVX-512 VNNI | Eight short | 4.29 | 3.84 | 3.76 | 3.65 | 1.098× | 0.976× | 3/8 |
+| AVX2 | Four longer | 12.24 | 9.30 | 9.67 | 7.45 | 1.236× | 1.183× | 8/8 |
+| AVX2 | Eight short | 4.81 | 4.72 | 4.41 | 4.16 | 1.176× | 1.068× | 6/8 |
+| 256-bit VNNI | Four longer | 11.59 | 8.80 | 7.68 | 6.63 | 1.327× | 1.275× | 7/8 |
+| 256-bit VNNI | Eight short | 4.07 | 3.84 | 3.71 | 3.60 | 1.069× | 1.038× | 5/8 |
+
+The ratios compare the two commands within each round, then take the median. Above one favors four tuned slots. The [selection rule](results/desktop/batching/qwen25/four/README.md) checks both queues and launch order. The extra tuning met that rule on AVX2 and 256-bit VNNI. The 256-bit VNNI path used AVX-512VL.
+
+**For the first answer, favor fewer slots.** On AVX-512 VNNI, moving from one ordinary slot to four cut the time for the longer queue from 12.47 to 6.04 seconds. The first complete answer took 5.89 seconds with four slots and 3.23 with one. Adding tuning to four slots won only four of eight longer rounds. On AVX2, the same tuning won all eight longer rounds with a median paired ratio of 1.183×.
+
 ### Live input on Linux
 
 Use `--live` for a Linux pipe with two, four or eight independent slots. For example, on a machine with `granite-moe` installed, run this in a Python program from the repository root.
