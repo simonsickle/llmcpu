@@ -17,4 +17,27 @@ Three settings matched the historical input and output ID hashes on both request
 
 Each route selects four experts. The first request has seven decode steps after its first token. The timing gate requires at least 24 mixed layer selections out of 168 and at least three steps with a mix in **each** instrumented run. Neither the first token nor the repeat counts toward the gate.
 
-**The gate opened.** The score checks establish eligibility. Timing results are pending.
+**The gate opened.** All six fresh pairs count. The active runs had 119, 119, 119, 119, 119, 119 mixed decode routes in launch order.
+
+[Paired timings](raw/ready138-time.json.gz) · [Console](raw/ready138-time.log.gz)
+
+A uses the ordinary current-layer reader. B uses the active schedule. Times are separate medians in seconds. Ratios divide A by B. Above one favors B. The primary interval runs from receipt of the first token through receipt of the eighth on the first request.
+
+| Interval | A s | B s | Paired median | B wins | A first | B first | Combined |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First, tokens 1 to 8 | 1.565 | 1.661 | 0.975× | 2/6 | 1.024× | 0.731× | 0.902× |
+| Repeat, tokens 1 to 8 | 0.610 | 0.599 | 0.952× | 2/6 | 0.945× | 0.959× | 0.925× |
+| Launch to first token | 1.444 | 1.756 | 1.066× | 4/6 | 1.326× | 0.638× | 1.023× |
+| Launch to completion | 2.839 | 3.529 | 0.981× | 3/6 | 1.198× | 0.793× | 0.963× |
+| First request | 2.187 | 2.405 | 0.926× | 2/6 | 1.059× | 0.878× | 0.941× |
+| Repeat request | 0.694 | 0.692 | 0.981× | 1/6 | 0.974× | 0.988× | 0.935× |
+
+First-request decode ratios in pair order were 1.024×, 0.731×, 0.584×, 1.301×, 0.955×, 0.995×.
+
+| Median process counters | A | B |
+| --- | ---: | ---: |
+| First completion, MiB read | 5109.9 | 5109.9 |
+| First completion, major faults | 115.0 | 108.0 |
+| Repeat, MiB read | 0.0 | 0.0 |
+
+The read counters include other server files. Host storage caches can remain warm. These small samples cover one raw input and one Linux machine.
