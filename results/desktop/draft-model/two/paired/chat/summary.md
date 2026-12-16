@@ -4,6 +4,8 @@
 
 A generates directly with Qwen3 4B. B adds a Qwen3 0.6B draft with immediate cache updates. C combines eligible updates with the next prediction. All three allow natural stops.
 
+**C missed the follow-up rule.** Relative to B, the median paired speedup was 1.0280× for generation and 1.0244× for completion. C won 9 of 12 generation pairs. Relative to direct generation, the complete-request ratio was 1.0743×.
+
 ## Target verification
 
 Within each CPU path every setting matched the direct prompt IDs, output IDs, text, stop reasons and committed score digests. B and C also matched each proposal decision. This table includes the arithmetic warm-up and repeat. Unused rows cover rejected guesses and undelivered bonuses. The FP32 column counts scores checked per setting.
@@ -18,6 +20,72 @@ Within each CPU path every setting matched the direct prompt IDs, output IDs, te
 | [AVX2](raw/follow260-avx2.json.gz) | [Log](raw/follow260-avx2.log.gz) | C | 227 | 136 | 91 / 130 | 90 | 39 | 34,489,472 |
 
 Across CPU modes, answers matched, score digests matched and proposal decisions matched. Only within-mode equality was required.
+
+## Twelve AVX-512 VNNI rounds
+
+[Original timings](raw/follow260-time.json.gz) · [Log](raw/follow260-time.log.gz)
+
+Each setting delivered 223 tokens over the four measured chats per round. Generation covers 219 tokens after the first predictions. Complete time includes prompt processing through stream closure. These clocks exclude server startup, tokenization, warm-up and reset. Each column uses medians of within-round sums.
+
+| Setting | First tokens, ms | First to last, ms | Complete, ms | Generation tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| A | 3,714.49 | 18,810.55 | 22,526.60 | 11.64 |
+| B | 3,922.01 | 16,893.30 | 20,778.33 | 12.96 |
+| C | 4,223.27 | 16,066.99 | 20,253.76 | 13.63 |
+
+### Paired comparisons
+
+Ratios divide the left time by the right time in each round before taking the median. Above one favors the right setting. Wins, order splits, the ratio of summed times and the lowest individual chat ratio all refer to generation.
+
+| Pair | First token | Complete | Generation | Wins | Left first | Right first | Overall | Lowest chat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A/B | 0.9533× | 1.0807× | 1.1254× | 11/12 | 1.0805× | 1.1272× | 1.1095× | 1.0523× |
+| A/C | 0.9082× | 1.0743× | 1.1122× | 12/12 | 1.1046× | 1.1365× | 1.1398× | 1.0471× |
+| B/C | 0.9226× | 1.0244× | 1.0280× | 9/12 | 1.0485× | 1.0176× | 1.0273× | 1.0042× |
+
+### Follow-up decision
+
+The primary comparison is B/C. The separate A/C condition permits up to a small loss against direct generation. Decisions use unrounded ratios.
+
+| Condition | Result |
+| --- | --- |
+| Pairing in every C round | Pass |
+| B/C generation > 1.03× | Miss |
+| At least 9 wins | Pass |
+| B/C > 1× with B first | Pass |
+| B/C > 1× with C first | Pass |
+| Summed B/C > 1.01× | Pass |
+| Every chat B/C ≥ 0.97× | Pass |
+| B/C complete ≥ 1× | Pass |
+| A/C complete ≥ 0.98× | Pass |
+
+### Individual chats
+
+The three cost columns give median milliseconds per generated token after the first. Outputs count all delivered tokens, including any end token.
+
+| Chat | Outputs | A | B | C | B/C generation | B/C complete | A/C generation | A/C complete |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| advice | 84 | 85.514 | 80.707 | 79.559 | 1.0042× | 0.9965× | 1.0471× | 1.0442× |
+| python | 26 | 87.633 | 74.673 | 71.363 | 1.0548× | 1.0231× | 1.2072× | 1.1228× |
+| records | 55 | 85.124 | 71.840 | 68.129 | 1.0529× | 1.0537× | 1.2287× | 1.1471× |
+| translation | 58 | 91.114 | 76.641 | 71.288 | 1.0619× | 1.0336× | 1.2065× | 1.1506× |
+
+### Cost per confirmed token
+
+Each window delivers the target choice and, on a match, possibly a bonus token. An unused bonus after an end token earns no credit. Window cost adds draft and verification time before dividing by deliveries. It excludes the first prediction and any final direct step. Moving a cache update can shift time between timers.
+
+| Chat | Arm | Accepted / offered | Unused bonuses | Paired updates | Tokens/window | Draft ms/window | Verify ms/window | Window ms/token |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| advice | B | 30 / 53 | 0 | 0 | 1.566 | 15.879 | 109.965 | 80.648 |
+| advice | C | 30 / 53 | 0 | 29 | 1.566 | 17.978 | 106.865 | 79.509 |
+| python | B | 11 / 14 | 0 | 0 | 1.786 | 16.095 | 117.258 | 74.615 |
+| python | C | 11 / 14 | 0 | 11 | 1.786 | 18.414 | 107.950 | 71.324 |
+| records | B | 26 / 28 | 0 | 0 | 1.929 | 16.897 | 120.241 | 71.798 |
+| records | C | 26 / 28 | 0 | 26 | 1.929 | 19.759 | 111.660 | 68.090 |
+| translation | B | 24 / 33 | 0 | 0 | 1.727 | 16.697 | 115.546 | 76.590 |
+| translation | C | 24 / 33 | 0 | 24 | 1.727 | 18.748 | 104.754 | 71.242 |
+| total | B | 91 / 128 | 0 | 0 | 1.711 | 16.334 | 115.580 | 77.078 |
+| total | C | 91 / 128 | 0 | 90 | 1.711 | 18.671 | 106.810 | 73.334 |
 
 ## Responses and format checks
 

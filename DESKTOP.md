@@ -1602,6 +1602,10 @@ The [eight-round comparison](results/desktop/draft-model/two/summary.md) used ra
 
 The last setting beat direct four-row generation in seven of eight rounds. The median paired generation speedup was 1.24× overall, 1.05× on advice, 1.41× on code and 1.32× on copying. Changing only the verification kernel improved generation in all eight rounds, by a median 1.054×. All four settings matched on [target scores and token IDs](results/desktop/draft-model/two/summary.md#target-verification). The [acceptance counts](results/desktop/row-forecast.md#how-much-can-one-neural-proposal-cost) help explain when a separate draft can repay its cost.
 
+In [four new chats with natural stops](results/desktop/draft-model/two/paired/chat/summary.md), the same one-token draft and split verification beat direct four-row generation in 11 of 12 rounds. The median paired speedup was 1.125× during generation and 1.081× including the first token. The four first-token waits added up to a median 3.92 seconds with the draft and 3.71 seconds without. Each round delivered 223 tokens. All four answers matched the direct model, including its Markdown fence on a code-only request.
+
+The [experimental cache change](results/desktop/draft-model/two/paired/chat/summary.md#follow-up-decision) in that comparison combined 90 updates per round. It won nine of twelve generation pairs against the existing draft but its 1.028× median fell short of the 1.03× threshold. The example above uses the existing draft.
+
 **Rebuild the server if you use more than one proposal.** An earlier version could reject a valid stop when both models chose the same end token before the last proposal. The [early-stop check](results/desktop/draft-model/early-stop/summary.md) compares direct generation with draft limits of one, two and four. The target was Qwen3 4B and the draft was the original Qwen3 0.6B Q8_0 file. You can try that pair with the files from `scripts/fetch_desktop.py`.
 
 ~~~sh
