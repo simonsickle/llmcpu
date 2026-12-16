@@ -79,7 +79,13 @@ void llmcpu::Splice::begin(llama_context * ctx, const Tokens & prompt) {
             }
             // "Repeat for each field" need not mean a literal copy.
             // refit() only learns rows if the copy fails to align.
-            rows=RowForecast::parse(source);
+            const char * json=std::getenv("LLMCPU_JSON_ROWS");
+            if (kind && !std::strcmp(kind,"splice") && (!json || std::strcmp(json,"0"))) {
+                rows=RowForecast::json_rows(source);
+                if (!rows.empty() && std::getenv("LLMCPU_TRACE"))
+                    std::fprintf(stderr,"llmcpu JSON rows\n");
+            }
+            if (rows.empty()) rows=RowForecast::parse(source);
             retry=5;
             const char * probe=std::getenv("LLMCPU_ROW_PROBE");
             try_row=(!probe || !std::strcmp(probe,"1")) && text.empty() && !rows.empty();

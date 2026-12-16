@@ -145,6 +145,59 @@ class RowForecast {
 public:
     bool empty() const { return !cols; }
 
+    // A narrow source format for table conversions. Keep only values,
+    // never keys or guessed formatting. The first object fixes column
+    // order. Unsupported input goes back to the existing row matcher.
+    static RowForecast json_rows(View source) {
+        if (source.size()>max_bytes) return {};
+        source=trim(source);
+        auto take=[&](char c) {
+            if (source.empty() || source.front()!=c) return false;
+            source=trim(source.substr(1));
+            return true;
+        };
+        // Unescaped, nonempty printable ASCII. Do not normalize spaces
+        // inside a JSON string or confuse escapes with field boundaries.
+        auto quoted=[&]() -> View {
+            if (source.empty() || source.front()!='"') return {};
+            const auto end=source.find('"',1);
+            if (end<2 || end>129) return {};
+            const auto value=source.substr(1,end-1);
+            if (value.front()==' ' || value.back()==' ') return {};
+            for (unsigned char c : value)
+                if (c<32 || c>=127 || c=='\\') return {};
+            source=trim(source.substr(end+1));
+            return value;
+        };
+        if (!take('[')) return {};
+        RowForecast table;
+        View keys[8];
+        size_t rows=0;
+        do {
+            if (rows==2048 || !take('{')) return {};
+            View values[8];
+            size_t n=0;
+            do {
+                if (n==8 || (rows && n==table.cols)) return {};
+                const auto key=quoted();
+                if (key.empty() || (rows && key!=keys[n]) || !take(':')) return {};
+                const auto value=quoted();
+                if (value.empty()) return {};
+                // Duplicate values in one object make field matches ambiguous.
+                for (size_t i=0; i<n; ++i)
+                    if (key==keys[i] || value==values[i]) return {};
+                keys[n]=key;
+                values[n++]=value;
+                table.cells.emplace_back(value);
+            } while (take(','));
+            if (!take('}') || (rows && n!=table.cols)) return {};
+            table.cols=n;
+            ++rows;
+        } while (take(','));
+        if (rows<4 || !take(']') || !source.empty()) return {};
+        return table;
+    }
+
     // Simple delimited text only. Reject uneven tables, empty fields,
     // partial rows and oversized inputs. Strings belong to this request.
     static RowForecast parse(View source) {

@@ -900,6 +900,46 @@ The bundled loader checks the architecture, dimensions and output matrix for `qw
 
 [Five rounds on two small Qwen models](results/desktop/grammar-qwen.md) showed faster list conversion with these predictions. Open-ended values and short answers may have little to reuse.
 
+### Convert JSON records
+
+Use `--draft splice` with a JSON array after a blank line. Both models passed the 16-record CSV check. For Python, use Qwen3 4B and give it the first output line as an example. To try CSV on Linux, run the following commands.
+
+~~~sh
+d=results/desktop/row-forecast/json
+prompt=$(python3 -BS "$d/records.py" question --case csv)
+LLMCPU_Q4_GEMV4=1 python3 scripts/local.py qwen3-4b "$prompt" \
+    --weights mapped --threads 3 --ctx 2048 --steps 256 --draft splice --draft-tokens 127
+~~~
+
+For Python, use this prompt with the same command. Change `original` to `new` for a second set of names and cities.
+
+~~~sh
+prompt=$(python3 -BS results/desktop/row-forecast/examples/examples.py question --case original)
+LLMCPU_Q4_GEMV4=1 python3 scripts/local.py qwen3-4b "$prompt" \
+    --weights mapped --threads 3 --ctx 2048 --steps 256 --draft splice --draft-tokens 127
+~~~
+
+The [planner](src/desktop/row_forecast.hpp) learns a line format from the first outputs and proposes later lines using the supplied values. The model checks the proposed tokens and discards the rest of a batch after a disagreement. Set `LLMCPU_JSON_ROWS=0` to return to the earlier planner.
+
+Use 4 to 2,048 objects with the same one to eight fields in the same order. Each object needs distinct keys and distinct values. Both keys and values must be printable ASCII strings of 1 to 128 bytes without escapes or outer spaces. The source limit is 256 KiB and the prompt must fit in the context. The earlier row matcher handles unsupported inputs.
+
+In the [first test](results/desktop/row-forecast/json/summary.md), both models omitted names from the Python answers even with direct decoding. The [follow-up](results/desktop/row-forecast/examples/summary.md) specified the line count and gave the first line. Qwen3 4B printed all 16 statements in order on both lists. Qwen2.5 added Markdown fences to both answers. On the first list it also paired Olivia with Sydney and left out Pedro. Check any generated code before using it.
+
+The times are medians in seconds, including prompt evaluation on a running AVX-512 server with three workers. Direct uses greedy decoding, Original uses the previous splice planner and JSON uses the new one. The ratios divide baseline time by JSON time within each pair before taking the median. Wins compare JSON to Original. Compare settings within one row because changing the prompt can change the answer length.
+
+| Model | Task | Exact output | Direct | Original | JSON | vs direct | vs original | Wins |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | CSV | Pass | 3.84 | 3.73 | 2.25 | 1.79× | 1.61× | 6/6 |
+| Qwen2.5 1.5B | Python without example | Fail | 3.94 | 3.91 | 2.60 | 1.55× | 1.55× | 6/6 |
+| Qwen2.5 1.5B | Python with example | Fail | 4.21 | 4.50 | 3.16 | 1.32× | 1.46× | 6/6 |
+| Qwen2.5 1.5B | Python with example, new list | Fail | 4.29 | 4.29 | 2.58 | 1.62× | 1.64× | 6/6 |
+| Qwen3 4B | CSV | Pass | 8.23 | 8.22 | 5.31 | 1.52× | 1.62× | 6/6 |
+| Qwen3 4B | Python without example | Fail | 9.25 | 8.93 | 5.82 | 1.60× | 1.49× | 6/6 |
+| Qwen3 4B | Python with example | Pass | 10.11 | 10.13 | 6.85 | 1.50× | 1.48× | 6/6 |
+| Qwen3 4B | Python with example, new list | Pass | 9.72 | 9.97 | 6.24 | 1.51× | 1.59× | 6/6 |
+
+Within each CPU path, all three settings reproduced the same token IDs, text, stop reason and every committed vocabulary score. The exact output column also checks the answer against the requested format and contents. Large groups can make streamed text arrive in bursts. On the Qwen2.5 CSV request, the median longest pause grew from 73 ms with direct decoding to 429 ms with JSON splice. On Qwen3 4B it rose from 99 ms to 1,176 ms. Use this setting for batch conversions where total time matters most. See the [original measurements](results/desktop/row-forecast/json/captures.json) and [example measurements](results/desktop/row-forecast/examples/captures.json) for AVX2 checks, time to first visible text and the longest pause between chunks.
+
 ### Forecast a JSON list
 
 When the input is a column of names or labels, use `--schema-forecast` in place of `--draft schema` to minimize the wait for the whole list. For example, after downloading `qwen3-0.6b`, put one name per line in `names.txt` and run this in Bash.

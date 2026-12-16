@@ -10,6 +10,25 @@ static void check_proposals() {
     literal.clear();
     if (Plan::extend_literal(literal,{}) || !Plan::extend_literal(literal,{5,4}) ||
         literal!=Plan::Tokens{5,4}) std::exit(1);
+    // A flat array can supply values for reordered columns, but it
+    // never determines the layout or counts uncommitted predictions.
+    const std::string records=R"([{"name":"Ana","city":"Oslo"},{"name":"Bob","city":"Lyon"},)"
+                              R"({"name":"Jen","city":"Bath"},{"name":"Lee","city":"Lima"}])";
+    const auto objects=RowForecast::json_rows(" \n"+records+"\r\n");
+    if (objects.probe("name,city\nAna,Oslo\nBob")!=",Lyon\nJen" ||
+        objects.remaining("city,name\nOslo,Ana\nLyon,Bob\nBath")!=",Jen\nLima,Lee" ||
+        !objects.remaining("Ana,Oslo\nBob;Lyon\nJen").empty() ||
+        !objects.remaining("Ana,Oslo\nBob,Lyon\nJen,Wrong").empty()) std::exit(1);
+    const auto start=records.substr(0,records.rfind('{'));
+    for (auto final : {R"({"name":"Lee","city":"Lima",})", R"({"city":"Lima","name":"Lee"})",
+                       R"({"name":"Lee","name":"Lima"})", R"({"name":"Lee","city":"Lee"})",
+                       R"({"name":"Lee"})", R"({"name":"Lee","city":["Lima"]})",
+                       R"({"name":"Lee","city":null})", R"({"name":"Lee","city":""})",
+                       R"({"name":"Lee","city":"Li\u006da"})", R"({"name":"Lee","city":"Lima "} )"})
+        if (!RowForecast::json_rows(start+final+"]").empty()) std::exit(1);
+    if (!RowForecast::json_rows(records+"x").empty() ||
+        !RowForecast::json_rows(start+"]").empty() ||
+        !RowForecast::json_rows(start.substr(0,start.size()-1)+"]").empty()) std::exit(1);
     const auto names=RowForecast::parse("oak\nash\nbirch\nmaple\ncedar");
     if (names.probe("[\"oak\",\"ash")!="\",\"birch" ||
         names.probe("def get_oak(x):\r\n\treturn x['oak']\r\n\r\ndef get_ash")!=

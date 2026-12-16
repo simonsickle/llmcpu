@@ -80,6 +80,8 @@ In a [5,242-token article question](results/desktop/avx512/prompt-attention/comm
 
 For turning a list into JSON, try `--schema tests/qwen/string-list.json --draft schema` on `qwen3-0.6b` or `qwen2.5-1.5b`. In [five rounds with 24 names](results/desktop/grammar-qwen.md) the target verified every proposal and completed the list 2.28× and 1.91× faster than direct constrained generation, respectively. For longer lists, [`--schema-forecast`](DESKTOP.md#forecast-a-json-list) finished sooner than the 15-token setting in six of eight fresh launches on the same 24 names. To shorten pauses between chunks, try [`--schema-forecast --draft-tokens 31`](results/desktop/grammar-qwen/forecast/stream/summary.md).
 
+To convert [a JSON array to CSV or Python](DESKTOP.md#convert-json-records), try `--draft splice` on a regular array of string fields. For Python, Qwen3 4B passed [both 16-record checks](results/desktop/row-forecast/examples/summary.md) when the prompt included a worked example.
+
 For repeated edits and table conversions, try `--draft splice`. In [four rounds on Qwen3 4B](results/desktop/row-forecast.md#making-the-first-prediction-earlier), CSV conversion finished 2.14× faster, generating 24 Python print statements finished 2.39× faster and verbatim copying finished 2.22× faster than direct decoding. All three outputs passed strict checks. All guesses are verified by the model. Spontaneous writing can be slower.
 
 To use [a smaller Qwen3 as a draft](DESKTOP.md#use-a-smaller-local-model-for-proposals), rebuild the bundled server for the [early-stop fix](results/desktop/draft-model/early-stop/summary.md). The target checks every proposed token it accepts.
