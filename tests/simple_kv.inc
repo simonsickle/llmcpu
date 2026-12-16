@@ -90,7 +90,17 @@ static void check_simple_kv() {
             IDs result(proposals.begin(),proposals.begin()+k);
             result.push_back(300);
             const int fill=s.missing(result);
-            if (fill!=int(k==n)) std::exit(1);
+            if (fill!=int(k==n) || s.missing(result,true)!=fill) std::exit(1);
+            if (k<n) {
+                // A matching EOG can only end a nonfinal verification row.
+                IDs stop=result;
+                stop.back()=proposals[k];
+                if (s.missing(stop)!=-1 || s.missing(stop,true)!=(k+1<n ? 0 : -1)) std::exit(1);
+                if (k) {
+                    ++stop[k-1];
+                    if (s.missing(stop,true)!=-1) std::exit(1);
+                }
+            }
             IDs ref(base,1);
             ref.push_back(100);
             ref.insert(ref.end(),proposals.begin(),proposals.end());

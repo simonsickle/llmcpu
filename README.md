@@ -64,6 +64,8 @@ For turning a list into JSON, try `--schema tests/qwen/string-list.json --draft 
 
 For repeated edits and table conversions, try `--draft splice`. In [four rounds on Qwen3 4B](results/desktop/row-forecast.md#making-the-first-prediction-earlier), CSV conversion finished 2.14× faster, generating 24 Python print statements finished 2.39× faster and verbatim copying finished 2.22× faster than direct decoding. All three outputs passed strict checks. All guesses are verified by the model. Spontaneous writing can be slower.
 
+To use [a smaller Qwen3 as a draft](DESKTOP.md#use-a-smaller-local-model-for-proposals), rebuild the bundled server for the [early-stop fix](results/desktop/draft-model/early-stop/summary.md). The target checks every proposed token it accepts.
+
 For a larger mixture-of-experts model, [run GPT-OSS 20B](DESKTOP.md#gpt-oss-20b) directly from an 11.28 GiB GGUF. On a 16 GiB Linux VM with three CPU workers, [AVX-512 MXFP4 and Q8_0](results/desktop/mxfp4.md) reached **44.28 prompt tokens/s and 10.46 generated tokens/s**. Median paired speedups over native llama.cpp on the same CPU were 2.66× and 1.30× across four rotations.
 
 On Linux, try `python3 scripts/local.py gpt-oss-20b 'What is a CPU cache?' --tuned-ops --threads 3 --ctx 2048 --steps 128`. The preset asks for each layer’s selected expert weights together. [Cold launches](results/desktop/read-ahead.md#reading-gpt-oss-without-a-pack) benefited most. For repeated requests with the file already in memory, compare `--weights mapped` without the preset.

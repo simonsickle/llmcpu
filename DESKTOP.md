@@ -1469,6 +1469,21 @@ python3 scripts/local.py qwen3-4b "Write a Python merge of two sorted iterators.
 
 The launcher never downloads or converts weights. Both models use the same `--threads` and `--mask`. This mode defaults to `--weights repack` and `--draft-tokens 1`. Try `--weights mapped` or a cap of 1–15. To compare with direct generation, use `--bench 3` on both commands with identical prompts, threads, context and weight mode. Check each trial's output IDs, wall time and `timings.draft_n_accepted` against `timings.draft_n`. Omit `--draft-model` for the direct run.
 
+**Rebuild the server if you use more than one proposal.** An earlier version could reject a valid stop when both models chose the same end token before the last proposal. The [early-stop check](results/desktop/draft-model/early-stop/summary.md) compares direct generation with draft limits of one, two and four. The target was Qwen3 4B and the draft was the original Qwen3 0.6B Q8_0 file. You can try that pair with the files from `scripts/fetch_desktop.py`.
+
+~~~sh
+python3 scripts/local.py qwen3-4b "What is the capital of France? Answer in one short sentence." \
+    --draft-model models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf --draft-tokens 4 \
+    --weights mapped --ctx 2048 --threads 3 --steps 16
+~~~
+
+Both CPU paths reproduced their direct answers and all vocabulary scores for the delivered tokens. The table counts six requests per setting, including a repeated arithmetic question to check the draft cache. The last two columns count cases where a matching end token stopped verification early.
+
+| CPU path | Delivered tokens | Scores per setting | Two proposals | Four proposals |
+| --- | ---: | ---: | ---: | ---: |
+| AVX-512 VNNI | 46 | 6,989,056 | 1 | 1 |
+| AVX2 | 46 | 6,989,056 | 1 | 1 |
+
 The [paired benchmark](scripts/bench_draft_model.py) rotates launch order, checks the delivered IDs against direct generation and verifies how much of the draft cache survived each rejection. It repeats a short request at the end to check that unrelated prompts left no stale draft decisions. Reported request times exclude model loading.
 
 ```sh

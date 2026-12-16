@@ -73,11 +73,16 @@ struct SimpleKV {
 
     // The sampler returns accepted proposals followed by a target ID.
     // Rejecting even the last proposal requires no further draft work.
-    int missing(const std::vector<int32_t> & result) const {
+    int missing(const std::vector<int32_t> & result, bool target_eog=false) const {
         if (!staged || result.empty() || result.back()<0 || int(result.size())>width+1) return -1;
         const int kept=int(result.size())-1;
         for (int i=0;i<kept;++i) if (result[i]!=expected[i+1]) return -1;
-        if (kept<width && result.back()==expected[kept+1]) return -1;
+        if (kept<width && result.back()==expected[kept+1]) {
+            // The sampler stops on a matching nonfinal EOG. That last ID
+            // is a target decision. The server drops it from the draft KV.
+            // A match on the final proposal still requires a bonus ID.
+            if (!target_eog || kept+1==width) return -1;
+        }
         return int(kept==width);
     }
 };

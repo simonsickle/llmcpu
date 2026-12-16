@@ -80,7 +80,11 @@ replace_once(SERVER_TEXT "                ok = common_speculative_process(spec.g
 replace_once(SERVER_TEXT "                common_speculative_accept(spec.get(), slot.id, accepted.size() - 1);" [=[
                 if (slot.simple_kv.staged) {
                     auto & saved=slot.simple_kv;
-                    const int fill=saved.missing(accepted);
+                    const bool early_eog=accepted.size()<size_t(saved.width) && !accepted.empty() &&
+                        accepted.back()==saved.expected[accepted.size()] && llama_vocab_is_eog(vocab,accepted.back());
+                    const int fill=saved.missing(accepted,early_eog);
+                    if (fill==0 && early_eog && std::getenv("LLMCPU_TRACE_DRAFT"))
+                        std::fprintf(stderr,"llmcpu simple matched EOG %zu %d\n",accepted.size(),saved.width);
                     if (fill<0 || slot.spec_is_replay || use_ckpt_tgt)
                         throw std::runtime_error("Invalid simple draft acceptance");
                     if (fill) {
