@@ -6,6 +6,7 @@ Both settings reuse complete blocks in one mapped slot. A uses ordinary attentio
 
 | Check | Log | Model | Context | Input IDs | Reused | Evaluated | Output IDs | FP32 scores per setting |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Automatic](raw/batch110-2048-check.json.gz) | [Log](raw/batch110-2048-check.log.gz) | qwen3-4b | 2,048 | 2,225 | 1,024 | 1,201 | 12 | 1,823,232 |
 | [Automatic](raw/batch110-4096-check.json.gz) | [Log](raw/batch110-4096-check.log.gz) | qwen3-0.6b | 4,096 | 8,561 | 5,632 | 2,929 | 24 | 3,646,464 |
 | [AVX2](raw/batch110-4096-avx2.json.gz) | [Log](raw/batch110-4096-avx2.log.gz) | qwen3-0.6b | 4,096 | 8,561 | 5,632 | 2,929 | 24 | 3,646,464 |
 
@@ -14,4 +15,5 @@ At 4,096 positions the automatic and AVX2 trajectories matched.
 
 | Model | Context | Tuned operations observed with automatic CPU selection |
 | --- | ---: | --- |
+| qwen3-4b | 2,048 | products, transpose, masks |
 | qwen3-0.6b | 4,096 | products, transpose, masks, paired, prefetch |
