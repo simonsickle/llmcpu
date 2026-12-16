@@ -24,6 +24,42 @@ Uses the [resident84-12-proof proof](raw/resident84-12-proof.json.gz).
 | 3 | partial-probe | 1.236 | 1.300 | 3.800 | 2.396 |
 | 4 | fresh-probe | 1.321 | 1.207 | 4.119 | 2.642 |
 
+### [resident84-24-time-blocks](raw/resident84-24-time-blocks.json.gz) · [Console](raw/resident84-24-time-blocks.log)
+
+Uses the [resident84-24-proof-square proof](raw/resident84-24-proof-square.json.gz).
+
+| Requests | Whole blocks | Partial | Paired speedup | Faster pairs |
+|---|---:|---:|---:|---:|
+| All requests | 7.961 | 7.259 | 1.041× | 4/4 |
+| Correct values | 1.836 | 1.693 | 1.085× | 3/4 |
+| Fully compliant | 1.836 | 1.693 | 1.085× | 3/4 |
+| Sum of first-output times | 2.968 | 2.349 | 1.256× | 4/4 |
+
+| Pair | First arm | First question, control | First question, partial | Remaining questions, control | Remaining questions, partial |
+|---|---|---:|---:|---:|---:|
+| 1 | blocks-probe | 3.196 | 2.554 | 5.998 | 4.408 |
+| 2 | partial-probe | 2.572 | 2.533 | 5.906 | 5.464 |
+| 3 | partial-probe | 2.538 | 2.717 | 4.905 | 4.629 |
+| 4 | blocks-probe | 2.411 | 2.633 | 4.915 | 4.538 |
+
+### [resident84-inventory-time-blocks](raw/resident84-inventory-time-blocks.json.gz) · [Console](raw/resident84-inventory-time-blocks.log)
+
+Uses the [resident84-inventory-proof proof](raw/resident84-inventory-proof.json.gz).
+
+| Requests | Whole blocks | Partial | Paired speedup | Faster pairs |
+|---|---:|---:|---:|---:|
+| All requests | 17.130 | 15.869 | 1.083× | 4/4 |
+| Correct values | 6.977 | 6.115 | 1.166× | 4/4 |
+| Fully compliant | 6.977 | 6.115 | 1.166× | 4/4 |
+| Sum of first-output times | 4.761 | 4.012 | 1.201× | 4/4 |
+
+| Pair | First arm | First question, control | First question, partial | Remaining questions, control | Remaining questions, partial |
+|---|---|---:|---:|---:|---:|
+| 1 | blocks-probe | 5.095 | 5.188 | 12.412 | 10.397 |
+| 2 | partial-probe | 5.062 | 5.147 | 12.337 | 11.191 |
+| 3 | partial-probe | 4.889 | 5.081 | 11.972 | 10.245 |
+| 4 | blocks-probe | 4.675 | 5.045 | 11.723 | 11.107 |
+
 ## Decision checks
 
 These runs hash every scored position. Counts are totals for each arm, including any wrong answers. A call means one server batch that produced at least one delivered ID. The final prompt evaluation counts as a call. Discarded positions are scored beyond the last accepted prefix. Column trials are included in the overall draft acceptance totals.

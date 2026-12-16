@@ -12,6 +12,8 @@ On the [24-row directory](resident/summary.md), each of the four questions led o
 
 On the [11-entry GGUF registry](resident/summary.md), four requests needed 2,792 prompt evaluations with fresh prompts, 1,256 with whole blocks and 920 with partial reuse. Source proposals cut target calls from 661 to 338, with 323 of 339 proposed tokens accepted. Each arm matched all 661 output tokens and 100,429,696 FP32 scores. All paths got Filename and Bytes right and missed Alias and Repository.
 
+In [four timed pairs per dataset](resident/summary.md), partial reuse finished sooner than whole blocks in every pair. Both sides used the same schema and column predictor. The median paired speedups were **1.041× on the 24-row directory** and **1.083× on the registry**. The sum of the four waits for first output improved by 1.256× and 1.201× respectively. The comparison includes the first uncached request and all incorrect answers. It excludes server startup.
+
 ## What was checked
 
 The [synthetic staff directory](staff.csv) has four columns and 24 rows. Each independent prompt asks for one column, preserving spelling and order, as a JSON array of strings. The schema supplies the type only. Every answer uses the same Qwen3 0.6B Q8_0 model, mapped original weights, three CPU workers on Linux, a 2,048-token context and a limit of 256 output tokens. The bundled b13171 server runs a single slot with temperature zero. We rotate the four modes so each occupies every launch position once.
