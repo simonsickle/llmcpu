@@ -58,6 +58,8 @@ The [combined command](gpt-oss/answers/README.md) keeps the ordinary chat prompt
 
 At a [four-token limit](gpt-oss/answers/summary.md), neither setting had a completed answer. Each returned three JSON nulls and preserved the first four sampled decisions per question. With the explicit `--answer-only` prompt, both returned three correct answers in six generated tokens. This option changes the input, so the token counts alone give no estimate of speedup on ordinary chat.
 
+Six [separate command runs](gpt-oss/answer-cli/README.md) repeated these three cases with and without reuse. Each launched the unmodified client and verified the complete output bytes against the corresponding score check. Across the 18 JSON Lines responses, both policies returned the same twelve completed answers and six nulls in total.
+
 ## Offline verification
 
 Use Python 3.11+ in this directory. `test_reuse.py` creates deterministic in-memory examples. Neither tests nor report generation load model files, launch servers, require installed packages or access the network. Set `proof` to the unmodified score JSON. The first two checks pin the exact recorded bytes against the [machine-readable summary](q3-directory.json) and the Markdown table.
