@@ -1,0 +1,85 @@
+// Exercise the real split path with the controls from grouped_attention.inc.
+// Compare partial maxima, sums and every value before the thread reduction.
+static void check_paired_attention() {
+    const char * flag=std::getenv("LLMCPU_KV512");
+    const bool active=flag && !std::strcmp(flag,"1") && llmcpu_avx512() && llmcpu_use_f32();
+    constexpr int width=128, groups=8, heads=16, capacity=4352;
+    auto * ctx=ggml_init({24u<<20,nullptr,false});
+    GGML_ASSERT(ctx);
+    auto * q=ggml_new_tensor_3d(ctx,GGML_TYPE_F32,width,1,heads);
+    auto * k=ggml_new_tensor_3d(ctx,GGML_TYPE_F16,width,groups,capacity);
+    auto * v=ggml_new_tensor_3d(ctx,GGML_TYPE_F16,width,groups,capacity);
+    auto * m=ggml_new_tensor_1d(ctx,GGML_TYPE_F16,capacity);
+    std::mt19937 rng(51879);
+    auto sample=[&] { return (int(rng()%2049)-1024)/512.f; };
+    for (int i=0; i<width*heads; ++i) static_cast<float *>(q->data)[i]=sample();
+    for (auto * x : {k,v}) {
+        auto * data=static_cast<ggml_fp16_t *>(x->data);
+        for (int i=0; i<width*groups*capacity; ++i)
+            data[i]=ggml_fp32_to_fp16(i%97 ? sample() : -0.0f);
+        std::swap(x->ne[1],x->ne[2]);
+        std::swap(x->nb[1],x->nb[2]);
+    }
+    ggml_tensor dst{};
+    dst.type=GGML_TYPE_F32;
+    dst.src[0]=q;
+    dst.src[1]=k;
+    dst.src[2]=v;
+    dst.ne[0]=width; dst.ne[1]=heads; dst.ne[2]=dst.ne[3]=1;
+    dst.nb[0]=4; dst.nb[1]=4*width; dst.nb[2]=dst.nb[3]=4*width*heads;
+
+    struct Case {
+        int columns, visible, workers;
+        bool masked, capped, eligible;
+    };
+    constexpr Case cases[]={
+        {2048,2048,3,true,false,false},
+        {2304,2048,3,true,false,false},
+        {2304,2049,3,true,false,true},
+        {2304,2049,2,true,false,false},
+        {2304,2049,4,true,false,false},
+        {2304,2304,3,false,false,false},
+        {2304,2304,3,true,true,false},
+        {3584,3584,3,true,false,true},
+        {3840,3585,3,true,false,true},
+        {4096,4096,3,true,false,true},
+        {4352,4097,3,true,false,false},
+    };
+    alignas(64) float scratch[4096];
+    int chunks=0, selected=0;
+    for (const auto & c : cases) {
+        k->ne[1]=v->ne[1]=m->ne[0]=c.columns;
+        dst.src[3]=c.masked ? m : nullptr;
+        const float params[]={1.f/std::sqrt(float(width)),0.f,c.capped ? 5.f : 0.f};
+        std::memcpy(dst.op_params,params,sizeof(params));
+        auto * mask=static_cast<ggml_fp16_t *>(m->data);
+        for (int i=0; i<c.columns; ++i) {
+            // Include a masked interior span, a short final tile and masked padding.
+            mask[i]=ggml_fp32_to_fp16(i>=c.visible || (i>=423 && i<501) ? -INFINITY : 0.f);
+        }
+        const int chunk=(c.columns+c.workers-1)/c.workers;
+        const int record=width+2, stride=record*c.workers;
+        std::vector<float> base(stride*heads+9,3.f), result=base;
+        for (int worker=0; worker<c.workers; ++worker) {
+            ggml_compute_params p{};
+            p.ith=worker; p.nth=c.workers;
+            p.wdata=scratch; p.wsize=sizeof(scratch);
+            const int begin=worker*chunk, end=std::min(begin+chunk,c.columns);
+            const int at=worker*record+5;
+            p.use_ref=true;
+            const bool ref=llmcpu_kv_chunk(&p,&dst,begin,end,base.data()+at,stride,false);
+            p.use_ref=false;
+            const bool used=llmcpu_kv_chunk(&p,&dst,begin,end,result.data()+at,stride,false);
+            if (ref || used!=(active && c.eligible) ||
+                    std::memcmp(base.data(),result.data(),base.size()*sizeof(float))) {
+                std::fprintf(stderr,"Paired KV mismatch at %d columns, %d visible, worker %d of %d\n",
+                             c.columns,c.visible,worker,c.workers);
+                std::exit(1);
+            }
+            selected+=used;
+            ++chunks;
+        }
+    }
+    ggml_free(ctx);
+    std::printf("Paired KV matched all %d chunks, %d used AVX-512.\n",chunks,selected);
+}
