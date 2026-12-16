@@ -18,5 +18,8 @@ The columns show median seconds for each arm, median paired speedup and median a
 | Task | Schedule | Blocks | Partial | Speedup | MAD | Wins | Console |
 |---|---|---:|---:|---:|---:|---:|---|
 | [chat](raw/partialcli70-time-chat.json.gz) | Serial | 9.711 | 6.544 | 1.441× | 0.070 | 4/4 | [Log](raw/partialcli70-time-chat.log) |
+| [chat](raw/partialcli70-time-chat-window.json.gz) | Window | 9.111 | 6.570 | 1.403× | 0.028 | 4/4 | [Log](raw/partialcli70-time-chat-window.log) |
 | [fields](raw/partialcli70-time-fields.json.gz) | Serial | 5.984 | 5.508 | 1.070× | 0.051 | 4/4 | [Log](raw/partialcli70-time-fields.log) |
+| [fields](raw/partialcli70-time-fields-window.json.gz) | Window | 6.258 | 5.355 | 1.180× | 0.021 | 4/4 | [Log](raw/partialcli70-time-fields-window.log) |
 | [raw](raw/partialcli70-time-raw.json.gz) | Serial | 9.271 | 7.030 | 1.322× | 0.102 | 4/4 | [Log](raw/partialcli70-time-raw.log) |
+| [raw](raw/partialcli70-time-raw-window.json.gz) | Window | 9.465 | 6.836 | 1.353× | 0.027 | 4/4 | [Log](raw/partialcli70-time-raw-window.log) |
