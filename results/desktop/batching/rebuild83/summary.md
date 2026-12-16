@@ -25,3 +25,4 @@ digits of the shared SHA-256 of the launcher output. No generated text is includ
 | [gpt-oss-20b · directory · 1](raw/bundle83-oss-directory-1.json.gz) | Automatic | 5 | 40 | 8,043,520 | 2 | P 2,790, F 2,790, B 742 | [1062d6798aab](raw/bundle83-oss-directory-1.log) |
 | [granite-moe · window · 8](raw/bundle83-granite-window-8.json.gz) | Automatic | 8 | 61 | 2,998,455 | 1 | P 9,606, B 4,486 | [1e5bd294ced8](raw/bundle83-granite-window-8.log) |
 | [qwen3-0.6b · window · 8](raw/bundle83-q3-window-8.json.gz) | Automatic | 8 | 64 | 9,723,904 | 2 | P 8,708, B 3,588, T 3,588 | [f8aaae5de5d5](raw/bundle83-q3-window-8.log) |
+| [granite-moe · window · 9](raw/bundle83-granite-window-9.json.gz) | Automatic | 8 | 61 | 2,998,455 | 1 | P 9,606, B 4,230 | [1e5bd294ced8](raw/bundle83-granite-window-9.log) |
