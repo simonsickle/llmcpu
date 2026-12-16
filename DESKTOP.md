@@ -647,6 +647,8 @@ On a Linux EPYC 9V74 guest the [mapped comparison](results/desktop/kv-wide/serve
 
 Keep the same number of workers when checking scores. The [one-, two- and four-worker trials](results/desktop/kv-wide/workers/summary.md) forced the grouped kernel in a separate test program. It matched the default at each placement. [Changing the worker count alone](results/desktop/kv-wide/workers/compare/README.md) changed the score digest at 94 of 96 decode positions even though the winning token stayed the same. Each worker count can split and sum attention scores in a different order.
 
+In those tests, the paired kernel finished sooner in 44 of 48 comparisons. At 2,048 and 3,584 prompt tokens the median paired speedups were 1.11× and 1.25× with one worker, 1.11× and 1.14× with two, and 1.17× and 1.18× with four. The largest gain on one worker reduced the median time per token from 128.4 to 103.0 ms. These timings cover the decode graph. Server startup and prompt processing fall outside the measurement.
+
 Qwen3 4B shares each cache row across four queries. For this model the [two-head comparison](results/desktop/kv-wide/summary.md) matched 7,748,736 FP32 scores per path at 517, 2,048 and 3,584 tokens. An independent llama.cpp replay matched all 7,292,928 continuation scores. A [separate AVX-512 experiment](results/desktop/kv-wide/quad/README.md) handles four queries in a single pass over those coordinates. Its [native tests](results/desktop/kv-wide/quad/summary.md) matched all 149,760 checked values per path across 36 worker chunks. These tests include padding, masked rows containing NaNs and changing softmax maxima. Both 4B comparisons use separate research builds.
 
 ## What the assembly changes
