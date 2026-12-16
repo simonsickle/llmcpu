@@ -8,9 +8,9 @@ An eight-pair extension includes the first four pairs. Only the longest verified
 
 | Prompt | Pairs | Ordinary s | Deferred s | Launch to last | Wins | Ordinary first | Deferred first | Combined |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [code](raw/demand75-pairs4-code.json.gz) | 4 | 2.823 | 2.773 | 0.994× | [2/4](raw/demand75-pairs4-code.log) | 0.895× | 1.027× | 0.945× |
-| [short](raw/demand75-pairs4-short.json.gz) | 4 | 2.756 | 2.663 | 1.053× | [2/4](raw/demand75-pairs4-short.log) | 1.143× | 0.914× | 1.001× |
-| [tiny](raw/demand75-pairs4-tiny.json.gz) | 4 | 2.632 | 2.597 | 1.065× | [3/4](raw/demand75-pairs4-tiny.log) | 1.133× | 0.959× | 1.042× |
+| [code](raw/demand75-pairs8-code.json.gz) | 8 | 2.827 | 3.012 | 0.918× | [3/8](raw/demand75-pairs8-code.log) | 0.918× | 0.890× | 0.915× |
+| [short](raw/demand75-pairs8-short.json.gz) | 8 | 2.810 | 2.959 | 0.933× | [3/8](raw/demand75-pairs8-short.log) | 1.143× | 0.770× | 0.985× |
+| [tiny](raw/demand75-pairs8-tiny.json.gz) | 8 | 2.628 | 2.665 | 1.022× | [5/8](raw/demand75-pairs8-tiny.log) | 1.081× | 0.887× | 0.979× |
 
 ## Other paired intervals
 
@@ -18,9 +18,9 @@ Launch includes setup and prompt tokenization. Request times start after those s
 
 | Prompt | Setup | Launch to first | Request to first | Request to last | After first | Repeat to first | Repeat to last | Repeat after first |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| code | 0.918× | 1.012× | 1.046× | 1.011× | 0.912× | 1.026× | 0.950× | 0.936× |
-| short | 1.391× | 1.125× | 1.021× | 0.966× | 0.933× | 1.081× | 1.027× | 0.993× |
-| tiny | 1.024× | 0.916× | 1.091× | 1.116× | 1.217× | 1.064× | 1.069× | 1.056× |
+| code | 0.917× | 0.926× | 1.016× | 1.008× | 0.839× | 1.025× | 0.974× | 1.016× |
+| short | 0.800× | 0.967× | 1.021× | 0.966× | 0.877× | 1.078× | 1.029× | 1.024× |
+| tiny | 1.040× | 0.932× | 0.995× | 1.045× | 1.058× | 1.029× | 1.115× | 1.128× |
 
 ## I/O costs
 
@@ -28,6 +28,6 @@ Values are medians of within-pair differences, deferred minus ordinary. Reads co
 
 | Prompt | Through ready MiB | Through first MiB | First major faults | First advised MiB | Repeat reads MiB | Repeat advised MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| code | +0.00 | +0.00 | -18.00 | +0.00 | +0.00 | +0.00 |
-| short | +0.00 | +0.00 | -29.00 | +0.00 | +0.00 | +0.00 |
-| tiny | +0.00 | +0.00 | +3.00 | +0.00 | +0.00 | +0.00 |
+| code | +0.00 | +0.00 | -26.00 | +0.00 | +0.00 | +0.00 |
+| short | +0.00 | +0.00 | -21.00 | +0.00 | +0.00 | +0.00 |
+| tiny | +0.00 | +0.00 | +6.50 | +0.00 | +0.00 | +0.00 |
