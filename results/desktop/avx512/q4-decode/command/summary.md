@@ -51,3 +51,37 @@ These are the model outputs, including any truncated text. Their accuracy was no
 ### qwen3-4b · Library news
 
 <pre>We’re back in action! Thursday, both doors and reading rooms reopen at 10 am. Computers and printers return. All digital services remain available. Monday–Wednesday: East entrance closes at 8 am; use the west door (ramp available). A mobile library serves Wed from 11 am–4 pm. Bring your card. Book loans due during closure are extended to Friday. Reserve computers at the central branch or pick up slips at the desk.</pre>
+
+## qwen2.5-1.5b command times
+
+[Raw timings](raw/apply153-q2-time.json.gz) · [Log](raw/apply153-q2-time.log.gz)
+
+Times are medians from launch. A paired A/B ratio above one favors B. The order columns split median ratios by which command ran first. Overall divides the sums.
+
+| Prompt | Until | A ms | B ms | Paired A/B | B wins | A first | B first | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU cache | First byte | 679.43 | 595.18 | 1.0516× | 3/4 | 1.0282× | 1.1409× | 1.0739× |
+| CPU cache | Exit | 2,550.31 | 2,433.59 | 1.0474× | 4/4 | 1.0641× | 1.0369× | 1.0496× |
+| Library news | First byte | 1,848.91 | 1,885.44 | 1.0213× | 3/4 | 0.9631× | 1.0318× | 0.9945× |
+| Library news | Exit | 9,069.26 | 8,575.07 | 1.0436× | 4/4 | 1.0275× | 1.1271× | 1.0757× |
+
+Each row below is one launch. Both intervals start before Python runs.
+
+| Pair | Prompt | Setting | First byte ms | Exit ms |
+| ---: | --- | --- | ---: | ---: |
+| 1 | CPU cache | A | 825.35 | 2,642.21 |
+| 1 | CPU cache | B | 848.68 | 2,563.03 |
+| 1 | Library news | A | 1,759.76 | 8,813.35 |
+| 1 | Library news | B | 1,984.18 | 8,586.91 |
+| 2 | Library news | B | 2,074.33 | 8,230.86 |
+| 2 | Library news | A | 2,081.21 | 9,841.28 |
+| 2 | CPU cache | B | 598.17 | 2,464.24 |
+| 2 | CPU cache | A | 755.27 | 2,621.58 |
+| 3 | CPU cache | B | 592.18 | 2,402.95 |
+| 3 | CPU cache | A | 603.59 | 2,427.08 |
+| 3 | Library news | B | 1,786.70 | 8,563.24 |
+| 3 | Library news | A | 1,894.36 | 9,065.12 |
+| 4 | Library news | A | 1,803.47 | 9,073.40 |
+| 4 | Library news | B | 1,735.24 | 8,821.58 |
+| 4 | CPU cache | A | 600.70 | 2,479.04 |
+| 4 | CPU cache | B | 554.22 | 2,259.39 |
