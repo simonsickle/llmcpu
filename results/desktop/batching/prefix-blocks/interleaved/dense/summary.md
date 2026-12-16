@@ -46,3 +46,17 @@ Both settings returned each response shown. Quotes and escapes preserve whitespa
 | Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Fatima | `"London"` | `"The city for A branch Fatima is London."` | eos |
 | Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Willem | `"Bern"` | `"The city for E branch Willem is Miami."` | eos |
 | Qwen2.5 1.5B | AVX-512, AVX2 | Eviction | Ingrid | `"Dallas"` | `"The city for B branch Ingrid is Osaka."` | eos |
+
+## Qwen2.5 1.5B with eight questions
+
+[Command clocks](raw/desk208-q2-time.json.gz) · [Log](raw/desk208-q2-time.log.gz)
+
+Times start at client launch except for the first-to-last interval. They mark complete replies. Times are medians in milliseconds. The paired ratio is the median of four A/B duration ratios. Above one favors B. Order columns show the median for each launch order. Overall divides summed times.
+
+| Interval | A ms | B ms | Paired ratio | B wins | A first | B first | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First reply | 7,723.17 | 7,035.00 | 1.0400× | 3/4 | 1.1637× | 0.9933× | 1.0751× |
+| Second reply | 13,478.12 | 13,284.56 | 0.9760× | 1/4 | 1.0144× | 0.9302× | 0.9724× |
+| Last reply | 51,175.49 | 25,423.72 | 1.9979× | 4/4 | 2.0673× | 1.9673× | 2.0157× |
+| Through exit | 51,289.77 | 25,539.08 | 1.9916× | 4/4 | 2.0624× | 1.9610× | 2.0100× |
+| First to last reply | 43,141.67 | 18,471.34 | 2.3473× | 4/4 | 2.4275× | 2.3473× | 2.3818× |
