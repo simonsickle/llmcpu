@@ -434,8 +434,11 @@ def prefix_options_error(args, mode, window):
         return None
     if mode is None and model not in local.DENSE_SLOT_WORKERS:
         return f"{model} requires --reuse-prefix or --recompute-prefix."
-    if window not in (None, 1):
-        return f"{model} prefix blocks use input order. Omit --prefix-window."
+    if window not in (None, 1) and (
+            mode != "reuse" or partial_prefix or args.slots != 1 or args.weights != "mapped" or
+            args.ctx not in local.PREFIX_CONTEXTS[model]):
+        return (f"{model} --prefix-window needs --reuse-prefix on one mapped slot "
+                "with --ctx 2048 or 4096. Omit --partial-prefix.")
     limit = local.PREFIX_DENSE_WORKERS[model]
     if mode and args.threads is not None and (type(args.threads) is not int or not 1 <= args.threads <= limit):
         return f"Use 1–{limit} workers for prefix blocks on {model}."
@@ -554,9 +557,10 @@ def main():
     p.add_argument("--partial-prefix", action="store_true",
                    help="Experimental. Extend --reuse-prefix on mapped Qwen3 0.6B by groups of 16, "
                         "or on Qwen2.5 1.5B and Qwen3 4B by groups of 32. Uses --ctx 2048 with three workers. "
-                        "Only Qwen3 0.6B supports --prefix-window. Omit --tuned-ops.")
+                        "Only Qwen3 0.6B can combine this with --prefix-window. Omit --tuned-ops.")
     p.add_argument("--prefix-window", type=int, metavar="N",
-                   help="Group 4 to 64 rows with --reuse-prefix on Granite or Qwen3 0.6B. "
+                   help="Group 4 to 64 rows with --reuse-prefix on Granite, Qwen3 0.6B, "
+                        "Qwen2.5 1.5B or Qwen3 4B. Omit --tuned-ops. "
                         "Output stays in order. Later rows can wait for the window to fill. "
                         "A short final window can move its last request, including with --partial-prefix.")
     p.add_argument("--live", action="store_true",

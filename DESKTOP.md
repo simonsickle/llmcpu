@@ -250,7 +250,7 @@ python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --recompute-prefix -
 
 `--reuse-prefix` saves matching 256-token blocks from the preceding **prompt**. The last token of each prompt and all previous answers are excluded. On Qwen3 and Granite, identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. The client checks the server's count. `--recompute-prefix` processes each prompt from scratch.
 
-For `qwen2.5-1.5b` and `qwen3-4b`, use the mapped Q4_K_M files from `scripts/fetch_desktop.py`. Both support complete blocks in input order at 2,048 or 4,096 tokens. At 4,096, the client selects three CPU workers and requires complete blocks. Qwen3 4B requires a prefix mode in this client. Omit `--prefix-window` and `--answer-only` for these two models.
+For `qwen2.5-1.5b` and `qwen3-4b`, use the mapped Q4_K_M files from `scripts/fetch_desktop.py`. Both support complete blocks at 2,048 or 4,096 tokens. At 4,096, the client selects three CPU workers and requires complete blocks. Qwen3 4B requires a prefix mode in this client. For several documents, see [interleaved documents](#interleaved-documents). Omit `--answer-only` for both models.
 
 ```sh
 python3 scripts/batch_prompts.py qwen2.5-1.5b questions.jsonl --reuse-prefix --threads 3 --steps 16
@@ -335,7 +335,7 @@ The [boundary checks](results/desktop/batching/prefix-blocks/dense/partial/edges
 
 #### Interleaved documents
 
-Use `--reuse-prefix --prefix-window 8` to group questions by document on Qwen3 0.6B or Granite. Each row still needs the full document. Try the [eight-question example](results/desktop/batching/prefix-blocks/window/commands/README.md) on Linux. Omit `--prefix-window 8` to compare with input order.
+Use `--reuse-prefix --prefix-window 8` to group questions by document on Qwen3 0.6B, Granite, Qwen2.5 1.5B or Qwen3 4B. Each row still needs the full document. Try the [eight-question example](results/desktop/batching/prefix-blocks/window/commands/README.md) on Linux. Omit `--prefix-window 8` to compare with input order.
 
 ```sh
 python3 results/desktop/batching/prefix-blocks/window/commands/archive.py --stdin | \
@@ -347,6 +347,23 @@ Choose 4 to 64 rows per window. The client sends the first answer before reading
 With `--prefix-window 8`, grouping this [plain-text queue](results/desktop/batching/prefix-blocks/window/commands/summary.md) cut median command time including startup from 35.08 to 18.77 seconds on Qwen3 and from 25.64 to 14.46 seconds on Granite. The second answer took longer on both. [Score checks](results/desktop/batching/prefix-blocks/window/scores/summary.md) matched fresh computation and [rebuilds](results/desktop/batching/prefix-blocks/window/rebuild/README.md) covered AVX-512 VNNI and AVX2.
 
 On the same eight questions, [setting the window to 16](results/desktop/batching/prefix-blocks/window/tail/second/summary.md) let the client see the end of the file and move the last question. The second answer arrived sooner in all eight pairs. Its median wait from launch fell from 13.30 to 8.10 seconds on Granite and from 17.93 to 11.59 on Qwen3. Later answers could take longer. The whole command finished sooner in three of four Granite pairs and two of four Qwen3 pairs. A larger window can delay answers on a pipe that stays open.
+
+On Qwen2.5 1.5B and Qwen3 4B, use complete blocks with `--reuse-prefix`. Omit `--tuned-ops` and `--partial-prefix` when grouping. To run a sample with the smaller model, use the following command.
+
+~~~sh
+python3 -BS results/desktop/batching/prefix-blocks/dense/window/window.py questions | \
+    python3 scripts/batch_prompts.py qwen2.5-1.5b --threads 3 --ctx 2048 --steps 16 \
+        --weights mapped --reuse-prefix --prefix-window 8
+~~~
+
+The [eight chat questions](results/desktop/batching/prefix-blocks/dense/window/summary.md) alternate between three directories. The table counts reused prompt tokens and gives median elapsed times across four paired launches on three Linux workers. The whole command includes startup and shutdown. The last two columns show how long the second answer took from launch. Even when the queue finishes sooner, grouping can delay an early answer.
+
+| Model | Reused in order | Reused grouped | In order | Grouped | Grouped wins | Second in order | Second grouped |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | 768 | 5,120 | 48.84 s | 24.62 s | 4/4 | 11.82 s | 22.67 s |
+| Qwen3 4B | 768 | 5,120 | 133.16 s | 67.91 s | 4/4 | 33.88 s | 63.03 s |
+
+Both schedules matched on output bytes, token IDs and vocabulary scores at 2,048 positions and in a shorter four-question queue at 4,096 positions. The checks used both AVX-512 and AVX2. In the [directory check](results/desktop/batching/field-accuracy.md), Qwen2.5 returned five of the eight requested fields exactly. Qwen3 returned all eight.
 
 #### GPT-OSS queues
 

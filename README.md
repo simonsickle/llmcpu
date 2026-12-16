@@ -46,7 +46,7 @@ For `qwen2.5-1.5b` and `qwen3-4b`, try `--reuse-prefix --threads 3 --steps 16` w
 
 For longer shared documents, add `--ctx 4096`. With three workers, [three questions](results/desktop/batching/prefix-blocks/dense/long/summary.md) took 40.67 seconds from scratch and 15.90 with reuse on Qwen2.5. On Qwen3 4B, combining reuse with `--tuned-ops` cut the median from 116.23 to 38.22 seconds.
 
-For **several interleaved documents**, try [`--reuse-prefix --prefix-window 8`](DESKTOP.md#interleaved-documents). Grouping eight plain-text questions sped up the [whole command](results/desktop/batching/prefix-blocks/window/commands/summary.md) by 1.87× on Qwen3 0.6B and 1.79× on Granite over plain prefix reuse. Answers stay in input order. Omit the window for interactive input.
+For **several interleaved documents**, try [`--reuse-prefix --prefix-window 8`](DESKTOP.md#interleaved-documents). Grouping eight plain-text questions sped up the [whole command](results/desktop/batching/prefix-blocks/window/commands/summary.md) by 1.87× on Qwen3 0.6B and 1.79× on Granite over plain prefix reuse. Answers stay in input order. For [dense Qwen chat](results/desktop/batching/prefix-blocks/dense/window/summary.md), use the same option with complete blocks at 2,048 or 4,096 positions. Omit the window for interactive input.
 
 For **Qwen3 0.6B chat on Linux**, [plain chat with three or four workers](DESKTOP.md#automatic-attention-for-qwen3-06b) can select AVX-512 attention automatically. The [launcher comparison](results/desktop/avx512/prompt-attention/automatic/summary.md) measures the wait for a short answer and for an answer about an article. Add `--plain-ops` to compare on your machine.
 
