@@ -645,6 +645,8 @@ The [two-head kernels](src/desktop/kv512.inc) share the FP16 key and value conve
 
 On a Linux EPYC 9V74 guest the [mapped comparison](results/desktop/kv-wide/server/summary.md) won all 16 pairs across 2,049 and 3,585 prompt tokens. The [repacked runs](results/desktop/kv-wide/server/summary.md) won 12 of 16, with median speed ratios of 1.159× and 1.081× respectively. At 3,585 tokens with repacked weights the outcome depended on which process went first. Each timing covers 15 streamed decode steps in a warm process, starting after the first token. The Windows compiler checks cover the native source and tests. All measurements here used Linux.
 
+Keep the same number of workers when checking scores. The [one-, two- and four-worker trials](results/desktop/kv-wide/workers/summary.md) forced the grouped kernel in a separate test program. It matched the default at each placement. [Changing the worker count alone](results/desktop/kv-wide/workers/compare/README.md) changed the score digest at 94 of 96 decode positions even though the winning token stayed the same. Each worker count can split and sum attention scores in a different order.
+
 ## What the assembly changes
 
 - [The 512-bit path](src/desktop/kquants_vl.S) reads all eight Q4_K rows with one 64-byte load. It packs two independent tokens into each ZMM accumulator. The prompt kernel applies scales every 64 terms. The single-token and routed kernels keep integer sums for all 256 terms first. The Q6_K dot combines two groups of 32 in integers before restoring the original eight FP32 lanes. All use the existing weight layouts.
