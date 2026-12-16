@@ -52,3 +52,21 @@ First byte and exit times start before launching Python. The minor fault count i
 | CPU cache, 4,096 | First byte ms | 611.99 | 498.90 | 1.2767× | 3/4 | 0.8862× | 1.8322× | 1.2031× |
 | CPU cache, 4,096 | Exit ms | 3,725.76 | 3,579.29 | 1.1594× | 3/4 | 1.0480× | 1.1594× | 1.0999× |
 | CPU cache, 4,096 | Minor faults | 148,245.00 | 37,414.00 | 3.9623× | 4/4 | 3.9623× | 3.9584× | 3.9603× |
+
+## qwen3-0.6b on 4 workers
+
+[Raw launches](raw/quick174-four-time.json.gz) · [Transcript](raw/quick174-four-time.log.gz)
+
+First byte and exit times start before launching Python. The minor fault count includes the launcher and server. A and B show medians. Paired ratios above one favor B. AB and BA split the paired medians by launch order. Overall divides summed measurements.
+
+| Question and context | Measure | A | B | Paired A/B | B wins | AB | BA | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| City, 4,096 | First byte ms | 1,029.95 | 395.40 | 2.4548× | 7/8 | 2.4548× | 2.1192× | 2.1410× |
+| City, 4,096 | Exit ms | 1,177.63 | 545.01 | 2.2576× | 7/8 | 2.2923× | 1.8213× | 1.8863× |
+| City, 4,096 | Minor faults | 148,340.50 | 34,443.00 | 4.3067× | 8/8 | 4.3057× | 4.3074× | 4.3065× |
+| City, 8,192 | First byte ms | 1,893.15 | 381.35 | 4.6545× | 8/8 | 3.3522× | 5.1197× | 3.4975× |
+| City, 8,192 | Exit ms | 2,042.61 | 480.19 | 4.0873× | 8/8 | 3.0994× | 4.3751× | 3.1806× |
+| City, 8,192 | Minor faults | 263,072.00 | 34,488.50 | 7.6284× | 8/8 | 7.6255× | 7.6284× | 7.6263× |
+| CPU cache, 4,096 | First byte ms | 704.48 | 380.83 | 1.7486× | 3/4 | 1.9483× | 1.7486× | 1.6570× |
+| CPU cache, 4,096 | Exit ms | 3,535.34 | 3,163.96 | 1.0995× | 2/4 | 1.0995× | 1.1622× | 1.1043× |
+| CPU cache, 4,096 | Minor faults | 148,574.50 | 37,733.50 | 3.9387× | 4/4 | 3.9483× | 3.9249× | 3.9365× |
