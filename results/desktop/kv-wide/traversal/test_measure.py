@@ -28,6 +28,19 @@ def fixture(check):
 
 
 class Tests(unittest.TestCase):
+    def test_proof_bytes(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as root:
+            path=Path(root)/'proof.json'
+            original=b'{"x":1}' + bytes([10])
+            path.write_bytes(original)
+            m.check_proof(path,original)
+            for changed in (original.rstrip(),original.replace(b'1',b'2'),original+b' '):
+                path.write_bytes(changed)
+                with self.assertRaisesRegex(ValueError,'Proof changed'):
+                    m.check_proof(path,original)
+
     def test_configuration(self):
         self.assertEqual(Counter(m.gen.ORDERS),Counter({p:2 for p in permutations(range(3))}))
         self.assertNotIn('LLMCPU_GROUPED_KV',m.config(True)['env'])

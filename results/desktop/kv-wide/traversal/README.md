@@ -22,6 +22,12 @@ Each audited step must account for 28 layers × three workers, eight head pairs 
 
 Timing requires the matching score file and build seal. Each length starts and ends with counted replays of all arms. The controller turns off tracing and coverage counters during the twelve timed triplets. Each permutation occurs twice. Each relative order occurs six times. The clocks cover model execution and synchronization. The program checks all logits after each timed step, outside the measured interval. It omits startup, prefill, sampling, rewinding and model loading. Repeated timings share one model context and token history.
 
+## Timing harness correction
+
+The [first score run](raw/kvstride80-check.json.gz) passed. The original timing wrapper then tried to compare raw proof bytes with a JSON encoder and exited before writing the timing report. No intervals from that attempt enter the results. The revised [driver](measure.py) compares bytes directly. It rejects a changed file even if parsing would yield an identical JSON object.
+
+We rebuilt the experiment and repeated its full score check before timing. The [archive checker](archive.py) verifies the original [transcript](raw/kvstride80-check.log), checks the two score histories for equality and requires the timing report to reference the new proof and build. The C++ driver and kernels are unchanged.
+
 ## Offline verification
 
 Run from this folder in the repository with Python 3.11 or newer. These checks use the original score proof, source hashes and stored build metadata. They do not load models.
@@ -32,7 +38,7 @@ python3 -BS test_measure.py
 python3 -BS archive.py
 ~~~
 
-Use `--complete` to require both score and timing records. The [archive](archive.py) recomputes the schedules, statistics, summary files, output logs and each digest link. It checks the driver bytes and build seal. Supplying the original `--work` also verifies the compiled files. For append-only collection, use `--seal HASH --work DIR --add PATH` with the original JSON and same-stem log. Accepted names are `kvstride80-check.json` and `kvstride80-time.json`.
+Use `--complete` to require both score and timing records. The [archive](archive.py) recomputes the schedules, statistics, summary files, output logs and each digest link. It checks the driver bytes and build seal. Supplying the original `--work` also verifies the compiled files. For append-only collection, use `--seal HASH --work DIR --add PATH` with the original JSON and same-stem log. Accepted names are `kvstride84-check.json` and `kvstride84-time.json`.
 
 ## Replay with the original build inputs
 
@@ -47,8 +53,8 @@ taskset -c 1 bash "$d/build.sh" "$work"
 seal=$(sha256sum "$work/seal.sha256" | cut -d' ' -f1)
 runner=(taskset -c 0,2,4 python3 -BuS "$d/measure.py")
 flags=(--work "$work" --seal "$seal")
-proof="$out/kvstride80-check"
-clock="$out/kvstride80-time"
+proof="$out/kvstride84-check"
+clock="$out/kvstride84-time"
 "${runner[@]}" check "${flags[@]}" --out "$proof.json" >"$proof.log" 2>&1
 "${runner[@]}" time "${flags[@]}" --proof "$proof.json" --out "$clock.json" >"$clock.log" 2>&1
 python3 -BS "$d/measure.py" audit --seal "$seal" --out "$proof.json" | cmp - "$proof.log"

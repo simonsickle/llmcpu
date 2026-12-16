@@ -1,6 +1,6 @@
 # Qwen3 0.6B cache traversal with AVX-512
 
-[Method](README.md) · [Record digests and ratios](manifest.json) · [Score comparison](raw/kvstride80-check.json.gz) · [Console](raw/kvstride80-check.log)
+[Method](README.md) · [Record digests and ratios](manifest.json) · [Score comparison](raw/kvstride84-check.json.gz) · [Console](raw/kvstride84-check.log)
 
 Original uses production two-head AVX-512 attention. Heads checks the mask once. Blocks also interchanges the worker’s block and head-pair loops. All three run the same score and value kernels.
 

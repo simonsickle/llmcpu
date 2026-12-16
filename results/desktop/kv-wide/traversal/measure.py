@@ -199,6 +199,11 @@ def verify(doc,proof,seal):
     eq(doc['summary'],stats(doc),'Summary drift')
 
 
+def check_proof(path,expected):
+    # The recorded digest covers the exact bytes, including final whitespace.
+    need(path.read_bytes()==expected,'Proof changed')
+
+
 def capture(args,proof):
     check=args.action=='check'
     need(check==(proof is None),'Only timing needs the score proof')
@@ -240,7 +245,7 @@ def capture(args,proof):
     eq(before,[r.identity(p) for p in paths],'Inputs changed')
     eq(build(work,args.seal),info,'Build changed')
     if args.proof:
-        eq(args.proof.read_bytes(),proof,'Proof changed')
+        check_proof(args.proof,proof)
     doc['summary']=stats(doc)
     verify(doc,proof,args.seal)
     with args.out.open('x') as f:

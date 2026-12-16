@@ -10,7 +10,7 @@ import measure as m
 from measure import r,need,eq
 
 HERE=Path(__file__).resolve().parent
-NAMES=('kvstride80-check','kvstride80-time')
+NAMES=('kvstride84-check','kvstride84-time')
 SCRIPTS=(*m.DRIVERS,'archive.py','test_measure.py','README.md')
 
 
@@ -24,7 +24,7 @@ def console(doc,raw):
 def render(index):
     lines=['# Qwen3 0.6B cache traversal with AVX-512','',
            '[Method](README.md) · [Record digests and ratios](manifest.json) · '
-           '[Score comparison](raw/kvstride80-check.json.gz) · [Console](raw/kvstride80-check.log)','',
+           '[Score comparison](raw/kvstride84-check.json.gz) · [Console](raw/kvstride84-check.log)','',
            'Original uses production two-head AVX-512 attention. Heads checks the mask once. '
            'Blocks also interchanges the worker’s block and head-pair loops. All three run the same score and value kernels.','',
            '| Prefix | Output positions | FP32 per arm | Linked to b13171 | Worker chunks per continuation |',
@@ -35,7 +35,7 @@ def render(index):
             'The [earlier check](../raw/kvbench65-check-qwen3-0.6b.json.gz) supplies the independent '
             'continuation comparison at the same position and worker count.']
     if NAMES[1] in index['captures']:
-        lines+=['','[Timing record](raw/kvstride80-time.json.gz) · [Console](raw/kvstride80-time.log)','',
+        lines+=['','[Timing record](raw/kvstride84-time.json.gz) · [Console](raw/kvstride84-time.log)','',
                 'The first two time columns give the median milliseconds per token over 12 rotations. '
                 'Each paired ratio divides the total for the first arm by the total for the second '
                 'within the same rotation. A win means the second arm finished sooner. '
@@ -58,8 +58,25 @@ def render(index):
     return ('\n'.join(lines)+'\n').encode()
 
 
+def original():
+    """Check the first run independently of the replacement driver and its seal."""
+    stem='raw/kvstride80-check'
+    blob=(HERE/(stem+'.json.gz')).read_bytes()
+    log=(HERE/(stem+'.log')).read_bytes()
+    eq(r.sha(blob),'891a32cf4f91cd8290734369dbebacc510ad1e26feae389683962b2571ba14ed','Original score bytes')
+    raw=gzip.decompress(blob)
+    eq(r.sha(raw),'6ebaa1c6c7ee15c786bc1dcc30850e4d701cba4d5211aacc26c8a1368194b8f7','Original score digest')
+    doc=r.read(raw)
+    eq(doc['settings'],m.config(True),'Original score parameters')
+    eq(doc['summary'],m.stats(doc),'Original score totals')
+    need(doc['proof_sha256'] is None and console(doc,raw)==log,'Original score transcript')
+    eq(m.seal_for(doc['build']),'b6bb71e5e752e949a5130db808f55a8aa72819ffd137ba5d9361909e81a31aac','Original build')
+    return {stem+'.json.gz':blob,stem+'.log':log},m.records(doc)
+
+
 def inspect(captures,seal,build):
     need(set(captures) in ({NAMES[0]},set(NAMES)),'Need the original score capture')
+    _,earlier=original()
     index=dict(seal=seal,primary_sha256=m.PRIMARY,captures={})
     for i,name in enumerate(NAMES):
         if name not in captures:
@@ -70,6 +87,8 @@ def inspect(captures,seal,build):
         eq(doc['settings'],m.config(i==0),'Wrong phase')
         prior=captures[NAMES[0]][0] if i else None
         m.verify(doc,prior,seal)
+        if not i:
+            eq(m.records(doc),earlier,'Rechecked score histories differ from the original')
         if build is not None:
             eq(doc['build'],build,'Different artifacts')
         need(console(doc,raw)==log,'Original console differs')
@@ -79,7 +98,8 @@ def inspect(captures,seal,build):
 
 
 def layout(captures,index):
-    files={name:(HERE/name).read_bytes() for name in SCRIPTS}
+    files,_=original()
+    files.update({name:(HERE/name).read_bytes() for name in SCRIPTS})
     for name,(_,log,blob) in captures.items():
         files['raw/'+name+'.json.gz']=blob
         files['raw/'+name+'.log']=log
@@ -121,7 +141,7 @@ def main():
     if args.add:
         need(build,'Use the measured --work for ingestion')
         if not captures:
-            need(not any((HERE/n).exists() for n in ('raw','SHA256SUMS','summary.md')),'Incomplete archive')
+            need(not any((HERE/n).exists() for n in ('SHA256SUMS','summary.md')),'Incomplete archive')
         for path in args.add:
             name=path.stem
             need(path.suffix=='.json' and name in NAMES and name not in captures,'Wrong or repeated capture')
