@@ -269,6 +269,23 @@ def short_chat_pages(args, q8, q4):
         return False
 
 
+def q4_two_slots(alias, slots, ctx, weights, threads):
+    return (alias == "qwen2.5-1.5b" and type(slots) is int and slots == 2 and
+            type(ctx) is int and ctx == 256 and weights == "mapped" and type(threads) is int and threads == 3)
+
+
+def q4_two_status(evidence):
+    paths = {"llmcpu Q4_K two split AVX-512 VNNI": "AVX-512 VNNI",
+             "llmcpu Q4_K raw rows AVX-VNNI": "AVX-VNNI",
+             "llmcpu Q4_K raw rows AVX2": "AVX2"}
+    # Short prompts can also enter these kernels. Require evidence that
+    # the server grouped tokens from both slots during generation.
+    seen = [s for s in evidence if s.startswith(("llmcpu Q4_K two ", "llmcpu Q4_K raw rows "))]
+    if "llmcpu independent rows 3" in evidence and len(seen) == 1 and seen[0] in paths:
+        return f"Two-input Q4_K ran on {paths[seen[0]]}."
+    return "Two-input Q4_K was not observed."
+
+
 def q4_decode_status(operators, evidence):
     if operators["LLMCPU_Q4_GEMV4"] != "1":
         return "Four-row Q4_K decoding was disabled by the environment."
@@ -825,10 +842,19 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             batch_min not in (None, 2) or matrix_rows not in (None, 0) or
             (env.get("LLMCPU_AVX512"), env.get("LLMCPU_VNNI")) not in ((None, None), ("0", "0"))):
         raise ValueError("Partial prefix reuse requires a supported Qwen model, three CPU workers, 2048 positions and default or AVX2 dispatch.")
-    if independent_slots is not None and (type(tuned_ops) is not bool or tuned_ops and (
+    tuned_pair = (tuned_ops is True and independent_prefix is None and
+                  q4_two_slots(independent_alias, independent_slots, ctx, weights, threads))
+    if tuned_pair:
+        if (one_shot is not True or server is not None or bench or profile or park_idle or
+                batch_threads is not None and type(batch_threads) is not int or
+                batch_min is not None or matrix_rows is not None or expert_rows is not None or
+                expert_strip is not None or create or pack_dir or screen_vocab or check_screen or fast_prefill):
+            raise ValueError("Two-input Q4_K needs plain independent requests and default scheduling.")
+    elif independent_slots is not None and (type(tuned_ops) is not bool or tuned_ops and (
             independent_prefix not in TUNED_PREFIX_MODELS or independent_partial or
             type(threads) is not int or threads != 3)):
-        raise ValueError("Tuned queues need complete Qwen3 or GPT-OSS prefix blocks and three CPU workers.")
+        raise ValueError("Tuned queues need three workers and either two mapped Qwen2.5 slots at 256 "
+                         "positions or complete Qwen3 or GPT-OSS prefix blocks.")
     if tuned_ops and independent_prefix == PREFIX_OSS and (
             sys.platform != "linux" or batch_threads is not None and type(batch_threads) is not int or
             batch_min is not None or expert_rows is not None or matrix_rows is not None or expert_strip is not None):
@@ -1077,9 +1103,11 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         env["LLMCPU_PACK_TRUNK"] = packs[0].stem
     cpu = backend in ("cpu", "stock")
     cpu_kernel_options(model, backend, env)
-    # Qwen2.5 only adds decoding. Keep Qwen3's attention controls and
-    # the shared benchmark and queue profiles unchanged.
-    if tuned_decode and model.name == MODEL_FILES["qwen2.5-1.5b"]:
+    if tuned_pair:
+        # The server selects the wide or narrow path after checking CPU features.
+        operators = dict(LLMCPU_Q4_TWO="split", LLMCPU_Q4_RAW_BATCH="1")
+        env.update(operators)
+    elif tuned_decode and model.name == MODEL_FILES["qwen2.5-1.5b"]:
         operators = {}
     else:
         operators = select_operators(model, backend, server, env) if tuned_ops else None

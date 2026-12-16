@@ -38,6 +38,8 @@ For five-bit weights, use `danube3-0.5b-q5` or `qwen2.5-1.5b-q5`. In the [Q5_K_M
 
 For **short independent prompts**, the [JSON Lines client](DESKTOP.md#independent-prompts) defaults to four slots. With three CPU workers, four slots improved queue throughput over one by [24% on Granite and 49% on Qwen3 0.6B](results/desktop/batching/README.md) and [54% on Qwen2.5 1.5B](results/desktop/batching/qwen25/README.md). For a busy queue on Granite or Qwen3, try `--slots 8 --ctx 256`. In a [16-request test](results/desktop/batching/eight/release/summary.md) with fixed output lengths and a running server, eight slots improved throughput over four by 17% on Granite and 11% on Qwen3. First tokens took longer.
 
+For two simultaneous Qwen2.5 1.5B prompts, try [`--tuned-ops` with two mapped slots](DESKTOP.md#two-qwen25-prompts-at-once). The [whole-command results](results/desktop/batching/qwen25/two/summary.md) compare one slot, two slots and tuning with two slots on each CPU path.
+
 If shorter replies leave gaps between busy slots, try [`--slot-gaps`](DESKTOP.md#grouping-active-slots) with Granite or Qwen3 0.6B. It groups active requests on three workers. The [32-chat comparison](results/desktop/batching/eight/gaps/command/cli/summary.md) includes startup and delivery of the answers in order.
 
 For **a Linux pipe that stays open**, add [`--live`](DESKTOP.md#live-input-on-linux) to the multi-slot client. The [11-request test](results/desktop/batching/live/summary.md) checks delivery when a program waits for replies before submitting its next group.

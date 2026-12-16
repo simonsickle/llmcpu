@@ -484,7 +484,13 @@ def prefix_options_error(args, mode, window):
             type(args.slots) is not int or args.slots != 1 or args.weights != "mapped" or
             type(args.ctx) is not int or args.ctx != local.PREFIX_CTX):
         return "--extend-rewind requires --reuse-prefix on one mapped GPT-OSS slot at 2048 positions."
-    if type(tuned) is not bool or tuned and (
+    if tuned is True and mode is None:
+        threads = 3 if args.threads is None else args.threads
+        if (window not in (None, 1) or vars(args).get("partial_prefix", False) or
+                not local.q4_two_slots(model, args.slots, args.ctx, args.weights, threads)):
+            return ("Independent --tuned-ops needs qwen2.5-1.5b with --slots 2 --ctx 256 "
+                    "--weights mapped and three workers.")
+    elif type(tuned) is not bool or tuned and (
             model not in local.TUNED_PREFIX_MODELS or mode is None or window not in (None, 1) or
             vars(args).get("partial_prefix", False) or args.weights != "mapped" or
             type(args.slots) is not int or args.slots != 1 or type(args.ctx) is not int or
@@ -596,6 +602,8 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     # The launcher collects actual operator markers when the server closes.
     if read_graphs is not None:
         print(f"{args.model} {local.expert_read_status(client.evidence, graphs=read_graphs)}", file=sys.stderr)
+    elif tuned and not prefix:
+        print(f"{args.model} {local.q4_two_status(client.evidence)}", file=sys.stderr)
     elif tuned:
         print(f"{args.model} {local.prompt_attention_status(client.evidence)}", file=sys.stderr)
         four = args.model == "qwen3-4b"
@@ -635,8 +643,10 @@ def main():
     modes.add_argument("--recompute-prefix", dest="prefix_mode", action="store_const", const="recompute",
                        help="Recompute every prompt using the same 256-token blocks.")
     p.add_argument("--tuned-ops", action="store_true",
-                   help="Request AVX-512 attention on Qwen3 or selected expert reads on GPT-OSS 20B (Linux). "
-                        "Uses complete prefix blocks in input order with three workers. Reports actual use on stderr.")
+                   help="Try two-input Q4_K on qwen2.5-1.5b with --slots 2 --ctx 256 --weights mapped. "
+                        "With complete prefix blocks in input order, request AVX-512 attention on Qwen3 "
+                        "or selected expert reads on GPT-OSS 20B (Linux). "
+                        "Uses three workers and reports actual use on stderr.")
     p.add_argument("--partial-prefix", action="store_true",
                    help="Experimental. Extend --reuse-prefix on mapped Qwen3 0.6B by groups of 16, "
                         "or on Qwen2.5 1.5B and Qwen3 4B by groups of 32. Uses --ctx 2048 with three workers. "

@@ -113,6 +113,33 @@ A row's `steps` overrides `--steps`, which defaults to 64. Reserve the output bu
 
 Omit the file for standard input. **If a producer waits for answers with its pipe still open**, use `--live` on Linux, `--slots 1` or plain prefix reuse. Multiple independent slots without `--live` and queues with `--prefix-window` can stall while waiting for more input.
 
+### Two Qwen2.5 prompts at once
+
+For two independent Qwen2.5 1.5B requests, try `--tuned-ops` with two mapped slots, 256 positions per slot and three workers. Rebuild the bundled server first.
+
+~~~sh
+python3 scripts/fetch_desktop.py qwen2.5-1.5b
+python3 scripts/batch_prompts.py qwen2.5-1.5b tasks.jsonl \
+    --slots 2 --ctx 256 --weights mapped --threads 3 --steps 64 --tuned-ops
+~~~
+
+The client requests [split weight streams](#two-simultaneous-qwen25-requests) on AVX-512 VNNI and [shared weights](#sharing-q4_k-weights-on-avx2-and-256-bit-vnni) on the narrower paths. It reports on standard error when the server logged a grouped generation step and a matching kernel. A single question or a reply that ends quickly can leave the slots without overlapping work. For comparison, omit `--tuned-ops` to keep two regular slots. Then change to `--slots 1` to run one request at a time.
+
+The [command comparison](results/desktop/batching/qwen25/two/summary.md) measured median seconds from launching Python through shutdown on the same Linux machine. Two longer requests returned 64 tokens each. Eight shorter requests returned 48 tokens in all, including four end tokens. All three commands matched on text, token IDs, stop conditions and 26,740,736 scores per CPU setting.
+
+| CPU path | Queue | One slot | Two slots | Two tuned | One vs tuned | Two vs tuned | Tuned wins vs two |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AVX-512 VNNI | Two longer | 6.73 | 5.19 | 4.60 | 1.465× | 1.088× | 5/6 |
+| AVX-512 VNNI | Eight short | 4.24 | 4.05 | 4.00 | 1.097× | 1.017× | 4/6 |
+| AVX2 | Two longer | 7.14 | 6.06 | 5.47 | 1.259× | 1.102× | 4/6 |
+| AVX2 | Eight short | 4.81 | 4.60 | 4.55 | 1.078× | 1.019× | 3/6 |
+| 256-bit VNNI | Two longer | 6.64 | 5.78 | 5.05 | 1.327× | 1.168× | 6/6 |
+| 256-bit VNNI | Eight short | 4.93 | 4.40 | 4.33 | 1.106× | 1.012× | 3/6 |
+
+Ratios divide the ordinary time by tuned time in each round, then take the median. Values above one favor tuning. The last two columns isolate the kernel change. Moving from one to two slots also lets both requests reuse weights. Each comparison uses all six launch orders. These are three dispatch settings on a single EPYC 9V74. The 256-bit VNNI setting used AVX-512VL.
+
+Use two slots when finishing **both** longer answers matters. On AVX-512, tuning reduced the median time for both answers from 6.73 seconds with one slot to 4.60 seconds, including shutdown. The first complete answer took 4.47 seconds with two tuned slots and 3.28 with one. Compared with two regular slots, tuning won 15 of 18 longer pairs across the three CPU settings. The AVX2 gain varied with launch order. On the shorter queue it won 10 of 18 pairs, with median gains under 2% on every path.
+
 ### Live input on Linux
 
 Use `--live` for a Linux pipe with two, four or eight independent slots. For example, on a machine with `granite-moe` installed, run this in a Python program from the repository root.
