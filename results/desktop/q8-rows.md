@@ -35,6 +35,10 @@ For time to the first token, the median ratio across the 16 new pairs must also 
 
 The SHA-256 of the checker written before repeating the trial is `9ec7b47eaf5d818f8ef63edff628b974b5c6310598e00d58579cc47b0f4b2333`.
 
+### Repeat results
+
+None of the three loops met the rule. The [16 additional pairs](q8-rows/prefetch/serve/repeat/summary.md#repeat) gave median generation ratios of 0.995× for unrolling alone, 0.991× for T0 and 1.008× for T1. T0 and T1 won eight and nine of those pairs respectively. Across [all 32 pairs](q8-rows/prefetch/serve/repeat/summary.md#combined), each hint won 19 complete-request comparisons. The runtime keeps the original eight-row loop.
+
 ## Generating 64 tokens
 
 In the [nine-way comparison](q8-rows/qwen3-0.6b.json), each row below uses the same prompt kernel for three generation settings. **Prior** uses the old single-token product and assignment. **Static** uses the new product with fixed row assignments. **Queue** uses that product with shared jobs. AVX-512 already had the wide product, so prior and static are identical there. The separate stock control disabled llmcpu optimizations and reached 37.46 tokens/s.
