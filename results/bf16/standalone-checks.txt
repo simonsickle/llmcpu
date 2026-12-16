@@ -1,0 +1,53 @@
+Standalone x86-64 kernel checks on AMD EPYC 9V74
+
+All five targets passed on one Linux CPU. Both BF16 builds ran the same cases.
+This host exposes AVX-512 VNNI, BF16 and AVX2. It lacks the optional AVX-VNNI
+instruction set. The checks below run without model files or a GPU.
+
+Repeat in a full clone with an executable temporary directory. The first log
+line gives the tested Git commit. CPU, compiler and linker differences can
+change executable digests.
+
+    pin=b28c01dbd608bcd4b14438f651ec9c33ea1f366c673c11af6621605ef729a0d6
+    out=$(mktemp -d)
+    git archive "$pin" src tests Makefile | tar -x -C "$out"
+    cd "$out"
+    export OMP_NUM_THREADS=1 OMP_THREAD_LIMIT=1 OPENBLAS_NUM_THREADS=1
+    taskset -c 1 make -j1 check check-avx2 check-avx2-native check-bf check-bf-generic
+    sha256sum build/check*
+
+Build and test output
+
+Tree b28c01dbd608bcd4b14438f651ec9c33ea1f366c673c11af6621605ef729a0d6
+gcc (Debian 14.2.0-19) 14.2.0
+mkdir -p build
+gcc -O3 -std=gnu11 -Wall -Wextra -fopenmp -fno-math-errno -march=native -mprefer-vector-width=512 -Isrc tests/check.c src/kernel.c src/dot.S -lm -o build/check
+./build/check
+108 cases passed against independent references (portable, AVX2, VNNI and Q4)
+gcc -O3 -std=gnu11 -Wall -Wextra -fopenmp -fno-math-errno -march=x86-64 -mavx2 -mfma -mf16c -mprefer-vector-width=256 -ffunction-sections -fdata-sections -c src/kernel.c -o build/draft-avx2.o
+g++ -std=c++20 -O3 -Wall -Wextra -Wno-maybe-uninitialized -Wno-uninitialized -fopenmp -fno-math-errno -Isrc/qwen -march=x86-64 -mavx2 -mfma -mf16c -mprefer-vector-width=256 -DQW_AVX2 -Wl,--gc-sections tests/avx2.cpp src/qwen/avx2.S build/draft-avx2.o -o build/check-avx2
+build/check-avx2
+AVX2 BF16, packing, reduction, tails, Q4 verified. AVX-VNNI not exposed.
+g++ -std=c++20 -O3 -Wall -Wextra -Wno-maybe-uninitialized -Wno-uninitialized -fopenmp -fno-math-errno -march=native -mprefer-vector-width=512 -Isrc/qwen -DQW_AVX2 -DTEST_EVEX tests/avx2.cpp src/qwen/avx2.S build/draft-avx2.o src/dot.S -o build/check-avx2-native
+build/check-avx2-native
+AVX2 BF16, packing, reduction, tails, Q4 verified. AVX-VNNI not exposed.
+gcc -O3 -std=gnu11 -Wall -Wextra -fopenmp -fno-math-errno -march=native -mprefer-vector-width=512 -c src/kernel.c -o build/draft.o
+g++ -std=c++20 -O3 -Wall -Wextra -Wno-maybe-uninitialized -Wno-uninitialized -fopenmp -fno-math-errno -march=native -mprefer-vector-width=512 -Isrc/qwen tests/bf16.cpp src/qwen/bf16.S src/dot.S build/draft.o -o build/check-bf
+build/check-bf
+Greedy head bounds, scores, ties, VNNI correction and fallback passed in four rounding modes.
+144 causal prompt attention cases passed, including partial tiles and strides.
+AVX-512 Q4 draft packing matches the C packer byte for byte.
+672 attention cases passed, covering KV partitions, grouped heads and alternate leaves.
+3840 BF16 projection cases passed, covering 1-48 inputs, both reductions, raw and lossless packing.
+g++ -std=c++20 -O3 -Wall -Wextra -Wno-maybe-uninitialized -Wno-uninitialized -fopenmp -fno-math-errno -march=native -mprefer-vector-width=512 -Isrc/qwen -mno-avx512vbmi tests/bf16.cpp src/qwen/bf16.S src/dot.S build/draft.o -o build/check-bf-generic
+build/check-bf-generic
+Greedy head bounds, scores, ties, VNNI correction and fallback passed in four rounding modes.
+144 causal prompt attention cases passed, including partial tiles and strides.
+AVX-512 Q4 draft packing matches the C packer byte for byte.
+672 attention cases passed, covering KV partitions, grouped heads and alternate leaves.
+3840 BF16 projection cases passed, covering 1-48 inputs, both reductions, raw and lossless packing.
+dc6ef0ddea278659386455c02eef376cf060d26daf499e0983cd3cefdfbabf2b  build/check
+32ffd109e250fb3adfef4e2073a360b767ff8f465f628efef98f917cd54f3c5e  build/check-avx2
+65b8d12e38358ee7ac62c303a2df74c2131878555b816b1c6fb6e4b17be1fde2  build/check-avx2-native
+efd02e3d2451a25e20d201202dfbc0208f91e6d5e515a414c49550cc0c92df75  build/check-bf
+57512eb080d4e5a84939c0d459f6e4b57939c9b37de70bea8b9b16921d66da3e  build/check-bf-generic
