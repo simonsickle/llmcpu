@@ -30,3 +30,17 @@ Times start at launch except for the interval from the first reply to the last. 
 | Last reply | 32,148.35 | 19,185.62 | 1.6864× | 4/4 | 1.6758× | 1.6996× | 1.6874× |
 | Through exit | 32,240.02 | 19,300.96 | 1.6786× | 4/4 | 1.6706× | 1.6917× | 1.6808× |
 | First to last reply | 27,618.32 | 14,872.04 | 1.8723× | 4/4 | 1.8594× | 1.8723× | 1.8632× |
+
+## Qwen3 0.6B with eight questions
+
+[Command clocks](raw/holds175-q3-time.json.gz) · [Log](raw/holds175-q3-time.log.gz)
+
+Times start at launch except for the interval from the first reply to the last. Reply clocks mark complete output lines. Times are medians in milliseconds. The paired ratio is the median of the four A/B ratios. Above one favors B. AB and BA split the pairs by launch order. Overall divides summed times.
+
+| Interval | A ms | B ms | Paired ratio | B wins | AB | BA | Overall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First reply | 6,132.16 | 6,236.32 | 0.9597× | 2/4 | 0.9597× | 0.9852× | 0.9673× |
+| Second reply | 10,444.65 | 12,209.60 | 0.8797× | 1/4 | 0.8650× | 0.9201× | 0.8901× |
+| Last reply | 40,590.27 | 21,473.56 | 1.9054× | 4/4 | 1.8751× | 2.0152× | 1.9429× |
+| Through exit | 40,754.44 | 21,640.08 | 1.8984× | 4/4 | 1.8683× | 2.0073× | 1.9356× |
+| First to last reply | 34,820.99 | 15,237.24 | 2.3044× | 4/4 | 2.2613× | 2.4364× | 2.3489× |
