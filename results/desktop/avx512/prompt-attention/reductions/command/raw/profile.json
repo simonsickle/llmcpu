@@ -1,0 +1,68 @@
+{
+  "answer": "50%",
+  "attention": [
+    "llmcpu tiled attention mask AVX-512",
+    "llmcpu tiled attention K pack AVX-512",
+    "llmcpu tiled attention AVX-512",
+    "llmcpu tiled attention max AVX-512",
+    "llmcpu tiled attention softmax AVX-512",
+    "llmcpu paired KV AVX-512",
+    "llmcpu paired KV prefetch AVX-512",
+    "llmcpu paired KV long AVX-512"
+  ],
+  "batch": {
+    "expert_rows": 0,
+    "expert_strip": 0,
+    "mask": "0x15",
+    "matrix_rows": 0,
+    "min_tokens": 2,
+    "strict": false,
+    "threads": 3
+  },
+  "binary": "1135a98f072b39218ba0b4298e0365387673f48a87c15f666e10868ce92d8d57",
+  "cached": 0,
+  "command": [
+    "scripts/local.py",
+    "qwen3-0.6b",
+    "According to the introduction, what percentage of cache misses does mixed mode assign to host computation? Give the percentage only.",
+    "--context-file",
+    "results/desktop/experts.md",
+    "--ctx",
+    "8192",
+    "--threads",
+    "3",
+    "--batch-threads",
+    "3",
+    "--steps",
+    "32",
+    "--ubatch-size",
+    "256",
+    "--weights",
+    "mapped",
+    "--mask",
+    "0x15",
+    "--batch-mask",
+    "0x15",
+    "--tuned-ops"
+  ],
+  "document_sha256": "dc0dbb544f319a96346de17318c5f4b04d0b20f0399b99ab430975d6e84be4b0",
+  "extra": {
+    "LLMCPU_FA512_MAX": "1",
+    "LLMCPU_FA512_SOFTMAX": "1"
+  },
+  "generated": 4,
+  "launcher_sha256": "970036a1419f0f243d1c0a672632b35bbca02c44696d715f2063f65eb6358a86",
+  "mode": "profile",
+  "model_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "profile_graphs": 24,
+  "program": "build/linux/bin/llama-server-profile",
+  "prompt": 5242,
+  "revision": "4f3555ff9988346ee11cfda370c329fd2a7d3be08331f01be521f7b8f86da980",
+  "status": [
+    "qwen3-0.6b Prompt attention used AVX-512, key transpose, uniform masks, maximum, softmax.",
+    "qwen3-0.6b Paired attention used AVX-512, prefetch, extended range."
+  ],
+  "stdout": "50%\n",
+  "stop": "stop",
+  "weights": "mapped"
+}
