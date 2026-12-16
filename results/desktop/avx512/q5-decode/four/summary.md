@@ -8,3 +8,4 @@ A runs the existing single-row code. B requests groups of four rows. Each check 
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | danube3-0.5b-q5 | [Automatic](raw/gemv301-danube-check.json.gz) | [Log](raw/gemv301-danube-check.log.gz) | 3 | 368 | 128 | 0 | 4,096,000 | 1 |
 | qwen2.5-1.5b-q5 | [Automatic](raw/gemv301-q2-check.json.gz) | [Log](raw/gemv301-q2-check.log.gz) | 3 | 386 | 128 | 0 | 19,447,808 | 1 |
+| danube3-0.5b-q5 | [AVX2](raw/gemv301-danube-avx2.json.gz) | [Log](raw/gemv301-danube-avx2.log.gz) | 3 | 368 | 128 | 0 | 4,096,000 | 0 |
