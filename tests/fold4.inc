@@ -2,9 +2,11 @@
 
 // Pack independent codes into standard GGUF rows and the upstream
 // tiled kernel's inputs. The vector-dot path uses another FP32 order.
+enum class FoldSums { extreme, ordinary, last };
+
 template<class Block>
 static void fold4_reference(tiled_ws & ref, Block * weights, block_q8_K * inputs,
-                            int m, int n, int blocks, std::mt19937 & gen) {
+                            int m, int n, int blocks, std::mt19937 & gen, FoldSums sums) {
     constexpr bool five=sizeof(Block)==sizeof(block_q5_K);
     std::memset(&ref,0,sizeof(ref));
     auto & a=ref.src0;
@@ -52,8 +54,10 @@ static void fold4_reference(tiled_ws & ref, Block * weights, block_q8_K * inputs
                 x.bsums[l/16]+=x.qs[l];
             }
             // The prequantized format can carry arbitrary signed sums.
-            if (j==3) std::fill_n(x.bsums,16,INT16_MIN);
-            if (j==4) std::fill_n(x.bsums,16,INT16_MAX);
+            if (sums==FoldSums::extreme || (sums==FoldSums::last && k+1==blocks)) {
+                if (j==3) std::fill_n(x.bsums,16,INT16_MIN);
+                if (j==4) std::fill_n(x.bsums,16,INT16_MAX);
+            }
             for (int s=0; s<16; ++s) y.bsums[s*TILED_TILE_ROWS+j]=x.bsums[s];
         }
         tiled_repack_src0<32>(&a,m,1,0,false);
@@ -99,17 +103,40 @@ static void check_folded_45() {
         tiled_repack_src1(&ref->src1,0,1,false);
         tiled_run_microtile<32,true,0,false>(ref->src0,ref->src1,0,0,1,0,ref->acc,TILED_TILE_ROWS);
         check_folded_routes(route,16,16,1,w,x,*ref,ws->data);
+        if constexpr (!five) {
+            auto * ctx=ggml_init({ggml_tensor_overhead()*3,nullptr,true});
+            if (!ctx) std::exit(2);
+            auto * weights=ggml_new_tensor_2d(ctx,type,256,16);
+            auto * inputs=ggml_new_tensor_2d(ctx,GGML_TYPE_Q8_K,256,16);
+            auto * dst=ggml_new_tensor_2d(ctx,GGML_TYPE_F32,16,16);
+            float out[16][16];
+            weights->data=w;
+            inputs->data=x;
+            dst->data=out;
+            dst->src[0]=weights;
+            dst->src[1]=inputs;
+            ggml_compute_params params{};
+            params.nth=1;
+            if (!product(&params,dst,ws->data,TILED_WS_SLOT,128,256,0)) std::exit(2);
+            for (int i=0; i<16; ++i) for (int j=0; j<16; ++j)
+                if (std::memcmp(&out[j][i],&ref->acc[i*TILED_TILE_ROWS+j],sizeof(float))) std::exit(2);
+            ggml_free(ctx);
+        }
     }
     _mm_setcsr(saved_mxcsr);
     std::mt19937 gen(751);
-    struct Shape { int rows, tokens, blocks; };
+    struct Shape { int rows, tokens, blocks; FoldSums sums=FoldSums::extreme; };
     for (Shape shape : {Shape{8,8,1},{16,13,3},{24,16,35},{40,17,6},{72,32,4},{96,37,9},
-                        {128,64,1},{168,129,20},{200,255,3},{256,256,2}}) {
+                        {128,64,1},{168,129,20},{200,255,3},{256,256,2},
+                        {16,8,10,FoldSums::ordinary},{32,24,38,FoldSums::ordinary},
+                        {64,37,10,FoldSums::ordinary},{128,127,6,FoldSums::ordinary},
+                        {128,128,10,FoldSums::last},{128,255,6,FoldSums::ordinary}}) {
+        if (five && shape.sums!=FoldSums::extreme) continue;
         const int m=shape.rows, n=shape.tokens, b=shape.blocks, pitch=m+5;
         std::vector<Block> weights(m*b);
         std::vector<block_q8_K> x(n*b);
         std::vector<float> out(pitch*n);
-        fold4_reference(*ref,weights.data(),x.data(),m,n,b,gen);
+        fold4_reference(*ref,weights.data(),x.data(),m,n,b,gen,shape.sums);
         check_folded_graphs(type,m,n,b,weights.data(),x.data(),*ref);
         check_folded_routes(route,m,n,b,weights.data(),x.data(),*ref,ws->data);
         auto ctx=ggml_init({ggml_tensor_overhead()*5,nullptr,true});

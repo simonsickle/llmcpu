@@ -1057,6 +1057,28 @@ The [four-client trial](results/desktop/avx512/q4-decode/four-inputs/serve/summa
 
 Arrows compare median times with both switches off and on. Ratios above one favor tuning and use paired times within each round. Generation runs from the last client receiving its first token to the last token arriving. All three paths ran on one EPYC 9V74. The 256-bit VNNI path used AVX-512VL. Each setting reproduced its one-slot reference on all 38,895,616 scores. [Windows x64 checks](results/desktop/avx512/q4-decode/four-inputs/serve/windows/README.md) ran on Linux.
 
+### Processing 16 weight rows at a time
+
+On AVX-512 VNNI, try a 16-row by 8-input tile for processing a prompt with the original mapped Q4_K weights. The ordinary tile handles eight weight rows and 16 inputs. With the wider tile, each vector lane accumulates one output row and VNNI can multiply by the signed input bytes directly.
+
+~~~sh
+LLMCPU_FOLD4_W16=1 python3 scripts/local.py qwen2.5-1.5b "What is a cache miss?" \
+    --weights mapped --ctx 2048 --threads 3 --steps 64
+~~~
+
+The [selector](results/desktop/avx512/q4-prompt/wide/README.md) uses the wider tile only for eligible shapes. The [comparison](results/desktop/avx512/q4-prompt/wide/summary.md) measured two prompt groups. Short contains 8, 16, 24 and 32 tokens. Long contains 128, 256, 512 and 697. Times are summed by group within each launch. Arrows give median server prompt rates. Ratios compare times before and after the switch within each pair. Above one favors the new tile. The client measures time to the first token separately.
+
+| Model | Prompts | Processing tokens/s | Processing ratio | Wins | First-token ratio | Wins |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5 1.5B | Short | 103.1 → 130.8 | 1.280× | 6/6 | 1.275× | 6/6 |
+| Qwen2.5 1.5B | Long | 194.0 → 203.1 | 1.048× | 5/6 | 1.049× | 5/6 |
+| Qwen3 4B | Short | 41.5 → 54.6 | 1.289× | 6/6 | 1.287× | 6/6 |
+| Qwen3 4B | Long | 74.6 → 78.2 | 1.040× | 5/6 | 1.040× | 5/6 |
+
+All runs used one slot and three workers on Linux. The clocks exclude model loading and tokenization. Both settings matched the original scores, tokens and output text in separate AVX-512 and AVX2 checks on each model. The inputs include prompt fragments and each response was limited to four tokens.
+
+The clearest gains were on the shortest prompts. The 8-token case ran about 1.65× as fast on each model. At 512 tokens Qwen2.5 was about 3% slower, and at 697 tokens Qwen3 won only three of six pairs. Check your prompt lengths before enabling this setting for a whole server.
+
 ### Other mapped layouts
 
 **Use the smaller Q4_0 downloads.** Run `python3 scripts/fetch_desktop.py qwen2.5-1.5b-q4-0`, then `python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights mapped`. Both this file and `smollm2-135m-q4-0` support direct generation and prompt processing on AVX2, 256-bit VNNI and AVX-512 VNNI. The [Q4_0 and Q5_0 comparison](results/desktop/mapped-q40.md) includes the mixed `smollm2-135m` file. Use `check-kquants --raw-q40` and `check-kquants --raw-q50` for the product tests. For full-model timings add `--no-repack --include-avx2` and either `--compare-q40` or `--compare-q50` to the benchmark command.

@@ -24,6 +24,10 @@ void llmcpu_fold6_x16(int, void *, const char * const *, size_t);
 void llmcpu_fold6_store16(int, float *, const float *, size_t);
 void llmcpu_fold4_sums16(int, void *, const char * const *, size_t);
 void llmcpu_fold4_w8(int, void *, const void *);
+int llmcpu_f4x8(int, void *, const char * const *, size_t);
+void llmcpu_f4w16(int, void *, const void *);
+void llmcpu_f4w_tile_512(int, float *, const void *, const void *, int);
+void llmcpu_f4w_fma_512(int, float *, const void *, const void *, int);
 void llmcpu_fold5_w8(int, void *, const void *);
 void llmcpu_fold4_tile_512(int, float *, const void *, const void *, int, const void *);
 void llmcpu_fold4_fma_512(int, float *, const void *, const void *, int, const void *);
@@ -71,6 +75,61 @@ struct Workspace {
 static_assert(sizeof(Inputs)==4160 && offsetof(Inputs,delta)==4096 && sizeof(Sums)==512);
 static_assert(sizeof(Weights)==3072 && offsetof(Weights,factors)==2048 && offsetof(Weights,row)==2560);
 static_assert(alignof(Workspace)==64 && sizeof(Workspace)<=512*1024);
+
+#ifndef LLMCPU_TEST_AVX2_ONLY
+// Transpose the 16 output rows of a dense Q4_K tile. With one row per
+// lane, VNNI consumes signed Q8_K inputs directly. The ordinary tile
+// uses a bias and a compensating sum for the opposite operand order.
+struct alignas(64) WidePanel {
+    uint8_t x[max_tokens/8][2368];
+    uint8_t w[5248];
+    float acc[max_rows*max_tokens];
+};
+static_assert(sizeof(WidePanel)<=512*1024 && offsetof(WidePanel,acc)%64==0);
+
+bool wide_enabled() {
+    static const bool use=[] {
+        const auto * s=std::getenv("LLMCPU_FOLD4_W16");
+        return s && !std::strcmp(s,"1") && llmcpu_avx512() && llmcpu_use_fold4();
+    }();
+    return use;
+}
+
+bool wide_shape(int blocks, int rows, int tokens) {
+    // With wide K, switch only for a short tile where groups of
+    // eight need less padding than the ordinary groups of sixteen.
+    return rows%16==0 && (blocks<=10 || (blocks<=38 && tokens<=40 && (tokens-1)%16<8));
+}
+
+bool product16(WidePanel & panel, int blocks, int rows, int tokens, const char * weights,
+               const char * input, float * dst, size_t pitch) {
+    const auto dot=tiled_fma ? llmcpu_f4w_fma_512 : llmcpu_f4w_tile_512;
+    const int groups=(tokens+7)/8;
+    const int row_bytes=blocks*weight_bytes;
+    const size_t token_bytes=size_t(blocks)*input_bytes;
+    const char * src[max_tokens];
+    for (int j=0; j<groups*8; ++j) src[j]=input+std::min(j,tokens-1)*token_bytes;
+    std::fill_n(panel.acc,rows*8*groups,0.f);
+    for (int k=0; k<blocks; ++k) {
+        // A prequantized input may carry arbitrary signed sums. A pair
+        // that would overflow int16 declines the entire private tile.
+        if (llmcpu_f4x8(groups,panel.x,src,size_t(k)*input_bytes)) return false;
+        for (int i=0; i<rows; i+=16) {
+            const char * w=weights+size_t(i)*row_bytes+size_t(k)*weight_bytes;
+            if (row_bytes>=4096 && i+16<rows) {
+                for (int r=16; r<32; ++r)
+                    for (int off=0; off<weight_bytes; off+=64)
+                        _mm_prefetch(w+size_t(r)*row_bytes+off,_MM_HINT_T0);
+            }
+            llmcpu_f4w16(row_bytes,panel.w,w);
+            dot(groups,panel.acc+i,panel.w,panel.x,rows*4);
+        }
+    }
+    for (int j=0; j<tokens; ++j)
+        std::memcpy(dst+j*pitch,panel.acc+j*rows,size_t(rows)*sizeof(float));
+    return true;
+}
+#endif
 
 struct Kernels {
     decltype(llmcpu_fold4_x16_avx2) * input;
@@ -195,12 +254,28 @@ static bool folded_product(ggml_type type, const ggml_compute_params * p, const 
     const auto * weights = static_cast<const char *>(w->data);
     const size_t pitch = dst->nb[1]/4;
     const llmcpu::MatrixPlan schedule(m,n,32,row_tile,token_tile,p->nth,tail_tasks);
-    auto * panel = ::new (workspace) Workspace;
+#ifndef LLMCPU_TEST_AVX2_ONLY
+    const bool wide=!five && !p->use_ref && capacity>=sizeof(WidePanel) && wide_enabled();
+#endif
     for (int job=p->ith; job<schedule.jobs;
             job=p->threadpool ? ggml_threadpool_chunk_add(p->threadpool,1) : job+p->nth) {
         const auto r = schedule[job];
-        product(*panel,blocks,r.rows,r.cols,weights+size_t(r.row)*blocks*bytes,
-                input+size_t(r.col)*blocks*input_bytes,static_cast<float *>(dst->data)+r.col*pitch+r.row,pitch,five);
+        const auto * a=weights+size_t(r.row)*blocks*bytes;
+        const auto * b=input+size_t(r.col)*blocks*input_bytes;
+        auto * c=static_cast<float *>(dst->data)+r.col*pitch+r.row;
+#ifndef LLMCPU_TEST_AVX2_ONLY
+        if (wide && wide_shape(blocks,r.rows,r.cols)) {
+            auto * transposed=::new (workspace) WidePanel;
+            if (product16(*transposed,blocks,r.rows,r.cols,a,b,c,pitch)) {
+                static const bool traced=std::getenv("LLMCPU_TRACE") &&
+                    std::fprintf(stderr,"llmcpu Q4_K dense 16x8 AVX-512 VNNI\n");
+                (void)traced;
+                continue;
+            }
+        }
+#endif
+        auto * panel=::new (workspace) Workspace;
+        product(*panel,blocks,r.rows,r.cols,a,b,c,pitch,five);
     }
     return true;
 }
