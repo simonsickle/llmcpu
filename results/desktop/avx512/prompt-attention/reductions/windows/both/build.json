@@ -1,0 +1,278 @@
+{
+  "builds": {
+    "external": {
+      "compile": [
+        "/usr/bin/c++",
+        "-DLLMCPU_KV512_EXTERNAL=1",
+        "-DLLMCPU_KV512_MS_ABI=1",
+        "-DLLMCPU_FA512_EXTERNAL=1",
+        "-DLLMCPU_FA512_MS_ABI=1",
+        "-DGGML_AVX",
+        "-DGGML_AVX2",
+        "-DGGML_BMI2",
+        "-DGGML_F16C",
+        "-DGGML_FMA",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SSE42",
+        "-DGGML_USE_CPU_REPACK",
+        "-DGGML_USE_LLAMAFILE",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/..",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/.",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/ggml-cpu",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/../include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++17",
+        "-Wmissing-declarations",
+        "-Wmissing-noreturn",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Wcast-qual",
+        "-Wno-unused-function",
+        "-Wno-array-bounds",
+        "-Wextra-semi",
+        "-msse4.2",
+        "-mf16c",
+        "-mfma",
+        "-mbmi2",
+        "-mavx",
+        "-mavx2",
+        "-o",
+        "/dev/shm/final114-proof/graphs/external/desktop-ops.cpp.o",
+        "-c",
+        "/dev/shm/final114/src/build/linux/desktop-ops.cpp"
+      ],
+      "evex": 0,
+      "graph_sha256": "7173bc9acdcf3576f59b9dba49a6bea6b3d2c05458fce1da5194e72d387bf7ba",
+      "hits": {
+        "maximum": 28,
+        "softmax": 24
+      },
+      "libraries": {
+        "llama/ggml/src/libggml-base.a": "d49ab7522cac2536f0381b27bd27ed0a5c26bb182c6c0247e8ac0ec9fb820eb2",
+        "llama/ggml/src/libggml-cpu.a": "d7fabf66aa09db56b2c94fcb6aa799705ca23d6e160df40ac16ffe9c5cf8c3c1",
+        "llama/ggml/src/libggml.a": "1806a376b42007008cdde61769a444856bded3c7820c0e6c811cabb73fda14b0"
+      },
+      "operator": "53d7de8ba9b93abe458613a11bb594086c5ca2a8a594a3e55ae0a9a87323935c",
+      "references": [
+        "llmcpu_fa512_classify",
+        "llmcpu_fa512_maxima",
+        "llmcpu_fa512_pack",
+        "llmcpu_fa512_scores",
+        "llmcpu_fa512_softmax",
+        "llmcpu_fa512_values",
+        "llmcpu_kv512_scores",
+        "llmcpu_kv512_scores_hint",
+        "llmcpu_kv512_values",
+        "llmcpu_kv512_values_hint"
+      ]
+    },
+    "normal": {
+      "compile": [
+        "/usr/bin/c++",
+        "-DGGML_AVX",
+        "-DGGML_AVX2",
+        "-DGGML_BMI2",
+        "-DGGML_F16C",
+        "-DGGML_FMA",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SSE42",
+        "-DGGML_USE_CPU_REPACK",
+        "-DGGML_USE_LLAMAFILE",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/..",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/.",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/ggml-cpu",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/../include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++17",
+        "-Wmissing-declarations",
+        "-Wmissing-noreturn",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Wcast-qual",
+        "-Wno-unused-function",
+        "-Wno-array-bounds",
+        "-Wextra-semi",
+        "-msse4.2",
+        "-mf16c",
+        "-mfma",
+        "-mbmi2",
+        "-mavx",
+        "-mavx2",
+        "-o",
+        "/dev/shm/final114-proof/graphs/normal/desktop-ops.cpp.o",
+        "-c",
+        "/dev/shm/final114/src/build/linux/desktop-ops.cpp"
+      ],
+      "evex": 896,
+      "graph_sha256": "4ebaeceb44dea480eae80273e46a092dbd7f1e78c02ad96b11849e3abc47a5c6",
+      "hits": {
+        "maximum": 28,
+        "softmax": 24
+      },
+      "libraries": {
+        "llama/ggml/src/libggml-base.a": "d49ab7522cac2536f0381b27bd27ed0a5c26bb182c6c0247e8ac0ec9fb820eb2",
+        "llama/ggml/src/libggml-cpu.a": "4d15c975f57cc3da91dd624561d24caece822c74aaa06736d33bfbe9363834b4",
+        "llama/ggml/src/libggml.a": "1806a376b42007008cdde61769a444856bded3c7820c0e6c811cabb73fda14b0"
+      },
+      "operator": "d81142110acbf4cfeb009b0bf641bd2b43078228b9e7a82067f677bec593cd26",
+      "references": []
+    },
+    "restricted": {
+      "compile": [
+        "/usr/bin/c++",
+        "-DGGML_AVX",
+        "-DGGML_AVX2",
+        "-DGGML_BMI2",
+        "-DGGML_F16C",
+        "-DGGML_FMA",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SSE42",
+        "-DGGML_USE_CPU_REPACK",
+        "-DGGML_USE_LLAMAFILE",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-DLLMCPU_TEST_AVX2_ONLY",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/..",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/.",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/ggml-cpu",
+        "-I/dev/shm/final114/src/.deps/llama.cpp/ggml/src/../include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++17",
+        "-Wmissing-declarations",
+        "-Wmissing-noreturn",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Wcast-qual",
+        "-Wno-unused-function",
+        "-Wno-array-bounds",
+        "-Wextra-semi",
+        "-msse4.2",
+        "-mf16c",
+        "-mfma",
+        "-mbmi2",
+        "-mavx",
+        "-mavx2",
+        "-o",
+        "/dev/shm/final114-proof/graphs/restricted/desktop-ops.cpp.o",
+        "-c",
+        "/dev/shm/final114/src/build/desktop-avx2/desktop-ops.cpp"
+      ],
+      "evex": 0,
+      "graph_sha256": "da597a7d8a4e8c75bd53012a3c087350e7f90d60ee770972cd1c3e391c3ecb69",
+      "hits": {
+        "maximum": 0,
+        "softmax": 0
+      },
+      "libraries": {
+        "llama/ggml/src/libggml-base.a": "175161118616443c7bf389889130fa1a860ab8ac3cddd82fcd4a46a93268848b",
+        "llama/ggml/src/libggml-cpu.a": "932aeee07d5f44a0cbedc5387cfa350ca5f776fd913406e248c6c01f6058de02",
+        "llama/ggml/src/libggml.a": "1806a376b42007008cdde61769a444856bded3c7820c0e6c811cabb73fda14b0"
+      },
+      "operator": "a8b690d289cb86b122b177be5107a306b5f2eab1fcde2026aa8cb813e7f908aa",
+      "references": []
+    }
+  },
+  "changed": {
+    "src/desktop/CMakeLists.txt": "12627c8b154c9dbde651cad521cb2de2e2e1f0f48b52439580690bd33ffc3e7f",
+    "src/desktop/fa512.inc": "c9b381dda2febd8b981ac84ad267fa2f5459c7499ac44488148add17989dad55",
+    "src/desktop/fa512_external.cpp": "0bb71ff335218e12ceecc4146a522da4ceceeeeda160837c54a7f9e2aa2ce092",
+    "src/desktop/fa512_external.h": "4a8a9bd929ca584823080fda16b2ffca76a0b50a2696c4552da6edd41a4bea91",
+    "src/desktop/fa512_softmax.inc": "fc19ad20ce733aef6fdd97b7be2f1945ad00e806df2047fc5fd93e40e800c018"
+  },
+  "consumers": {
+    "OFF": {
+      "decode": [
+        "llmcpu_kv512_scores",
+        "llmcpu_kv512_scores_hint",
+        "llmcpu_kv512_values",
+        "llmcpu_kv512_values_hint"
+      ],
+      "instructions": 81142,
+      "prompt": [
+        "llmcpu_fa512_classify",
+        "llmcpu_fa512_maxima",
+        "llmcpu_fa512_pack",
+        "llmcpu_fa512_scores",
+        "llmcpu_fa512_softmax",
+        "llmcpu_fa512_values"
+      ],
+      "sha256": "6d41daef46261666076dea436f8e68615f4623ae5cc8e59cbebe4133ba1108db"
+    },
+    "ON": {
+      "decode": [],
+      "instructions": 78503,
+      "prompt": [],
+      "sha256": "78283da839ae462ef3eb64128249c9153f7c7ceeff06576a48a029278021d2ec"
+    }
+  },
+  "linux": {
+    "desktop-avx2": "6230a365e5203c731901f69fca96a15be5df4e605457cb00c48aefabf6391c78",
+    "linux": "a03b3c557eb4ebd5149f55c97681728284345e5adb3f09b9fbedb2c479536bdb"
+  },
+  "objects": {
+    "fa512": {
+      "bytes": 6125,
+      "coff_sha256": "d21402d8cd758a86607fd4ff1613b7e3552bf6c7ae72700174910ae471f5f423",
+      "elf_sha256": "369578bdeb1bc8c75c35c2a50a772388606910350b165632ebd812288817015d",
+      "imports": [],
+      "metadata": [
+        "_fltused"
+      ],
+      "offsets": {
+        "llmcpu_fa512_classify": 4784,
+        "llmcpu_fa512_maxima": 5840,
+        "llmcpu_fa512_pack": 3872,
+        "llmcpu_fa512_scores": 0,
+        "llmcpu_fa512_softmax": 5040,
+        "llmcpu_fa512_values": 1872
+      },
+      "text_relocations": 0,
+      "text_sha256": "971ab1a37ad9b65160ec343d2035cc653820f39a25c740e4938b9a564814d410"
+    },
+    "kv512": {
+      "bytes": 1945,
+      "coff_sha256": "02bd14fa5d7bc6d06f082383892dadc9a842e062b4af677d65d89a652053adcb",
+      "elf_sha256": "d726b4793bcf10c01d659c90fdf9b113e93930c4cdbcdfd36f816f3b1001ad40",
+      "imports": [],
+      "metadata": [
+        "_fltused"
+      ],
+      "offsets": {
+        "llmcpu_kv512_scores": 0,
+        "llmcpu_kv512_scores_hint": 336,
+        "llmcpu_kv512_values": 752,
+        "llmcpu_kv512_values_hint": 1328
+      },
+      "text_relocations": 0,
+      "text_sha256": "6945c996abcb2982858573e18054c805f30282fe1f772326dbc795c9ed312d70"
+    }
+  },
+  "original": "546928c0073fa4e9a1a1e464a2504470ba46da16ddaeb1fcc53edf2f3b647113",
+  "rejected": {
+    "coff_sha256": "507ca2e9553c08b6a358b4916530857ddd94adfe8df772eefab14e444cb31e2f",
+    "relocation": "0000000000001644 IMAGE_REL_AMD64_REL32  __real@00000000ffffffff",
+    "tree": "8b11c91b768bd12ae88e6966a8045ef44a293075c56a911c1ecea9dbeda5b7a9"
+  },
+  "softmax": {
+    "accepted": 779504,
+    "fallback": 368928
+  },
+  "source": {
+    "all": "d33184878c02eaf9b5225167079e1ed600ce44c9f890631ab4f9563069d968d3",
+    "base": "654c654eaf8403f3cd22e583c8bbdd4db3711e9d8aa39eab2043315d7b7ae82d",
+    "candidate": "0b1c3fb0850e9c3ba0c7fd0cc186473df3cb3895f6068f9fb26e7365c2000efa",
+    "manifest": "ff8ca51307345bed8e3567d88463a3e9d9507b8851b3f57f8291ccaef43af8d8",
+    "release": "e9ec7a8093fb0292e037923897dd543a987e050f26ba94ecfb43f9a0a50f21ea",
+    "tree": "0fe75d423286cec9ba9df5ccb89ea4b70d50569dccf70c1f9e85ffcbdd930068"
+  }
+}
