@@ -29,6 +29,7 @@ inline bool worker_layout(int workers, int prompt_workers, bool granite, bool no
     if (workers<1 || workers>256 || workers!=prompt_workers) return false;
     return !granite || (workers<=16 && !no_f32);
 }
+bool prefix_dense(const llama_context * ctx);
 bool prefix_oss(const llama_context * ctx);
 bool prefix_oss_rewind(const llama_context * ctx, int cut, int total);
 bool partial_qwen(const llama_context * ctx);

@@ -27,8 +27,11 @@ def pool(model):
 class PrefixBlocks(unittest.TestCase):
     def test_cli(self):
         with patch.object(bp, "run", return_value=[]) as run:
-            for alias in ("granite-moe", "qwen3-0.6b"):
-                for mode in (None, "reuse", "recompute"):
+            for alias in ("granite-moe", "qwen3-0.6b", "qwen2.5-1.5b", "qwen3-4b"):
+                modes = ["reuse", "recompute"]
+                if alias not in local.PREFIX_DENSE_WORKERS or alias in local.DENSE_SLOT_WORKERS:
+                    modes.append(None)
+                for mode in modes:
                     defaults = (4, 512, "repack") if mode is None else (1, 2048, "mapped")
                     flags = [] if mode is None else [f"--{mode}-prefix"]
                     full = ["--slots","1","--ctx","2048","--weights","mapped"]
@@ -41,8 +44,15 @@ class PrefixBlocks(unittest.TestCase):
             run.reset_mock()
             bad = [["granite-moe", "--ctx", "2048"],
                    ["granite-moe", "--reuse-prefix", "--recompute-prefix"]]
+            if "qwen3-4b" not in local.DENSE_SLOT_WORKERS:
+                bad.append(["qwen3-4b"])
             for flag in ("--reuse-prefix", "--recompute-prefix"):
-                bad.extend([[alias, flag] for alias in ("qwen2.5-1.5b", "qwen3-4b")])
+                for name, limit in local.PREFIX_DENSE_WORKERS.items():
+                    for extra in (["--slots", "2"], ["--ctx", "4096"], ["--ctx", "8192"],
+                                  ["--threads", str(limit+1)], ["--weights", "repack"],
+                                  ["--partial-prefix"], ["--prefix-window", "4"], ["--answer-only"]):
+                        bad.append([name, flag, *extra])
+                bad.append(["qwen2.5-1.5b-q5", flag])
                 for option, value in (("--slots","2"), ("--slots","4"), ("--weights","repack"),
                                       ("--ctx","256"), ("--ctx","512")):
                     bad.append(["granite-moe", flag, option, value])
@@ -146,6 +156,43 @@ class PrefixBlocks(unittest.TestCase):
             with self.subTest(marker=marker), self.assertRaisesRegex(RuntimeError, "prefix blocks"):
                 bp.verify_pool(client, 1, 2048, model, prefix=True)
 
+    def test_dense_marker(self):
+        self.assertEqual(local.PREFIX_DENSE_WORKERS, {"qwen2.5-1.5b": 64, "qwen3-4b": 256})
+        for alias in ("granite-moe", "qwen3-0.6b", *local.PREFIX_DENSE_WORKERS):
+            model = Path(local.MODEL_FILES[alias])
+            expected = alias if alias in local.PREFIX_DENSE_WORKERS else None
+            for marker in (None, "qwen2.5-1.5b", "qwen3-4b", "unknown", True):
+                props, rows = pool(model)
+                if marker is not None:
+                    rows[0]["llmcpu_prefix_dense"] = marker
+                client = Mock()
+                client.json.side_effect = [props, rows]
+                with self.subTest(alias=alias, marker=marker):
+                    if marker == expected:
+                        bp.verify_pool(client, 1, 2048, model, prefix=True)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "dense prefix"):
+                            bp.verify_pool(client, 1, 2048, model, prefix=True)
+
+    def test_dense_queue(self):
+        for name in local.PREFIX_DENSE_WORKERS:
+            model = Path(local.MODEL_FILES[name])
+            args = argparse.Namespace(model=name, slots=1, ctx=2048, steps=8, weights="mapped",
+                                      threads=3, mask=None, raw=True)
+            with patch.object(local, "resolve_model", return_value=model), \
+                    patch.object(local, "cpu_options", return_value=(3, None)), \
+                    patch.object(local, "running") as launch, patch.object(bp, "verify_pool"), \
+                    patch.object(bp, "prefix_queue", return_value=[]) as queue:
+                with self.assertRaisesRegex(ValueError, "input order"):
+                    list(bp.run(args, [], prefix_mode="reuse", prefix_window=4))
+                launch.assert_not_called()
+                for mode in ("reuse", "recompute"):
+                    list(bp.run(args, ['{"prompt":"Hello"}'], prefix_mode=mode))
+                    self.assertIsNone(launch.call_args.kwargs["independent_alias"])
+                    self.assertEqual(launch.call_args.kwargs["independent_prefix"], name)
+                    self.assertFalse(launch.call_args.kwargs["independent_partial"])
+                    self.assertEqual(queue.call_args.args[4:6], (mode == "reuse", 1))
+
     def test_reject_unverified_reuse(self):
         item = bp.Request(5, "a", "question", 4)
         client = Mock()
@@ -169,12 +216,13 @@ class PrefixBlocks(unittest.TestCase):
                 patch.object(local.Client, "request", side_effect=lambda *a, **kw: io.StringIO('{"status":"ok"}')), \
                 patch.dict(os.environ, LLMCPU_PREFIX_BLOCKS="1", LLMCPU_SLOT_POLICY="exact", LLMCPU_TEST_IDS="1",
                            LLMCPU_SLOT_DENSE="qwen3-4b", LLMCPU_GROUPED_KV="1", LLAMA_ARG_CACHE_PROMPT="1",
+                           LLMCPU_PREFIX_DENSE="unknown", LLMCPU_PREFIX_OSS="gpt-oss-20b",
                            GGML_SCHED_COPIES="4", LLMCPU_AVX512="256"):
             sock.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 1)
             process.return_value.poll.return_value = None
-            for name in ("granite-moe", "qwen3-0.6b"):
+            for name in ("granite-moe", "qwen3-0.6b", *local.PREFIX_DENSE_WORKERS):
                 model = Path(local.MODEL_FILES[name])
-                contexts = [2048, 4096] if name == "granite-moe" else [2048, 4096, 8192]
+                contexts = local.PREFIX_CONTEXTS[name]
                 for policy, ctx, ubatch in [(name, n, 256) for n in contexts] + [(None, 512, 512)]:
                     os.environ["LLMCPU_PREFIX_BLOCKS"] = "0" if policy else "1"
                     with local.running(model, "cpu", 3, ctx, weights="mapped", one_shot=True,
@@ -189,6 +237,11 @@ class PrefixBlocks(unittest.TestCase):
                     for flag in ("--no-cache-prompt", "--no-repack", "--no-kv-unified", "--slots", "--no-context-shift"):
                         self.assertIn(flag, cmd)
                     self.assertEqual(env.get("LLMCPU_PREFIX_BLOCKS"), "1" if policy else None)
+                    expected = name if policy in local.PREFIX_DENSE_WORKERS else None
+                    self.assertEqual(env.get("LLMCPU_PREFIX_DENSE"), expected)
+                    self.assertNotIn("LLMCPU_PREFIX_OSS", env)
+                    if expected:
+                        self.assertEqual(env["LLMCPU_INDEPENDENT"], "kv")
                     self.assertEqual(env["LLMCPU_AVX512"], "256")
                     for k in ("LLMCPU_TEST_IDS", "LLMCPU_SLOT_DENSE", "LLMCPU_SLOT_POLICY", "LLMCPU_GROUPED_KV",
                               "LLAMA_ARG_CACHE_PROMPT", "GGML_SCHED_COPIES"):
@@ -203,8 +256,12 @@ class PrefixBlocks(unittest.TestCase):
                    dict(ubatch_size=256), dict(one_shot=False), dict(backend="stock"), dict(draft="schema"),
                    dict(grammar_scan=True), dict(screen_vocab=True), dict(fast_prefill=True), dict(tuned_ops=True),
                    dict(prefix_dir=Path(".")), dict(server="other"), dict(extra=("--cache-prompt",))]
-        for name in ("qwen2.5-1.5b", "qwen3-4b"):
-            invalid.append(dict(model=Path(local.MODEL_FILES[name]), independent_prefix=name))
+        for name, limit in local.PREFIX_DENSE_WORKERS.items():
+            base = dict(model=Path(local.MODEL_FILES[name]), independent_prefix=name)
+            for bad in (dict(ctx=4096), dict(ctx=8192), dict(batch_threads=2), dict(threads=limit+1),
+                        dict(threads=True), dict(threads=0), dict(independent_partial=True),
+                        dict(independent_alias=name), dict(model=Path(local.MODEL_FILES["qwen2.5-1.5b-q5"]))):
+                invalid.append({**base, **bad})
         with patch.object(local.subprocess, "Popen") as process:
             for bad in invalid:
                 with self.subTest(bad=bad), self.assertRaises(ValueError), local.running(**{**options, **bad}):

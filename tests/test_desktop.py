@@ -2442,6 +2442,49 @@ class ReversibleWeights(unittest.TestCase):
         self.assertEqual(status([base, hint, four], four_queries=True),
                          "Paired attention used AVX-512, four queries per KV head, prefetch.")
 
+    def test_gpt_oss_operator_profile(self):
+        model = Path(local.MODEL_FILES[local.PREFIX_OSS])
+        env = {"LLMCPU_AVX512":"0"}
+        expected = dict(LLMCPU_RAW_DEMAND="1", LLMCPU_RAW_META="0", LLMCPU_RAW_NEXT="0")
+        self.assertEqual(local.select_operators(model, "cpu", None, env), expected)
+        self.assertEqual(env, dict(LLMCPU_AVX512="0", **expected))
+        for key, value in (("LLMCPU_RAW_DEMAND","0"), ("LLMCPU_RAW_META","1"),
+                           ("LLMCPU_RAW_NEXT","observe"), ("LLMCPU_RAW_NEXT","issue")):
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, key):
+                local.select_operators(model, "cpu", None, {key:value})
+        for engine, server in (("stock", None), ("cuda", None), ("cpu", Path("other"))):
+            with self.assertRaises(ValueError):
+                local.select_operators(model, engine, server, {})
+
+    def test_gpt_oss_preset_streams_original_weights(self):
+        model = Path(local.MODEL_FILES[local.PREFIX_OSS])
+        with patch.object(local, "runtime", return_value=Path("server")), \
+                patch.object(cache, "options", side_effect=RuntimeError("preflight")) as load:
+            for tuned, weights, mode in ((True,"auto","stream-gguf"), (True,"stream-gguf","stream-gguf"),
+                                         (False,"auto","auto"), (False,"mapped","mapped")):
+                with self.subTest(tuned=tuned, weights=weights), self.assertRaisesRegex(RuntimeError, "preflight"):
+                    with local.running(model, "cpu", 3, 2048, tuned_ops=tuned, weights=weights):
+                        self.fail("Unexpected server launch")
+                self.assertEqual(load.call_args.args[2], mode)
+            load.reset_mock()
+            invalid = [dict(weights=w) for w in cache.MODES if w not in ("auto", "stream-gguf")]
+            invalid.extend((dict(create=Path("pack")), dict(pack_dir=Path("pack"), weights="stream-gguf")))
+            for options in invalid:
+                with self.subTest(options=options), self.assertRaisesRegex(ValueError, "--weights stream-gguf"):
+                    with local.running(model, "cpu", 3, 2048, tuned_ops=True, **options):
+                        self.fail("Unexpected server launch")
+            load.assert_not_called()
+
+    def test_gpt_oss_expert_read_status(self):
+        status = local.expert_read_status
+        full = "llmcpu raw GGUF demand routes 24 projections 72 selected_bytes 256 hint_bytes 128 fallback 0"
+        cached = full.replace("hint_bytes 128", "hint_bytes 0")
+        self.assertEqual(status([full, cached]), "Expert reads used the current layer's selected projections.")
+        self.assertIn("No current-layer", status(["llmcpu prefetched dense GGUF tensors"]))
+        for partial in (full+" other", full.replace("24", "23"), full.replace("72", "71"),
+                        full.replace("fallback 0", "fallback 1")):
+            self.assertIn("fallback", status([full, partial]))
+
     def test_operator_reports_require_matching_dispatch_and_controls(self):
         name = local.MODELS["qwen38"]
         ops = local.operator_profile(name)

@@ -65,6 +65,9 @@ def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False
         oss = local.PREFIX_OSS if model.name == local.MODEL_FILES[local.PREFIX_OSS] else None
         if rows[0].get("llmcpu_prefix_oss") != oss:
             raise RuntimeError("Unexpected GPT-OSS prefix model. Rebuild the bundled desktop server.")
+        dense = next((name for name in local.PREFIX_DENSE_WORKERS if model.name == local.MODEL_FILES[name]), None)
+        if rows[0].get("llmcpu_prefix_dense") != dense:
+            raise RuntimeError("Unexpected dense prefix model. Rebuild the bundled desktop server.")
 
 
 def prompt_ids(client, item, ctx, raw, *, final=None):
@@ -269,6 +272,20 @@ def process(client, items, slots, ctx, raw):
                 first += 1
 
 
+def dense_prefix_error(args, mode, window):
+    model = args.model
+    if model not in local.PREFIX_DENSE_WORKERS:
+        return None
+    if mode is None and model not in local.DENSE_SLOT_WORKERS:
+        return f"{model} requires --reuse-prefix or --recompute-prefix."
+    if window not in (None, 1):
+        return f"{model} prefix blocks use input order. Omit --prefix-window."
+    limit = local.PREFIX_DENSE_WORKERS[model]
+    if mode and args.threads is not None and (type(args.threads) is not int or not 1 <= args.threads <= limit):
+        return f"Use 1–{limit} workers for prefix blocks on {model}."
+    return None
+
+
 def run(args, lines, *, prefix_mode=None, prefix_window=1):
     if prefix_mode not in (None, "reuse", "recompute"):
         raise ValueError("Unknown prefix mode.")
@@ -279,6 +296,9 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
         raise ValueError("GPT-OSS requires --reuse-prefix or --recompute-prefix.")
     if args.model == local.PREFIX_OSS and prefix_window != 1:
         raise ValueError("GPT-OSS prefix blocks use input order. Omit --prefix-window.")
+    problem = dense_prefix_error(args, prefix_mode, prefix_window)
+    if problem:
+        raise ValueError(problem)
     answer_only = getattr(args, "answer_only", False) is True
     if answer_only and (args.model != local.PREFIX_OSS or args.raw or not prefix_mode):
         raise ValueError("--answer-only requires GPT-OSS chat with --reuse-prefix or --recompute-prefix.")
@@ -322,13 +342,15 @@ def main():
         'Each nonblank line takes a JSON object such as {"id":1,"prompt":"Name two planets."}. '
         'Outputs are JSON objects in the same order. Prefix modes use one mapped slot with 2048 '
         'tokens by default. Use 4096 on granite-moe or qwen3-0.6b and 8192 on qwen3-0.6b only. '
+        'Qwen2.5 1.5B and Qwen3 4B use 2048 tokens for prefix modes. '
+        'Qwen3 4B requires --reuse-prefix or --recompute-prefix. '
         'GPT-OSS requires --reuse-prefix or --recompute-prefix, 2048 tokens and 1–16 workers. '
         'For GPT-OSS reuse, count the previous prompt tokens after the last shared block and all but '
         'the final generated token. If this exceeds 256, the new prompt is recomputed. '
         'GPT-OSS chat returns a complete final answer or null with an answer_status. '
         'Raw mode returns unparsed text. '
         'Other queues default to four 512-token slots and repacked weights.'))
-    p.add_argument("model", choices=("granite-moe", "qwen3-0.6b", *local.DENSE_SLOT_WORKERS, local.PREFIX_OSS))
+    p.add_argument("model", choices=tuple(dict.fromkeys((*local.PREFIX_CONTEXTS, *local.DENSE_SLOT_WORKERS))))
     p.add_argument("input", nargs="?", default="-", help="UTF-8 JSON Lines input file, or - for stdin")
     p.add_argument("--slots", type=int, choices=(1, 2, 4, 8),
                    help="CPU requests in flight. Use 8 with --ctx 256 and repacked Granite or Qwen3 0.6B.")
@@ -351,7 +373,8 @@ def main():
     p.add_argument("--answer-only", action="store_true",
                    help="GPT-OSS prefix modes only. Change the prompt to start in the final channel. "
                         "Returns null with an answer_status if the answer is incomplete. May affect accuracy.")
-    p.add_argument("--threads", type=int, help="Shared workers, up to 16 for parallel Granite and 64 for parallel Qwen2.5")
+    p.add_argument("--threads", type=int,
+                   help="Shared workers, up to 16 for parallel Granite and 64 for parallel or prefix Qwen2.5")
     p.add_argument("--mask", help="Hex CPU affinity mask")
     args = p.parse_args()
     prefix = args.prefix_mode is not None
@@ -370,10 +393,13 @@ def main():
             p.error("Use at most 16 workers for GPT-OSS prefix blocks.")
         if args.prefix_window is not None:
             p.error("GPT-OSS prefix blocks use input order. Omit --prefix-window.")
+    problem = dense_prefix_error(args, args.prefix_mode, args.prefix_window)
+    if problem:
+        p.error(problem)
     if prefix and (args.ctx not in local.PREFIX_CONTEXTS.get(args.model, ()) or
                    args.slots != 1 or args.weights != "mapped"):
         p.error("Use --slots 1 --weights mapped with a prefix context of 2048 or 4096 for granite-moe "
-                "or 2048, 4096 or 8192 for qwen3-0.6b. GPT-OSS requires 2048.")
+                "or 2048, 4096 or 8192 for qwen3-0.6b. Other prefix models require 2048.")
     if not prefix and args.ctx not in (256, 512):
         p.error("Use --reuse-prefix or --recompute-prefix with contexts larger than 512.")
     if args.partial_prefix:

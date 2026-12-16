@@ -5,6 +5,7 @@ function(llmcpu_prefix_blocks)
     bool llmcpu_blocks = false;
     bool llmcpu_partial = false;
     bool llmcpu_oss = false;
+    std::string llmcpu_dense;
     int llmcpu_prefilled = 0;
     bool llmcpu_plain() const {
         return task && task->type == SERVER_TASK_TYPE_COMPLETION && !task->is_parent() &&
@@ -45,25 +46,31 @@ function(llmcpu_prefix_blocks)
                     llama_vocab_n_tokens(llama_model_get_vocab(m)) == 151936;
                 const bool granite = !std::strcmp(arch,"granitemoe") && llama_model_n_layer(m) == 24 &&
                     llama_vocab_n_tokens(llama_model_get_vocab(m)) == 49155;
-                slot.llmcpu_blocks = n > 0 && size_t(n) < sizeof arch && llama_get_memory(ctx_tgt) &&
-                    !llama_model_has_encoder(m) && !llama_model_is_hybrid(m) && !llama_model_is_recurrent(m) &&
-                    (std::getenv("LLMCPU_PREFIX_OSS")
-                        ? slot.n_ctx == 2048 && !params_base.swa_full && params_base.no_extra_bufts &&
-                          params_base.load_mode == LLAMA_LOAD_MODE_MMAP &&
-                          !std::strcmp(arch,"gpt-oss") && llama_model_n_swa(m) == 128 &&
-                          llmcpu_slots::prefix_oss(ctx_tgt)
-                        : !llama_model_n_swa(m) && llama_model_n_embd(m) == 1024 &&
-                          llmcpu_prefix::supported(slot.n_ctx, llama_n_ctx_seq(ctx_tgt),
-                                                    llama_model_n_ctx_train(m), qwen, granite));
-                slot.llmcpu_oss = slot.llmcpu_blocks && std::getenv("LLMCPU_PREFIX_OSS");
-                slot.llmcpu_partial = slot.llmcpu_blocks && qwen && params_base.no_extra_bufts &&
-                    params_base.load_mode == LLAMA_LOAD_MODE_MMAP && llmcpu_slots::partial_qwen(ctx_tgt);
+                const bool plain = n > 0 && size_t(n) < sizeof arch && llama_get_memory(ctx_tgt) &&
+                    !llama_model_has_encoder(m) && !llama_model_is_hybrid(m) && !llama_model_is_recurrent(m);
+                const bool mapped = params_base.no_extra_bufts && params_base.load_mode == LLAMA_LOAD_MODE_MMAP;
+                if (const auto * dense = std::getenv("LLMCPU_PREFIX_DENSE")) {
+                    slot.llmcpu_blocks = plain && mapped && slot.n_ctx == 2048 && !llama_model_n_swa(m) &&
+                        llama_model_n_ctx_train(m) >= 2048 && llmcpu_slots::prefix_dense(ctx_tgt);
+                    if (slot.llmcpu_blocks) slot.llmcpu_dense = dense;
+                } else if (std::getenv("LLMCPU_PREFIX_OSS")) {
+                    slot.llmcpu_oss = plain && mapped && slot.n_ctx == 2048 && !params_base.swa_full &&
+                        !std::strcmp(arch,"gpt-oss") && llama_model_n_swa(m) == 128 &&
+                        llmcpu_slots::prefix_oss(ctx_tgt);
+                    slot.llmcpu_blocks = slot.llmcpu_oss;
+                } else {
+                    slot.llmcpu_blocks = plain && !llama_model_n_swa(m) && llama_model_n_embd(m) == 1024 &&
+                        llmcpu_prefix::supported(slot.n_ctx, llama_n_ctx_seq(ctx_tgt),
+                                                 llama_model_n_ctx_train(m), qwen, granite);
+                }
+                slot.llmcpu_partial = slot.llmcpu_blocks && qwen && mapped && llmcpu_slots::partial_qwen(ctx_tgt);
             }
 ]=])
     replace_once(SERVER_TEXT "        const auto & ptask = task ? task : task_prev;" [=[
         if (llmcpu_blocks) res["llmcpu_prefix_block"] = llmcpu_prefix::block;
         if (llmcpu_partial) res["llmcpu_prefix_partial"] = llmcpu_prefix::partial_step;
         if (llmcpu_oss) res["llmcpu_prefix_oss"] = "gpt-oss-20b";
+        if (!llmcpu_dense.empty()) res["llmcpu_prefix_dense"] = llmcpu_dense;
         const auto & ptask = task ? task : task_prev;
 ]=])
     replace_once(SERVER_TEXT "                                n_past = slot.prompt.tokens.get_common_prefix(input_tokens);" [=[

@@ -38,9 +38,13 @@ REPLAY_LIMIT = 255
 ONE_SHOT_ARGS = ("--ctx-checkpoints", "0", "--cache-ram", "0")
 PREFIX_OSS = "gpt-oss-20b"
 PREFIX_CTX = 2048
+# Complete blocks use one mapped slot, independent of parallel slot support.
+# Keep at least four rows of the narrowest K/V projection on each worker.
+PREFIX_DENSE_WORKERS = {"qwen2.5-1.5b": 64, "qwen3-4b": 256}
 PREFIX_CONTEXTS = {
     "granite-moe": (PREFIX_CTX, 4096),
     "qwen3-0.6b": (PREFIX_CTX, 4096, 8192),
+    **{name: (PREFIX_CTX,) for name in PREFIX_DENSE_WORKERS},
     PREFIX_OSS: (PREFIX_CTX,),
 }
 EIGHT_SLOT_MODELS = ("granite-moe", "qwen3-0.6b")
@@ -168,6 +172,9 @@ def operator_profile(filename):
                     LLMCPU_FA512="1", LLMCPU_FA512_PACK="1", LLMCPU_FA512_MASK="1")
     if filename == MODEL_FILES["qwen3-4b"]:
         return dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1")
+    if filename == MODEL_FILES[PREFIX_OSS]:
+        # Request only selected experts. Predictions and metadata priority are separate experiments.
+        return dict(LLMCPU_RAW_DEMAND="1", LLMCPU_RAW_META="0", LLMCPU_RAW_NEXT="0")
     if filename == MODELS["qwen4"]:
         return dict(LLMCPU_RMS="2", LLMCPU_DELTA_PIPE="1", LLMCPU_HC_PRE="2",
                     LLMCPU_TOP_K="1", LLMCPU_GROUPED_KV="1", LLMCPU_STREAM_ROWS="5",
@@ -178,7 +185,7 @@ def operator_profile(filename):
                     LLMCPU_STREAM_ROWS="7")
     if filename == MODELS["qwen38"]:
         return dict(LLMCPU_DELTA_PIPE="1", LLMCPU_GROUPED_KV="1")
-    raise ValueError("Use the tuned CPU operators with Qwen3 0.6B or 4B, Qwen4, Inkling 2 Mini or Qwen3.8.")
+    raise ValueError("Use the tuned CPU operators with Qwen3 0.6B or 4B, GPT-OSS 20B, Qwen4, Inkling 2 Mini or Qwen3.8.")
 
 
 def select_operators(model, backend, server, env):
@@ -190,6 +197,18 @@ def select_operators(model, backend, server, env):
             raise ValueError(f"{key} conflicts with --tuned-ops.")
     env.update(profile)
     return profile
+
+
+def expert_read_status(evidence):
+    """A resident page needs no hint, so count selected projections even with zero hint bytes."""
+    records = [line for line in evidence if line.startswith("llmcpu raw GGUF demand")]
+    if not records:
+        return "No current-layer expert read trace was recorded."
+    full = (r"llmcpu raw GGUF demand routes 24 projections 72 selected_bytes [1-9][0-9]* "
+            r"hint_bytes [0-9]+ fallback 0")
+    if not all(re.fullmatch(full, line) for line in records):
+        return "Expert reads reported partial coverage or fallback."
+    return "Expert reads used the current layer's selected projections."
 
 
 def prompt_attention_status(evidence):
@@ -685,6 +704,10 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
     if independent_prefix is not None:
         if independent_prefix == PREFIX_OSS and (type(threads) is not int or not 1 <= threads <= 16):
             raise ValueError("Use 1–16 workers for GPT-OSS prefix blocks.")
+        if independent_prefix in PREFIX_DENSE_WORKERS:
+            limit = PREFIX_DENSE_WORKERS[independent_prefix]
+            if type(threads) is not int or not 1 <= threads <= limit:
+                raise ValueError(f"Use 1–{limit} workers for prefix blocks on {independent_prefix}.")
         if (independent_prefix not in PREFIX_CONTEXTS or model.name != MODEL_FILES[independent_prefix] or
                 independent_slots != 1 or type(ctx) is not int or ctx not in PREFIX_CONTEXTS[independent_prefix] or
                 weights != "mapped" or
@@ -720,6 +743,8 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             env["LLMCPU_PREFIX_BLOCKS"] = "1"
             if independent_prefix == PREFIX_OSS:
                 env["LLMCPU_PREFIX_OSS"] = independent_prefix
+            elif independent_prefix in PREFIX_DENSE_WORKERS:
+                env["LLMCPU_PREFIX_DENSE"] = independent_prefix
             ubatch_size = PREFIX_BLOCK
             if independent_partial:
                 if model.stat().st_size != fetch_desktop.SINGLE_FILE_BYTES[independent_prefix]:
@@ -757,6 +782,10 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
         if os.name != "nt" or backend != "cpu" or server or type(share_cores) is not int or not 1 <= share_cores <= 9:
             raise ValueError("Use --share-cores 1 through 9 with the bundled Windows CPU runtime.")
         env["LLMCPU_SHARED_GROUP"] = str(share_cores)
+    if tuned_ops and model.name == MODEL_FILES[PREFIX_OSS]:
+        if weights not in ("auto", "stream-gguf") or create is not None or pack_dir is not None:
+            raise ValueError("GPT-OSS 20B --tuned-ops requires --weights stream-gguf or auto without a weight pack.")
+        weights = "stream-gguf"
     if tuned_ops and model.name == MODEL_FILES["qwen3-4b"]:
         # Preserve the weight layout used for the four-query score comparisons.
         if weights not in ("auto", "mapped") or create is not None or pack_dir is not None:
@@ -1319,7 +1348,9 @@ def main():
     p.add_argument("--low-latency", action="store_true",
                    help="Use tuned CPU kernels, prepared local tables and target-verified drafting when available")
     p.add_argument("--tuned-ops", action="store_true",
-                   help="Use model-specific CPU kernels. For long Qwen3 conversations on AVX-512 VNNI, "
+                   help="Use model-specific CPU settings. For GPT-OSS 20B, auto selects stream-gguf "
+                        "and reads the current layer's selected experts together. "
+                        "For long Qwen3 conversations on AVX-512 VNNI, "
                         "try --threads 3 --batch-threads 3 --weights mapped. The 0.6B preset requests "
                         "prompt and paired attention. For 4B, auto selects mapped weights and pairing "
                         "needs three workers, key 2,049 visible and at most 4,096 positions including padding.")
@@ -1471,7 +1502,7 @@ def main():
         p.error("Use a nonnegative affinity mask.")
     models = {args.model: model, **others}
     parallel = can_group(models, args.weights, args.draft)
-    report_command = os.environ.get("LLMCPU_REPORT_COMMAND") == "1" and args.prompt and not args.bench
+    report_command = os.environ.get("LLMCPU_REPORT_COMMAND") == "1" and args.prompt
     with contextlib.ExitStack() as stack:
         def open_model(path, threads, mask):
             upper, palette, dense = (exact_layout(path) if args.exact_pack else
@@ -1555,6 +1586,8 @@ def main():
 
     if args.tuned_ops:
         for name, instance in clients.items():
+            if instance.operators and instance.operators.get("LLMCPU_RAW_DEMAND") == "1":
+                print(f"{name} {expert_read_status(instance.evidence)}", file=sys.stderr)
             if instance.operators and instance.operators.get("LLMCPU_FA512") == "1":
                 print(f"{name} {prompt_attention_status(instance.evidence)}", file=sys.stderr)
             if instance.operators and instance.operators.get("LLMCPU_KV512") == "1":
@@ -1563,7 +1596,9 @@ def main():
                 print(f"{name} {status}", file=sys.stderr)
     if report_command:
         record = dict(setup_s=client.setup, weights=client.weights, batch=client.batch,
-                      evidence=client.evidence, chat=reply)
+                      evidence=client.evidence)
+        if not args.bench:
+            record["chat"] = reply
         print("LLMCPU_RESULT " + json.dumps(record), file=sys.stderr)
 
 

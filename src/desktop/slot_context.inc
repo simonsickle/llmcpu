@@ -11,12 +11,12 @@ static bool plain_kv(const llama_context * ctx) {
 
 // Only the requested Q4_K_M model can opt in. Check the actual projections
 // once at slot creation. A file type alone does not describe every matrix.
-static bool dense_qwen(const llama_context * ctx) {
+static bool dense_qwen(const llama_context * ctx, const char * selector="LLMCPU_SLOT_DENSE") {
     const auto & m=ctx->get_model();
     const auto & h=m.hparams;
-    const bool q25=m.arch==LLM_ARCH_QWEN2 && option("LLMCPU_SLOT_DENSE","qwen2.5-1.5b") &&
+    const bool q25=m.arch==LLM_ARCH_QWEN2 && option(selector,"qwen2.5-1.5b") &&
                    h.n_layer()==28 && h.n_embd==1536;
-    const bool q3=m.arch==LLM_ARCH_QWEN3 && option("LLMCPU_SLOT_DENSE","qwen3-4b") &&
+    const bool q3=m.arch==LLM_ARCH_QWEN3 && option(selector,"qwen3-4b") &&
                   h.n_layer()==36 && h.n_embd==2560;
     if (!(q25 || q3) || h.n_expert || m.ftype()!=LLAMA_FTYPE_MOSTLY_Q4_K_M ||
         m.layers.size()!=h.n_layer() || m.vocab.n_tokens()!=151936 || m.output_b ||
@@ -32,6 +32,50 @@ static bool dense_qwen(const llama_context * ctx) {
         for (const auto * w : {l.wq,l.wk,l.wv,l.wo,l.ffn_gate,l.ffn_up,l.ffn_down})
             if (!w || (w->type!=GGML_TYPE_Q4_K && w->type!=GGML_TYPE_Q6_K) ||
                 w->ne[1]<4LL*p.n_threads) return false;
+    }
+    return true;
+}
+
+// Only the two pinned single-file Q4_K_M layouts may request dense prefix reuse.
+// Check the actual mapping and attention context once during slot creation.
+bool prefix_dense(const llama_context * ctx) {
+    if (!ctx || !option("LLMCPU_INDEPENDENT","kv") ||
+        std::getenv("LLMCPU_PREFIX_OSS") || std::getenv("LLMCPU_PREFIX_PARTIAL") ||
+        std::getenv("LLMCPU_PREFIX_BANKS") || std::getenv("LLMCPU_SLOT_OSS")) return false;
+    const auto & m=ctx->get_model();
+    const auto & p=ctx->get_cparams();
+    if (m.hparams.n_swa || m.n_gpu_layers() || m.load_mode()!=LLAMA_LOAD_MODE_MMAP ||
+        p.ctx_type!=LLAMA_CONTEXT_TYPE_DEFAULT || p.training || p.embeddings || p.embeddings_nextn ||
+        !p.causal_attn || p.kv_unified || p.kv_quantized || p.moe_random_routing ||
+        p.n_seq_max!=1 || p.n_ctx_seq!=2048 || p.n_ubatch!=256 || p.n_batch!=2048 ||
+        p.n_outputs_max_per_seq!=1 || !worker_layout(p.n_threads,p.n_threads_batch,false,false) ||
+        std::getenv("LLMCPU_SLOT_DENSE") || std::getenv("LLMCPU_SLOT_POLICY") ||
+        !dense_qwen(ctx,"LLMCPU_PREFIX_DENSE")) return false;
+
+    const auto files=m.get_mappings();
+    const bool q25=m.arch==LLM_ARCH_QWEN2;
+    if (files.size()!=1 || !files[0].addr || files[0].size!=(q25 ? 1117320736ULL : 2497281120ULL))
+        return false;
+    const auto & path=files[0].path;
+    const auto slash=path.find_last_of("/\\");
+    const auto * name=q25 ? "qwen2.5-1.5b-instruct-q4_k_m.gguf" : "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
+    if (path.compare(slash==std::string::npos ? 0 : slash+1,std::string::npos,name)) return false;
+
+    // Require ordinary contiguous matrices backed by the original file, including the head.
+    const auto mapped=[&](const ggml_tensor * t, int64_t cols, int64_t rows) {
+        if (!t || !t->data || t->ne[0]!=cols || t->ne[1]!=rows ||
+            !ggml_is_matrix(t) || !ggml_is_contiguous(t)) return false;
+        const uintptr_t start=reinterpret_cast<uintptr_t>(files[0].addr);
+        const uintptr_t addr=reinterpret_cast<uintptr_t>(t->data);
+        return addr>=start && addr-start<files[0].size && ggml_nbytes(t)<=files[0].size-(addr-start);
+    };
+    const int cols=q25 ? 1536 : 2560, query=q25 ? 1536 : 4096, kv=q25 ? 256 : 1024;
+    const int ff=q25 ? 8960 : 9728;
+    if (!mapped(m.output,cols,151936)) return false;
+    for (const auto & l : m.layers) {
+        if (!mapped(l.wq,cols,query) || !mapped(l.wk,cols,kv) || !mapped(l.wv,cols,kv) ||
+            !mapped(l.wo,query,cols) || !mapped(l.ffn_gate,cols,ff) ||
+            !mapped(l.ffn_up,cols,ff) || !mapped(l.ffn_down,ff,cols)) return false;
     }
     return true;
 }

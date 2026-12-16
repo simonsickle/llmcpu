@@ -65,7 +65,7 @@ This is an opt-in choice for repeated requests. Qwen4 and Qwen3.8 can propose up
 
 The preset skips automatic drafting when you specify a limit of eight output tokens or less, use a schema, request reasoning, restore a document checkpoint or keep multiple models open. Eight is a conservative startup heuristic. An explicit `--draft` retains its own policy. Reasoning and schema requests skip automatic vocabulary screening. For the original full vocabulary, use `--tuned-ops` alone. The [Qwen4](results/desktop/latency-tuned-qwen4.md), [Qwen3.8](results/desktop/latency-tuned-qwen38.md) and [Inkling](results/desktop/latency-tuned-inkling2.md) comparisons include launch costs and warm runs. Drafting helped with copying and code. On Inkling, direct packing with screening finished the 32- and 256-token log prompts sooner.
 
-**Use the extra CPU kernels together.** The optional `--tuned-ops` switch works with `scripts/local.py`, `scripts/bench_desktop.py` and `scripts/bench_answers.py`. It selects operators for each model on the bundled CPU runtime. It needs no additional model files. Qwen4 gets the transposed verification inputs and long-prompt diagonal packing. Inkling gets the depth mixer, short controller and four-tap convolution. Both get guarded RMS reductions and sequential row reads. Qwen3.8 uses the pipelined state update and grouped attention. Qwen3 0.6B Q8_0 requests [prompt acceleration](#reading-a-long-qwen3-prompt) and [long-context attention](#long-context-qwen3-attention) on AVX-512 VNNI CPUs. Qwen3 4B Instruct uses [paired attention with prefetch](#qwen3-4b-attention) and mapped weights. The [full settings](scripts/local.py) are also stored with the timing and answer checks. Stock and CUDA control runs retain their own operators.
+**Use the extra CPU kernels together.** The optional `--tuned-ops` switch works with `scripts/local.py`, `scripts/bench_desktop.py` and `scripts/bench_answers.py`. It selects operators for each model on the bundled CPU runtime. It needs no additional model files. Qwen4 gets the transposed verification inputs and long-prompt diagonal packing. Inkling gets the depth mixer, short controller and four-tap convolution. Both get guarded RMS reductions and sequential row reads. Qwen3.8 uses the pipelined state update and grouped attention. Qwen3 0.6B Q8_0 requests [prompt acceleration](#reading-a-long-qwen3-prompt) and [long-context attention](#long-context-qwen3-attention) on AVX-512 VNNI CPUs. Qwen3 4B Instruct uses [paired attention with prefetch](#qwen3-4b-attention) and mapped weights. For GPT-OSS 20B, `scripts/local.py` requests [selected expert reads](#reading-experts-on-demand) from the original GGUF. The [full settings](scripts/local.py) are also stored with the timing and answer checks. Stock and CUDA control runs retain their own operators.
 
 ```powershell
 & $py scripts\local.py qwen4 "Explain the difference between a thread and a process." --tuned-ops
@@ -121,7 +121,8 @@ Slots share one model and CPU pool. Each has its own attention cache. The defaul
 | --- | --- | --- |
 | `granite-moe` | 1, 2, 4, 8 | 2,048 or 4,096 |
 | `qwen3-0.6b` | 1, 2, 4, 8 | 2,048, 4,096 or 8,192 |
-| `qwen2.5-1.5b` | 1, 2, 4 | Unavailable |
+| `qwen2.5-1.5b` | 1, 2, 4 | 2,048 |
+| `qwen3-4b` | Prefix modes only | 2,048 |
 | `gpt-oss-20b` | [Prefix modes only](#gpt-oss-queues) | 2,048 |
 
 Choose workers with `--threads` and an optional hexadecimal `--mask`. Parallel Granite supports up to 16 workers and parallel Qwen2.5 up to 64. Keep these settings and the weight layout fixed when comparing answers. The client checks the model, slot layout and requested server policy before submitting work.
@@ -156,9 +157,18 @@ python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --recompute-prefix -
 
 `--reuse-prefix` saves matching 256-token blocks from the preceding **prompt**. The last token of each prompt and all previous answers are excluded. On Qwen3 and Granite, identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. The client checks the server's count. `--recompute-prefix` processes each prompt from scratch.
 
+For `qwen2.5-1.5b` and `qwen3-4b`, use the mapped Q4_K_M files from `scripts/fetch_desktop.py`. Both support complete blocks in input order at 2,048 tokens. Qwen3 4B requires a prefix mode in this client. Omit `--partial-prefix`, `--prefix-window` and `--answer-only` for these two models.
+
+```sh
+python3 scripts/batch_prompts.py qwen2.5-1.5b questions.jsonl --reuse-prefix --threads 3 --steps 16
+python3 scripts/batch_prompts.py qwen3-4b questions.jsonl --reuse-prefix --threads 3 --steps 16
+```
+
+In the [fixed-length comparison](results/desktop/batching/prefix-blocks/dense/combined/serve/summary.md), both models reused 1,024 of 2,225 input tokens. With three workers on Linux, median time for the three questions fell from 11.23 to 6.30 seconds on Qwen2.5 and from 29.86 to 18.34 on Qwen3 4B. All eight pairs favored reuse. Each question had four output tokens. This includes tokenization and the first uncached request on a running server. The [chat comparison](results/desktop/batching/prefix-blocks/dense/combined/chat/summary.md) checked natural stops and an unrelated question between repeated lookups.
+
 For [eight directory questions](results/desktop/batching/prefix-blocks/release/README.md), reuse cut median time for the whole queue from 38.23 to 9.56 seconds on Qwen3 and 25.38 to 8.74 on Granite. These tests used a running server, three workers and eight forced output tokens per question. See also [chat and natural stops](results/desktop/batching/prefix-blocks/release/commands/README.md).
 
-For longer documents try `--ctx 4096` on either model or `--ctx 8192` on Qwen3 0.6B. Larger caches need more RAM. At 4,096 positions, reuse cut the number of prompt tokens evaluated for [three Granite questions](results/desktop/batching/prefix-blocks/long/requests/summary.md) from 9,559 to 3,415.
+For longer documents try `--ctx 4096` on Granite or Qwen3 0.6B or `--ctx 8192` on Qwen3 0.6B. Larger caches need more RAM. At 4,096 positions, reuse cut the number of prompt tokens evaluated for [three Granite questions](results/desktop/batching/prefix-blocks/long/requests/summary.md) from 9,559 to 3,415.
 
 ```sh
 python3 scripts/batch_prompts.py granite-moe questions.jsonl --reuse-prefix --ctx 4096 --steps 16
@@ -294,11 +304,18 @@ python3 scripts/local.py granite-moe "Explain what an expert is in an MoE." --we
 
 The worker visits pieces of at most 256 KiB and can hint up to 512 KiB for one predicted expert before the next routing replaces pending work. Linux skips resident ranges. Hints already submitted may still complete. Use `python3 scripts/bench_reads.py granite-moe --out local-runs/reads.json` to compare. See the [read-ahead report](results/desktop/read-ahead.md) for the Linux cold-pack test and its limitations.
 
-**Read selected experts from the original GGUF.** On GPT-OSS 20B, try `LLMCPU_RAW_DEMAND=1` with `--weights stream-gguf`. This requests the gate, up and down projections together as soon as the model chooses its experts. It needs no prepared pack. In [cold-start tests](results/desktop/read-ahead.md#reading-gpt-oss-without-a-pack), Linux read less data and finished sooner than ordinary mapping. A warm repeat could be slower. Leave the variable unset for per-projection hints, or use `--weights mapped` to let the OS handle page faults alone.
+### Reading experts on demand
+
+For a cold start with GPT-OSS 20B on Linux, use `--tuned-ops`. It selects `--weights stream-gguf` when the weight choice is automatic. It requests the gate, up and down projections together as soon as a layer selects its experts. It needs no prepared pack. For a manual comparison, these two commands use the same loading policy.
 
 ```sh
-LLMCPU_RAW_DEMAND=1 python3 scripts/local.py gpt-oss-20b "What is a CPU cache?" --weights stream-gguf --ctx 2048 --steps 128
+python3 scripts/local.py gpt-oss-20b "What is a CPU cache?" --tuned-ops --threads 3 --ctx 2048 --steps 128
+LLMCPU_RAW_DEMAND=1 python3 scripts/local.py gpt-oss-20b "What is a CPU cache?" --weights stream-gguf --threads 3 --ctx 2048 --steps 128
 ```
+
+The [preset check](results/desktop/read-ahead/launcher/summary.md) compares the generated token IDs and the routing trace from the two commands. The status on standard error reports coverage. Already resident pages need no read. The [earlier cold comparison](results/desktop/read-ahead.md#reading-gpt-oss-without-a-pack) measured 1.40× to 1.54× faster launch-to-completion times than plain mapping for three eight-token requests. For warm repeats, test `--weights mapped` without `--tuned-ops`. For per-projection hints use `--weights stream-gguf` alone.
+
+The preset rejects different weight modes and conflicting operator settings. It leaves the next-layer predictor and priority metadata loading off. These [STBLarge experiments](results/desktop/read-ahead/rotation/README.md) measured the extra speed and I/O costs of predictions separately.
 
 On Linux with at least two workers, the optional [next-layer predictor](results/desktop/read-ahead.md#loading-router-data-earlier) can use this wait to estimate which expert pages to read next. Add `LLMCPU_RAW_META=1 LLMCPU_RAW_NEXT=issue` before `python3` in the command above. Leave out `LLMCPU_RAW_NEXT` to prioritize only the small router inputs. The model always computes its own routing. In 12 cold comparisons, 97.2% of predicted windows were needed. Launch through completion improved by a median factor of 1.037× over ordinary layer reads, with losses on four requests. Both options are off by default.
 
