@@ -115,6 +115,23 @@ Two follow-ups tested whether the reader could benefit from knowing which ranges
 
 Reordering had 119 opportunities in 168 layer selections on the cold decode. The second experiment avoided 3,072 of 5,856 window checks on the repeat. A separate observation run found all those ranges resident when checked. Neither change improved its primary interval consistently, so both remain experiments.
 
+### Reusing GPT-OSS when only part of the file fits
+
+The [longer rewind test](batching/prefix-blocks/gpt-oss/extended/summary.md) used ordinary mapped weights on both sides. It tested how much prompt work the CPU could skip with a smaller file cache. Neither side asked the operating system to evict weights or requested the current-layer reader.
+
+The Linux memory limit was 16 GiB. Shared memory, including temporary build files, accounted for 6.40 GiB before the trial and 6.40 GiB after it. The machine had no swap. The [two samples](read-ahead/rewind-memory.json) leave at most 9.60 GiB before launch for **everything else**, including the 11.28 GiB GGUF. Neither sample is a per-process peak. A desktop with more free RAM can behave differently.
+
+Each row is one pair in the [original timing log](batching/prefix-blocks/gpt-oss/extended/raw/ring195-time.json.gz). Memory columns count GGUF pages present immediately before each launch, using 4,096 bytes per page. The clock includes startup and shutdown.
+
+| Pair | Launched first | Ordinary GiB | Extended GiB | Ordinary seconds | Extended seconds |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Ordinary | 9.17 | 9.02 | 131.88 | 100.70 |
+| 2 | Extended | 9.02 | 9.02 | 127.57 | 100.32 |
+| 3 | Extended | 9.02 | 9.02 | 129.42 | 86.05 |
+| 4 | Ordinary | 9.02 | 9.02 | 155.03 | 115.67 |
+
+Both commands answered four arithmetic questions. The last three prompts included the same directory. The extended setting reused 512 positions twice, reducing total prompt work from 2,386 tokens to 1,362. Median time for the last two answers fell from 77.97 to 40.45 seconds. The first answer came later on the median run, at 17.90 seconds versus 13.89. The extended setting finished the whole command sooner in all four pairs, with a median of 100.51 seconds versus 130.65. The [cold queue study](batching/prefix-blocks/gpt-oss/layer-queue/summary.md) used shorter prompts and a different initial cache state. The two ratios cannot be multiplied to predict a combined result.
+
 ### Starting the current layer sooner
 
 The [down-projection experiment](read-ahead/down/README.md) tests a second idea from STBLarge §4.2. Once the gate and up matrices have been requested, the other CPU workers can start computing while one worker checks the down matrix. The schedule keeps the same selected experts. On a GPT-OSS 20B prompt with simulated cold pages, it moved 1,291 of 3,873 page checks past the worker barrier. The fixture verified the same addresses and lengths in the same order for cold, warm and mixed memory states. These counts describe the work that can overlap. They do not predict a speedup on a particular SSD.
