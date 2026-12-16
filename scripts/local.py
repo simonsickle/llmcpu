@@ -370,17 +370,21 @@ def paired_attention_status(evidence, *, four_queries=False):
     paired = "llmcpu paired KV AVX-512" in evidence
     if four_queries and not (paired and "llmcpu paired KV four queries AVX-512" in evidence):
         return ("Four-query pairing stayed off. It needs AVX-512 VNNI, three workers, "
-                "32 query heads and 8 FP16 KV heads, a visible key at position 2,049 "
-                "and at most 4,096 cache positions including padding.")
+                "32 query heads, 8 FP16 KV heads and a visible key at position 2,049. "
+                "Above 4,096 positions including padding, it also needs LLMCPU_KV512_LONG=1 "
+                "and a visible key at 4,097. The limit is 8,192.")
     if not paired:
         return ("Paired attention stayed off. It needs AVX-512 VNNI, a compatible FP16 cache, "
-                "one to four workers and more than 2,048 visible keys.")
+                "one to four workers and a visible key at position 2,049. With three workers "
+                "and LLMCPU_KV512_MID=1, a visible key at 1,025 can also qualify on Qwen3 0.6B.")
     features = ["AVX-512"]
     if four_queries:
         features.append("four queries per KV head")
     if "llmcpu paired KV prefetch AVX-512" in evidence:
         features.append("prefetch")
-    if not four_queries and "llmcpu paired KV long AVX-512" in evidence:
+    if not four_queries and "llmcpu paired KV medium AVX-512" in evidence:
+        features.append("1,025 to 2,048 cache positions")
+    if "llmcpu paired KV long AVX-512" in evidence:
         features.append("extended range")
     return "Paired attention used " + ", ".join(features) + "."
 
@@ -1594,7 +1598,10 @@ def main():
                         "For long Qwen3 conversations on AVX-512 VNNI, "
                         "try --threads 3 --batch-threads 3 --weights mapped. Both Qwen3 presets request "
                         "prompt and paired attention. For 4B, auto selects mapped weights and pairing "
-                        "needs three workers, key 2,049 visible and at most 4,096 positions including padding.")
+                        "needs three workers with key 2,049 visible. The usual limit is 4,096 positions "
+                        "including padding. LLMCPU_KV512_LONG=1 permits up to 8,192 with key 4,097 "
+                        "also visible. On Qwen3 0.6B, LLMCPU_KV512_MID=1 permits pairing at 1,025 to "
+                        "2,048 positions on three workers with key 1,025 visible.")
     p.add_argument("--fast-prefill", action="store_true",
                    help="Regroup Q8/Q5 prompt dots for speed. Floating-point rounding may change outputs.")
     screen = p.add_mutually_exclusive_group()

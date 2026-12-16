@@ -1459,6 +1459,8 @@ LLMCPU_KV512_LONG=1 python3 scripts/local.py qwen3-4b --ctx 8192 --tuned-ops \
 
 Keep the environment setting when opening a long document or continuing a conversation. Pairing past 4,096 keys requires visible keys at positions 2,049 and 4,097. The limit of 8,192 positions includes padding. Omit `LLMCPU_KV512_LONG` to restore the normal limit on this model.
 
+The explicit `--ubatch-size 256` reproduces the attention experiment and turns off automatic [four-row Q4_K decoding](#four-row-decoding-for-mapped-q4_k). To request both paths in ordinary chat, omit `--ubatch-size` and keep the default of 512. Look for the four-row status and the paired attention message with “extended range” on standard error. Each message reports operations actually used.
+
 The [warm-cache comparison](results/desktop/kv-wide/quad/long/summary.md) used three workers. Each timed request reused every prompt token except the last. The times cover 16 steps after the first prediction. The complete request also includes the first token. The arrows show the two median times, first with the normal limit and then with the extension. Ratios divide those intervals within pairs. Initial processing of the long prompts and startup are outside the clocks.
 
 | Prompt tokens | 16 steps | Paired ratio | Faster pairs | Full ratio | Faster pairs |

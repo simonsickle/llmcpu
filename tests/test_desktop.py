@@ -2752,6 +2752,13 @@ class ReversibleWeights(unittest.TestCase):
         marker = "llmcpu paired KV AVX-512"
         hint = "llmcpu paired KV prefetch AVX-512"
         long = "llmcpu paired KV long AVX-512"
+        medium = "llmcpu paired KV medium AVX-512"
+        self.assertIn("LLMCPU_KV512_MID=1", status([medium]))
+        self.assertIn("1,025", status([]))
+        self.assertEqual(status([marker, medium + " text"]), status([marker]))
+        self.assertEqual(status([marker, medium]), "Paired attention used AVX-512, 1,025 to 2,048 cache positions.")
+        self.assertEqual(status([marker, hint, medium, long]),
+                         "Paired attention used AVX-512, prefetch, 1,025 to 2,048 cache positions, extended range.")
         self.assertIn("stayed off", status([]))
         self.assertIn("stayed off", status([hint, long, marker+" text"]))
         self.assertEqual(status([marker]), "Paired attention used AVX-512.")
@@ -2840,6 +2847,13 @@ class ReversibleWeights(unittest.TestCase):
                          "Paired attention used AVX-512, four queries per KV head.")
         self.assertEqual(status([base, hint, four], four_queries=True),
                          "Paired attention used AVX-512, four queries per KV head, prefetch.")
+        medium = "llmcpu paired KV medium AVX-512"
+        self.assertEqual(status([base, four, medium], four_queries=True), status([base, four], four_queries=True))
+        for phrase in ("4,097", "8,192", "LLMCPU_KV512_LONG=1"):
+            self.assertIn(phrase, status([], four_queries=True))
+        long = "llmcpu paired KV long AVX-512"
+        self.assertEqual(status([base, hint, four, long], four_queries=True),
+                         "Paired attention used AVX-512, four queries per KV head, prefetch, extended range.")
 
     def test_gpt_oss_operator_profile(self):
         model = Path(local.MODEL_FILES[local.PREFIX_OSS])
