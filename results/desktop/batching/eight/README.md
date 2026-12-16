@@ -23,7 +23,7 @@ These queues forced each answer to its token limit. Individual requests waited l
 
 The [four-slot extension](gaps/four/README.md) also groups active requests when an intervening slot becomes free. In the [repacked checks](gaps/four/study/summary.md) with 512 positions per slot, Qwen3 used 220 calls instead of 267 and Granite used 217 instead of 273. Both models matched the one-slot output scores at both cache sizes. The check covers all 15 nonempty subsets of four slots. At position 256 the server returned to single-row execution to preserve the original reduction order.
 
-With mapped weights and 512 positions, the same test reduced calls from 269 to 218 on Qwen3 and from 271 to 215 on Granite. Compare results within one weight layout. Granite can choose different tokens when the weights are repacked, so the queue can end up doing a different amount of work.
+With mapped weights and 512 positions, the same test reduced calls from 269 to 218 on Qwen3 and from 271 to 215 on Granite. Compare results within one weight layout. [Changing the layout alone](gaps/four/study/compare/README.md) changed 6 of 49 one-slot replies on Granite and none on Qwen3. The comparison stops at the first different token in each reply so both sides always have the same input history.
 
 ## Controls
 

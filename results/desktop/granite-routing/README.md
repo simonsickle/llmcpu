@@ -12,6 +12,8 @@ Repacked results varied considerably. The median absolute deviation of the paire
 
 In the [16-step runs on subsets of the model](table.md), scheduling only the Q4_K projections gave 1.077× on mapped weights and 1.015× on repacked weights. Scheduling only the Q6_K products gave 1.000× and 1.024× respectively. The mapped Q4_K gain was strongest on the down projections at 1.076× against 1.036× for gate and up. The gate and up comparison won just six of twelve pairs. These ratios measure the entire step. The four studies overlap, so their gains cannot be added.
 
+The [mapped pipeline experiment](pipeline/summary.md) gives one worker responsibility for an expert from the gate and up projections through the final down projection. Compared with the existing row schedule on two workers, the fused graph finished 32 replay steps **1.087× as fast** by median paired ratio, winning eight of 12 pairs. All 1,572,960 continuation scores matched the upstream reference in each arm. This measures model computation on a fixed prompt. The [prototype](pipeline/README.md) requires a separate build.
+
 ## What the experiment measures
 
 A GNU linker [wrapper](measure.inc) intercepts `llmcpu_direct_experts` only during one-input continuations. A forwards that call to the original implementation. B handles the selected products with [the experimental scheduler](strips.hpp). Both use the same CPU model, thread pool, numerical kernels and prompt state within one process. The [mapped and repacked call sites](../../../src/desktop/CMakeLists.txt) run before the ordinary expert dispatch. The [original direct route](../../../src/desktop/dispatch.cpp) requires as many selected experts as workers. Granite selects eight of 32 experts, while this experiment uses three workers.
