@@ -79,6 +79,9 @@ void trace_pack() {
 }
 
 #if defined(LLMCPU_FA512_EXTERNAL)
+bool max_requested() { return false; }
+uint64_t max_rows(float *, const float *, int) { return 0; }
+
 inline mask_kind classify(const char * src, size_t stride, int rows) {
     const auto kind=static_cast<mask_kind>(
         llmcpu_fa512_classify(src,stride,rows,static_cast<int>(0xfc00fc00u)));
@@ -91,6 +94,9 @@ inline void pack(float * dst, const char * src, size_t stride) {
     trace_pack();
 }
 
+bool softmax_enabled() { return false; }
+ggml_float softmax(float *, float) { GGML_ABORT("Unavailable attention kernel"); }
+
 template<int K, int N>
 inline void gemm(float * dst, const float * left, const float * right, int rows) {
     static_assert((K==128 && N==64) || (K==64 && N==128),"Unexpected attention layout");
@@ -101,17 +107,44 @@ inline void gemm(float * dst, const float * left, const float * right, int rows)
 #else
 #define LLMCPU_FA_ENTRY __attribute__((noinline))
 #include "fa512_math.inc"
+#include "fa512_softmax.inc"
 #undef LLMCPU_FA_ENTRY
 #undef LLMCPU_FA_TARGET
+
+#include "fa512_max.inc"
+
+bool max_requested() {
+    static const bool requested=[] {
+        const char * value=std::getenv("LLMCPU_FA512_MAX");
+        return value && !std::strcmp(value,"1");
+    }();
+    return requested;
+}
+
+uint64_t max_rows(float * dst, const float * src, int rows) {
+    const auto valid=maxima(dst,src,rows);
+    if (valid) {
+        static const bool logged=[] {
+            if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu tiled attention max AVX-512\n");
+            return true;
+        }();
+        (void)logged;
+    }
+    return valid;
+}
 #endif
 #else
 bool eligible(const ggml_compute_params *, const ggml_tensor *) { return false; }
 bool packing() { return false; }
 bool masking() { return false; }
 mask_kind classify(const char *, size_t, int) { return mask_kind::mixed; }
+bool max_requested() { return false; }
+uint64_t max_rows(float *, const float *, int) { return 0; }
 void pack(float *, const char *, size_t) { GGML_ABORT("Unavailable attention kernel"); }
 template<int K, int N>
 void gemm(float *, const float *, const float *, int) { GGML_ABORT("Unavailable attention kernel"); }
+bool softmax_enabled() { return false; }
+ggml_float softmax(float *, float) { GGML_ABORT("Unavailable attention kernel"); }
 #endif
 } // namespace fa512
 } // namespace

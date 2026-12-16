@@ -226,6 +226,10 @@ def prompt_attention_status(evidence):
         features.append("key transpose")
     if masked:
         features.append("uniform masks")
+    if "llmcpu tiled attention max AVX-512" in evidence:
+        features.append("maximum")
+    if "llmcpu tiled attention softmax AVX-512" in evidence:
+        features.append("softmax")
     return "Prompt attention used " + ", ".join(features) + "."
 
 

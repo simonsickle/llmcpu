@@ -285,8 +285,10 @@ replace_once(OPS_TEXT "static void ggml_compute_forward_flash_attn_ext_tiled("
 # FP16 conversion and transpose require full, directly addressed K tiles.
 replace_once(OPS_TEXT [=[    int ir = ir0;
     while (ir < ir1) {]=] [=[    const bool use_fa512 = fa512::eligible(params, dst);
+    const bool use_fa512_softmax = use_fa512 && fa512::softmax_enabled();
     const bool use_fa512_pack = use_fa512 && fa512::packing();
     const bool use_fa512_mask = use_fa512 && fa512::masking();
+    const bool use_fa512_max = use_fa512 && fa512::max_requested();
     int ir = ir0;
     while (ir < ir1) {]=])
 # Both wide products stop at the same worker and head boundary. Only
@@ -296,6 +298,9 @@ replace_once(OPS_TEXT [=[        GGML_ASSERT(tile_rows > 0);]=]
         const int processed_rows = use_fa512 ? tile_rows : Q_TILE_SZ;]=])
 replace_once(OPS_TEXT [=[ggml_vec_scale_f32(Q_TILE_SZ * KV_TILE_SZ, KQ, scale);]=]
     [=[ggml_vec_scale_f32(processed_rows * KV_TILE_SZ, KQ, scale);]=])
+replace_once(OPS_TEXT [=[                S[tq] += ggml_vec_soft_max_f32(KV_TILE_SZ, kq_row, kq_row, Mnew);]=]
+[=[                S[tq] += use_fa512_softmax ? fa512::softmax(kq_row, Mnew)
+                                         : ggml_vec_soft_max_f32(KV_TILE_SZ, kq_row, kq_row, Mnew);]=])
 replace_once(OPS_TEXT [=[            for (int tq = 0; tq < Q_TILE_SZ; tq++) {
                 float * kq_row = KQ + tq * KV_TILE_SZ;]=]
 [=[            for (int tq = 0; tq < processed_rows; tq++) {
@@ -336,6 +341,18 @@ replace_once(OPS_TEXT [=[            if (mask) {
                 }
             } else if (mask) {
                 ggml_vec_add_f32(tile_rows * KV_TILE_SZ, KQ, KQ, mask32);]=])
+# Precompute maxima from the final masked scores. Exceptional rows
+# use b13171's ordered comparisons, and softmax keeps its original order.
+replace_once(OPS_TEXT [=[            bool skip[Q_TILE_SZ] = {};]=]
+[=[            float row_max[Q_TILE_SZ];
+            const uint64_t ready = use_fa512_max ? fa512::max_rows(row_max, KQ, tile_rows) : 0;
+            bool skip[Q_TILE_SZ] = {};]=])
+replace_once(OPS_TEXT [=[                ggml_vec_max_f32(KV_TILE_SZ, &tile_max, kq_row);]=]
+[=[                if (ready && (ready & (uint64_t(1) << tq))) {
+                    tile_max = row_max[tq];
+                } else {
+                    ggml_vec_max_f32(KV_TILE_SZ, &tile_max, kq_row);
+                }]=])
 replace_once(OPS_TEXT [=[            for (int tk = 0; tk < kv_tile; tk++) {
                 const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;]=]
 [=[            if (use_fa512_pack && kv_tile == 64) {

@@ -2394,6 +2394,18 @@ class ReversibleWeights(unittest.TestCase):
         for trace in ([mask, pack, mark], [pack, mark, mask]):
             self.assertEqual(status(trace), "Prompt attention used AVX-512, key transpose, uniform masks.")
 
+    def test_prompt_reduction_trace(self):
+        status = local.prompt_attention_status
+        mark = "llmcpu tiled attention AVX-512"
+        maximum = "llmcpu tiled attention max AVX-512"
+        softmax = "llmcpu tiled attention softmax AVX-512"
+        self.assertIn("stayed off", status([maximum, softmax]))
+        self.assertEqual(status([mark, maximum+" disabled", softmax+"?"]), "Prompt attention used AVX-512.")
+        self.assertEqual(status([mark, maximum]), "Prompt attention used AVX-512, maximum.")
+        self.assertEqual(status([softmax, mark]), "Prompt attention used AVX-512, softmax.")
+        self.assertEqual(status([mark, softmax, maximum, softmax]),
+                         "Prompt attention used AVX-512, maximum, softmax.")
+
     def test_four_query_operator_profile(self):
         model = Path(local.MODEL_FILES["qwen3-4b"])
         expected = dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1",
