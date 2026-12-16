@@ -1,0 +1,22 @@
+# Combined CPU launcher verification
+
+[Method](README.md) · [Build identities](build.json) · [Machine-readable captures](captures.jsonl)
+
+Each row compares the same model, weight layout, CPU feature settings and input IDs.
+The FP32 count is per arm, including the first sampled token on every request.
+The CLI column counts unmodified launcher processes whose entire JSONL stdout
+matched their own score-instrumented run. Each process answers the same full queue.
+The old server is the score reference. It uses direct, uncached replay for long
+contexts and GPT-OSS, which the prior queue did not support.
+
+Evaluated prompt IDs are shown in arm order. **P** is the prior server,
+**F** is the combined server with recomputation, **B** uses full blocks, **T**
+adds aligned partial tiles. **1**, **4** and **8** are short queue slot counts.
+The final column links the command log. Its label is the first 12 hexadecimal
+digits of the shared SHA-256 of the launcher output. No generated text is included.
+
+| Evidence | Dispatch | Requests | Generated IDs | FP32 per arm | CLI | Evaluated prompt IDs | Output SHA-256 |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| [qwen3-0.6b · smoke · 1](raw/bundle83-smoke.json.gz) | Automatic | 2 | 6 | 911,616 | 2 | P 449, B 449, T 289 | [a4b4d960438f](raw/bundle83-smoke.log) |
+| [qwen3-0.6b · fields · 8](raw/bundle83-q3-fields-8.json.gz) | Automatic | 8 | 37 | 5,621,632 | 2 | P 3,928, B 1,368, T 1,160 | [ac7c7d5c0433](raw/bundle83-q3-fields-8.log) |
+| [qwen3-0.6b · fields · 9](raw/bundle83-q3-fields-9.json.gz) | Automatic | 8 | 37 | 5,621,632 | 2 | P 3,928, B 1,368, T 1,160 | [ac7c7d5c0433](raw/bundle83-q3-fields-9.log) |
