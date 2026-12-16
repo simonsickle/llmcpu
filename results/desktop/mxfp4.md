@@ -30,6 +30,21 @@ On the [16-position GPT-OSS check](mxfp4-hot/tables.md#gpt-oss-20b-checks), the 
 
 For repeated questions about one document, [the original 512-cell sliding-window store](batching/prefix-blocks/gpt-oss/ring/README.md) preserved the fresh scores when two requests reused a 768-token prefix after short rewinds. [Rewinding 257 positions](batching/prefix-blocks/gpt-oss/ring/summary.md) crossed the ring boundary and changed all eight later score digests. [Increasing storage](batching/prefix-blocks/gpt-oss/pilot/README.md) by 36 MiB changed all 12 full score digests on the long directory, even when recomputing every prompt. The generated IDs and text still agreed.
 
+### Sharing decoded weights across sixteen prompt positions
+
+In the [full-model comparison](mxfp4-panel/triple/prompt/README.md), each GPT-OSS expert still used the weights from the original GGUF. The candidate shared three rows of decoded weights between two groups of eight inputs when at least 32 positions went to that expert. Both configurations matched [every vocabulary score](mxfp4-panel/triple/prompt/summary.md) in the automatic and AVX2 checks. Only the AVX-512 configuration used the new kernel. Its first successful call occurred during the 128-token request.
+
+Two servers stayed open on the same Linux VM. They took turns handling one uncached prompt at a time with three workers. Each answer used eight greedy tokens. The six pairs at each length split evenly by order. The arrows compare the original eight-input kernel with the new setting. Ratios above one favor the new setting. First token includes processing the prompt. The whole request also includes the remaining seven tokens and stream closure.
+
+| Prompt tokens | Prompt tokens/s | Paired prompt ratio | Prompt wins | First token | Whole request ratio | Whole wins |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 19.69 → 20.42 | 1.091× | 3/6 | 6.50 → 6.28 s | 1.107× | 4/6 |
+| 767 | 26.82 → 29.63 | 1.147× | 5/6 | 28.60 → 25.89 s | 1.117× | 5/6 |
+
+The [Linux memory samples](mxfp4-panel/triple/memory.json) bracket the [timing run](mxfp4-panel/triple/prompt/raw/mx205-time.json.gz). Of the 16 GiB limit, shared memory including temporary build files accounted for 6.94 GiB before the run and 6.94 GiB afterward. That left at most 9.06 GiB before launch for both processes, filesystem cache and all other users of this limit. The 11.28 GiB model could not stay entirely in memory. Neither sample measures peak process usage or a specific disk's throughput. File reads can obscure differences between the two kernels.
+
+The [Windows x64 adapter tests](mxfp4-panel/triple/prompt/windows/README.md) exercised the three new assembly functions on Linux, including the signed-byte fallback and forced AVX2 controls. Native Windows timing remains open.
+
 ## Original GGUF layout
 
 With `--weights mapped` the runtime reads the tensors directly from the file. The [raw timing samples and score hashes](avx512/gpt-oss-20b-strips.json) cover four rotations on Linux with three workers pinned to logical CPUs 0, 2 and 4 on an AMD EPYC 9V74 VM. The VM exposes five logical CPUs, a four-CPU quota and 16 GiB of memory. The host supports AVX-512 VNNI and lacks AVX-VNNI. All builds use [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa).
