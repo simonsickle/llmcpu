@@ -20,6 +20,12 @@ All token strings, decoded pieces, attributes, scores and ranked byte-pair merge
 | inkling2 | 424,413 | 5 | 198.2 | 160.0 |
 | qwen38 | 247,587 | 5 | 208.7 | 141.6 |
 
+### Direct byte decoding at startup
+
+An [experimental loader](checks/pieces/README.md) inverted the tokenizer's byte alphabet once to decode ordinary BPE tokens directly. Unsupported symbols and special tokens kept their original decoder. The full vocabulary and merge streams matched the stock loader for all five models. The [native probes](checks/pieces/native.log) also checked every one- and two-byte input with optimized and sanitizer builds.
+
+In [16 paired vocabulary loads per model](checks/pieces/summary.md), direct decoding won 9 times on Qwen3 0.6B, 10 on Qwen2.5 1.5B and 9 on Qwen3 4B. Median paired ratios favored direct decoding by 3–5%, but both Qwen3 results reversed with launch order. Qwen2.5 took longer in total. Granite and SmolLM2 used the same decoder in both arms and also showed timing variation. The desktop build keeps the existing parallel loader.
+
 ## Greedy token selection
 
 The checker runs the AVX2 scan and then the full sampling chain on the same scores. It aborts if their choices differ. Ineligible selections use the full chain and do not count as verified. The timings cover selection alone. Running the scan first can warm the cache for the full chain.
