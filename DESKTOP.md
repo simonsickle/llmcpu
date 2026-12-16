@@ -944,6 +944,8 @@ Full requests include the first-token wait. Its median sum rose from 1.86 to 2.0
 
 Both settings matched all 17,320,704 vocabulary scores per model. A separate AVX2 check confirmed the fallback. The [Windows assembly entry](results/desktop/avx512/q4-decode/four/windows/README.md) was tested on Linux using the Microsoft x64 calling convention. Native Windows timing is still open.
 
+A [prefetch experiment](results/desktop/avx512/q4-decode/four/prefetch/models/README.md) tested two ways to request the next cache lines in these four streams. The six-block hint improved the median paired generation rate by 7.6% on Qwen2.5 and 3.9% on Qwen3 4B. It won [four of six generation pairs on Qwen2.5 and three of six on Qwen3](results/desktop/avx512/q4-decode/four/prefetch/models/summary.md). On Qwen3 the median sum of the two first-token waits rose from 4.59 to 4.95 seconds. Both gains varied with launch order. The ordinary kernel leaves these hints off. The [Windows calling convention and object checks](results/desktop/avx512/q4-decode/four/prefetch/models/windows/README.md) ran on Linux.
+
 ### Other mapped layouts
 
 **Use the smaller Q4_0 downloads.** Run `python3 scripts/fetch_desktop.py qwen2.5-1.5b-q4-0`, then `python3 scripts/local.py qwen2.5-1.5b-q4-0 "Explain a cache miss." --weights mapped`. Both this file and `smollm2-135m-q4-0` support direct generation and prompt processing on AVX2, 256-bit VNNI and AVX-512 VNNI. The [Q4_0 and Q5_0 comparison](results/desktop/mapped-q40.md) includes the mixed `smollm2-135m` file. Use `check-kquants --raw-q40` and `check-kquants --raw-q50` for the product tests. For full-model timings add `--no-repack --include-avx2` and either `--compare-q40` or `--compare-q50` to the benchmark command.

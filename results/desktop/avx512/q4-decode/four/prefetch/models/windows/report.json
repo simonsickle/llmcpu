@@ -1,0 +1,259 @@
+{
+  "bridge": {
+    "adapters": 480,
+    "command": [
+      "check-win64",
+      "--raw-q4"
+    ],
+    "indices": {
+      "llmcpu_q4raw4_512": 223,
+      "llmcpu_q4raw4_prefetch_t0_2": 224,
+      "llmcpu_q4raw4_prefetch_t1_6": 225
+    },
+    "negative": "Win64 ABI mismatch in abi_probe, xmm6 not preserved",
+    "runs": {
+      "disabled": {
+        "count": 26,
+        "flags": {
+          "LLMCPU_Q4_PREFETCH": "t0_2"
+        },
+        "markers": [],
+        "reference": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_q4raw4_prefetch_t0_2",
+          "llmcpu_q4raw4_prefetch_t1_6"
+        ]
+      },
+      "invalid": {
+        "count": 27,
+        "flags": {
+          "LLMCPU_Q4_GEMV4": "1",
+          "LLMCPU_Q4_PREFETCH": "t0_2 "
+        },
+        "markers": [
+          "llmcpu Q4_K dense x4 AVX-512 VNNI"
+        ],
+        "reference": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_q4raw4_512",
+          "llmcpu_q4raw4_prefetch_t0_2",
+          "llmcpu_q4raw4_prefetch_t1_6"
+        ]
+      },
+      "plain": {
+        "count": 27,
+        "flags": {
+          "LLMCPU_Q4_GEMV4": "1"
+        },
+        "markers": [
+          "llmcpu Q4_K dense x4 AVX-512 VNNI"
+        ],
+        "reference": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_q4raw4_512",
+          "llmcpu_q4raw4_prefetch_t0_2",
+          "llmcpu_q4raw4_prefetch_t1_6"
+        ]
+      },
+      "t0_2": {
+        "count": 27,
+        "flags": {
+          "LLMCPU_Q4_GEMV4": "1",
+          "LLMCPU_Q4_PREFETCH": "t0_2"
+        },
+        "markers": [
+          "llmcpu Q4_K dense x4 AVX-512 VNNI",
+          "llmcpu Q4_K prefetch t0_2 AVX-512 VNNI"
+        ],
+        "reference": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_q4raw4_512",
+          "llmcpu_q4raw4_prefetch_t0_2",
+          "llmcpu_q4raw4_prefetch_t1_6"
+        ]
+      },
+      "t0_2-avx2": {
+        "count": 8,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q4_GEMV4": "1",
+          "LLMCPU_Q4_PREFETCH": "t0_2",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": []
+      },
+      "t1_6": {
+        "count": 27,
+        "flags": {
+          "LLMCPU_Q4_GEMV4": "1",
+          "LLMCPU_Q4_PREFETCH": "t1_6"
+        },
+        "markers": [
+          "llmcpu Q4_K dense x4 AVX-512 VNNI",
+          "llmcpu Q4_K prefetch t1_6 AVX-512 VNNI"
+        ],
+        "reference": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": [
+          "llmcpu_q4raw4_512",
+          "llmcpu_q4raw4_prefetch_t0_2",
+          "llmcpu_q4raw4_prefetch_t1_6"
+        ]
+      },
+      "t1_6-avx2": {
+        "count": 8,
+        "flags": {
+          "LLMCPU_AVX512": "0",
+          "LLMCPU_Q4_GEMV4": "1",
+          "LLMCPU_Q4_PREFETCH": "t1_6",
+          "LLMCPU_VNNI": "0"
+        },
+        "markers": [],
+        "reference": [
+          "Raw Q4_K dots, panels and 36 full GGML graphs match stock."
+        ],
+        "symbols": []
+      }
+    }
+  },
+  "coff": {
+    "command": [
+      "cc",
+      "-target",
+      "x86_64-windows-msvc",
+      "-c",
+      "src/desktop/kquants_vl.S",
+      "-o",
+      "kquants_vl.obj"
+    ],
+    "entries": {
+      "llmcpu_q4raw4_512": {
+        "code": "6a4a307a4b6b4802709a14e63d9249eb28486f86369b741afbb955cd9149f5ee",
+        "end": 252244,
+        "frame": "1698fc42b54383a9412ee05287def8efaadb433d35601338257fb22e336d01b2",
+        "hints": [],
+        "start": 250912,
+        "xdata": 8440
+      },
+      "llmcpu_q4raw4_prefetch_t0_2": {
+        "code": "b5f706ca9f3415cc82f431764bf81bf780b0c1b1026cff240f17310abc4e00f0",
+        "end": 253663,
+        "frame": "1698fc42b54383a9412ee05287def8efaadb433d35601338257fb22e336d01b2",
+        "hints": [
+          [
+            "prefetcht0",
+            "r8+0x130"
+          ],
+          [
+            "prefetcht0",
+            "r8+0x170"
+          ],
+          [
+            "prefetcht0",
+            "r8+r11+0x130"
+          ],
+          [
+            "prefetcht0",
+            "r8+r11+0x170"
+          ],
+          [
+            "prefetcht0",
+            "r10+0x130"
+          ],
+          [
+            "prefetcht0",
+            "r10+0x170"
+          ],
+          [
+            "prefetcht0",
+            "r10+r11+0x130"
+          ],
+          [
+            "prefetcht0",
+            "r10+r11+0x170"
+          ]
+        ],
+        "start": 252256,
+        "xdata": 8488
+      },
+      "llmcpu_q4raw4_prefetch_t1_6": {
+        "code": "e2a9922b3bdae913454723a4a9373af8d1454ba0c330926d78fc8a0cc5b3a26c",
+        "end": 255071,
+        "frame": "1698fc42b54383a9412ee05287def8efaadb433d35601338257fb22e336d01b2",
+        "hints": [
+          [
+            "prefetcht1",
+            "r8+0x370"
+          ],
+          [
+            "prefetcht1",
+            "r8+0x3b0"
+          ],
+          [
+            "prefetcht1",
+            "r8+r11+0x370"
+          ],
+          [
+            "prefetcht1",
+            "r8+r11+0x3b0"
+          ],
+          [
+            "prefetcht1",
+            "r10+0x370"
+          ],
+          [
+            "prefetcht1",
+            "r10+0x3b0"
+          ],
+          [
+            "prefetcht1",
+            "r10+r11+0x370"
+          ],
+          [
+            "prefetcht1",
+            "r10+r11+0x3b0"
+          ]
+        ],
+        "start": 253664,
+        "xdata": 8536
+      }
+    },
+    "normalized": "3a96140c81c27c4d520e4c98d1578a208cf699c92b19ce54d9a1f0f3df80a15f",
+    "sections": {
+      ".pdata": "1ce60a2a023d406c568145255e3bd65e52e6e502200d3ff20465685e60ebdef5",
+      ".text": "039c7a39223737b33714d43f1d2f311654f535e3e9c55b58d6bf62226bcd3cdd",
+      ".xdata": "2fa9bdfe04a9ffb34e664c4ba26352b987591534bd1079682b7f1091f74509b6"
+    },
+    "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500"
+  },
+  "products": {
+    "checker": "5fdcae836cf494a00bb77da59b3ebb6477b265b33c77686537342e4119e39780",
+    "server": "a704045f2400b59d11fc9c49c713c1db4fcc6b4b26545b0953da07adeab501a7",
+    "test_object": "73547f320cbfd7e871d84f40e6fdaebc24cd9b02d1d3ff36118e38b74bd487f7"
+  },
+  "source": {
+    "scripts/check_win64_abi.py": "84ede35a4af42974f567399ff51338265ec3b4311a532a37130212bdf01148b5",
+    "src/desktop/dispatch.cpp": "535ebe2a7dfe466f3bcc8f8a4c2286bf1b6848426c89d65cd4c54faeecbc0acc",
+    "src/desktop/kquants.S": "85ca2154668d1f4fda83cf31d2b6c794b4aed43ce52c8811df23ac2b9f6b684c",
+    "src/desktop/kquants_vl.S": "81e663558e8d037ee45770db94d8b41727d4b8301a017192b96e43f150e46959",
+    "src/desktop/q4rows_512.hpp": "e7dbedba095677efe5180cbba295767ee7293c38d75e26863c2a43557721f115",
+    "src/desktop/q4rows_512.inc": "55085ca09ab3544747488b7de807ed17839dd629b8183418e0f3f04f2a31c6ea",
+    "tests/q4raw.inc": "281965df65ba63df49c36aa998411dde0a18e5e7d54178134ae4a9a0d3b25638",
+    "tests/win64_abi.S": "b3e1d0ea3de976518a411b049d3b48c49c780a028bb300c2166801a009ad1e6b",
+    "tests/win64_abi.c": "a2088a112ca5941e3a6cc1dfcb2341e7f76c5c3b2f9f38df3d379adc4cc81656"
+  },
+  "zig": "0.15.2"
+}
