@@ -655,6 +655,8 @@ In the [two-worker server timings](results/desktop/kv-wide/spread/summary.md), t
 
 A [cache traversal test](results/desktop/kv-wide/stride/summary.md) took the same AVX-512 inner loops and visited all eight KV heads over 48 rows before advancing through the cache. On synthetic inputs, processing the partial attention results ran 1.05× as fast at both lengths. One CPU executed the three partitions serially. The measurement excludes the final reduction and other layers of model computation.
 
+In the [full Qwen3 0.6B replay](results/desktop/kv-wide/traversal/summary.md), the same change matched all 5,165,824 FP32 values per arm. With three workers, it won four of twelve timing pairs at a prefix of 2,048 tokens and six of twelve at 3,584. Median paired ratios were 0.979× and 1.010×. This measures the complete single-token graph after prefill. The server keeps its existing traversal.
+
 Qwen3 4B shares each cache row across four queries. For this model the [two-head comparison](results/desktop/kv-wide/summary.md) matched 7,748,736 FP32 scores per path at 517, 2,048 and 3,584 tokens. An independent llama.cpp replay matched all 7,292,928 continuation scores. A [separate AVX-512 experiment](results/desktop/kv-wide/quad/README.md) handles four queries in a single pass over those coordinates. Its [native tests](results/desktop/kv-wide/quad/summary.md) matched all 149,760 checked values per path across 36 worker chunks. These tests include padding, masked rows containing NaNs and changing softmax maxima. Both 4B comparisons use separate research builds.
 
 ## What the assembly changes
