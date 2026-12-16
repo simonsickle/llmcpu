@@ -12,6 +12,10 @@ Each position has 151,936 FP32 vocabulary scores. A position matches when the en
 | qwen2.5-1.5b | [AVX-512](raw/json196-q2-check.json.gz) | [Log](raw/json196-q2-check.log.gz) | CSV | 92 | 13,978,112 | 92/92 | 92/92 | Pass |
 | qwen2.5-1.5b | [AVX-512](raw/json196-q2-check.json.gz) | [Log](raw/json196-q2-check.log.gz) | Print statements | 96 | 14,585,856 | 96/96 | 96/96 | Fail |
 | qwen2.5-1.5b | [AVX-512](raw/json196-q2-check.json.gz) | [Log](raw/json196-q2-check.log.gz) | Arithmetic | 3 | 455,808 | 3/3 | 3/3 | Pass |
+| qwen3-4b | [AVX-512](raw/json196-q3-check.json.gz) | [Log](raw/json196-q3-check.log.gz) | City | 2 | 303,872 | 2/2 | 2/2 | Pass |
+| qwen3-4b | [AVX-512](raw/json196-q3-check.json.gz) | [Log](raw/json196-q3-check.log.gz) | CSV | 92 | 13,978,112 | 92/92 | 92/92 | Pass |
+| qwen3-4b | [AVX-512](raw/json196-q3-check.json.gz) | [Log](raw/json196-q3-check.log.gz) | Print statements | 98 | 14,889,728 | 98/98 | 98/98 | Fail |
+| qwen3-4b | [AVX-512](raw/json196-q3-check.json.gz) | [Log](raw/json196-q3-check.log.gz) | Arithmetic | 3 | 455,808 | 3/3 | 3/3 | Pass |
 
 ## Proposal use
 
@@ -21,3 +25,5 @@ Counts show accepted versus offered tokens across all proposal sources. The last
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | qwen2.5-1.5b | AVX-512 | CSV | 0/0 | 78/78 | 1 | 1 | 42 |
 | qwen2.5-1.5b | AVX-512 | Print statements | 0/0 | 70/77 | 0 | 1 | 47 |
+| qwen3-4b | AVX-512 | CSV | 0/0 | 78/78 | 1 | 1 | 42 |
+| qwen3-4b | AVX-512 | Print statements | 0/0 | 77/77 | 0 | 1 | 47 |
