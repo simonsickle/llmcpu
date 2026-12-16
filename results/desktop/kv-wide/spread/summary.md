@@ -9,6 +9,7 @@ Both arms use one resident CPU server per placement and the same executable. Onl
 | Record | CPU IDs | FP32 values compared | Cached tokens per arm | First paired position |
 | --- | --- | ---: | ---: | ---: |
 | [1-mapped-check](raw/kvspread80-1-mapped-check.json.gz) | 0 | 19,447,808 | 7,424 | 2,048 |
+| [2-mapped-avx2-check](raw/kvspread80-2-mapped-avx2-check.json.gz) | 0, 2 | 19,447,808 | 7,424 | None |
 | [2-mapped-check](raw/kvspread80-2-mapped-check.json.gz) | 0, 2 | 19,447,808 | 7,424 | 2,048 |
 | [2-mapped-smoke](raw/kvspread80-2-mapped-smoke.json.gz) | 0, 2 | 4,861,952 | 256 | None |
 | [4-mapped-check](raw/kvspread80-4-mapped-check.json.gz) | 0, 2, 3, 4 | 19,447,808 | 7,424 | 2,048 |
