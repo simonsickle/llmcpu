@@ -6,6 +6,7 @@ A reuses complete 256-token blocks. B can reuse additional groups of 32 tokens. 
 
 | Check | Log | Model | Input IDs | Reused A | Reused B | Evaluated A | Evaluated B | Output IDs | FP32 |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Automatic](raw/partial116-q3-check.json.gz) | [Log](raw/partial116-q3-check.log.gz) | qwen3-4b | 2,225 | 1,024 | 1,344 | 1,201 | 881 | 12 | 1,823,232 |
 | [Automatic](raw/partial116-q2-check.json.gz) | [Log](raw/partial116-q2-check.log.gz) | qwen2.5-1.5b | 2,225 | 1,024 | 1,344 | 1,201 | 881 | 12 | 1,823,232 |
 | [AVX2](raw/partial116-q2-avx2.json.gz) | [Log](raw/partial116-q2-avx2.log.gz) | qwen2.5-1.5b | 2,225 | 1,024 | 1,344 | 1,201 | 881 | 12 | 1,823,232 |
 
