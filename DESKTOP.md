@@ -628,6 +628,23 @@ With `--cuda-dir`, the first prompt and generation samples can include CUDA grap
 python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --cuda-dir /path/to/b13171-cuda/bin --threads 4 --prompt 128 --generate 32 --repeats 3 --out local-runs/cpu-cuda.json
 ```
 
+### Long-context Qwen3 attention
+
+Set `LLMCPU_KV512=1` for a long Qwen3 0.6B Q8_0 conversation on three CPU workers. Rebuild the bundled desktop runtime first. This Linux example uses [a document in the repository](results/desktop/row-forecast.md) and needs no model beyond the usual `qwen3-0.6b` download.
+
+```sh
+LLMCPU_KV512=1 python3 scripts/local.py qwen3-0.6b \
+  'In the example at the start, what are the first three input fields? Return just a comma-separated list of the three names.' \
+  --context-file results/desktop/row-forecast.md --ctx 4096 --threads 3 \
+  --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped
+```
+
+Leave the variable unset for the control. The [chat checks](results/desktop/kv-wide/chat/README.md) used masks `--mask 0x15 --batch-mask 0x15` for Linux CPUs 0, 2 and 4. Choose your own placement or let the OS decide. Both settings gave identical output bytes in all four pairs, including a response that hit its length limit.
+
+The [two-head kernels](src/desktop/kv512.inc) share the FP16 key and value conversions across two queries and preserve the existing FP32 reduction order. Dispatch requires a single query, 16 query heads, eight KV heads, 128 channels, an ordinary FP16 mask with key 2,049 visible, and a split cache of at most 4,096 positions including padding. Increasing `--ctx` alone does not trigger it. Shorter histories, other thread counts, `LLMCPU_AVX512=0`, `LLMCPU_AVX512=256` and unsupported CPUs keep their existing paths. An explicit `LLMCPU_GROUPED_KV=1` selects the older grouped kernels. The independent prompts client clears this tuning option.
+
+On a Linux EPYC 9V74 guest the [mapped comparison](results/desktop/kv-wide/server/summary.md) won all 16 pairs across 2,049 and 3,585 prompt tokens. The [repacked runs](results/desktop/kv-wide/server/summary.md) won 12 of 16, with median speed ratios of 1.159× and 1.081× respectively. At 3,585 tokens with repacked weights the outcome depended on which process went first. Each timing covers 15 streamed decode steps in a warm process, starting after the first token. The Windows compiler checks cover the native source and tests. All measurements here used Linux.
+
 ## What the assembly changes
 
 - [The 512-bit path](src/desktop/kquants_vl.S) reads all eight Q4_K rows with one 64-byte load. It packs two independent tokens into each ZMM accumulator. The prompt kernel applies scales every 64 terms. The single-token and routed kernels keep integer sums for all 256 terms first. The Q6_K dot combines two groups of 32 in integers before restoring the original eight FP32 lanes. All use the existing weight layouts.

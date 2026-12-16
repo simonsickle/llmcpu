@@ -36,6 +36,8 @@ For questions about **one shared document**, put the document first in each prom
 
 For a **file of questions about several documents**, try [`--reuse-prefix --prefix-window 8`](DESKTOP.md#interleaved-documents). Grouping related questions sped up the [whole command](results/desktop/batching/prefix-blocks/window/commands/summary.md) by 1.87× on Qwen3 0.6B and 1.79× on Granite over plain prefix reuse. Output stays in input order. Some answers arrive later, so use plain prefix reuse for interactive input.
 
+For **one long Qwen3 0.6B conversation** on three AVX-512 workers, try [`LLMCPU_KV512=1`](DESKTOP.md#long-context-qwen3-attention). On mapped Q8_0 weights the [running server](results/desktop/kv-wide/server/summary.md) generated the next 15 tokens 1.16× as fast at 2,049 prompt tokens and 1.13× as fast at 3,585. The option affects single-token attention after the context passes 2,048 tokens. Initial document processing can still dominate the wait.
+
 For turning a list into JSON, try `--schema tests/qwen/string-list.json --draft schema` on `qwen3-0.6b` or `qwen2.5-1.5b`. In [five rounds with 24 names](results/desktop/grammar-qwen.md) the target verified every proposal and completed the list 2.28× and 1.91× faster than direct constrained generation, respectively.
 
 For repeated edits and table conversions, try `--draft splice`. In [four rounds on Qwen3 4B](results/desktop/row-forecast.md#making-the-first-prediction-earlier), CSV conversion finished 2.14× faster, generating 24 Python print statements finished 2.39× faster and verbatim copying finished 2.22× faster than direct decoding. All three outputs passed strict checks. All guesses are verified by the model. Spontaneous writing can be slower.

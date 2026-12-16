@@ -1,0 +1,83 @@
+{
+  "layout": "repack",
+  "argv": [
+    "scripts/local.py",
+    "qwen3-0.6b",
+    "Which two command-line options enable RowForecast? Give both complete options and explain in one sentence what checks each prediction.",
+    "--context-file",
+    "results/desktop/row-forecast.md",
+    "--ctx",
+    "4096",
+    "--threads",
+    "3",
+    "--batch-threads",
+    "3",
+    "--steps",
+    "96",
+    "--ubatch-size",
+    "256",
+    "--mask",
+    "0x15",
+    "--batch-mask",
+    "0x15",
+    "--weights",
+    "repack"
+  ],
+  "document_sha256": "2719e0db836ea5ccca9f79d5060f6ec79bda600703d4ba7609d9af51a02d4a1d",
+  "model_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "binary_sha256": "c8f7ab2832b6aa182d106ee19d8185ff9b6e853ecd97fe4c61dd479e3add9c1d",
+  "driver_sha256": "ae14c59a2dcd2819a54f7962d02134eda7c5fb2467a98e283367d7503d051487",
+  "sources": {
+    "scripts/local.py": "ffa6aaf842d2774392fdbf267393be9fa824583ea8a8e2f9375b466716fbd59a",
+    "scripts/cpu_cache.py": "8e6174a2281fa8db74a1c603a30014f1837f193cf65d0f8edfad22e7b66c81e2",
+    "scripts/fetch_desktop.py": "92872b9b06cd8556046de4f1c460f2d6c325c421e41387b6bb5664cf1b0d3034",
+    "scripts/weight_cache.py": "7c52c2ccf9629338d40dfe12a11418dc0d33ade3ef4bf64611b64aac5bef55d6",
+    "scripts/prefix_cache.py": "d89acbd3b9c8121a1fb27af67a48c93b0fa0f7c0651ab4783050b54d143de423",
+    "scripts/prepare_dense.py": "341e9f8d2a5c1bdae0496e96bbbdcd0960bd8121b70d35b51e8cde56b19fd9ee",
+    "scripts/prepare_palette.py": "6faed31ced6fcec6cc2953891a37f1f9b3d234ee6935f7dd259b84280b3a51ac",
+    "scripts/prepare_projection.py": "da5f9ce843936682e76774821ceafdd3f2f1aa2b20781da1aebc90d26fbe661b",
+    "scripts/prepare_screen.py": "8425d294d936715ab0f3d1813a86cfeb089ac7117efad5e978e0e2ec8241e770"
+  },
+  "requests": [
+    {
+      "wide": false,
+      "markers": 0,
+      "weights": "repack",
+      "batch": {
+        "threads": 3,
+        "mask": "0x15",
+        "strict": false,
+        "min_tokens": 2,
+        "expert_rows": 0,
+        "expert_strip": 0,
+        "matrix_rows": 0
+      },
+      "prompt": 3265,
+      "cached": 0,
+      "predicted": 96,
+      "text": "The two command-line options that enable RowForecast are:\n\n1. `--draft splice` or `--draft extrapolate`  \n   These options allow the model to use a draft version of the input data for predictions, enabling the planner to learn from incomplete or partially processed data.\n\n2. `LLMCPU_SOURCE=0`  \n   This option sets the source CPU to use the older predictor, which is necessary for the RowForecast planner to learn from the original input data.",
+      "finish": "length",
+      "stdout_sha256": "54d6c532413a938e1ae654a750dea1ab90a7cae2f0762b25ac6f2581ac2dcb6f"
+    },
+    {
+      "wide": true,
+      "markers": 1,
+      "weights": "repack",
+      "batch": {
+        "threads": 3,
+        "mask": "0x15",
+        "strict": false,
+        "min_tokens": 2,
+        "expert_rows": 0,
+        "expert_strip": 0,
+        "matrix_rows": 0
+      },
+      "prompt": 3265,
+      "cached": 0,
+      "predicted": 96,
+      "text": "The two command-line options that enable RowForecast are:\n\n1. `--draft splice` or `--draft extrapolate`  \n   These options allow the model to use a draft version of the input data for predictions, enabling the planner to learn from incomplete or partially processed data.\n\n2. `LLMCPU_SOURCE=0`  \n   This option sets the source CPU to use the older predictor, which is necessary for the RowForecast planner to learn from the original input data.",
+      "finish": "length",
+      "stdout_sha256": "54d6c532413a938e1ae654a750dea1ab90a7cae2f0762b25ac6f2581ac2dcb6f"
+    }
+  ]
+}

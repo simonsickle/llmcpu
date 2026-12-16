@@ -2941,6 +2941,7 @@ static void check_matrix_plans() {
 #include "conv.inc"
 #include "rms.inc"
 #include "grouped_attention.inc"
+#include "paired_attention.inc"
 #include "cache_attention.inc"
 #include "hyper.inc"
 #include "recent.inc"
@@ -3250,6 +3251,7 @@ int main(int argc, char ** argv) {
     check_masked_pages();
     check_grouped_graphs();
     check_grouped_kv(false);
+    check_paired_attention();
     check_cache_attention(false);
     check_legal_choices();
     if (llmcpu_vnni()) check_structured_rows();
