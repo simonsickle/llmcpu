@@ -14,3 +14,13 @@ Each two-input call computes one token per slot after the two first tokens. The 
 | [256-bit VNNI](raw/narrow219-vl.json.gz) | [Log](raw/narrow219-vl.log.gz) | solo | 128 | 0 | 19,447,808 | 0 |
 | [256-bit VNNI](raw/narrow219-vl.json.gz) | [Log](raw/narrow219-vl.log.gz) | plain | 65 | 63 | 19,447,808 | 0 |
 | [256-bit VNNI](raw/narrow219-vl.json.gz) | [Log](raw/narrow219-vl.log.gz) | group | 65 | 63 | 19,447,808 | 1 |
+| [AVX-512 VNNI](raw/narrow219-wide.json.gz) | [Log](raw/narrow219-wide.log.gz) | solo | 128 | 0 | 19,447,808 | 0 |
+| [AVX-512 VNNI](raw/narrow219-wide.json.gz) | [Log](raw/narrow219-wide.log.gz) | plain | 66 | 62 | 19,447,808 | 0 |
+| [AVX-512 VNNI](raw/narrow219-wide.json.gz) | [Log](raw/narrow219-wide.log.gz) | group | 66 | 62 | 19,447,808 | 0 |
+
+The serial traces also allow a comparison across CPU settings. A match across settings is optional. Each concurrent run must match its own serial reference.
+
+| Serial control | IDs, text and stops vs AVX2 | All score digests vs AVX2 |
+| --- | --- | --- |
+| 256-bit VNNI | Match | Match |
+| AVX-512 VNNI | Match | Match |
