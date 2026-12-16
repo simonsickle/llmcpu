@@ -35,3 +35,4 @@ digits of the shared SHA-256 of the launcher output. No generated text is includ
 | [qwen3-0.6b · long4096 · 1](raw/bundle83-q3-long4096-1.json.gz) | Automatic | 3 | 24 | 3,646,464 | 2 | P 8,561, F 8,561, B 2,929 | [bd40b9790f7d](raw/bundle83-q3-long4096-1.log) |
 | [granite-moe · window · 9](raw/bundle83-granite-window-9-avx2.json.gz) | AVX2 restriction | 8 | 61 | 2,998,455 | 1 | P 9,606, B 4,230 | [1e5bd294ced8](raw/bundle83-granite-window-9-avx2.log) |
 | [gpt-oss-20b · final · 1](raw/bundle83-oss-final-1-avx2.json.gz) | AVX2 restriction | 2 | 3 | 603,264 | 2 | P 194, F 194, B 194 | [0eb25234eaaf](raw/bundle83-oss-final-1-avx2.log) |
+| [qwen3-0.6b · long8192 · 1](raw/bundle83-q3-long8192-1.json.gz) | Automatic | 3 | 24 | 3,646,464 | 2 | P 14,897, F 14,897, B 5,169 | [f4861cc4d3e9](raw/bundle83-q3-long8192-1.log) |
