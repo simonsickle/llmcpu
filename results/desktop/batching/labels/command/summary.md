@@ -53,3 +53,14 @@ Both modes made the same choice on each of these messages.
 | qwen2.5-1.5b | AVX2 | route-08 | Product information | Technical support |
 
 The 16 hand-written examples cover six routes and four prefix cases. They are too few to estimate general classification accuracy.
+
+## Fresh command timings
+
+Times are medians in milliseconds from launching Python. Replies are complete output lines. Process exit includes shutdown. Each paired ratio divides full time by bounded time within a round and takes the median across four rounds. Above one favors bounded decoding. Order columns split the pairs by which mode ran first. Overall divides the summed times.
+
+| Model | Log | Interval | Full ms | Bounded ms | Paired | Bounded wins | Full first | Bounded first | Overall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [granite-moe](raw/label199-granite-time.json.gz) | [Log](raw/label199-granite-time.log.gz) | First reply | 475.10 | 471.23 | 1.098× | 3/4 | 1.098× | 0.997× | 1.041× |
+| [granite-moe](raw/label199-granite-time.json.gz) | [Log](raw/label199-granite-time.log.gz) | Twelve routes | 3,167.58 | 2,749.17 | 1.092× | 3/4 | 1.013× | 1.172× | 1.081× |
+| [granite-moe](raw/label199-granite-time.json.gz) | [Log](raw/label199-granite-time.log.gz) | All replies | 4,009.05 | 3,461.88 | 1.075× | 3/4 | 1.016× | 1.142× | 1.068× |
+| [granite-moe](raw/label199-granite-time.json.gz) | [Log](raw/label199-granite-time.log.gz) | Process exit | 4,061.07 | 3,507.69 | 1.074× | 3/4 | 1.018× | 1.136× | 1.067× |
