@@ -42,12 +42,26 @@
       "log_sha256": "bf99d11e4d5f7e7f6a887746daf85456ec682172d80d85684f2a89df16d90223",
       "command": "taskset -c 0,2,4 python3 -BuS \"$fresh/probe/run.py\" check qwen3-4b --work \"$work/paired\" --out \"$out/kvbench65-check-qwen3-4b.json\" > \"$out/kvbench65-check-qwen3-4b.log\" 2>&1"
     },
+    "kvdirect65-check-qwen3-4b": {
+      "bytes": 43947,
+      "sha256": "cf345b93d8b074331171529193e4522e44c24c7eb77d4197e5f72bfc24679d28",
+      "gzip_sha256": "48c38fc12a9625a7319505551257e19bb342abae55d0a141b92bf1ac7044859c",
+      "log_sha256": "db4cc480994bdbac184b92744f9a506f1fe19bf623c4a894123086f97dc21ae6",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$fresh/probe/direct/control.py\" check qwen3-4b --work \"$work/direct\" --primary \"$out/kvbench65-check-qwen3-4b.json\" --out \"$out/kvdirect65-check-qwen3-4b.json\" > \"$out/kvdirect65-check-qwen3-4b.log\" 2>&1"
+    },
     "kvbench65-time-qwen3-4b": {
       "bytes": 50853,
       "sha256": "8aa76b32b72a60bc92fd2b29b73be77097a5ad0857be06ec97f603fb508fcb46",
       "gzip_sha256": "3b7d09ebb7ab949c363777278aaccb6b31f0c1314459b6e2ac1964b6461e8f09",
       "log_sha256": "1df5bc8fbd303cd45098f51c535c0bd16ed8a0c196d2e9244004581d50efb96d",
       "command": "taskset -c 0,2,4 python3 -BuS \"$fresh/probe/run.py\" time qwen3-4b --work \"$work/paired\" --proof \"$out/kvbench65-check-qwen3-4b.json\" --out \"$out/kvbench65-time-qwen3-4b.json\" > \"$out/kvbench65-time-qwen3-4b.log\" 2>&1"
+    },
+    "kvdirect65-time-qwen3-4b": {
+      "bytes": 73021,
+      "sha256": "9cf16b3359aa8d9f3b6c7e883f5a5bd367a4275ccd94fbcb2f513324df40c56f",
+      "gzip_sha256": "f5c8ad6a0fe97baf5bd6c36c156ee1be458928128cca2f721ccef7e6968ca40a",
+      "log_sha256": "5429526f2e750ad866363cbe6822ee24bbf8cfaa423ea6e3ab3cfa2cb8ccc7e8",
+      "command": "taskset -c 0,2,4 python3 -BuS \"$fresh/probe/direct/control.py\" time qwen3-4b --work \"$work/direct\" --primary \"$out/kvbench65-check-qwen3-4b.json\" --proof \"$out/kvdirect65-check-qwen3-4b.json\" --out \"$out/kvdirect65-time-qwen3-4b.json\" > \"$out/kvdirect65-time-qwen3-4b.log\" 2>&1"
     }
   }
 }

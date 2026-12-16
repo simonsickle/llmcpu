@@ -9,7 +9,7 @@ The local check compares the last prompt output and sixteen singleton decode vec
 | Model | Prompt lengths | Local FP32 values per path | Independent FP32 values | Direct FP32 per process |
 |---|---|---:|---:|---:|
 | [qwen3-0.6b](raw/kvbench65-check-qwen3-0.6b.json.gz) | 517, 2048, 3584 | 7,748,736 | 7,292,928 | [7,748,736](raw/kvdirect65-check-qwen3-0.6b.json.gz) |
-| [qwen3-4b](raw/kvbench65-check-qwen3-4b.json.gz) | 517, 2048, 3584 | 7,748,736 | 7,292,928 | Pending |
+| [qwen3-4b](raw/kvbench65-check-qwen3-4b.json.gz) | 517, 2048, 3584 | 7,748,736 | 7,292,928 | [7,748,736](raw/kvdirect65-check-qwen3-4b.json.gz) |
 
 ## Single-token decode time
 
@@ -26,6 +26,9 @@ Each pair replays the same sixteen token IDs. A ratio above one favors grouped A
 | [Grouped F16C](raw/kvbench65-time-qwen3-4b.json.gz) | qwen3-4b | 517 | 74.985 | 66.889 | 1.1101× | 6/8 | 0.0584 | 1.1101× | 1.1048× | 1.1103× |
 | [Grouped F16C](raw/kvbench65-time-qwen3-4b.json.gz) | qwen3-4b | 2,048 | 89.640 | 96.859 | 0.9657× | 4/8 | 0.1331 | 0.9657× | 1.0044× | 0.9679× |
 | [Grouped F16C](raw/kvbench65-time-qwen3-4b.json.gz) | qwen3-4b | 3,584 | 112.197 | 117.110 | 0.9793× | 2/8 | 0.0386 | 0.9843× | 0.9623× | 0.9776× |
+| [Default](raw/kvdirect65-time-qwen3-4b.json.gz) | qwen3-4b | 517 | 87.801 | 83.579 | 1.0643× | 6/8 | 0.1282 | 1.0549× | 1.1190× | 1.0644× |
+| [Default](raw/kvdirect65-time-qwen3-4b.json.gz) | qwen3-4b | 2,048 | 111.839 | 84.581 | 1.3470× | 7/8 | 0.1216 | 1.3470× | 1.2995× | 1.3460× |
+| [Default](raw/kvdirect65-time-qwen3-4b.json.gz) | qwen3-4b | 3,584 | 136.435 | 119.342 | 1.1656× | 8/8 | 0.0624 | 1.0911× | 1.1860× | 1.1668× |
 
 The grouped F16C comparison switches kernels within one warmed process. The default comparison alternates two synchronized resident processes. Compare arms within the same row. The same implementation can have different absolute times in separate runs on this shared host.
 
