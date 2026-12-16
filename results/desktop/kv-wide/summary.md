@@ -9,6 +9,7 @@ The local check compares the last prompt output and sixteen singleton decode vec
 | Model | Prompt lengths | Local FP32 values per path | Independent FP32 values | Direct FP32 per process |
 |---|---|---:|---:|---:|
 | [qwen3-0.6b](raw/kvbench65-check-qwen3-0.6b.json.gz) | 517, 2048, 3584 | 7,748,736 | 7,292,928 | [7,748,736](raw/kvdirect65-check-qwen3-0.6b.json.gz) |
+| [qwen3-4b](raw/kvbench65-check-qwen3-4b.json.gz) | 517, 2048, 3584 | 7,748,736 | 7,292,928 | Pending |
 
 ## Single-token decode time
 
