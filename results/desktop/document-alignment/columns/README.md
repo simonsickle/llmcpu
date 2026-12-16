@@ -25,6 +25,15 @@ The three exact arrays used 42 calls, down from 58. Team omitted Jade and Kite. 
 
 In [four paired rounds](raw/12-time-qwen3-0.6b.log), the probe finished the four requests sooner every time. Summing each round's request times, the median went from 5.802 to 5.112 seconds. The median of the paired ratios was **1.146×**. On the three columns with correct ordered values it was 1.170×, also four wins. No response met the one-per-line requirement, so there is no timing estimate for fully compliant output. The [complete timing record](raw/12-time-qwen3-0.6b.json.gz) includes all four questions in each round.
 
+## More rows and a second model
+
+| Model and questions | Generated IDs | Matching FP32 values per arm | Schema calls | Probe calls | Ordered values | Correct with line breaks |
+|---|---:|---:|---:|---:|---:|---:|
+| [Qwen3 0.6B, 24 rows](raw/24-proof-qwen3-0.6b.json.gz) | 467 | 70,954,112 | 90 | 72 | 1/4 | 1/4 |
+| [Qwen2.5 1.5B, 12 rows](raw/12-proof-qwen2.5-1.5b.json.gz) | 278 | 42,238,208 | 81 | 64 | 3/4 | 3/4 |
+
+On the [longer input](raw/24-proof-qwen3-0.6b.log), Qwen3 accepted all 29 early guesses, but only Name was correct. On [the smaller table](raw/12-proof-qwen2.5-1.5b.log), Qwen2.5 got Name, Team and Desk right and missed City. In both comparisons direct decoding made the same mistakes. These checks measure score agreement and server calls. Only the twelve-row Qwen3 test above measures elapsed time.
+
 ## Reading the evidence
 
 A call is a logged server batch that delivered at least one answer ID, including the final prompt evaluation. Each verification batch can also score guesses that the sampler later discards. Call counts alone cannot establish elapsed speed. The score runs use extra instrumentation. The separate timing protocol disables that instrumentation and compares the two schema modes, alternating arm order over four rounds. It measures a complete request in a warm process, including prompt processing and streaming. Each timed response must match its proof on IDs, visible text, finish reason, proposal counts and ordered verification events.
