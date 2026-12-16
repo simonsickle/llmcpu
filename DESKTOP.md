@@ -959,7 +959,7 @@ python3 scripts/local.py granite-moe "Explain CPU caches." --ctx 2048 --steps 96
 
 The normal build includes AVX2, AVX-VNNI and AVX-512 paths with runtime selection. It runs the kernel suite and stock dispatch checks. With GNU binutils installed, it also checks the generated instruction encodings. To rebuild with existing files, run `scripts/build_desktop.sh --offline`. Set `JOBS=2` before the command to limit parallel compilation on a low-memory host.
 
-To test the AVX2 fallback even on a VNNI-capable CPU, build the normal version first and then run the commands below. The isolated build in `build/desktop-avx2` omits the EVEX object and replaces the VNNI instructions in the base object with traps. The comparison runs actual uncached requests and checks the output token IDs.
+To test the AVX2 fallback even on a VNNI-capable CPU, build the normal version first and then run the commands below. The isolated build in `build/desktop-avx2` omits the EVEX assembly object and the AVX-512 attention functions, and replaces VNNI instructions in the base assembly with traps. GNU binutils also [checks the generated attention object](results/desktop/avx512/fallback/restricted/README.md). The comparison runs actual uncached requests and checks the output token IDs.
 
 ```sh
 scripts/build_desktop.sh --offline --test-avx2

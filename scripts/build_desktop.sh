@@ -94,14 +94,15 @@ cmake --build "$dir" --parallel "$jobs" --target "${targets[@]}"
 # Verify the actual instruction encodings. Even a 256-bit operation
 # can require AVX-512VL if assembled with an EVEX prefix.
 check_desktop_object() {
-    local object
-    object=$(find "$dir" -name "$1.S.o" -print -quit)
+    local object suffix="${2:-S}"
+    object=$(find "$dir" -name "$1.$suffix.o" -print -quit)
     if [[ -z "$object" ]]; then
-        echo "Missing assembly object for $1" >&2
+        echo "Missing object for $1.$suffix" >&2
         return 1
     fi
     LC_ALL=C objdump -d -w -Mintel "$object" | awk -F '\t' -v name="$1" '
         /^[[:space:]]*[0-9a-f]+:/ {
+            instructions++
             if ($2 ~ /^62 /) evex++
             # Binutils may write "{vex}" before a dot mnemonic.
             if ($3 ~ /(^|[[:space:]])vpdp/) { dots++; if ($2 !~ /^62 /) vex++ }
@@ -112,6 +113,7 @@ check_desktop_object() {
             if (name=="kquants" && !evex && vex) exit 0
             if (name=="kquants_vl" && wide && !vex) exit 0
             if (name=="avx2-only" && !evex && !dots && traps) exit 0
+            if (name=="desktop-ops" && instructions && !evex && !dots) exit 0
             print "Unexpected SIMD encoding in " name > "/dev/stderr"
             exit 1
         }'
@@ -119,6 +121,7 @@ check_desktop_object() {
 if command -v objdump >/dev/null && objdump --version | grep -F "GNU objdump" >/dev/null; then
     if [[ $trap_build == ON ]]; then
         check_desktop_object avx2-only
+        check_desktop_object desktop-ops cpp
     else
         check_desktop_object kquants
         check_desktop_object kquants_vl

@@ -277,6 +277,12 @@ set(PRIVATE_OPS "${CMAKE_CURRENT_BINARY_DIR}/desktop-ops.cpp")
 file(CONFIGURE OUTPUT "${PRIVATE_OPS}" CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/rows.h\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/rms.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/topk.hpp\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/qsa.hpp\"\n@OPS_TEXT@" @ONLY)
 set_source_files_properties("${OPS}" TARGET_DIRECTORY ggml-cpu PROPERTIES HEADER_FILE_ONLY TRUE)
 target_sources(ggml-cpu PRIVATE "${PRIVATE_OPS}")
+if(LLMCPU_TEST_AVX2_ONLY)
+    # The generated attention unit includes the paired AVX-512 functions.
+    # Suppress their definitions in the isolated AVX2 build.
+    set_source_files_properties("${PRIVATE_OPS}" TARGET_DIRECTORY ggml-cpu
+        PROPERTIES COMPILE_DEFINITIONS LLMCPU_TEST_AVX2_ONLY)
+endif()
 
 # Reuse the upstream expert router, activation quantizer and row mapping.
 # The x86 Q4_K path currently visits every token with a separate GEMV.
