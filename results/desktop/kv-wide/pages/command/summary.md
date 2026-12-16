@@ -34,3 +34,21 @@ Within each check both settings matched on output text, generated IDs and vocabu
 | qwen3-4b | 3 | [AVX2](raw/quick174-q3-avx2.json.gz) | [Log](raw/quick174-q3-avx2.log.gz) | City, 4,096 | 22 | 2 | stop | 303,872 | 576 | 3,024.3 | 2,451.8 | 572.5 |
 | qwen3-4b | 3 | [AVX2](raw/quick174-q3-avx2.json.gz) | [Log](raw/quick174-q3-avx2.log.gz) | City, 8,192 | 22 | 2 | stop | 303,872 | 1,152 | 3,600.3 | 2,452.0 | 1,148.4 |
 | qwen3-4b | 3 | [AVX2](raw/quick174-q3-avx2.json.gz) | [Log](raw/quick174-q3-avx2.log.gz) | CPU cache, 4,096 | 33 | 77 | stop | 11,699,072 | 576 | 3,026.3 | 2,465.8 | 560.5 |
+
+## qwen3-0.6b on 3 workers
+
+[Raw launches](raw/quick174-small-time.json.gz) · [Transcript](raw/quick174-small-time.log.gz)
+
+First byte and exit times start before launching Python. The minor fault count includes the launcher and server. A and B show medians. Paired ratios above one favor B. AB and BA split the paired medians by launch order. Overall divides summed measurements.
+
+| Question and context | Measure | A | B | Paired A/B | B wins | AB | BA | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| City, 4,096 | First byte ms | 909.55 | 516.85 | 2.4972× | 5/8 | 2.4972× | 1.6357× | 1.6871× |
+| City, 4,096 | Exit ms | 1,065.71 | 740.43 | 1.6915× | 5/8 | 2.2472× | 0.9332× | 1.4724× |
+| City, 4,096 | Minor faults | 148,112.50 | 34,209.50 | 4.3291× | 8/8 | 4.3291× | 4.3291× | 4.3299× |
+| City, 8,192 | First byte ms | 1,975.24 | 413.94 | 4.8792× | 8/8 | 4.3835× | 5.1123× | 4.1192× |
+| City, 8,192 | Exit ms | 2,126.74 | 516.11 | 4.0424× | 8/8 | 3.8239× | 4.0828× | 3.5016× |
+| City, 8,192 | Minor faults | 262,835.50 | 34,246.00 | 7.6748× | 8/8 | 7.6744× | 7.6748× | 7.6734× |
+| CPU cache, 4,096 | First byte ms | 611.99 | 498.90 | 1.2767× | 3/4 | 0.8862× | 1.8322× | 1.2031× |
+| CPU cache, 4,096 | Exit ms | 3,725.76 | 3,579.29 | 1.1594× | 3/4 | 1.0480× | 1.1594× | 1.0999× |
+| CPU cache, 4,096 | Minor faults | 148,245.00 | 37,414.00 | 3.9623× | 4/4 | 3.9623× | 3.9584× | 3.9603× |
