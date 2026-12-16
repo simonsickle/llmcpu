@@ -14,6 +14,8 @@ The ratios divide times within each round before taking a median across eight ro
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [AVX-512 VNNI](raw/multi249-time.json.gz) | balanced | 12,470.51 | 7,506.53 | 6,035.75 | 6,015.04 | 42.56 | 2.0676× | 1.2870× | 0.9931× | 4/8 |
 | [AVX-512 VNNI](raw/multi249-time.json.gz) | mixed | 4,289.71 | 3,844.65 | 3,755.19 | 3,650.63 | 13.15 | 1.1588× | 1.0982× | 0.9757× | 3/8 |
+| [AVX2](raw/multi249-a2time.json.gz) | balanced | 12,239.59 | 9,296.72 | 9,668.70 | 7,452.91 | 34.35 | 1.5917× | 1.2355× | 1.1830× | 8/8 |
+| [AVX2](raw/multi249-a2time.json.gz) | mixed | 4,807.14 | 4,717.89 | 4,409.89 | 4,156.84 | 11.55 | 1.1669× | 1.1756× | 1.0676× | 6/8 |
 
 ### Four-slot recommendation
 
@@ -22,6 +24,7 @@ The [rule](README.md#recommendation-rule) uses both queues and exact nanosecond 
 | CPU path | Meets rule | Missed conditions |
 | --- | --- | --- |
 | AVX-512 VNNI | No | balanced C/D ≥ 1.03, at least five wins vs C, pooled C/D > 1, C/D > 1 with C first |
+| AVX2 | Yes | — |
 
 ## Agreement with one slot
 
@@ -59,5 +62,27 @@ Each timed command returned the matching serial output bytes. First and final an
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | balanced | 1.0572× | 0.9129× | 1.0054× | 1.0387× | 0.9808× | 1.1087× | 0.8117× | 0.9752× |
 | mixed | 1.0253× | 0.9515× | 1.0788× | 0.9505× | 0.9519× | 0.9752× | 1.1486× | 0.9763× |
+
+D reported grouped Q4_K use in 8/8 balanced and 8/8 mixed commands. B reported it in all runs. The status covers an entire command. Only the diagnostic traces count individual grouped calls.
+
+## AVX2 timing details
+
+[Original runs](raw/multi249-a2time.json.gz) · [Log](raw/multi249-a2time.log.gz)
+
+Each timed command returned the matching serial output bytes. First and final answers are complete JSON lines in input order. Ratios compare the two tuned commands (B/D) and the two four-slot commands (C/D). Order columns split C/D into four rounds each. Overall divides the sums of C and D durations.
+
+| Queue | Interval | A ms | B ms | C ms | D ms | B/D | C/D | D wins vs C | C first | D first | Overall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| balanced | First answer | 3,126.69 | 5,199.32 | 9,504.86 | 7,314.82 | 0.6991× | 1.1882× | 8/8 | 1.2659× | 1.1882× | 1.2287× |
+| balanced | Final answer | 12,134.54 | 9,190.97 | 9,575.56 | 7,348.17 | 1.2351× | 1.1889× | 8/8 | 1.2668× | 1.1889× | 1.2294× |
+| balanced | Process exit | 12,239.59 | 9,296.72 | 9,668.70 | 7,452.91 | 1.2355× | 1.1830× | 8/8 | 1.2678× | 1.1830× | 1.2283× |
+| mixed | First answer | 664.96 | 713.87 | 1,432.73 | 1,177.30 | 0.7157× | 0.8707× | 3/8 | 0.7429× | 1.3060× | 0.9996× |
+| mixed | Final answer | 4,726.16 | 4,636.18 | 4,304.57 | 4,079.26 | 1.1781× | 1.0685× | 6/8 | 1.0248× | 1.0953× | 1.0494× |
+| mixed | Process exit | 4,807.14 | 4,717.89 | 4,409.89 | 4,156.84 | 1.1756× | 1.0676× | 6/8 | 1.0295× | 1.0942× | 1.0518× |
+
+| Process exit C/D | 1 ABDC | 2 BCAD | 3 CDBA | 4 DACB | 5 DACB | 6 CDBA | 7 BCAD | 8 ABDC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| balanced | 1.2549× | 1.3620× | 1.1364× | 1.1822× | 1.1838× | 1.1736× | 1.4215× | 1.1363× |
+| mixed | 1.1625× | 1.1096× | 0.9772× | 1.1351× | 1.0489× | 1.0818× | 0.8886× | 1.0533× |
 
 D reported grouped Q4_K use in 8/8 balanced and 8/8 mixed commands. B reported it in all runs. The status covers an entire command. Only the diagnostic traces count individual grouped calls.
