@@ -1,0 +1,83 @@
+{
+  "checker": "b01f1af509bb681ce2e7b523e6fa24ea4c2d2785b7109b32c0f5700789a0ab48",
+  "database": "18798dbd1ca4b96c3c8daae1df60970a82ba7a042dd9f14dde1836a18d5d47a1",
+  "generated": {
+    "desktop-alloc.c": "8e14e5e8469d855ba3bee0f752b8e763965209b79efcdca196d25ed565bf0d4a",
+    "desktop-context.cpp": "75d279efe62f6ccad2423369fbeb010429efd3a23c6c9d1484946e9ea5b98110",
+    "desktop-dflash.cpp": "63caa7e2a72361fffae51f9bd6f2e31f5cf06e541978d3b31a6dc563eb6bb143",
+    "desktop-dspark.cpp": "cbc2eaf96cc1f221f3e817ceeed1d8d81c8968b69ff5e942d0a8423b80b6f078",
+    "desktop-grammar-sampler.cpp": "816982ed0db5ee407d2726ee2649a672af922de451a96ca89d007afe17180f52",
+    "desktop-graph.cpp": "bd5dc3f0dbd01d9c1ce4cae1c60f2dcb6a3682fca661d9f0dcc1affbae9f95ff",
+    "desktop-inkling2.cpp": "5ac7212aaf45bcb5689d4943ca7a11a1da6ed66f809865f5be9f320030d2488a",
+    "desktop-loader.cpp": "1f6700237f568db8f26452054a3e1f32b6454e01f3e84b5324b098d01336eafd",
+    "desktop-matmul.c": "cbf91dd8ad96a9ecf353719465f9ba2ff52bb7912525689f5c6150835a77c78e",
+    "desktop-model.cpp": "abe46d928ea4c5c5eb984023f5a034feae0255ae18efc6fddd0ce89bab3e6c08",
+    "desktop-ops.cpp": "62b43202cc45984fde1732f04d01f425d4917c7904474ef6fc7f71f49e49aa8b",
+    "desktop-qwen35.cpp": "0c101f6afa34b8cfaf2a306d04dfe4302db88953ee60fb047fe27d59587d44dd",
+    "desktop-qwen4exp.cpp": "3f490416b882d0d82c64b4fa5c83d62888769b762ac1587bb36fd1c58161a16f",
+    "desktop-repack.cpp": "c1752aded6781209fc7b128672189ef97d293472c786b2f811182ddd85461918",
+    "desktop-sampling.cpp": "b1e9ca67f756ad3ff0ebb589789f0a881b1a5dff3899af54f38b30c61a50c34d",
+    "desktop-server.cpp": "3003a4d043c46b0c78ab7b55bef50e468582cef1173ef0e42eaf0d3a89807d86",
+    "desktop-speculative.cpp": "be5cdec95f9222a36269d7651e93b5af78be08bb07fda9f7ac28f0b8994a0eed",
+    "desktop-tiled.cpp": "3897c76c45a3ca2d5f1ba732a42e25683111f274663a69f0ed30026d7a937280",
+    "desktop-unary.cpp": "7e479d5522fcd8f9e8547da40ecf840ce660073cb0f8ca58d7acb7546fa0e551",
+    "desktop-vocab.cpp": "fcc5356056aa3f73c4f7823a2d1ba3cc407e484d2a0b0ab9b84abd55f84610e9"
+  },
+  "options": {
+    "BUILD_SHARED_LIBS": "OFF",
+    "CMAKE_BUILD_TYPE": "Release",
+    "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+    "CMAKE_GENERATOR": "Ninja",
+    "GGML_AVX2": "ON",
+    "GGML_AVX512": "OFF",
+    "GGML_AVX512_VNNI": "OFF",
+    "GGML_CPU_REPACK": "ON",
+    "GGML_NATIVE": "OFF",
+    "GGML_OPENMP": "OFF",
+    "LLMCPU_PROFILE": "OFF",
+    "LLMCPU_REFERENCE_ONLY": "OFF",
+    "LLMCPU_TEST_AVX2_ONLY": "OFF"
+  },
+  "patch": "babc2373c8f52022f581be773b52394dbecf52af6550333e3e4bca1c8eb4b644",
+  "server": "ce25e89de9e6994e415c3b8eff59ca130371bea37f9fa78bfc4ec74de31a2e4a",
+  "source": "260f1bae00ccc2034280fe65d32b329c736cf65459d14a3bf1fed31764a1e285",
+  "tools": {
+    "c++": "c++ (Debian 14.2.0-19) 14.2.0",
+    "cc": "cc (Debian 14.2.0-19) 14.2.0",
+    "cmake": "cmake version 4.5.1",
+    "ninja": "1.13.2.git.kitware.jobserver-pipe-1"
+  },
+  "units": {
+    "src/desktop/dispatch.cpp": {
+      "command": "/usr/bin/c++ -DGGML_AVX -DGGML_AVX2 -DGGML_BMI2 -DGGML_F16C -DGGML_FMA -DGGML_SCHED_MAX_COPIES=4 -DGGML_SSE42 -DGGML_USE_CPU_REPACK -DGGML_USE_LLAMAFILE -D_GNU_SOURCE -D_XOPEN_SOURCE=600 -I$ROOT/.deps/llama.cpp/ggml/src/.. -I$ROOT/.deps/llama.cpp/ggml/src/. -I$ROOT/.deps/llama.cpp/ggml/src/ggml-cpu -I$ROOT/.deps/llama.cpp/ggml/src/../include -O3 -DNDEBUG -std=gnu++17 -Wmissing-declarations -Wmissing-noreturn -Wall -Wextra -Wpedantic -Wcast-qual -Wno-unused-function -Wno-array-bounds -Wextra-semi -msse4.2 -mf16c -mfma -mbmi2 -mavx -mavx2 -o llama/ggml/src/CMakeFiles/ggml-cpu.dir$ROOT/src/desktop/dispatch.cpp.o -c $ROOT/src/desktop/dispatch.cpp",
+      "includes": [
+        "src/desktop/q4rows_512.hpp",
+        "src/desktop/rows.h",
+        "src/desktop/tiles.hpp"
+      ],
+      "object": "0f3ea67548d91805276a5f24f6413e5902f086b7b56a01b3ee7a24a2f6713eae"
+    },
+    "src/desktop/kquants_vl.S": {
+      "command": "/usr/bin/cc -DGGML_AVX -DGGML_AVX2 -DGGML_BMI2 -DGGML_F16C -DGGML_FMA -DGGML_SCHED_MAX_COPIES=4 -DGGML_SSE42 -DGGML_USE_CPU_REPACK -DGGML_USE_LLAMAFILE -D_GNU_SOURCE -D_XOPEN_SOURCE=600 -I$ROOT/.deps/llama.cpp/ggml/src/.. -I$ROOT/.deps/llama.cpp/ggml/src/. -I$ROOT/.deps/llama.cpp/ggml/src/ggml-cpu -I$ROOT/.deps/llama.cpp/ggml/src/../include -O3 -DNDEBUG -msse4.2 -mf16c -mfma -mbmi2 -mavx -mavx2 -o llama/ggml/src/CMakeFiles/ggml-cpu.dir$ROOT/src/desktop/kquants_vl.S.o -c $ROOT/src/desktop/kquants_vl.S",
+      "includes": [
+        "src/desktop/q4rows_512.inc"
+      ],
+      "object": "a07234df2b9e1f116fbdf4182d14fe2119d584e1141fce0af9079e48e8ce1ea4"
+    },
+    "src/desktop/matrix.cpp": {
+      "command": "/usr/bin/c++ -DGGML_AVX -DGGML_AVX2 -DGGML_BMI2 -DGGML_F16C -DGGML_FMA -DGGML_SCHED_MAX_COPIES=4 -DGGML_SSE42 -DGGML_USE_CPU_REPACK -DGGML_USE_LLAMAFILE -D_GNU_SOURCE -D_XOPEN_SOURCE=600 -I$ROOT/.deps/llama.cpp/ggml/src/.. -I$ROOT/.deps/llama.cpp/ggml/src/. -I$ROOT/.deps/llama.cpp/ggml/src/ggml-cpu -I$ROOT/.deps/llama.cpp/ggml/src/../include -O3 -DNDEBUG -std=gnu++17 -Wmissing-declarations -Wmissing-noreturn -Wall -Wextra -Wpedantic -Wcast-qual -Wno-unused-function -Wno-array-bounds -Wextra-semi -msse4.2 -mf16c -mfma -mbmi2 -mavx -mavx2 -o llama/ggml/src/CMakeFiles/ggml-cpu.dir$ROOT/src/desktop/matrix.cpp.o -c $ROOT/src/desktop/matrix.cpp",
+      "includes": [
+        "src/desktop/rows.h",
+        "src/desktop/tiles.hpp"
+      ],
+      "object": "3d5a332bc4cea33f08d4fd3ce29a3e2a037eb27b0599db356ccf9af6f7e93c0e"
+    },
+    "tests/kquants.cpp": {
+      "command": "/usr/bin/c++ -DGGML_USE_CPU -DLLMCPU_SGEMM -I$ROOT/src/desktop -I$ROOT/.deps/llama.cpp/ggml/src/ggml-cpu -I$ROOT/.deps/llama.cpp/ggml/src -I$ROOT/.deps/llama.cpp/ggml/include -I$ROOT/.deps/llama.cpp/include -I$ROOT/.deps/llama.cpp/ggml/src/../include -O3 -DNDEBUG -o CMakeFiles/check-kquants.dir$ROOT/tests/kquants.cpp.o -c $ROOT/tests/kquants.cpp",
+      "includes": [
+        "tests/q4raw.inc"
+      ],
+      "object": "d3a88a463cdeb62a16ad58f2acdd5166a8d6b41f51b2d766a7de658b1d3033ee"
+    }
+  }
+}
