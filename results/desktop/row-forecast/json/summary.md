@@ -1,0 +1,23 @@
+# Verified proposals from JSON rows
+
+[Method](README.md) · [Native checks](native.log) · [Build](build.json) · [Statistics](captures.json)
+
+Within each check, both splice settings emitted the same token IDs, text and finish reasons as direct decoding. Strict checks grade the answer separately. The repeated city question counts once here.
+
+Each position has 151,936 FP32 vocabulary scores. A position matches when the entire vector has the same digest as direct decoding. Counts cover committed positions. Other rows in a rejected proposal remain in the diagnostic trace.
+
+| Model | Check | Log | Task | Output IDs | FP32 values per setting | Original matches | JSON matches | Strict |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| qwen2.5-1.5b | [AVX-512](raw/json196-q2-check.json.gz) | [Log](raw/json196-q2-check.log.gz) | City | 2 | 303,872 | 2/2 | 2/2 | Pass |
+| qwen2.5-1.5b | [AVX-512](raw/json196-q2-check.json.gz) | [Log](raw/json196-q2-check.log.gz) | CSV | 92 | 13,978,112 | 92/92 | 92/92 | Pass |
+| qwen2.5-1.5b | [AVX-512](raw/json196-q2-check.json.gz) | [Log](raw/json196-q2-check.log.gz) | Print statements | 96 | 14,585,856 | 96/96 | 96/96 | Fail |
+| qwen2.5-1.5b | [AVX-512](raw/json196-q2-check.json.gz) | [Log](raw/json196-q2-check.log.gz) | Arithmetic | 3 | 455,808 | 3/3 | 3/3 | Pass |
+
+## Proposal use
+
+Counts show accepted versus offered tokens across all proposal sources. The last three columns count row probes, forecasts and maximum verification batch size for JSON splice. Each verification batch includes an extra target position.
+
+| Model | Check | Task | Original splice | JSON splice | Probes | Forecasts | Largest batch |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| qwen2.5-1.5b | AVX-512 | CSV | 0/0 | 78/78 | 1 | 1 | 42 |
+| qwen2.5-1.5b | AVX-512 | Print statements | 0/0 | 70/77 | 0 | 1 | 47 |
