@@ -14,7 +14,7 @@ bool eligible(const ggml_compute_params * params, const ggml_tensor * dst) {
     const auto * q=dst->src[0], * k=dst->src[1], * v=dst->src[2], * mask=dst->src[3];
     if (dst->src[4] || dst->src[5] || dst->src[6] || dst->src[7] ||
             q->ne[0]!=width || q->ne[1]!=1 || q->ne[2]!=16 || q->ne[3]!=1 ||
-            k->ne[0]!=width || k->ne[2]!=8 || k->ne[1]<=2048 || k->ne[1]>4096 ||
+            k->ne[0]!=width || k->ne[2]!=8 || k->ne[1]<=2048 || k->ne[1]>8192 ||
             v->ne[1]!=k->ne[1] || dst->type!=GGML_TYPE_F32 ||
             !mask || !mask->data || mask->type!=GGML_TYPE_F16 || mask->nb[0]!=2 ||
             mask->ne[0]<k->ne[1] || mask->ne[1]<1 || mask->ne[2]!=1 || mask->ne[3]!=1)
@@ -23,7 +23,17 @@ bool eligible(const ggml_compute_params * params, const ggml_tensor * dst) {
     // the first 2048 positions and an ordinary, uncapped attention score.
     float cap;
     std::memcpy(&cap,dst->op_params+2,sizeof(cap));
-    return cap==0.f && static_cast<const ggml_fp16_t *>(mask->data)[2048]==0;
+    const auto * positions=static_cast<const ggml_fp16_t *>(mask->data);
+    if (cap!=0.f || positions[2048]!=0) return false;
+    if (k->ne[1]<=4096) return true;
+
+    // Padding alone must not activate the extended range. Use the same
+    // positive-zero visibility check at the second boundary as at the first.
+    static const bool extended=[] {
+        const char * value=std::getenv("LLMCPU_KV512_LONG");
+        return value && !std::strcmp(value,"1");
+    }();
+    return extended && positions[4096]==0;
 }
 
 // Called only for an otherwise eligible split. K and V are separate views.

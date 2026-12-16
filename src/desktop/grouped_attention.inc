@@ -280,6 +280,13 @@ extern "C" bool llmcpu_kv_chunk(const ggml_compute_params * params, ggml_tensor 
                 }();
                 (void)logged;
             }
+            if (dst->src[1]->ne[1]>4096) {
+                static const bool logged=[] {
+                    if (std::getenv("LLMCPU_TRACE")) std::fprintf(stderr,"llmcpu paired KV long AVX-512\n");
+                    return true;
+                }();
+                (void)logged;
+            }
             return true;
         }
         static const bool logged=[] {

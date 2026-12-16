@@ -2,11 +2,14 @@
 
 // Exercise the real split path with the controls from grouped_attention.inc.
 // Compare partial maxima, sums and every value before the thread reduction.
-static void check_paired_attention() {
+static void check_paired_ranges(bool extended, int only_layout=-1) {
     const char * flag=std::getenv("LLMCPU_KV512");
-    const bool active=flag && !std::strcmp(flag,"1") && llmcpu_avx512() && llmcpu_use_f32();
-    constexpr int width=128, groups=8, heads=16, capacity=4352;
-    auto * ctx=ggml_init({24u<<20,nullptr,false});
+    const char * extra=std::getenv("LLMCPU_KV512_LONG");
+    const bool active=flag && !std::strcmp(flag,"1") && llmcpu_avx512() && llmcpu_use_f32() &&
+                      (!extended || (extra && !std::strcmp(extra,"1")));
+    constexpr int width=128, groups=8, heads=16;
+    const int capacity=extended ? 8448 : 4352;
+    auto * ctx=ggml_init({(extended ? 40u : 24u)<<20,nullptr,false});
     GGML_ASSERT(ctx);
     auto * q=ggml_new_tensor_3d(ctx,GGML_TYPE_F32,width,1,heads);
     auto * k=ggml_new_tensor_3d(ctx,GGML_TYPE_F16,width,groups,capacity);
@@ -33,8 +36,9 @@ static void check_paired_attention() {
     struct Case {
         int columns, visible;
         bool masked, capped, eligible;
+        int hole=-1, layout=0;
     };
-    constexpr Case cases[]={
+    constexpr Case regular[]={
         {768,517,true,false,false},
         {2048,2048,true,false,false},
         {2304,2048,true,false,false},
@@ -46,20 +50,49 @@ static void check_paired_attention() {
         {4096,2048,true,false,false},
         {4096,2049,true,false,true}, // entire trailing chunks can be masked
         {4096,4096,true,false,true},
-        {4352,4097,true,false,false},
+        {4352,4096,true,false,false}, // padding beyond the original limit
     };
+    constexpr Case longer[]={
+        {4097,4096,true,false,false},
+        {4097,4097,true,false,true},
+        {4352,4097,true,false,true},
+        {6144,6144,true,false,true},
+        {8192,4096,true,false,false},
+        {8192,4097,true,false,true}, // entire trailing chunks can be masked
+        {8192,8192,true,false,true},
+        {8192,8192,true,true,false},
+        {8192,8192,false,false,false},
+        {8192,8192,true,false,false,2048},
+        {8192,8192,true,false,false,4096},
+        {8192,8192,true,false,true,4095},
+        {8192,8192,true,false,true,4097},
+        {8193,8193,true,false,false},
+        {8448,8192,true,false,false},
+        {8192,8192,true,false,true,4095,1},
+        {8192,8192,true,false,true,4095,2},
+        {8192,8192,true,false,true,4095,3},
+    };
+    const auto * cases=extended ? longer : regular;
+    const int count=extended ? int(std::size(longer)) : int(std::size(regular));
     alignas(64) float scratch[4096];
     int chunks=0, selected=0;
-    for (int workers=1; workers<=5; ++workers) for (const auto & c : cases) {
+    for (int workers=1; workers<=5; ++workers) for (int j=0; j<count; ++j) {
+        const auto & c=cases[j];
+        if (only_layout>=0 && only_layout!=c.layout) continue;
         const bool enabled=workers==1 || workers==2 || workers==3 || workers==4;
         k->ne[1]=v->ne[1]=m->ne[0]=c.columns;
+        // The extra allocation permits independent K and V position strides.
+        k->nb[1]=2*width*groups+((c.layout&1) ? 34 : 0);
+        v->nb[1]=2*width*groups+((c.layout&2) ? 62 : 0);
+        GGML_ASSERT(c.columns*k->nb[1]<=k->nb[3] && c.columns*v->nb[1]<=v->nb[3]);
         dst.src[3]=c.masked ? m : nullptr;
         const float params[]={1.f/std::sqrt(float(width)),0.f,c.capped ? 5.f : 0.f};
         std::memcpy(dst.op_params,params,sizeof(params));
         auto * mask=static_cast<ggml_fp16_t *>(m->data);
         for (int i=0; i<c.columns; ++i) {
             // Include a masked interior span, a short final tile and masked padding.
-            mask[i]=ggml_fp32_to_fp16(i>=c.visible || (i>=423 && i<501) ? -INFINITY : 0.f);
+            const bool gap=extended ? i==c.hole : (i>=423 && i<501);
+            mask[i]=ggml_fp32_to_fp16(i>=c.visible || gap ? -INFINITY : 0.f);
         }
         const int chunk=(c.columns+workers-1)/workers;
         const int record=width+2, stride=record*workers;
@@ -85,6 +118,12 @@ static void check_paired_attention() {
         }
     }
     ggml_free(ctx);
-    std::printf("Paired KV matched all %d chunks, %d used AVX-512.\n",chunks,selected);
+    std::printf("%s KV matched all %d chunks, %d used AVX-512.\n",
+                extended ? "Long" : "Paired",chunks,selected);
+}
+
+static void check_paired_attention() {
+    check_paired_ranges(false);
+    check_paired_ranges(true);
     for (int layout=0; layout<4; ++layout) check_prefetch_attention(layout);
 }
