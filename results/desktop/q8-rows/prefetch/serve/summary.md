@@ -8,3 +8,5 @@ All four settings matched on prompt and output IDs, answer text and vocabulary s
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | mapped | [Automatic](raw/hint206-mapped-check.json.gz) | [Log](raw/hint206-mapped-check.log.gz) | 335 | 130 | 19,751,680 | 0/4 | 4/4 | 3/4 |
 | repack | [Automatic](raw/hint206-repack-check.json.gz) | [Log](raw/hint206-repack-check.log.gz) | 335 | 130 | 19,751,680 | 0/4 | 4/4 | 3/4 |
+| mapped | [AVX2](raw/hint206-mapped-avx2.json.gz) | [Log](raw/hint206-mapped-avx2.log.gz) | 335 | 130 | 19,751,680 | 0/4 | 4/4 | 0/4 |
+| repack | [AVX2](raw/hint206-repack-avx2.json.gz) | [Log](raw/hint206-repack-avx2.log.gz) | 335 | 130 | 19,751,680 | 0/4 | 4/4 | 0/4 |
