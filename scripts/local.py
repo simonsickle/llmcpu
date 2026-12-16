@@ -787,6 +787,11 @@ class Client:
             return json.load(response)
 
 
+def prefix_slots_host():
+    return (sys.platform == "linux" and hasattr(os, "uname") and
+            os.uname().machine.lower() in ("x86_64", "amd64"))
+
+
 @contextlib.contextmanager
 def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             draft=None, draft_tokens=None, draft_min=SUFFIX_MIN, bench=False, weights="auto", create=None, think=False,
@@ -827,7 +832,18 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             sys.platform != "linux" or batch_threads is not None and type(batch_threads) is not int or
             batch_min is not None or expert_rows is not None or matrix_rows is not None or expert_strip is not None):
         raise ValueError("GPT-OSS --tuned-ops queues require Linux and the default CPU scheduling options.")
+    prefix_slots = independent_prefix is not None and independent_slots == 4
     if independent_prefix is not None:
+        if prefix_slots and (
+                not prefix_slots_host() or independent_prefix not in EIGHT_SLOT_MODELS or
+                type(threads) is not int or threads != 3 or ctx != PREFIX_CTX or
+                independent_alias is not None or independent_partial or tuned_ops or slot_gaps or
+                batch_threads is not None and type(batch_threads) is not int or
+                batch_min is not None or expert_rows is not None or matrix_rows is not None or
+                expert_strip is not None or bench or profile or park_idle or create or pack_dir or
+                (env.get("LLMCPU_AVX512"), env.get("LLMCPU_VNNI")) not in ((None, None), ("0", "0"))):
+            raise ValueError("Four prefix slots need plain Granite or Qwen3 0.6B on Linux x86-64, "
+                             "2048 positions, three workers and automatic or AVX2 dispatch.")
         if independent_prefix == PREFIX_OSS and (type(threads) is not int or not 1 <= threads <= 16):
             raise ValueError("Use 1–16 workers for GPT-OSS prefix blocks.")
         if independent_prefix in PREFIX_DENSE_WORKERS:
@@ -837,10 +853,13 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             if ctx == PREFIX_DENSE_LONG and threads != 3:
                 raise ValueError(f"Use three workers for 4096-token prefix blocks on {independent_prefix}.")
         if (independent_prefix not in PREFIX_CONTEXTS or model.name != MODEL_FILES[independent_prefix] or
-                independent_slots != 1 or type(ctx) is not int or ctx not in PREFIX_CONTEXTS[independent_prefix] or
+                independent_slots not in (1, 4) or type(ctx) is not int or
+                ctx not in PREFIX_CONTEXTS[independent_prefix] or
                 weights != "mapped" or
                 grammar_rows or grammar_scan or screen_vocab or check_screen or fast_prefill):
-            raise ValueError("Prefix blocks need one plain mapped slot and a supported model context.")
+            raise ValueError("Prefix blocks need plain mapped slots and a supported model context.")
+        if prefix_slots and model.stat().st_size != fetch_desktop.SINGLE_FILE_BYTES[independent_prefix]:
+            raise ValueError(f"Four prefix slots require the bundled {independent_prefix} file.")
     if type(slot_gaps) is not bool or slot_gaps and (
             independent_slots != 8 or type(threads) is not int or threads != 3 or
             matrix_rows is not None or batch_min is not None or
@@ -868,6 +887,10 @@ def running(model, backend, threads, ctx, server=None, extra=(), *, mask=None,
             env["LLMCPU_SLOT_POLICY"] = "pool8"
             if slot_gaps:
                 env["LLMCPU_SLOT_GAPS"] = "1"
+        elif prefix_slots:
+            # The client issues one request at a time. Each slot keeps its
+            # own history and the ordinary single-request scheduling policy.
+            env.update(LLMCPU_PREFIX_SLOTS="4", LLMCPU_KV_PAGES="1")
         elif independent_slots > 1:
             env["LLMCPU_SLOT_POLICY"] = "exact"
             if independent_alias is not None:

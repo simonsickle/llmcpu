@@ -54,6 +54,18 @@ def verify_pool(client, slots, ctx, model, *, prefix=False, partial_prefix=False
             any(s.get("is_processing") is not False or s.get("speculative") is not False or
                 s.get("n_ctx") != ctx for s in rows)):
         raise RuntimeError("Unexpected CPU slot count, state or context size.")
+    if prefix and slots == 4:
+        required = {"llmcpu_prefix_slots": slots, "llmcpu_prefix_block": local.PREFIX_BLOCK}
+        if (ctx != local.PREFIX_CTX or partial_prefix or slot_gaps or oss_reads or
+                model.name not in (local.MODEL_FILES[k] for k in local.EIGHT_SLOT_MODELS) or
+                any(type(row["id"]) is not int or
+                    {k for k in row if k.startswith("llmcpu_")} != required.keys() or
+                    any(type(row[k]) is not int or row[k] != value for k, value in required.items())
+                    for row in rows)):
+            raise RuntimeError("Missing four independent prefix caches. Rebuild the bundled desktop server.")
+        return
+    if any("llmcpu_prefix_slots" in row for row in rows):
+        raise RuntimeError("Unexpected prefix slot count.")
     if oss_reads:
         if (not prefix or slots != 1 or ctx != local.PREFIX_CTX or
                 model.name != local.MODEL_FILES[local.PREFIX_OSS] or rows[0].get("llmcpu_prefix_reads") != "layer"):
@@ -245,6 +257,33 @@ def complete(client, item, slot, ctx, raw):
     return complete_ids(client, item, slot, prompt_ids(client, item, ctx, raw))
 
 
+def prefix_slot(previous, touched, ids):
+    # Break ties in favor of the most recent hit or the oldest miss.
+    hits = [reusable(prior, ids) for prior in previous]
+    slot = max(range(len(previous)), key=lambda i: (hits[i], touched[i] if hits[i] else -touched[i]))
+    # If only an opening section matches, preserve that branch while
+    # another slot has no complete, nonterminal block worth retaining.
+    limit = min(len(previous[slot]), len(ids)) - 1
+    if not hits[slot] or hits[slot] + local.PREFIX_BLOCK <= limit:
+        free = [i for i, prior in enumerate(previous) if len(prior) <= local.PREFIX_BLOCK]
+        if free:
+            return min(free, key=touched.__getitem__)
+    return slot
+
+
+def prefix_slots_queue(client, items, ctx, raw):
+    previous = [[] for _ in range(4)]
+    touched = [0] * 4
+    # Do not read another line until this reply has been delivered.
+    for index, item in enumerate(items, 1):
+        ids = prompt_ids(client, item, ctx, raw)
+        slot = prefix_slot(previous, touched, ids)
+        reply = complete_ids(client, item, slot, ids, previous[slot])
+        previous[slot] = ids
+        touched[slot] = index
+        yield reply
+
+
 def prefix_queue(client, items, ctx, raw, reuse, window=1, *, partial_prefix=False, dense_partial=False):
     credit = partial_reusable if partial_prefix else reusable
     if dense_partial:
@@ -419,6 +458,14 @@ def process(client, items, slots, ctx, raw):
 
 
 def prefix_options_error(args, mode, window):
+    if mode is not None and args.slots == 4 and (
+            type(args.slots) is not int or not local.prefix_slots_host() or mode != "reuse" or
+            args.model not in local.EIGHT_SLOT_MODELS or args.weights != "mapped" or
+            type(args.ctx) is not int or args.ctx != local.PREFIX_CTX or
+            args.threads is not None and (type(args.threads) is not int or args.threads != 3) or
+            window not in (None, 1) or vars(args).get("live")):
+        return ("Four prefix slots need --reuse-prefix on granite-moe or qwen3-0.6b on Linux x86-64, "
+                "--ctx 2048 --threads 3 --weights mapped. Omit --prefix-window and --live.")
     gaps = vars(args).get("slot_gaps", False)
     if type(gaps) is not bool or gaps and (
             mode is not None or window not in (None, 1) or args.model not in local.EIGHT_SLOT_MODELS or
@@ -504,7 +551,9 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
     tuned = vars(args).get("tuned_ops", False)
     dense_long = (prefix_mode is not None and args.model in local.PREFIX_DENSE_WORKERS and
                   args.ctx == local.PREFIX_DENSE_LONG)
-    threads, mask = local.cpu_options(model, 3 if partial_prefix or tuned or dense_long else args.threads, args.mask)
+    prefix_slots = prefix_mode is not None and args.slots == 4
+    fixed = partial_prefix or tuned or dense_long or prefix_slots
+    threads, mask = local.cpu_options(model, 3 if fixed else args.threads, args.mask)
     if args.model == "granite-moe" and args.slots > 1 and threads > 16:
         raise ValueError("Granite's 32-row router needs at least two rows per worker. "
                          "Use --threads 16 or fewer, or --slots 1.")
@@ -524,6 +573,8 @@ def run(args, lines, *, prefix_mode=None, prefix_window=1):
         if prefix and args.model == local.PREFIX_OSS:
             yield from oss_prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse",
                                         answer_only=answer_only, read_graphs=read_graphs, **rewind)
+        elif prefix_slots:
+            yield from prefix_slots_queue(client, items, args.ctx, args.raw)
         elif prefix:
             yield from prefix_queue(client, items, args.ctx, args.raw, prefix_mode == "reuse", prefix_window,
                                     partial_prefix=partial_prefix,
@@ -564,13 +615,16 @@ def main():
                    help="Try grouping separated active requests on Granite or Qwen3 0.6B. "
                         "Selects --slots 8 --ctx 256 --threads 3 --weights repack. Reports use on stderr.")
     p.add_argument("--slots", type=int, choices=(1, 2, 4, 8),
-                   help="CPU requests in flight. Use 8 with --ctx 256 and repacked Granite or Qwen3 0.6B.")
+                   help="CPU requests in flight, or saved prompts with --reuse-prefix. "
+                        "Use 8 with --ctx 256 and repacked Granite or Qwen3 0.6B.")
     p.add_argument("--ctx", type=int, choices=(256, 512, 2048, 4096, 8192), help="Context tokens per request")
     p.add_argument("--steps", type=int, default=64, help="Maximum generated tokens, overridable per line")
     p.add_argument("--weights", choices=("repack", "mapped"))
     modes = p.add_mutually_exclusive_group()
     modes.add_argument("--reuse-prefix", dest="prefix_mode", action="store_const", const="reuse",
-                       help="Reuse complete 256-token blocks shared with the preceding prompt.")
+                       help="Reuse complete 256-token blocks shared with the preceding prompt. "
+                            "On Linux x86-64 add --slots 4 for four prompt histories on granite-moe "
+                            "or qwen3-0.6b with --ctx 2048 and three workers. Replies are sequential.")
     modes.add_argument("--recompute-prefix", dest="prefix_mode", action="store_const", const="recompute",
                        help="Recompute every prompt using the same 256-token blocks.")
     p.add_argument("--tuned-ops", action="store_true",
@@ -628,12 +682,12 @@ def main():
     if problem:
         p.error(problem)
     if prefix and (args.ctx not in local.PREFIX_CONTEXTS.get(args.model, ()) or
-                   args.slots != 1 or args.weights != "mapped"):
+                   args.slots not in (1, 4) or args.weights != "mapped"):
         contexts = ", ".join(str(n) for n in local.PREFIX_CONTEXTS[args.model])
         p.error(f"Use --slots 1 --weights mapped with --ctx chosen from {contexts} for {args.model}.")
     if not prefix and args.ctx not in (256, 512):
         p.error("Use --reuse-prefix or --recompute-prefix with contexts larger than 512.")
-    if args.partial_prefix:
+    if args.partial_prefix or (prefix and args.slots == 4):
         args.threads = 3
     if args.prefix_window is not None and (args.prefix_mode != "reuse" or not 4 <= args.prefix_window <= 64):
         p.error("--prefix-window requires --reuse-prefix and a value from 4 to 64.")

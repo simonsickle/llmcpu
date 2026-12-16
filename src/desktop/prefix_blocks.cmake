@@ -3,6 +3,7 @@ function(llmcpu_prefix_blocks)
     string(PREPEND SERVER_TEXT "#include \"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/prefix_blocks.hpp\"\n")
     replace_once(SERVER_TEXT "struct server_slot {" [=[struct server_slot {
     bool llmcpu_blocks = false;
+    bool llmcpu_prefix_slots = false;
     bool llmcpu_partial = false;
     bool llmcpu_oss = false;
     bool llmcpu_oss_reads = false;
@@ -43,15 +44,21 @@ function(llmcpu_prefix_blocks)
 #else
             constexpr bool layer_reads = false;
 #endif
+            // Independent histories share the mapped weights. The server
+            // must otherwise satisfy all the one-slot block constraints.
+            const bool four_prefixes = params_base.n_parallel == 4 && params_base.cont_batching &&
+                params_base.no_extra_bufts && params_base.load_mode == LLAMA_LOAD_MODE_MMAP &&
+                slot.n_ctx == 2048 && llmcpu_slots::prefix_slots(ctx_tgt);
+            const bool one_prefix = params_base.n_parallel == 1 && !std::getenv("LLMCPU_PREFIX_SLOTS");
             if (llmcpu_slots::option("LLMCPU_PREFIX_BLOCKS","1") &&
                 llmcpu_slots::option("LLMCPU_STOCK","0") && ctx_tgt &&
                 llmcpu_slots::option("LLMCPU_DEMAND","1") && (!std::getenv("LLMCPU_PREFETCH") || layer_reads) &&
                 !std::getenv("LLMCPU_PACK_DIR") && params_base.slot_save_path.empty() &&
-                params_base.n_parallel == 1 && params_base.n_gpu_layers == 0 &&
+                (one_prefix || four_prefixes) && params_base.n_gpu_layers == 0 &&
                 !params_base.kv_unified && !params_base.ctx_shift && !params_base.cache_prompt &&
                 !params_base.n_cache_reuse && !params_base.n_ctx_checkpoints &&
                 !params_base.cache_ram_mib && !mctx && !spec && !ctx_dft &&
-                llama_n_seq_max(ctx_tgt) == 1 &&
+                llama_n_seq_max(ctx_tgt) == uint32_t(params_base.n_parallel) &&
                 llama_n_ubatch(ctx_tgt) == llmcpu_prefix::block &&
                 llama_n_batch(ctx_tgt) >= uint32_t(slot.n_ctx)) {
                 const auto * m = llama_get_model(ctx_tgt);
@@ -82,6 +89,7 @@ function(llmcpu_prefix_blocks)
                         llmcpu_prefix::supported(slot.n_ctx, llama_n_ctx_seq(ctx_tgt),
                                                  llama_model_n_ctx_train(m), qwen, granite);
                 }
+                slot.llmcpu_prefix_slots = four_prefixes && slot.llmcpu_blocks;
                 slot.llmcpu_partial = slot.llmcpu_blocks && mapped && (
                     (qwen && llmcpu_slots::partial_qwen(ctx_tgt)) ||
                     (!slot.llmcpu_dense.empty() && std::getenv("LLMCPU_PREFIX_PARTIAL")));
@@ -89,6 +97,7 @@ function(llmcpu_prefix_blocks)
 ]=])
     replace_once(SERVER_TEXT "        const auto & ptask = task ? task : task_prev;" [=[
         if (llmcpu_blocks) res["llmcpu_prefix_block"] = llmcpu_prefix::block;
+        if (llmcpu_prefix_slots) res["llmcpu_prefix_slots"] = 4;
         if (llmcpu_partial) res["llmcpu_prefix_partial"] = llmcpu_dense.empty()
             ? llmcpu_prefix::partial_step : llmcpu_prefix::dense_step;
         if (llmcpu_oss) res["llmcpu_prefix_oss"] = "gpt-oss-20b";
@@ -134,10 +143,21 @@ function(llmcpu_prefix_blocks)
                         llama_memory_clear(llama_get_memory(ctx_tgt), false);
                     slot.mem.seq_rm(slot.id, p0, -1);
 ]=])
+    # The ordinary scheduler permits wrapping out-of-range IDs and mixing
+    # requests. Keep one document active and reject incompatible tasks.
+    replace_once(SERVER_TEXT "                    const auto plan = slot_sched.select(get_slot_infos(), task, get_task_lora(task), prompt_cache.get());" [=[
+                    if (!slots.empty() && slots.front().llmcpu_prefix_slots &&
+                            (task.type != SERVER_TASK_TYPE_COMPLETION || !get_task_lora(task).empty() ||
+                             !llmcpu_slots::prefix_request(slots,task))) {
+                        send_error(task, "Expected one explicit CPU prefix slot", ERROR_TYPE_INVALID_REQUEST);
+                        break;
+                    }
+                    const auto plan = slot_sched.select(get_slot_infos(), task, get_task_lora(task), prompt_cache.get());
+]=])
     # Do not retry a prefix with a smaller batch. The normal error path
     # clears the slot, including its prior prompt length.
     replace_once(SERVER_TEXT "                if (n_batch == 1 && ret == 1) {" [=[
-                if (slots.size() == 1 && slots.front().llmcpu_blocks) {
+                if (!slots.empty() && slots.front().llmcpu_blocks) {
                     err = "Unable to evaluate complete prompt blocks.";
                 }
 

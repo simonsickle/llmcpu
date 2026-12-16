@@ -111,7 +111,7 @@ Each line of output contains `id`, `response`, `stop`, `prompt_tokens` and `gene
 
 A row's `steps` overrides `--steps`, which defaults to 64. Reserve the output budget and two spare positions in each context. With `--ctx 256 --steps 64` the prompt including chat formatting can use up to 190 tokens. An oversized row stops the command. Earlier answers may already have been written.
 
-Omit the file for standard input. **If a producer waits for answers with its pipe still open**, use `--live` on Linux, `--slots 1` or plain prefix reuse. Otherwise multiple slots and `--prefix-window` can stall while waiting for more input.
+Omit the file for standard input. **If a producer waits for answers with its pipe still open**, use `--live` on Linux, `--slots 1` or plain prefix reuse. Multiple independent slots without `--live` and queues with `--prefix-window` can stall while waiting for more input.
 
 ### Live input on Linux
 
@@ -240,7 +240,7 @@ On both AVX-512 VNNI and AVX2, the score checks matched the one-slot reference f
 
 ### Shared documents
 
-Create `questions.jsonl` in the same format. Repeat the shared document first in each prompt and put the changing question last. Both prefix modes require one mapped slot and default to 2,048 tokens. Each invocation starts with an empty cache.
+Create `questions.jsonl` in the same format. Repeat the shared document first in each prompt and put the changing question last. Both prefix modes require mapped weights and default to one slot with 2,048 positions. For interactive questions about several documents, you can [keep four prompt histories](#four-prompt-histories). Each invocation starts with an empty cache.
 
 ```sh
 python3 scripts/fetch_desktop.py qwen3-0.6b
@@ -248,7 +248,7 @@ python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --reuse-prefix --ste
 python3 scripts/batch_prompts.py qwen3-0.6b questions.jsonl --recompute-prefix --steps 16
 ```
 
-`--reuse-prefix` saves matching 256-token blocks from the preceding **prompt**. The last token of each prompt and all previous answers are excluded. On Qwen3 and Granite, identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. The client checks the server's count. `--recompute-prefix` processes each prompt from scratch.
+`--reuse-prefix` saves matching 256-token blocks from the preceding **prompt** in the selected slot. The last token of each prompt and all previous answers are excluded. On Qwen3 and Granite, identical 768-token prompts reuse 512 tokens. Two 769-token prompts sharing the first 768 reuse all 768. The client checks the server's count. `--recompute-prefix` processes each prompt from scratch.
 
 For `qwen2.5-1.5b` and `qwen3-4b`, use the mapped Q4_K_M files from `scripts/fetch_desktop.py`. Both support complete blocks at 2,048 or 4,096 tokens. At 4,096, the client selects three CPU workers and requires complete blocks. Qwen3 4B requires a prefix mode in this client. For several documents, see [interleaved documents](#interleaved-documents). Omit `--answer-only` for both models.
 
@@ -364,6 +364,31 @@ The [eight chat questions](results/desktop/batching/prefix-blocks/dense/window/s
 | Qwen3 4B | 768 | 5,120 | 133.16 s | 67.91 s | 4/4 | 33.88 s | 63.03 s |
 
 Both schedules matched on output bytes, token IDs and vocabulary scores at 2,048 positions and in a shorter four-question queue at 4,096 positions. The checks used both AVX-512 and AVX2. In the [directory check](results/desktop/batching/field-accuracy.md), Qwen2.5 returned five of the eight requested fields exactly. Qwen3 returned all eight.
+
+#### Four prompt histories
+
+If you switch among documents and need each answer before asking the next question, use `--reuse-prefix --slots 4` on Linux x86-64. This works with `granite-moe` and `qwen3-0.6b`. Rebuild the bundled server and try the example below. Use `--slots 1` for comparison.
+
+~~~sh
+python3 -BS results/desktop/batching/prefix-blocks/interleaved/holds.py questions | \
+    python3 scripts/batch_prompts.py qwen3-0.6b --reuse-prefix --slots 4 \
+        --threads 3 --ctx 2048 --weights mapped --steps 16
+~~~
+
+Send a complete prompt including the document on each line. Flush the line if you are writing from another program. The client runs one question at a time. It compares blocks of 256 prompt tokens and can put a new document in a free slot even if the opening section matches. On a miss with all slots occupied, it replaces the least recently used history. Omit `--live`, `--prefix-window`, `--partial-prefix` and `--tuned-ops`.
+
+**Allow memory for four caches.** Each slot holds up to 2,048 positions. The server requests Linux pages as needed. All four histories together can use four times the space of one full KV cache.
+
+The [eight-question comparison](results/desktop/batching/prefix-blocks/interleaved/summary.md) alternated among three documents on three CPU workers. Each arrow compares one history with four. Times are medians across four pairs, measured from launch. Peak memory comes from the separate AVX-512 score check and includes the whole server. Both AVX-512 and AVX2 matched their respective single-slot vocabulary scores and answers. A separate check filled all four slots and introduced a fifth document.
+
+| Model | Prompt tokens reused | First reply | Through exit | Four faster through exit | Peak memory |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Granite | 768 → 5,120 | 4.51 → 4.15 s | 32.24 → 19.30 s | 4/4 | 935 → 1,017 MiB |
+| Qwen3 0.6B | 768 → 5,120 | 6.13 → 6.24 s | 40.75 → 21.64 s | 4/4 | 910 → 1,053 MiB |
+
+The first three questions each introduced a document. The second reply took longer with four histories, from 8.16 to 8.44 seconds on Granite and from 10.44 to 12.21 seconds on Qwen3. The savings came when later questions returned to those documents.
+
+**Check answer quality separately.** In the [field check](results/desktop/batching/field-accuracy.md#one-question-at-a-time), Granite returned none of the eight requested fields exactly. Qwen3 0.6B returned two. Both cache sizes preserved the same errors. For lookups by name, try [selecting matching rows](#selecting-rows-from-a-csv) first.
 
 #### GPT-OSS queues
 

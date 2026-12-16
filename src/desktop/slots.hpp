@@ -39,6 +39,25 @@ bool prefix_oss(const llama_context * ctx);
 bool prefix_oss_rewind(const llama_context * ctx, int cut, int total);
 bool prefix_oss_extended(const llama_context * ctx, int cut, int total, int prior);
 bool partial_qwen(const llama_context * ctx);
+bool prefix_slots(const llama_context * ctx);
+
+// A slot is a retained document, not an extra generation worker. Reject
+// concurrent tasks and implicit or wrapped IDs before the server selects
+// a slot. The JSON Lines client reserves two additional context positions.
+template<class Slots, class Task>
+bool prefix_request(const Slots & slots, const Task & task) {
+    if (slots.size()!=4 || task.id_slot<0 || task.id_slot>=4 || task.is_parent() ||
+        task.is_child() || task.n_tokens_shared || task.params.n_cache_reuse ||
+        task.params.n_cmpl!=1 || task.params.sampling.temp!=0 ||
+        task.params.sampling.backend_sampling || task.params.n_predict<1 ||
+        task.n_tokens()<1 || task.n_tokens()>2046-task.params.n_predict) return false;
+    for (int i=0; i<4; ++i) {
+        const auto & slot=slots[i];
+        if (!slot.llmcpu_prefix_slots || slot.id!=i || slot.is_processing()) return false;
+    }
+    return true;
+}
+
 policy supported(const llama_context * ctx);
 int32_t process(llama_context * ctx, llama_batch_ext * batch, int count);
 

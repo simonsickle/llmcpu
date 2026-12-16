@@ -148,6 +148,45 @@ bool partial_qwen(const llama_context * ctx) {
     return true;
 }
 
+// Each document has its own unquantized K/V stream. Never offer this
+// profile to the concurrent decode scheduler or the partial-prefix paths.
+bool prefix_slots(const llama_context * ctx) {
+#if defined(__linux__) && defined(__x86_64__)
+    if (!ctx || !option("LLMCPU_PREFIX_SLOTS","4") || !option("LLMCPU_KV_PAGES","1") ||
+        !option("LLMCPU_INDEPENDENT","kv") || !option("LLMCPU_BATCH_MIN","2") ||
+        !option("LLMCPU_MATRIX_ROWS","0") || std::getenv("LLMCPU_PREFIX_PARTIAL") ||
+        std::getenv("LLMCPU_PREFIX_OSS") || std::getenv("LLMCPU_PREFIX_DENSE") ||
+        std::getenv("LLMCPU_PREFIX_BANKS") || std::getenv("LLMCPU_PREFETCH") ||
+        std::getenv("LLMCPU_SLOT_POLICY") || std::getenv("LLMCPU_SLOT_DENSE") ||
+        std::getenv("LLMCPU_SLOT_GAPS") || std::getenv("LLMCPU_SLOT_OSS") ||
+        std::getenv("LLMCPU_KV512") || std::getenv("LLMCPU_FA512") ||
+        std::getenv("LLMCPU_GROUPED_KV") || std::getenv("LLMCPU_NO_F32")) return false;
+    const auto & m=ctx->get_model();
+    const auto & p=ctx->get_cparams();
+    const auto & h=m.hparams;
+    const bool qwen=m.arch==LLM_ARCH_QWEN3 && h.n_layer()==28 && !h.n_expert &&
+                    m.ftype()==LLAMA_FTYPE_MOSTLY_Q8_0 && m.vocab.n_tokens()==151936;
+    const bool granite=m.arch==LLM_ARCH_GRANITE_MOE && h.n_layer()==24 && h.n_expert==32 &&
+                       m.ftype()==LLAMA_FTYPE_MOSTLY_Q4_K_M && m.vocab.n_tokens()==49155;
+    if (!(qwen || granite) || h.n_embd!=1024 || h.n_swa || m.n_gpu_layers() ||
+        m.load_mode()!=LLAMA_LOAD_MODE_MMAP || p.ctx_type!=LLAMA_CONTEXT_TYPE_DEFAULT ||
+        p.training || p.embeddings || p.embeddings_nextn || !p.causal_attn ||
+        p.kv_unified || p.kv_quantized || p.moe_random_routing || p.n_seq_max!=4 ||
+        p.n_ctx_seq!=2048 || p.n_ubatch!=256 || p.n_batch!=8192 ||
+        p.n_outputs_max_per_seq!=1 || p.n_threads!=3 || p.n_threads_batch!=3 ||
+        !plain_kv(ctx)) return false;
+    const uint32_t width=granite ? 64u : 128u;
+    for (uint32_t i=0; i<h.n_layer(); ++i) {
+        if (h.n_head(i)!=16 || h.n_head_kv(i)!=8 ||
+            h.n_embd_head_k(i)!=width || h.n_embd_head_v(i)!=width) return false;
+    }
+    return true;
+#else
+    (void)ctx;
+    return false;
+#endif
+}
+
 policy supported(const llama_context * ctx) {
     const policy requested=option("LLMCPU_SLOT_POLICY","exact") ? exact :
                            option("LLMCPU_SLOT_POLICY","pool8") ? pool8 :
