@@ -13,3 +13,16 @@ Calls include four prompts. The four width columns count decode calls after thos
 | [AVX-512 VNNI](raw/quad233-check.json.gz) | [Log](raw/quad233-check.log.gz) | solo | 256 | 252 | 0 | 0 | 0 | 0 | 38,895,616 | 0 |
 | [AVX-512 VNNI](raw/quad233-check.json.gz) | [Log](raw/quad233-check.log.gz) | plain | 68 | 1 | 0 | 1 | 62 | 60 | 38,895,616 | 0 |
 | [AVX-512 VNNI](raw/quad233-check.json.gz) | [Log](raw/quad233-check.log.gz) | tuned | 68 | 1 | 0 | 1 | 62 | 60 | 38,895,616 | 1 |
+| [AVX2](raw/quad233-avx2.json.gz) | [Log](raw/quad233-avx2.log.gz) | solo | 256 | 252 | 0 | 0 | 0 | 0 | 38,895,616 | 0 |
+| [AVX2](raw/quad233-avx2.json.gz) | [Log](raw/quad233-avx2.log.gz) | plain | 69 | 2 | 1 | 0 | 62 | 57 | 38,895,616 | 0 |
+| [AVX2](raw/quad233-avx2.json.gz) | [Log](raw/quad233-avx2.log.gz) | tuned | 68 | 1 | 0 | 1 | 62 | 60 | 38,895,616 | 1 |
+| [256-bit VNNI](raw/quad233-vl.json.gz) | [Log](raw/quad233-vl.log.gz) | solo | 256 | 252 | 0 | 0 | 0 | 0 | 38,895,616 | 0 |
+| [256-bit VNNI](raw/quad233-vl.json.gz) | [Log](raw/quad233-vl.log.gz) | plain | 68 | 1 | 0 | 1 | 62 | 60 | 38,895,616 | 0 |
+| [256-bit VNNI](raw/quad233-vl.json.gz) | [Log](raw/quad233-vl.log.gz) | tuned | 69 | 2 | 1 | 0 | 62 | 57 | 38,895,616 | 1 |
+
+The serial traces also allow a comparison across CPU settings. Each concurrent run must match its own serial reference. Cross-setting agreement is optional.
+
+| Serial control | IDs, text and stops vs AVX-512 | All score digests vs AVX-512 |
+| --- | --- | --- |
+| AVX2 | Match | Match |
+| 256-bit VNNI | Match | Match |
