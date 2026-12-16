@@ -51,8 +51,8 @@ MODELS = {
     "qwen38": "Qwen3.8-27B-Q4_K_M.gguf",
     "qwen4": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
 }
-# Extra aliases resolve to ordinary GGUF paths. The model-specific operator,
-# verification and prediction presets below only apply to MODELS.
+# Extra aliases resolve to ordinary GGUF paths. Verification and prediction
+# presets below only apply to MODELS. Operator profiles use exact filenames.
 MODEL_FILES = {**MODELS, **{key: next(iter(fetch_desktop.PACKAGES[key][2]))
                             for key in fetch_desktop.SINGLE_FILE_BYTES}}
 
@@ -161,6 +161,10 @@ def cpu_kernel_options(model, backend, env):
 
 def operator_profile(filename):
     """Extra exact kernels. Keep the original CPU, stock and CUDA controls reproducible."""
+    if filename == MODEL_FILES["qwen3-0.6b"]:
+        # The older grouped path takes precedence when explicitly enabled.
+        return dict(LLMCPU_GROUPED_KV="0", LLMCPU_KV512="1",
+                    LLMCPU_KV512_PREFETCH="1", LLMCPU_KV512_LONG="1")
     if filename == MODELS["qwen4"]:
         return dict(LLMCPU_RMS="2", LLMCPU_DELTA_PIPE="1", LLMCPU_HC_PRE="2",
                     LLMCPU_TOP_K="1", LLMCPU_GROUPED_KV="1", LLMCPU_STREAM_ROWS="5",
@@ -171,7 +175,7 @@ def operator_profile(filename):
                     LLMCPU_STREAM_ROWS="7")
     if filename == MODELS["qwen38"]:
         return dict(LLMCPU_DELTA_PIPE="1", LLMCPU_GROUPED_KV="1")
-    raise ValueError("Use the tuned CPU operators with Qwen4, Inkling 2 Mini or Qwen3.8.")
+    raise ValueError("Use the tuned CPU operators with Qwen3 0.6B, Qwen4, Inkling 2 Mini or Qwen3.8.")
 
 
 def select_operators(model, backend, server, env):
@@ -183,6 +187,19 @@ def select_operators(model, backend, server, env):
             raise ValueError(f"{key} conflicts with --tuned-ops.")
     env.update(profile)
     return profile
+
+
+def paired_attention_status(evidence):
+    """Report actual dispatch from the native trace, including a hardware or shape fallback."""
+    if "llmcpu paired KV AVX-512" not in evidence:
+        return ("Paired attention stayed off. It needs AVX-512 VNNI, a compatible FP16 cache, "
+                "one to four workers and more than 2,048 visible keys.")
+    features = ["AVX-512"]
+    if "llmcpu paired KV prefetch AVX-512" in evidence:
+        features.append("prefetch")
+    if "llmcpu paired KV long AVX-512" in evidence:
+        features.append("extended range")
+    return "Paired attention used " + ", ".join(features) + "."
 
 
 def rollback_probe(model, backend, server, draft, grouped, uncached, weights, env):
@@ -1269,7 +1286,8 @@ def main():
     p.add_argument("--low-latency", action="store_true",
                    help="Use tuned CPU kernels, prepared local tables and target-verified drafting when available")
     p.add_argument("--tuned-ops", action="store_true",
-                   help="Use the additional model-specific CPU kernels for the i9-13900K")
+                   help="Use model-specific CPU kernels. For Qwen3 0.6B long contexts on AVX-512 "
+                        "VNNI, try --threads 3 with --weights mapped.")
     p.add_argument("--fast-prefill", action="store_true",
                    help="Regroup Q8/Q5 prompt dots for speed. Floating-point rounding may change outputs.")
     screen = p.add_mutually_exclusive_group()
@@ -1500,6 +1518,10 @@ def main():
             for reason in grammar_fallbacks(instance.evidence, args.grammar_rows, args.grammar_scan, args.draft):
                 print(f"{name} {reason}", file=sys.stderr)
 
+    if args.tuned_ops:
+        for name, instance in clients.items():
+            if instance.operators and instance.operators.get("LLMCPU_KV512") == "1":
+                print(f"{name} {paired_attention_status(instance.evidence)}", file=sys.stderr)
     if report_command:
         record = dict(setup_s=client.setup, weights=client.weights, batch=client.batch,
                       evidence=client.evidence, chat=reply)

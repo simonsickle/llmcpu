@@ -322,9 +322,11 @@ def main():
         'Each nonblank line takes a JSON object such as {"id":1,"prompt":"Name two planets."}. '
         'Outputs are JSON objects in the same order. Prefix modes use one mapped slot with 2048 '
         'tokens by default. Use 4096 on granite-moe or qwen3-0.6b and 8192 on qwen3-0.6b only. '
-        'GPT-OSS requires 2048 tokens. Reuse requires at most 256 tokens after the last shared block, including '
-        'all but the last generated token. Use 1–16 workers. GPT-OSS chat returns only a complete final '
-        'answer or null with an answer_status. Raw mode returns unparsed text. '
+        'GPT-OSS requires --reuse-prefix or --recompute-prefix, 2048 tokens and 1–16 workers. '
+        'For GPT-OSS reuse, count the previous prompt tokens after the last shared block and all but '
+        'the final generated token. If this exceeds 256, the new prompt is recomputed. '
+        'GPT-OSS chat returns a complete final answer or null with an answer_status. '
+        'Raw mode returns unparsed text. '
         'Other queues default to four 512-token slots and repacked weights.'))
     p.add_argument("model", choices=("granite-moe", "qwen3-0.6b", *local.DENSE_SLOT_WORKERS, local.PREFIX_OSS))
     p.add_argument("input", nargs="?", default="-", help="UTF-8 JSON Lines input file, or - for stdin")
@@ -342,9 +344,9 @@ def main():
                    help="Experimental. Extend --reuse-prefix by aligned 16-token groups on mapped Qwen3 0.6B. "
                         "Uses --ctx 2048 with three workers and supports --prefix-window.")
     p.add_argument("--prefix-window", type=int, metavar="N",
-                   help="Group shared prompts within 4 to 64 input rows using --reuse-prefix. "
+                   help="Group 4 to 64 rows with --reuse-prefix on Granite or Qwen3 0.6B. "
                         "Output stays in order. Later rows can wait for the window to fill. "
-                        "A short final window may move its last request for complete blocks.")
+                        "A short final window can move its last request, including with --partial-prefix.")
     p.add_argument("--raw", action="store_true", help="Complete plain text without applying the chat template")
     p.add_argument("--answer-only", action="store_true",
                    help="GPT-OSS prefix modes only. Change the prompt to start in the final channel. "

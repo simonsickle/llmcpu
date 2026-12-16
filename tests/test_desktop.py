@@ -2352,6 +2352,34 @@ class ReversibleWeights(unittest.TestCase):
         with self.assertRaises(ValueError):
             local.operator_profile("unrelated.gguf")
 
+    def test_paired_qwen_operator_profile(self):
+        model = Path(local.MODEL_FILES["qwen3-0.6b"])
+        expected = dict(LLMCPU_KV512="1", LLMCPU_KV512_PREFETCH="1", LLMCPU_KV512_LONG="1",
+                        LLMCPU_GROUPED_KV="0")
+        env = {"LLMCPU_AVX512":"0", "LLMCPU_VNNI":"0"}
+        profile = local.select_operators(model, "cpu", None, env)
+        self.assertEqual(profile, expected)
+        self.assertEqual(env, dict(LLMCPU_AVX512="0", LLMCPU_VNNI="0", **expected))
+        profile.clear()
+        self.assertEqual(local.operator_profile(model.name), expected)
+        for key, value in expected.items():
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                local.select_operators(model, "cpu", None, {key:"0" if value=="1" else "1"})
+        for engine, server in (("stock", None), ("cuda", None), ("cpu", Path("other"))):
+            with self.assertRaises(ValueError):
+                local.select_operators(model, engine, server, {})
+
+    def test_paired_qwen_operator_trace(self):
+        status = local.paired_attention_status
+        marker = "llmcpu paired KV AVX-512"
+        hint = "llmcpu paired KV prefetch AVX-512"
+        long = "llmcpu paired KV long AVX-512"
+        self.assertIn("stayed off", status([]))
+        self.assertIn("stayed off", status([hint, long, marker+" text"]))
+        self.assertEqual(status([marker]), "Paired attention used AVX-512.")
+        self.assertEqual(status([marker,hint]), "Paired attention used AVX-512, prefetch.")
+        self.assertEqual(status([marker,hint,long]), "Paired attention used AVX-512, prefetch, extended range.")
+
     def test_operator_reports_require_matching_dispatch_and_controls(self):
         name = local.MODELS["qwen38"]
         ops = local.operator_profile(name)

@@ -65,7 +65,7 @@ This is an opt-in choice for repeated requests. Qwen4 and Qwen3.8 can propose up
 
 The preset skips automatic drafting when you specify a limit of eight output tokens or less, use a schema, request reasoning, restore a document checkpoint or keep multiple models open. Eight is a conservative startup heuristic. An explicit `--draft` retains its own policy. Reasoning and schema requests skip automatic vocabulary screening. For the original full vocabulary, use `--tuned-ops` alone. The [Qwen4](results/desktop/latency-tuned-qwen4.md), [Qwen3.8](results/desktop/latency-tuned-qwen38.md) and [Inkling](results/desktop/latency-tuned-inkling2.md) comparisons include launch costs and warm runs. Drafting helped with copying and code. On Inkling, direct packing with screening finished the 32- and 256-token log prompts sooner.
 
-**Use the extra CPU kernels together.** The optional `--tuned-ops` switch works with `scripts/local.py`, `scripts/bench_desktop.py` and `scripts/bench_answers.py`. It selects operators for each model on the bundled CPU runtime. It needs no additional model files. Qwen4 gets the transposed verification inputs and long-prompt diagonal packing. Inkling gets the depth mixer, short controller and four-tap convolution. Both get guarded RMS reductions and sequential row reads. Qwen3.8 uses the pipelined state update and grouped attention. The [full settings](scripts/local.py) are also stored with the timing and answer checks. Stock and CUDA control runs retain their own operators.
+**Use the extra CPU kernels together.** The optional `--tuned-ops` switch works with `scripts/local.py`, `scripts/bench_desktop.py` and `scripts/bench_answers.py`. It selects operators for each model on the bundled CPU runtime. It needs no additional model files. Qwen4 gets the transposed verification inputs and long-prompt diagonal packing. Inkling gets the depth mixer, short controller and four-tap convolution. Both get guarded RMS reductions and sequential row reads. Qwen3.8 uses the pipelined state update and grouped attention. Qwen3 0.6B Q8_0 requests [long-context attention](#long-context-qwen3-attention) on AVX-512 VNNI CPUs. The [full settings](scripts/local.py) are also stored with the timing and answer checks. Stock and CUDA control runs retain their own operators.
 
 ```powershell
 & $py scripts\local.py qwen4 "Explain the difference between a thread and a process." --tuned-ops
@@ -676,6 +676,17 @@ python3 scripts/bench_avx512.py ./model.gguf --bin-dir build/linux/bin --cuda-di
 
 ### Long-context Qwen3 attention
 
+For Qwen3 0.6B, rebuild the bundled runtime and try `--tuned-ops`. The preset requests paired AVX-512 attention, prefetch and the extended range. On Linux, try the following with the [article](results/desktop/experts.md) included in this repository.
+
+```sh
+python3 scripts/local.py qwen3-0.6b \
+  'According to the introduction, what percentage of cache misses does mixed mode assign to host computation? Give the percentage only.' \
+  --context-file results/desktop/experts.md --ctx 8192 --threads 3 --batch-threads 3 \
+  --steps 32 --ubatch-size 256 --weights mapped --tuned-ops
+```
+
+The [5,242-token check](results/desktop/kv-wide/four/preset/summary.md) returned `50%` with automatic dispatch and with wide instructions disabled. Standard output contains the answer. A separate message on standard error reports the features the server used. On short prompts or unsupported CPUs, paired attention stays off. An explicit conflicting environment setting raises an error. For manual control, omit `--tuned-ops` and set the switches below.
+
 With the bundled x64 build and AVX-512 VNNI, try paired attention for a long Qwen3 0.6B Q8_0 conversation with one to four workers. Set `LLMCPU_KV512=1` to share cache reads across two query heads. Set `LLMCPU_KV512_PREFETCH=1` as well to fetch key and value rows eight positions ahead. Rebuild the bundled desktop runtime first. This Linux example uses [a document in the repository](results/desktop/row-forecast.md) and needs no model beyond the usual `qwen3-0.6b` download.
 
 ```sh
@@ -698,13 +709,10 @@ On a Linux EPYC 9V74 guest the [mapped comparison](results/desktop/kv-wide/serve
 On Windows the launcher uses the same environment variables. The [Windows object checks](results/desktop/avx512/windows-paired/README.md) and [Qwen3 server comparison](results/desktop/avx512/windows-paired/serve/summary.md) ran the compiled x64 instructions on Linux using the Microsoft calling convention. Native Windows execution and performance remain unverified. In a fresh PowerShell session after rebuilding, try the [same article](results/desktop/kv-wide/long/chat/README.md) with the following command.
 
 ```powershell
-$env:LLMCPU_KV512 = "1"
-$env:LLMCPU_KV512_PREFETCH = "1"
-$env:LLMCPU_KV512_LONG = "1"
-.\llmcpu.ps1 qwen3-0.6b "According to the introduction, what percentage of cache misses does mixed mode assign to host computation? Give the percentage only." --context-file results/desktop/experts.md --ctx 8192 --threads 3 --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped
+.\llmcpu.ps1 qwen3-0.6b "According to the introduction, what percentage of cache misses does mixed mode assign to host computation? Give the percentage only." --context-file results/desktop/experts.md --ctx 8192 --threads 3 --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped --tuned-ops
 ```
 
-The switches remain active in that session. Open a fresh shell without them to compare defaults.
+Omit `--tuned-ops` in a shell without the environment switches to compare defaults.
 
 Keep the same number of workers when checking scores. The [one-, two- and four-worker trials](results/desktop/kv-wide/workers/summary.md) forced the grouped kernel in a separate test program. It matched the default at each placement. [Changing the worker count alone](results/desktop/kv-wide/workers/compare/README.md) changed the score digest at 94 of 96 decode positions even though the winning token stayed the same. Each worker count can split and sum attention scores in a different order.
 
@@ -741,7 +749,7 @@ LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 python3 scripts/local.py qwen3-4b \
   --batch-threads 3 --steps 32 --ubatch-size 256 --weights mapped
 ```
 
-In the [three-way Linux server test](results/desktop/kv-wide/four/serve/summary.md), ordinary attention, pairing and pairing with prefetch matched 10,331,648 FP32 scores per path. The AVX2 fallback also matched. Pairing with prefetch reached median paired speedups of 1.206× and 1.441× over ordinary attention at 2,049 and 3,585 prompt tokens, winning 6 of 6 and 6 of 6 rounds respectively. The interval covers 16 decode steps after the first token on a warm, reused prompt. The initial document load and prefill are outside this interval.
+In the [three-way Linux server test](results/desktop/kv-wide/four/serve/summary.md), ordinary attention, pairing and pairing with prefetch matched 10,331,648 FP32 scores per path. The AVX2 fallback also matched. Pairing with prefetch reached median paired speedups of 1.206× and 1.441× over ordinary attention at 2,049 and 3,585 prompt tokens, winning all 12 matched rounds. Against pairing alone, prefetch won three of six rounds at the shorter prefix and five of six at the longer one. The interval covers 16 decode steps after the first token on a warm, reused prompt. The initial document load and prefill are outside this interval.
 
 Qwen3 4B shares each cache row across four queries. For this model the [two-head comparison](results/desktop/kv-wide/summary.md) matched 7,748,736 FP32 scores per path at 517, 2,048 and 3,584 tokens. An independent llama.cpp replay matched all 7,292,928 continuation scores. A [separate AVX-512 experiment](results/desktop/kv-wide/quad/README.md) handles four queries in a single pass over those coordinates. Its [native tests](results/desktop/kv-wide/quad/summary.md) matched all 149,760 checked values per path across 36 worker chunks. These tests include padding, masked rows containing NaNs and changing softmax maxima. The dedicated four-head kernel remains experimental.
 
