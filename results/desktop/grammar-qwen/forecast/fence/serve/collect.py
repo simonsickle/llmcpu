@@ -55,8 +55,24 @@ def compare(key,now,before):
              key+" changed target decisions or grades for "+task)
         need(row["arms"].keys()==oldrow["arms"].keys(),"Different settings")
         for arm,a in row["arms"].items():
-            if key.startswith("q3-") or arm in ("direct","schema","wide"):
+            if key=="q3-proof" and task=="reverse" and arm in ("seed","both"):
+                # The reverse answer has a fence on this model too. The
+                # matcher offers one extra batch. The target rejects all of it.
+                prior=oldrow["arms"][arm]
+                widths=prior["widths"]
+                need(a==prior|dict(offered=prior["offered"]+12,widths=widths[:2]+[13]+widths[2:]),
+                     "Changed reverse proposal accounting")
+            elif key.startswith("q3-") or arm in ("direct","schema","wide"):
                 need(a==oldrow["arms"][arm],key+" changed unaffected proposals for "+arm+"/"+task)
+
+
+def rejected_guess(now,before):
+    need(now["identity"]==before["identity"] and now["rows"]==before["rows"],"Changed reverse decisions")
+    need(now["identity"]["output"][:6]==[73594,2236,198,9640,220,330],"Missing fenced reverse opening")
+    prior=before["proposal"]
+    need(now["selected"]["seed"]==0 and now["proposal"]==prior|dict(
+         trace=prior["trace"][:2]+[[6,"seed",12,13]]+prior["trace"][2:],
+         offered=prior["offered"]+12),"Expected one rejected seed after the opening")
 
 
 def replay(files,pins):
@@ -68,6 +84,11 @@ def replay(files,pins):
         rows=record["summary"]
         compare(key,rows,original["summary"])
         record["original_sha256"]=h
+        if key=="q3-proof":
+            _,runs=p.analyze(p.parse(files[name(key,"json")]),pins)
+            _,earlier=p.analyze(original,(ORIGINAL/"launch.sha256").read_bytes())
+            for arm in ("seed","both"):
+                rejected_guess(runs[arm]["reverse"],earlier[arm]["reverse"])
         if not key.startswith("q2-"):
             continue
         doc=p.parse(files[name(key,"json")])
@@ -113,6 +134,11 @@ def summary(captures):
                 extra.append(f"| {key} | {task} | {arm} | {start if start is not None else '—'} | {n} |")
     if not any("seed_after_ids" in record for record in captures.values()):
         extra=extra[:3]
+    if "q3-proof" in captures:
+        extra.extend(["","Qwen3 starts both forward lists without a fence. Its reverse-order answer "
+                      "starts with a fence. Both early settings proposed 12 extra IDs after the sixth ID. "
+                      "The model rejected all 12, and its incorrect reverse answer stayed unchanged. "
+                      "All other Qwen3 proposals matched the earlier counts and widths."])
     return ("\n".join(extra)+report[len(title):]).encode()
 
 

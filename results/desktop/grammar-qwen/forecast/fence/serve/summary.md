@@ -12,11 +12,28 @@ The early guess uses the six generated opening IDs from Qwen2.5. The table count
 | q2-proof | labels | both | 6 | 10 |
 | q2-avx2 | list | both | 6 | 12 |
 
+Qwen3 starts both forward lists without a fence. Its reverse-order answer starts with a fence. Both early settings proposed 12 extra IDs after the sixth ID. The model rejected all 12, and its incorrect reverse answer stayed unchanged. All other Qwen3 proposals matched the earlier counts and widths.
+
 [Method](README.md) · [Launch files](launch.sha256) · [All statistics](captures.json)
 
 Each score comparison checks delivered IDs, text, stopping conditions and every committed vocabulary vector against direct decoding on the same CPU path. The plain request runs before and after the other cases and is counted once below. The clipped list must hit the 27-token limit.
 
 Values checks the decoded answer. Strict also checks line breaks on arrays. Accepted / offered counts draft IDs in the combined arm after clipping. A rejected suffix stays in the raw trace.
+
+## qwen3-0.6b · proof
+
+[Report](raw/schema111-q3-proof.json.gz) · [Log](raw/schema111-q3-proof.log.gz)
+
+Eligible for the timing total — list, labels
+
+| Task | Values | Strict | Output IDs | FP32 per arm | Accepted / offered | Widest batch | Same as automatic |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| clipped | False | False | 27 | 4,102,272 | 22 / 22 | 13 | — |
+| labels | True | True | 149 | 22,638,464 | 141 / 141 | 64 | — |
+| list | True | True | 121 | 18,384,256 | 113 / 113 | 64 | — |
+| object | True | True | 24 | 3,646,464 | 13 / 21 | 8 | — |
+| plain | True | True | 2 | 303,872 | 0 / 0 | 0 | — |
+| reverse | False | False | 41 | 6,229,376 | 14 / 30 | 13 | — |
 
 ## qwen2.5-1.5b · proof
 
