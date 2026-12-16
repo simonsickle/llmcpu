@@ -14,12 +14,18 @@ Within each CPU path, all settings matched direct generation on the prompts, del
 | [AVX-512 VNNI](raw/adapt281-check.json.gz) | [Log](raw/adapt281-check.log.gz) | B | 198 | 116 | 82 / 110 | 110 | 0 | 0 | 0 | 0 | 28 | 30,083,328 |
 | [AVX-512 VNNI](raw/adapt281-check.json.gz) | [Log](raw/adapt281-check.log.gz) | C | 198 | 79 | 119 / 219 | 0 | 0 | 73 | 0 | 0 | 100 | 30,083,328 |
 | [AVX-512 VNNI](raw/adapt281-check.json.gz) | [Log](raw/adapt281-check.log.gz) | D | 198 | 95 | 103 / 157 | 55 | 0 | 34 | 0 | 0 | 54 | 30,083,328 |
+| [AVX2](raw/adapt281-avx2.json.gz) | [Log](raw/adapt281-avx2.log.gz) | A | 198 | 198 | — | 0 | 0 | 0 | 0 | 0 | 0 | 30,083,328 |
+| [AVX2](raw/adapt281-avx2.json.gz) | [Log](raw/adapt281-avx2.log.gz) | B | 198 | 116 | 82 / 110 | 110 | 0 | 0 | 0 | 0 | 28 | 30,083,328 |
+| [AVX2](raw/adapt281-avx2.json.gz) | [Log](raw/adapt281-avx2.log.gz) | C | 198 | 79 | 119 / 219 | 0 | 0 | 73 | 0 | 0 | 100 | 30,083,328 |
+| [AVX2](raw/adapt281-avx2.json.gz) | [Log](raw/adapt281-avx2.log.gz) | D | 198 | 95 | 103 / 157 | 55 | 0 | 34 | 0 | 0 | 54 | 30,083,328 |
+
+Across CPU modes, answers matched, score digests matched and proposal decisions matched. Only within-mode equality was required.
 
 ## Responses and format checks
 
 The observations describe direct answers and play no part in the speed decision. Words are whitespace-separated. Endings count runs of periods, question marks and exclamation marks before whitespace or the end of the response. We parse the entire Python reply without running it, compare the JSON object with all eight readings and reject duplicate keys. For the translation we compare the three numeric groups in any order. These checks cannot establish factual accuracy, function behavior or translation quality. A limit stop can truncate a reply.
 
-### AVX-512 VNNI
+Both CPU paths returned the same responses.
 
 | Chat | Output IDs | Stop | Observation |
 | --- | ---: | --- | --- |
