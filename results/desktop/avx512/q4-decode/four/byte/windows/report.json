@@ -1,0 +1,174 @@
+{
+  "bridge": {
+    "adapters": 4,
+    "kernels": {
+      "llmcpu_q4raw4_512": {
+        "branches": [
+          [
+            1122,
+            "jne",
+            288
+          ],
+          [
+            1250,
+            "jne",
+            232
+          ]
+        ],
+        "instructions": {
+          "vextractps": 3,
+          "vfmadd231ps": 3,
+          "vmovss": 1,
+          "vpdpbusd": 0,
+          "vpdpwssd": 8,
+          "vpermt2w": 0,
+          "vpmaddubsw": 16
+        },
+        "sha256": "b4bd02c5e94dc2178662e2929d45f1fc49e7e5b74720d4fa6ccb1bac584ad768",
+        "size": 1332,
+        "table_reads": 12,
+        "tables_sha256": "0c7317d00061e805dfb3d6aa55b923c01a7bbf3986829c8f812371a67781025c"
+      },
+      "llmcpu_q4raw4_dp_512": {
+        "branches": [
+          [
+            1142,
+            "jne",
+            288
+          ],
+          [
+            1270,
+            "jne",
+            232
+          ]
+        ],
+        "instructions": {
+          "vextractps": 3,
+          "vfmadd231ps": 3,
+          "vmovss": 1,
+          "vpdpbusd": 16,
+          "vpdpwssd": 4,
+          "vpermt2w": 8,
+          "vpmaddubsw": 0
+        },
+        "sha256": "52c52a9f1195bf969bc41af66138abac9b48484cca332fb4695a14d1aca2ab71",
+        "size": 1352,
+        "table_reads": 11,
+        "tables_sha256": "75390313b98dadab0314363e1d1d9134d992975faec725bdd2a49ff07754e505"
+      }
+    },
+    "negative": "Win64 ABI mismatch in abi_probe, xmm6 not preserved",
+    "scores": 14336,
+    "sha256": "6017dc909ef473f739a02d1d17e30658b6b8f1f8030d219668da2fb3ebc57c90",
+    "symbols": [
+      "llmcpu_q4raw_prep_512",
+      "llmcpu_q4raw_prepared_512",
+      "llmcpu_q4raw4_512",
+      "llmcpu_q4raw4_dp_512"
+    ]
+  },
+  "coff": {
+    "command": [
+      "cc",
+      "-target",
+      "x86_64-windows-msvc",
+      "-c",
+      "src/desktop/kquants_vl.S",
+      "-o",
+      "kquants_vl.obj"
+    ],
+    "frames": {
+      "llmcpu_q4raw4_512": {
+        "end": 261236,
+        "start": 259904,
+        "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+        "xdata": 8736
+      },
+      "llmcpu_q4raw4_dp_512": {
+        "end": 269512,
+        "start": 268160,
+        "unwind": "0152160052f8090049e8080040d807003ac8060034b805002ea8040028980300228802001c7801001668000011011500",
+        "xdata": 8928
+      }
+    },
+    "kernels": {
+      "llmcpu_q4raw4_512": {
+        "branches": [
+          [
+            1122,
+            "jne",
+            288
+          ],
+          [
+            1250,
+            "jne",
+            232
+          ]
+        ],
+        "instructions": {
+          "vextractps": 3,
+          "vfmadd231ps": 3,
+          "vmovss": 1,
+          "vpdpbusd": 0,
+          "vpdpwssd": 8,
+          "vpermt2w": 0,
+          "vpmaddubsw": 16
+        },
+        "sha256": "b4bd02c5e94dc2178662e2929d45f1fc49e7e5b74720d4fa6ccb1bac584ad768",
+        "size": 1332,
+        "table_reads": 12,
+        "tables_sha256": "0c7317d00061e805dfb3d6aa55b923c01a7bbf3986829c8f812371a67781025c"
+      },
+      "llmcpu_q4raw4_dp_512": {
+        "branches": [
+          [
+            1142,
+            "jne",
+            288
+          ],
+          [
+            1270,
+            "jne",
+            232
+          ]
+        ],
+        "instructions": {
+          "vextractps": 3,
+          "vfmadd231ps": 3,
+          "vmovss": 1,
+          "vpdpbusd": 16,
+          "vpdpwssd": 4,
+          "vpermt2w": 8,
+          "vpmaddubsw": 0
+        },
+        "sha256": "52c52a9f1195bf969bc41af66138abac9b48484cca332fb4695a14d1aca2ab71",
+        "size": 1352,
+        "table_reads": 11,
+        "tables_sha256": "75390313b98dadab0314363e1d1d9134d992975faec725bdd2a49ff07754e505"
+      }
+    },
+    "normalized": "de12098382e6546b9d0b08a4b401e66227bd67f17a01d4ec3ad3316b5ec526f4",
+    "sections": {
+      ".pdata": "e28fa29611773a8269ad6ad18857e6366d36dc77922e639afe6b80ca41b04b51",
+      ".rdata": "13de4b17961d35515b78dfbd0da07ad828154587f8054e03e6b7c1a081db0d0c",
+      ".text": "4a0c580c53b965329f3d3cafe22da4492bbda98c996f545a6b94cc610a1b0ec3",
+      ".xdata": "0a3374424e3c4c88dbbc925258871707526e85b66bf0be380bf8930905952444"
+    }
+  },
+  "probe": "11e2cd312fff6547fdeedfa7d6206bb2e3214fe82ad81b8880f7c9fd43ab57ee",
+  "products": {
+    "checker": "388f98b7e8b5b727ab28e5e2f8f7d0f42826c7b3d6270c8ff198a3d1cf22299a",
+    "server": "1d3fbe0866993472e4682642546059caffb52d6950bdbbd2941a170f36a37104"
+  },
+  "source": {
+    "scripts/check_win64_abi.py": "84ede35a4af42974f567399ff51338265ec3b4311a532a37130212bdf01148b5",
+    "src/desktop/kquants.S": "85ca2154668d1f4fda83cf31d2b6c794b4aed43ce52c8811df23ac2b9f6b684c",
+    "src/desktop/kquants_vl.S": "dd29d20e2f518dc9de193f49f805ab572c172704f90e15298fde3438e77dbc74",
+    "src/desktop/q4four_dp_512.inc": "6f22bb6f5fa1d32121b978812fb4fd91f65fa166118c20c0911a55104db438a0",
+    "src/desktop/q4raw_512.inc": "0335bd649d622e4d918607ecafd0eccf80c1806a6e51c6d3d68893f1e847e2f5",
+    "src/desktop/q4rows_512.inc": "6f8a40daf916f8ba8cca26346f70a0d6db18c65d98f5b9cf185cc19b1a15ac27",
+    "tests/win64_abi.S": "b3e1d0ea3de976518a411b049d3b48c49c780a028bb300c2166801a009ad1e6b",
+    "tests/win64_abi.c": "a2088a112ca5941e3a6cc1dfcb2341e7f76c5c3b2f9f38df3d379adc4cc81656"
+  },
+  "zig": "0.15.2"
+}
