@@ -29,3 +29,20 @@ Times are medians from six fresh launches per setting. Paired ratios divide one-
 | 8 | After first reply | 1,853.75 | 1,681.19 | 1.123× | 6/6 | 1.108× | 1.214× |
 | 8 | All replies | 2,479.33 | 2,321.44 | 1.035× | 5/6 | 1.168× | 1.000× |
 | 8 | Whole command | 2,595.24 | 2,451.71 | 1.043× | 4/6 | 1.162× | 1.021× |
+
+## qwen3-0.6b
+
+[Launches](raw/live139-q3-time.json.gz) · [Log](raw/live139-q3-time.log.gz)
+
+Times are medians from six fresh launches per setting. Paired ratios divide one-slot time by live time within each round. Values above one favor live mode. Order columns split the rounds by which command ran first.
+
+| Live slots | Interval | Serial ms | Live ms | Paired ratio | Wins | Serial first | Live first |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | First reply | 473.04 | 507.56 | 0.911× | 1/6 | 0.902× | 0.919× |
+| 4 | After first reply | 3,614.75 | 3,047.43 | 1.189× | 6/6 | 1.176× | 1.217× |
+| 4 | All replies | 4,168.56 | 3,608.57 | 1.140× | 6/6 | 1.140× | 1.140× |
+| 4 | Whole command | 4,264.11 | 3,689.71 | 1.141× | 6/6 | 1.152× | 1.130× |
+| 8 | First reply | 473.04 | 677.64 | 0.747× | 0/6 | 0.738× | 0.804× |
+| 8 | After first reply | 3,614.75 | 2,800.46 | 1.295× | 6/6 | 1.301× | 1.290× |
+| 8 | All replies | 4,168.56 | 3,570.72 | 1.191× | 6/6 | 1.191× | 1.190× |
+| 8 | Whole command | 4,264.11 | 3,703.71 | 1.182× | 6/6 | 1.178× | 1.187× |
