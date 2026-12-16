@@ -1,12 +1,25 @@
 """Negative controls for source reconstruction, native parity and trace coverage."""
 from copy import deepcopy
 import gzip
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import archive as a
 
 
 class Tests(unittest.TestCase):
+    def test_native_inventory(self):
+        with TemporaryDirectory() as work:
+            folder=Path(work)
+            for name in ('integrated','serve','__pycache__','unknown'):
+                (folder/name).mkdir()
+            (folder/'build.json').touch()
+            self.assertEqual(a.native_entries(folder),{'unknown','build.json'})
+            (folder/'integrated').rmdir()
+            (folder/'integrated').touch()
+            self.assertIn('integrated',a.native_entries(folder))
+
     @classmethod
     def setUpClass(cls):
         cls.info=a.verify()

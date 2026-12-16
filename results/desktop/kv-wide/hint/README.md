@@ -59,4 +59,6 @@ run_suite LLMCPU_KV512=1 LLMCPU_KV512_PREFETCH=1 LLMCPU_VNNI=0 LLMCPU_AVX512=0
 bash "$d/guard.sh" "$src" "$build" "$work/guard" wide
 ~~~
 
-The four suites above use the same normal binary. The last suite disables AVX-512 and VNNI at runtime. The guard's separate `restricted` argument requires a build that also omits the wide attention loops at compile time. The historical CMake file in this snapshot did not propagate that test flag to the generated attention source. A fresh link can produce different binary digests. The manifest identifies the original executables and static libraries.
+The four suites above use the same normal binary. The last suite disables AVX-512 and VNNI at runtime. The guard's separate `restricted` argument requires a build that also omits the wide attention loops at compile time. The historical CMake file in this snapshot did not propagate that test flag to the generated attention source. The [build correction](../../avx512/fallback/restricted/README.md) covers this case. A fresh link can produce different binary digests. The manifest identifies the original executables and static libraries.
+
+The [server comparison](serve/README.md) and [combined launcher build](integrated/README.md) have separate checksum inventories. Each can be verified from its own directory using the linked instructions.

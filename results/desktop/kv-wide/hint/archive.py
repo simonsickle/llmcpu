@@ -299,8 +299,15 @@ def inputs():
     return {k:(HERE/k).read_bytes() for k in FILES if k.endswith('.gz')}
 
 
+def native_entries(folder):
+    # The server trials and combined build each have their own checksum ledger.
+    separate={'serve','integrated','__pycache__'}
+    return {f.name for f in folder.iterdir()
+            if f.name not in separate or not f.is_dir() or f.is_symlink()}
+
+
 def verify(source=None,binaries=False,extract=None):
-    present={f.name for f in HERE.iterdir() if f.name not in ('serve','__pycache__')}
+    present=native_entries(HERE)
     need(present==set(FILES)|{'SHA256SUMS'},'Unexpected native archive inventory')
     need((HERE/'SHA256SUMS').read_bytes()==sums(),'Native checksums')
     info=inspect(inputs(),source,binaries,extract)
