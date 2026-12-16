@@ -1,0 +1,153 @@
+"""Offline integrity checks for the Qwen command receipts."""
+import gzip
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import collect as c
+from test_decode import fixture
+
+
+def files(prior):
+    dense = (c.ROOT/c.WRITER).parent.parent
+    original = c.table((dense/"partial/launch.sha256").read_bytes())
+    parent = {k:h for k,h in original.items() if not k.startswith(("driver/","build/"))}
+    parent.update(c.table((dense/"long/focus/after.sha256").read_bytes()))
+    parent.update({"src/desktop/"+k:"b"*64 for k in ("gap_plan.hpp","gap_rows.cmake","gap_matrix.inc")})
+    server = {c.BINARY:"d"*64}
+    prior.write_bytes(c.ledger(parent|server|{"driver/gaps.py":"e"*64}))
+    after = dict.fromkeys(c.FILES,"c"*64)
+    pins = c.ledger(parent|after|server|{c.decode.DRIVER:c.digest(Path(c.decode.__file__).read_bytes())})
+    delta = "".join(f"diff --git a/{k} b/{k}\n" for k in c.FILES).encode()
+    return {"source.sha256":c.ledger(parent|after),"parent.sha256":c.ledger(parent),"base.txt":b"1"*64+b"\n",
+            "before.sha256":c.ledger({k:parent[k] for k in c.FILES}),"after.sha256":c.ledger(after),
+            "launch.sha256":pins,"release.patch.gz":gzip.compress(delta,mtime=0)}
+
+
+def captures(pins):
+    records = {}
+    for model in ("q2","q3"):
+        refs = []
+        for phase in ("check","avx2","time"):
+            key = model+"-"+phase
+            doc = fixture(pins,model,phase,*(refs if phase=="time" else ()))
+            raw = c.decode.encode(doc)
+            refs.append(raw)
+            records[key] = {c.name(key,"json"):raw,c.name(key,"log"):c.decode.console(doc)}
+    return records
+
+
+class Archive(unittest.TestCase):
+    def setUp(self):
+        self.w = Path(self.enterContext(TemporaryDirectory()))
+        prior = self.w/"prior.sha256"
+        self.meta = files(prior)
+        self.enterContext(patch.object(c,"PRIOR",prior))
+        self.pins = self.meta["launch.sha256"]
+        self.data = captures(self.pins)
+
+    def test_build(self):
+        c.manifest(self.meta,None)
+        for k,v in (("parent.sha256",b""),("source.sha256",b""),("before.sha256",b""),("after.sha256",b""),
+                    ("base.txt",b"main\n"),("release.patch.gz",gzip.compress(b"diff --git a/y b/y\n"))):
+            with self.subTest(k=k),self.assertRaises((ValueError,KeyError)):
+                c.manifest(self.meta|{k:v},None)
+        for path in (c.BINARY,"Makefile",*c.FILES,"scripts/table_prompts.py","tests/test_table_prompts.py"):
+            changed = c.table(self.pins)|{path:"0"*64}
+            with self.subTest(path=path),self.assertRaises(ValueError):
+                c.manifest(self.meta|{"launch.sha256":c.ledger(changed)},None)
+
+    def test_server_source(self):
+        # Changing a native file consistently across all three ledgers
+        # must still fail when the public server came from another tree.
+        for file in ("src/desktop/dispatch.cpp","src/desktop/gap_plan.hpp","Makefile"):
+            changed = {k:c.ledger(c.table(self.meta[k])|{file:"0"*64})
+                       for k in ("launch.sha256","parent.sha256","source.sha256")}
+            with self.subTest(file=file),self.assertRaises(ValueError):
+                c.manifest(self.meta|changed,None)
+        other = c.table(c.PRIOR.read_bytes())|{c.BINARY:"0"*64}
+        c.PRIOR.write_bytes(c.ledger(other))
+        with self.assertRaises(ValueError):
+            c.manifest(self.meta,None)
+
+    def test_records(self):
+        good = self.data["q2-check"]
+        self.assertEqual(list(c.replay(good,self.pins)),["q2-check"])
+        for bad in ({},good|{"extra":b""},good|{c.name("q2-check","log"):b""},
+                    {c.name("q2-check","json"):b""},dict(zip(good,self.data["q3-check"].values())),
+                    dict(zip(good,self.data["q2-avx2"].values()))):
+            with self.assertRaises(ValueError):
+                c.replay(bad,self.pins)
+
+    def test_dependencies(self):
+        a,b,t = (self.data["q3-"+phase] for phase in ("check","avx2","time"))
+        for bad in (a,b,a|self.data["q2-avx2"],b|self.data["q2-check"]):
+            with self.assertRaises(ValueError):
+                c.replay(bad|t,self.pins)
+        c.replay(a|b|t,self.pins)
+
+    def test_summary(self):
+        a,b,t = (self.data["q2-"+phase] for phase in ("check","avx2","time"))
+        records = c.replay(a|b|t,self.pins)
+        text = c.report(records).decode()
+        self.assertIn("455,808",text)
+        self.assertIn("A cache.",text)
+        self.assertIn("Visit on Thursday.",text)
+        self.assertIn("| 1.3000× | 2/4 | 2.0500× | 1.2500× | 1.3000× |",text)
+        self.assertEqual(len(records["q2-time"]["intervals"]),16)
+        for command in records["q2-check"]["commands"].values():
+            self.assertEqual(command["tuned"],command["plain"]+["--tuned-ops"])
+        doc = c.decode.validate(t[c.name("q2-time","json")],self.pins,
+                                a[c.name("q2-check","json")],b[c.name("q2-avx2","json")])
+        metric = doc["summary"]["brief"]["first_ms"]
+        for field in ("paired","wins","plain_first","tuned_first","combined","plain","tuned","ratios"):
+            with self.subTest(field=field),patch.dict(metric,{field:0}),self.assertRaises(ValueError):
+                c.verify_times(doc)
+        rows = doc["launches"]
+        with patch.dict(rows[0],{"arm":"tuned"}),self.assertRaises(ValueError):
+            c.verify_times(doc)
+        rows[0]["clock_ns"][1] += 1
+        with self.assertRaises(ValueError):
+            c.verify_times(doc)
+        records["q2-avx2"]["summary"]["cache"]["fp32"] += 1
+        with self.assertRaises(ValueError):
+            c.report(records)
+
+    def test_incremental(self):
+        out = self.w/"archive"
+        out.mkdir()
+        for k in c.archive.TOOLS:
+            (out/k).write_text(k)
+        opts = []
+        for flag,k in c.archive.INPUTS.items():
+            data = self.meta[k]
+            (self.w/k).write_bytes(gzip.decompress(data) if flag=="patch" else data)
+            opts.extend(["--"+flag,str(self.w/k)])
+        reports = []
+        for key in c.CASES:
+            reports.append(str(self.w/c.name(key,"json")))
+            for f,data in self.data[key].items():
+                (self.w/f).write_bytes(data)
+        first,rest = reports[0],reports[1:]
+        with self.assertRaises(ValueError):
+            c.main([*opts,"--add",first,"--complete"],out)
+        self.assertFalse((out/"raw").exists())
+        c.main([*opts,"--add",first],out)
+        failed = Path(rest[0]).with_suffix(".rejected.json")
+        failed.write_text("{}")
+        with self.assertRaises(ValueError):
+            c.main(["--add",rest[0]],out)
+        failed.unlink()
+        c.main(["--add",*rest,"--complete","--compare",str(self.w)],out)
+        c.main(["--complete"],out)
+        Path(first).with_suffix(".log").write_text("changed")
+        with self.assertRaises(ValueError):
+            c.main(["--compare",str(self.w)],out)
+        (out/"summary.md").write_text("changed")
+        with self.assertRaises(ValueError):
+            c.main([],out)
+
+
+if __name__=="__main__":
+    unittest.main()
