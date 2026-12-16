@@ -13,10 +13,15 @@ Within each CPU path every setting matched the direct prompt IDs, output IDs, te
 | [AVX-512 VNNI](raw/follow260-check.json.gz) | [Log](raw/follow260-check.log.gz) | A | 227 | 227 | — | 0 | 0 | 34,489,472 |
 | [AVX-512 VNNI](raw/follow260-check.json.gz) | [Log](raw/follow260-check.log.gz) | B | 227 | 136 | 91 / 130 | 0 | 39 | 34,489,472 |
 | [AVX-512 VNNI](raw/follow260-check.json.gz) | [Log](raw/follow260-check.log.gz) | C | 227 | 136 | 91 / 130 | 90 | 39 | 34,489,472 |
+| [AVX2](raw/follow260-avx2.json.gz) | [Log](raw/follow260-avx2.log.gz) | A | 227 | 227 | — | 0 | 0 | 34,489,472 |
+| [AVX2](raw/follow260-avx2.json.gz) | [Log](raw/follow260-avx2.log.gz) | B | 227 | 136 | 91 / 130 | 0 | 39 | 34,489,472 |
+| [AVX2](raw/follow260-avx2.json.gz) | [Log](raw/follow260-avx2.log.gz) | C | 227 | 136 | 91 / 130 | 90 | 39 | 34,489,472 |
+
+Across CPU modes, answers matched, score digests matched and proposal decisions matched. Only within-mode equality was required.
 
 ## Responses and format checks
 
-### AVX-512 VNNI
+The two CPU paths returned the same responses.
 
 | Chat | Output tokens | Stop | Observations |
 | --- | ---: | --- | --- |
