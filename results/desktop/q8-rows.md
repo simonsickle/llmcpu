@@ -2,6 +2,8 @@
 
 Qwen3 0.6B generated **39.75 tokens/s with AVX2 and 39.66 with AVX-512** on three CPU workers. A worker that finishes its initial group of output rows can now pick up another group. The largest improvement over fixed row assignments was **14% on AVX2**. Relative to stock kernels in the same build, the improvements were much smaller.
 
+A [single-worker AVX-512 experiment](q8-rows/prefetch/README.md) unrolled two weight blocks together and added software prefetch to each of the eight streams. The T0 hint eight blocks ahead won [49 of 60 streaming pairs](q8-rows/prefetch/summary.md) with a geometric mean of 1.128× across six shapes. At the 1,024 × 151,936 vocabulary projection, it won all ten pairs at a median 1.252×. A T1 hint sixteen blocks ahead also qualified for a model test. These are synthetic matrix measurements. They include the effect of loop unrolling.
+
 ## Generating 64 tokens
 
 In the [nine-way comparison](q8-rows/qwen3-0.6b.json), each row below uses the same prompt kernel for three generation settings. **Prior** uses the old single-token product and assignment. **Static** uses the new product with fixed row assignments. **Queue** uses that product with shared jobs. AVX-512 already had the wide product, so prior and static are identical there. The separate stock control disabled llmcpu optimizations and reached 37.46 tokens/s.
